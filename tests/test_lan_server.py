@@ -62,11 +62,15 @@ def _dispatch_http(
     path: str,
     headers: dict[str, str] | None = None,
     client_ip: str = "127.0.0.1",
+    body: bytes = b"",
 ) -> tuple[int, dict[str, str], bytes]:
+    hdrs = dict(headers or {})
+    if body and not any(k.lower() == "content-length" for k in hdrs):
+        hdrs["Content-Length"] = str(len(body))
     lines = [f"{method} {path} HTTP/1.1", "Host: localhost"]
-    for k, v in (headers or {}).items():
+    for k, v in hdrs.items():
         lines.append(f"{k}: {v}")
-    raw_req = ("\r\n".join(lines) + "\r\n\r\n").encode("utf-8")
+    raw_req = ("\r\n".join(lines) + "\r\n\r\n").encode("utf-8") + body
 
     fake_sock = _FakeSocket(raw_req)
     fake_server = SimpleNamespace(owner=owner)
@@ -317,6 +321,58 @@ class TestLanDeliveryServerHTTP(unittest.TestCase):
         b64_val = base64.b64encode(f"{u_val}:{p_val}".encode()).decode("ascii")
         st, _hdrs, _ = _dispatch_http(srv_basic, "GET", "/", headers={"Authorization": f"Basic {b64_val}"})
         self.assertEqual(st, 200)
+
+    def test_kosync_users_create_rate_limits_basic_auth_failures(self):
+        from core.lan_server import AUTH_RATE_LIMIT_MAX_FAILS
+
+        u_val = "reader"
+        p_val = uuid.uuid4().hex[:10]
+        srv = LanDeliveryServer(auth_mode="basic", username=u_val, password=p_val, lan_only=True, kosync_enabled=True)
+
+        attacker_ip = ".".join(("192", "168", "1", "50"))
+        legit_ip = ".".join(("192", "168", "1", "51"))
+        bad_body = json.dumps({"username": u_val, "password": "wrong-password"}).encode("utf-8")
+        good_body = json.dumps({"username": u_val, "password": p_val}).encode("utf-8")
+        req_hdrs = {"Content-Type": "application/json"}
+
+        for i in range(AUTH_RATE_LIMIT_MAX_FAILS):
+            st, hdrs, _ = _dispatch_http(
+                srv,
+                "POST",
+                "/kosync/users/create",
+                headers=req_hdrs,
+                client_ip=attacker_ip,
+                body=bad_body,
+            )
+            if i < AUTH_RATE_LIMIT_MAX_FAILS - 1:
+                self.assertEqual(st, 401)
+            else:
+                self.assertEqual(st, 429)
+                self.assertGreater(int(hdrs.get("Retry-After", "0")), 0)
+
+        # Заблокированный IP получает 429 даже с правильными данными
+        st_blk, hdrs_blk, _ = _dispatch_http(
+            srv,
+            "POST",
+            "/kosync/users/create",
+            headers=req_hdrs,
+            client_ip=attacker_ip,
+            body=good_body,
+        )
+        self.assertEqual(st_blk, 429)
+        self.assertGreater(int(hdrs_blk.get("Retry-After", "0")), 0)
+
+        # Другой IP с корректными учётными данными получает 201 Created
+        st_ok, _hdrs_ok, resp_body = _dispatch_http(
+            srv,
+            "POST",
+            "/kosync/users/create",
+            headers=req_hdrs,
+            client_ip=legit_ip,
+            body=good_body,
+        )
+        self.assertEqual(st_ok, 201)
+        self.assertEqual(json.loads(resp_body.decode("utf-8")).get("username"), u_val)
 
     def test_on_the_fly_conversion_and_cache_reuse(self):
         fake_fbc = os.path.join(self.tmp_dir, "fbc_fake")

@@ -136,6 +136,16 @@ class _LanKosyncHandlerMixin:
             if method != "POST":
                 self._send_kosync_json(HTTPStatus.METHOD_NOT_ALLOWED, {"message": "Method Not Allowed"}, head_only=head_only)
                 return
+            client_ip = self.client_address[0] if self.client_address else ""
+            if owner.auth_mode == "basic":
+                blocked_sec = owner._is_auth_rate_limited(client_ip)
+                if blocked_sec > 0:
+                    self._send_kosync_json(
+                        HTTPStatus.TOO_MANY_REQUESTS,
+                        {"message": "Too Many Requests"},
+                        extra_headers={"Retry-After": str(blocked_sec)},
+                    )
+                    return
             data, err_status, err_msg = self._read_kosync_json_body()
             if err_status is not None or data is None:
                 self._send_kosync_json(err_status or HTTPStatus.BAD_REQUEST, {"message": err_msg})
@@ -151,8 +161,17 @@ class _LanKosyncHandlerMixin:
                     req_pass, owner.password
                 )
                 if not (user_ok and pwd_ok):
+                    retry_after = owner._record_auth_failure(client_ip)
+                    if retry_after > 0:
+                        self._send_kosync_json(
+                            HTTPStatus.TOO_MANY_REQUESTS,
+                            {"message": "Too Many Requests"},
+                            extra_headers={"Retry-After": str(retry_after)},
+                        )
+                        return
                     self._send_kosync_json(HTTPStatus.UNAUTHORIZED, {"message": "Invalid credentials"})
                     return
+                owner._clear_auth_failures(client_ip)
             self._send_kosync_json(HTTPStatus.CREATED, {"username": req_user})
             return
 
