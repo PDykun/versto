@@ -6,6 +6,7 @@ import os
 
 from PyQt6.QtWidgets import QFileDialog
 
+from core.error_messages import format_user_error
 from core.i18n import tr
 from core.library_services import LibraryBackupService, atomic_copy_sqlite_file
 from core.logger import get_logger
@@ -52,7 +53,7 @@ class LibraryBackupMixin:
         def _on_done(_copied, err):
             if err is not None:
                 logger.error("Ошибка переключения user_state.db на %s: %s", target, err)
-                show_themed_message(self, tr("common.error"), tr("library.err_user_state_db", e=err), "error")
+                show_themed_message(self, tr("common.error"), tr("library.err_user_state_db", e=format_user_error(err)), "error")
                 return
             try:
                 self.app_settings["user_state_db_path"] = "" if save_empty else target
@@ -68,7 +69,7 @@ class LibraryBackupMixin:
                 )
             except Exception as e:
                 logger.exception("Ошибка переключения user_state.db на %s: %s", target, e)
-                show_themed_message(self, tr("common.error"), tr("library.err_user_state_db", e=e), "error")
+                show_themed_message(self, tr("common.error"), tr("library.err_user_state_db", e=format_user_error(e)), "error")
 
         self._get_library_task_runner().run_latest_query(
             "switch_db",
@@ -109,7 +110,7 @@ class LibraryBackupMixin:
         def _on_done(stats, err):
             if err is not None:
                 logger.error("Ошибка экспорта JSON бэкапа: %s", err)
-                show_themed_message(self, tr("common.error"), tr("library.err_backup_io", e=err), "error")
+                show_themed_message(self, tr("common.error"), tr("library.err_backup_io", e=format_user_error(err)), "error")
                 return
             self._notify_library_info(
                 tr("common.success"),
@@ -144,7 +145,7 @@ class LibraryBackupMixin:
         def _on_done(stats, err):
             if err is not None:
                 logger.error("Ошибка импорта JSON бэкапа: %s", err)
-                show_themed_message(self, tr("common.error"), tr("library.err_backup_io", e=err), "error")
+                show_themed_message(self, tr("common.error"), tr("library.err_backup_io", e=format_user_error(err)), "error")
                 return
             self._refresh_library_shelves_filter()
             self._after_library_state_mutated(recheck_filter=True)
@@ -177,7 +178,7 @@ class LibraryBackupMixin:
         def _on_done(count, err):
             if err is not None:
                 logger.error("Ошибка экспорта CSV: %s", err)
-                show_themed_message(self, tr("common.error"), tr("library.err_backup_io", e=err), "error")
+                show_themed_message(self, tr("common.error"), tr("library.err_backup_io", e=format_user_error(err)), "error")
                 return
             self._notify_library_info(tr("common.success"), tr("library.msg_export_csv_ok", count=count))
 
@@ -208,7 +209,7 @@ class LibraryBackupMixin:
         def _on_done(res, err):
             if err is not None:
                 logger.error("Ошибка экспорта цитат в Markdown/Obsidian: %s", err)
-                show_themed_message(self, tr("common.error"), tr("library.err_export_highlights_md", e=err), "error")
+                show_themed_message(self, tr("common.error"), tr("library.err_export_highlights_md", e=format_user_error(err)), "error")
                 return
             if not res or res.books_exported == 0:
                 self._notify_library_info(tr("common.info"), tr("library.msg_export_highlights_empty"))

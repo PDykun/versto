@@ -9,6 +9,7 @@ from typing import Any
 from PyQt6.QtCore import QObject
 from PyQt6.QtWidgets import QDialog, QWidget
 
+from core.error_messages import format_user_error
 from core.i18n import tr
 from core.logger import get_logger
 from core.settings_services import apply_ai_setting_change
@@ -235,7 +236,7 @@ class AiSettingsControllerMixin:
                 show_themed_message(
                     parent,
                     tr("settings.dlg_ai_tts_voices_title"),
-                    tr("settings.msg_ai_tts_voices_empty", note=str(err)),
+                    tr("settings.msg_ai_tts_voices_empty", note=format_user_error(err)),
                     "warning",
                 )
                 return
@@ -281,7 +282,7 @@ class AiSettingsControllerMixin:
         def _on_result(res: Any, err: Any) -> None:
             parent = self if isinstance(self, QWidget) else None
             if err is not None:
-                show_themed_message(parent, tr("settings.ai_test_title"), tr("settings.msg_ai_test_err", e=err), "error")
+                show_themed_message(parent, tr("settings.ai_test_title"), tr("settings.msg_ai_test_err", e=format_user_error(err)), "error")
                 return
             ok, details = res
             if ok:
@@ -290,7 +291,7 @@ class AiSettingsControllerMixin:
                 )
             else:
                 show_themed_message(
-                    parent, tr("settings.ai_test_title"), tr("settings.msg_ai_test_err", e=details), "error"
+                    parent, tr("settings.ai_test_title"), tr("settings.msg_ai_test_err", e=format_user_error(details)), "error"
                 )
 
         self._run_ai_bg_button_task(
@@ -364,7 +365,7 @@ class AiSettingsControllerMixin:
                 show_themed_message(
                     parent,
                     tr("settings.dlg_ollama_models_title"),
-                    tr("settings.msg_ollama_models_err", e=str(err)),
+                    tr("settings.msg_ollama_models_err", e=format_user_error(err)),
                     "warning",
                 )
                 return
@@ -454,7 +455,7 @@ class AiSettingsControllerMixin:
                 show_themed_message(
                     parent,
                     tr("settings.dlg_ai_image_models_title"),
-                    tr("settings.msg_ai_image_models_err", e=str(err)),
+                    tr("settings.msg_ai_image_models_err", e=format_user_error(err)),
                     "warning",
                 )
                 return

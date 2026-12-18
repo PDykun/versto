@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import QFileDialog, QWidget
 from core.config import DEFAULT_OUTPUT_FORMAT, atomic_write_text, get_default_app_settings
 from core.css_preview import generate_css_content as build_css_content
 from core.css_preview import get_default_css_ui_state
+from core.error_messages import format_user_error
 from core.i18n import tr
 from core.logger import get_logger
 from core.presets import (
@@ -132,7 +133,7 @@ class PresetsController:
                     return False
                 except Exception as e:
                     logger.exception("Ошибка применения пресета %s: %s", clean_name, e)
-                    show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
+                    show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
                     return False
         return False
 
@@ -149,7 +150,7 @@ class PresetsController:
                 self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_applied", name=payload["name"]))
         except Exception as e:
             logger.exception("Ошибка быстрого применения пресета %s: %s", item_data.get("path"), e)
-            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def refresh_user_presets_combo(self, selected_name=None):
         presets_dir = getattr(self, "presets_dir", "")
@@ -335,7 +336,7 @@ class PresetsController:
             self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_saved", name=name))
         except Exception as e:
             logger.exception("Ошибка сохранения пресета %s: %s", name, e)
-            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def apply_user_preset_clicked(self):
         if not hasattr(self, "user_preset_combo"):
@@ -353,7 +354,7 @@ class PresetsController:
                 self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_applied", name=payload["name"]))
         except Exception as e:
             logger.exception("Ошибка применения пресета %s: %s", item.get("path"), e)
-            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def delete_user_preset_clicked(self):
         if not hasattr(self, "user_preset_combo"):
@@ -374,7 +375,7 @@ class PresetsController:
             self._notify_preset_info(tr("common.info"), tr("settings.msg_preset_deleted", name=name), kind="info")
         except Exception as e:
             logger.exception("Ошибка удаления пресета: %s", e)
-            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def restore_user_preset_clicked(self):
         if not hasattr(self, "user_preset_combo"):
@@ -394,7 +395,7 @@ class PresetsController:
                 self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_restored", name=name))
         except Exception as e:
             logger.exception("Ошибка восстановления пресета: %s", e)
-            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def export_user_preset_clicked(self):
         preset_name = ""
@@ -422,7 +423,7 @@ class PresetsController:
             self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_exported", path=final_path))
         except Exception as e:
             logger.exception("Ошибка экспорта пресета: %s", e)
-            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def import_user_preset_clicked(self):
         in_path, _ = QFileDialog.getOpenFileName(
@@ -440,4 +441,4 @@ class PresetsController:
                 self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_imported", name=name))
         except Exception as e:
             logger.exception("Ошибка импорта пресета %s: %s", in_path, e)
-            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")

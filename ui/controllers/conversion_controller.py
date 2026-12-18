@@ -7,6 +7,7 @@ from PyQt6.QtCore import Qt, QTimer
 from core.comic_converter import is_comic_convertible_format
 from core.comic_importer import is_comic_book_data
 from core.config import DEFAULT_OUTPUT_FORMAT, is_library_book_item
+from core.error_messages import format_user_error
 from core.fb2_processor import copy_meta_dict
 from core.i18n import tr
 from core.logger import get_logger
@@ -172,7 +173,7 @@ class ConversionController:
                     want_retry = show_conversion_summary_dialog(
                         self,
                         tr("settings.sync_title"),
-                        tr("converter.msg_done_sync_err", count=success_count, e=sync_box.get("output", "")),
+                        tr("converter.msg_done_sync_err", count=success_count, e=format_user_error(sync_box.get("output", ""))),
                         icon_type="error",
                         errors=convert_errors,
                         output_dir=output_dir,
@@ -192,7 +193,7 @@ class ConversionController:
         elif params["email_enabled"] and converted_files:
             if email_error:
                 want_retry = show_conversion_summary_dialog(
-                    self, tr("converter.err_email_title"), tr("converter.err_email", count=success_count, e=email_error),
+                    self, tr("converter.err_email_title"), tr("converter.err_email", count=success_count, e=format_user_error(email_error)),
                     icon_type="error", errors=convert_errors, output_dir=output_dir, allow_retry=bool(failed_items),
                 )
             else:

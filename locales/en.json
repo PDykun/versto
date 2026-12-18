@@ -2698,5 +2698,18 @@
     "badge_merged": "merged spread",
     "badge_cover": "cover",
     "metrics_line": "Original: {ow}×{oh} ({osize})  →  Result: {rw}×{rh} ({rsize}){extra}"
+  },
+  "errors": {
+    "port_in_use": "The network port is already in use by another application. Close the conflicting app or choose a different port in Settings.",
+    "permission_denied": "Access to the file or folder was denied. Check OS permissions or choose a different location.",
+    "file_not_found": "The specified file or folder was not found. Make sure it has not been moved or deleted.",
+    "database_error": "Could not access the local database (the file may be locked by another process or corrupted). Close any competing instances and try again.",
+    "smtp_auth": "The mail server rejected your username or password. Check your SMTP credentials — Gmail, Yandex, and iCloud typically require an app-specific password.",
+    "ssl_verify": "Failed to verify the server's SSL certificate. Check your system date/time and server address (or any corporate proxy).",
+    "timeout": "The connection to the server or device timed out. Check your network connection and try again.",
+    "connection_failed": "Could not connect to the server. Make sure the server is running, the address is correct, and your firewall allows the connection.",
+    "disk_full": "Not enough free disk space. Free up some space and try again.",
+    "generic": "An unexpected error occurred. Details have been written to the application log.",
+    "details_label": "Technical details"
   }
 }

@@ -19,6 +19,7 @@ from core.device_sync import (
 )
 from core.email_sender import is_email_auto_send_ready as check_email_auto_ready
 from core.email_sender import is_smtp_configured
+from core.error_messages import format_user_error
 from core.i18n import tr
 from core.logger import get_logger
 from core.metadata_lookup import DEFAULT_PROVIDER_ORDER, get_default_enabled_providers
@@ -159,7 +160,7 @@ class DeliverySettingsControllerMixin:
             msg_fn(
                 self._widget_parent(),
                 tr("converter.err_email_title"),
-                tr("settings.email_test_err", e=err_msg),
+                tr("settings.email_test_err", e=format_user_error(err_msg)),
                 "error",
             )
 
@@ -308,7 +309,7 @@ class DeliverySettingsControllerMixin:
             if getattr(self, "_closing", False):
                 return
             if err is not None:
-                msg_fn(self._widget_parent(), tr("common.error"), tr("settings.err_rm_pair", e=err), "error")
+                msg_fn(self._widget_parent(), tr("common.error"), tr("settings.err_rm_pair", e=format_user_error(err)), "error")
                 return
             self.app_settings["remarkable_cloud_token"] = str(token or "").strip()
             if hasattr(self, "remarkable_cloud_token_edit"):
@@ -381,7 +382,7 @@ class DeliverySettingsControllerMixin:
                     pass
             msg_fn = _resolve_symbol("show_themed_message")
             if err is not None:
-                msg_fn(self._widget_parent(), tr("settings.sync_title"), tr("settings.msg_sync_test_err", e=err), "error")
+                msg_fn(self._widget_parent(), tr("settings.sync_title"), tr("settings.msg_sync_test_err", e=format_user_error(err)), "error")
                 return
             ok, details = res
             if ok:
@@ -395,7 +396,7 @@ class DeliverySettingsControllerMixin:
                 msg_fn(
                     self._widget_parent(),
                     tr("settings.sync_title"),
-                    tr("settings.msg_sync_test_err", e=details),
+                    tr("settings.msg_sync_test_err", e=format_user_error(details)),
                     "error",
                 )
 

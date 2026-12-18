@@ -10,6 +10,7 @@ from PyQt6.QtGui import QGuiApplication
 
 from core.app_identity import APP_NAME
 from core.config import DEFAULT_OUTPUT_FORMAT, resolve_book_output_dir
+from core.error_messages import format_user_error
 from core.fb2.converter import find_existing_conversion_output
 from core.fb2_processor import copy_meta_dict
 from core.i18n import tr
@@ -382,7 +383,7 @@ class LanServerController(ContextAwareController):
         except Exception as e:
             logger.exception("Не удалось запустить Wi-Fi / LAN-сервер в фоне: %s", e)
             if not quiet:
-                self._notify_message(self._qt_parent(), tr("common.error"), tr("lan_server.err_start", e=e), "error")
+                self._notify_message(self._qt_parent(), tr("common.error"), tr("lan_server.err_start", e=format_user_error(e)), "error")
             self.refresh_lan_server_ui_state()
             return False
 
@@ -447,7 +448,7 @@ class LanServerController(ContextAwareController):
                 srv, total_cnt, ready_cnt = self._start_lan_server_instance()
             except Exception as e:
                 logger.exception("Не удалось запустить Wi-Fi / LAN-сервер: %s", e)
-                self._notify_message(self._qt_parent(), tr("common.error"), tr("lan_server.err_start", e=e), "error")
+                self._notify_message(self._qt_parent(), tr("common.error"), tr("lan_server.err_start", e=format_user_error(e)), "error")
                 return
 
         bg_mode = str(self.app_settings.get("lan_server_background_mode", "false")).strip().lower() == "true"
@@ -500,7 +501,7 @@ class LanServerController(ContextAwareController):
                 )
             except Exception as err:
                 logger.exception("Ошибка перезапуска LAN-сервера: %s", err)
-                self._notify_message(dlg, tr("common.error"), tr("lan_server.err_start", e=err), "error")
+                self._notify_message(dlg, tr("common.error"), tr("lan_server.err_start", e=format_user_error(err)), "error")
 
         def _on_bg_changed(keep_bg: bool) -> None:
             val = "true" if keep_bg else "false"
