@@ -3,6 +3,9 @@
 import os
 import sys
 
+if os.name == "nt":
+    os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
+
 from PyQt6.QtCore import QTimer, pyqtSignal
 from PyQt6.QtGui import QUndoStack
 from PyQt6.QtWidgets import QApplication, QMainWindow

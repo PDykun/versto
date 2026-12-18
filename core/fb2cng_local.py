@@ -4,11 +4,10 @@ import json
 import os
 import platform
 import re
-import shutil
 import subprocess
 import sys
 
-from core.fs_utils import atomic_write_text
+from core.fs_utils import atomic_write_text, safe_which
 from core.logger import get_logger
 from core.updater import parse_version_tuple
 
@@ -122,7 +121,7 @@ def find_local_fbc_candidates(user_data_dir=None, extra_dirs=None, include_syste
     raw_candidates = []
 
     if include_system_path:
-        which_hit = shutil.which(bin_name)
+        which_hit = safe_which(bin_name)
         if which_hit:
             raw_candidates.append(which_hit)
 

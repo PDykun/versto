@@ -172,7 +172,7 @@ class TestNetworkDeliveryDrivers(unittest.TestCase):
 
             fake_proc = _FakeProc()
             with (
-                mock.patch("core.network_delivery.shutil.which", return_value="/usr/bin/sftp"),
+                mock.patch("core.network_delivery.safe_which", return_value="/usr/bin/sftp"),
                 mock.patch("core.network_delivery.subprocess.Popen", return_value=fake_proc),
             ):
                 res = sync_books_to_sftp(
@@ -230,7 +230,7 @@ class TestNetworkDeliveryDrivers(unittest.TestCase):
                 return real_popen([sys.executable, script], **kwargs)
 
             with (
-                mock.patch("core.network_delivery.shutil.which", return_value="/usr/bin/sftp"),
+                mock.patch("core.network_delivery.safe_which", return_value="/usr/bin/sftp"),
                 mock.patch("core.network_delivery.subprocess.Popen", side_effect=fake_popen),
             ):
                 res = sync_books_to_sftp(tmp, "nas.local", username="reader", timeout=10)
@@ -277,7 +277,7 @@ class TestNetworkDeliveryDrivers(unittest.TestCase):
 
             hung = _HungProc()
             with (
-                mock.patch("core.network_delivery.shutil.which", return_value="/usr/bin/sftp"),
+                mock.patch("core.network_delivery.safe_which", return_value="/usr/bin/sftp"),
                 mock.patch("core.network_delivery.subprocess.Popen", return_value=hung),
             ):
                 with self.assertRaises(ConversionCancelledError):
@@ -299,7 +299,7 @@ class TestNetworkDeliveryDrivers(unittest.TestCase):
             return subprocess.CompletedProcess(_cmd, 0, "/home/reader\n", "")
 
         with (
-            mock.patch("core.network_delivery.shutil.which", return_value="C:\\Windows\\System32\\OpenSSH\\sftp.exe"),
+            mock.patch("core.network_delivery.safe_which", return_value="C:\\Windows\\System32\\OpenSSH\\sftp.exe"),
             mock.patch("core.network_delivery.os.name", "nt"),
             mock.patch.object(subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True),
             mock.patch("core.network_delivery.subprocess.run", side_effect=fake_run),

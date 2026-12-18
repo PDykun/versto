@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import threading
@@ -26,6 +25,7 @@ from core.ai.client import (
 )
 from core.ai.http import AiCancelledError, AiHttpError, ai_http_bytes, allow_local_endpoints
 from core.ai.tts_voices import VoiceProfile, encode_profile_wav_base64, load_voice_profile
+from core.fs_utils import safe_which
 from core.logger import get_logger
 
 logger = get_logger("ai_tts")
@@ -180,7 +180,7 @@ class AudiobookResult:
 
 
 def _find_binary(name: str) -> str:
-    found = shutil.which(name)
+    found = safe_which(name)
     if found:
         return found
     if os.name != "nt":

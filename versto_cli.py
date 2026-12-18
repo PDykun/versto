@@ -15,6 +15,9 @@ import sys
 import tempfile
 import threading
 
+if os.name == "nt":
+    os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
+
 from core.ai import TTS_BITRATES, TTS_ENGINES, test_image_connection, test_llm_connection, test_tts_connection
 from core.comic_converter import convert_comic_file
 from core.comic_importer import inspect_comic

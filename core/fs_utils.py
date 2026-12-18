@@ -484,3 +484,79 @@ def decode_bytes_with_fallback(
     if _score_cyrillic_decoding(koi8_text) > _score_cyrillic_decoding(cp1251_text):
         return koi8_text
     return cp1251_text
+
+
+def _norm_path_for_prefix(path: str) -> str:
+    return os.path.normcase(os.path.normpath(os.path.abspath(path))).rstrip("\\/")
+
+
+def _is_under_dir(candidate: str, directory: str) -> bool:
+    if not candidate or not directory:
+        return False
+    cand = _norm_path_for_prefix(candidate)
+    base = _norm_path_for_prefix(directory)
+    if cand == base:
+        return True
+    return cand.startswith(base + os.sep) or cand.startswith(base + "/") or cand.startswith(base + "\\")
+
+
+def _windows_trusted_cwd_roots(extra_dirs: Sequence[str] = ()) -> list[str]:
+    roots: list[str] = []
+    for env_key in ("SystemRoot", "WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"):
+        val = (os.environ.get(env_key) or "").strip()
+        if val:
+            roots.append(val)
+    if getattr(sys, "frozen", False):
+        roots.append(os.path.dirname(os.path.abspath(sys.executable)))
+    else:
+        roots.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    for d in extra_dirs:
+        if d:
+            roots.append(str(d))
+    return roots
+
+
+def safe_which(name: str, extra_dirs: Sequence[str] = ()) -> str | None:
+    """Безопасный аналог shutil.which(), защищённый от CWD Hijacking на Windows."""
+    if not name:
+        return None
+    is_nt = os.name == "nt"
+    if is_nt:
+        os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
+
+    cwd_untrusted = False
+    cwd_path = ""
+    if is_nt:
+        try:
+            cwd_path = os.getcwd()
+            trusted_roots = _windows_trusted_cwd_roots(extra_dirs)
+            cwd_untrusted = not any(_is_under_dir(cwd_path, root) for root in trusted_roots)
+        except OSError:
+            cwd_untrusted = False
+
+    clean_dirs: list[str] = []
+    raw_path = os.environ.get("PATH", "")
+    for entry in raw_path.split(os.pathsep):
+        cleaned = entry.strip().strip('"')
+        if not cleaned:
+            continue
+        if os.path.normcase(os.path.normpath(cleaned)) == ".":
+            continue
+        if cwd_untrusted and _is_under_dir(cleaned, cwd_path):
+            continue
+        clean_dirs.append(cleaned)
+    for d in extra_dirs:
+        cleaned = str(d or "").strip().strip('"')
+        if cleaned:
+            clean_dirs.append(cleaned)
+
+    clean_path = os.pathsep.join(clean_dirs)
+    try:
+        found = shutil.which(name, path=clean_path)
+    except TypeError:
+        found = shutil.which(name)
+    if not found:
+        return None
+    if cwd_untrusted and _is_under_dir(found, cwd_path):
+        return None
+    return found

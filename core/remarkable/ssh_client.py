@@ -15,7 +15,7 @@ import time
 import uuid
 
 from core.fb2_processor import ConversionCancelledError
-from core.fs_utils import atomic_replace
+from core.fs_utils import atomic_replace, safe_which
 from core.logger import get_logger
 from core.mtp import MtpCancelledError, MtpStorageInfo
 from core.network_delivery import _quote_sftp_arg
@@ -269,7 +269,7 @@ def _run_remarkable_sftp_batch(
     timeout: int = 30,
     cancel_event=None,
 ) -> subprocess.CompletedProcess:
-    sftp_bin = _rm_attr("shutil", shutil).which("sftp")
+    sftp_bin = safe_which("sftp")
     if not sftp_bin:
         raise RuntimeError("Системный клиент OpenSSH (sftp) не найден в PATH.")
     cmd = [
@@ -305,7 +305,7 @@ def _run_remarkable_ssh_cmd(
     timeout: int = 20,
     cancel_event=None,
 ) -> subprocess.CompletedProcess:
-    ssh_bin = _rm_attr("shutil", shutil).which("ssh")
+    ssh_bin = safe_which("ssh")
     if not ssh_bin:
         raise RuntimeError("Системный клиент OpenSSH (ssh) не найден в PATH.")
     cmd = [
@@ -417,7 +417,7 @@ def sync_to_remarkable_ssh(
             "ui_restarted": False,
         }
 
-    sftp_bin = _rm_attr("shutil", shutil).which("sftp")
+    sftp_bin = safe_which("sftp")
     if not sftp_bin:
         raise RuntimeError("Системный клиент OpenSSH (sftp) не найден в PATH.")
 

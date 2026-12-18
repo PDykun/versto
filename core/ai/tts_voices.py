@@ -16,7 +16,7 @@ import wave
 from dataclasses import dataclass
 from pathlib import Path
 
-from core.fs_utils import atomic_replace, ensure_within_dir
+from core.fs_utils import atomic_replace, ensure_within_dir, safe_which
 from core.logger import get_logger
 
 logger = get_logger("ai_tts_voices")
@@ -180,7 +180,7 @@ def save_voice_profile(
         if src.resolve() != dest_wav:
             shutil.copy2(src, dest_wav)
     else:
-        ff = ffmpeg_bin or shutil.which("ffmpeg") or ""
+        ff = ffmpeg_bin or safe_which("ffmpeg") or ""
         if not ff:
             if src.suffix.lower() == ".wav":
                 shutil.copy2(src, dest_wav)

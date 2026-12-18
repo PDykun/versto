@@ -5,13 +5,12 @@ from __future__ import annotations
 import io
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
 import time
 
-from core.fs_utils import prepare_windows_io_path
+from core.fs_utils import prepare_windows_io_path, safe_which
 from core.logger import get_logger
 
 logger = get_logger("flibrary_7z")
@@ -55,7 +54,7 @@ def find_7z_executable(custom_path: str = "") -> str | None:
         return None
 
     for name in ("7zz", "7z", "7za"):
-        found = shutil.which(name)
+        found = safe_which(name)
         if found and _is_executable_file(found):
             return found
 

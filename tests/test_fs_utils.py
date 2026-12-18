@@ -161,5 +161,45 @@ class TestConfigAndMigrationResilience(unittest.TestCase):
             self.assertTrue(len(_MIGRATION_REGISTRY) >= 1)
 
 
+class TestSafeWhichCwdHijacking(unittest.TestCase):
+    def test_safe_which_ignores_cwd_binary_on_windows(self):
+        from core.fs_utils import safe_which
+
+        with tempfile.TemporaryDirectory() as cwd_tmp, tempfile.TemporaryDirectory() as bin_tmp:
+            fake_cwd_7z = os.path.join(cwd_tmp, "7z.exe")
+            with open(fake_cwd_7z, "wb") as fh:
+                fh.write(b"fake")
+            os.chmod(fake_cwd_7z, 0o755)
+
+            real_7z = os.path.join(bin_tmp, "7z.exe")
+            with open(real_7z, "wb") as fh:
+                fh.write(b"real")
+            os.chmod(real_7z, 0o755)
+
+            with (
+                patch("core.fs_utils.os.name", "nt"),
+                patch("core.fs_utils.os.getcwd", return_value=cwd_tmp),
+                patch.dict(os.environ, {"PATH": f".{os.pathsep}{cwd_tmp}"}, clear=False),
+                patch("core.fs_utils.shutil.which", side_effect=lambda n, path="": fake_cwd_7z if cwd_tmp in path else None),
+            ):
+                self.assertIsNone(safe_which("7z"))
+
+            with (
+                patch("core.fs_utils.os.name", "nt"),
+                patch("core.fs_utils.os.getcwd", return_value=cwd_tmp),
+                patch.dict(os.environ, {"PATH": bin_tmp}, clear=False),
+                patch("core.fs_utils.shutil.which", return_value=fake_cwd_7z),
+            ):
+                self.assertIsNone(safe_which("7z"))
+
+            with (
+                patch("core.fs_utils.os.name", "nt"),
+                patch("core.fs_utils.os.getcwd", return_value=cwd_tmp),
+                patch.dict(os.environ, {"PATH": f".{os.pathsep}{cwd_tmp}{os.pathsep}{bin_tmp}"}, clear=False),
+                patch("core.fs_utils.shutil.which", side_effect=lambda n, path="": real_7z if bin_tmp in path else None),
+            ):
+                self.assertEqual(safe_which("7z"), real_7z)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -25,7 +25,7 @@ import time
 import zipfile
 from functools import lru_cache
 
-from core.fs_utils import atomic_replace
+from core.fs_utils import atomic_replace, safe_which
 from core.logger import get_logger
 from core.zip_security import DEFAULT_MAX_ZIP_ENTRIES, ZipReadBudget, validate_zip_entries_count
 
@@ -194,24 +194,24 @@ def _is_bsdtar_executable(tar_exe: str) -> bool:
 
 def find_cbr_extractor() -> tuple[str, str] | None:
     """Ищет доступный системный распаковщик RAR. Возвращает ``(backend, exe_path)`` или ``None``."""
-    bsdtar_exe = shutil.which("bsdtar")
+    bsdtar_exe = safe_which("bsdtar")
     if bsdtar_exe:
         return ("bsdtar", bsdtar_exe)
 
-    tar_exe = shutil.which("tar")
+    tar_exe = safe_which("tar")
     if tar_exe and _is_bsdtar_executable(tar_exe):
         return ("bsdtar", tar_exe)
 
-    unar_exe = shutil.which("unar")
-    if unar_exe and shutil.which("lsar"):
+    unar_exe = safe_which("unar")
+    if unar_exe and safe_which("lsar"):
         return ("unar", unar_exe)
 
     for seven_zip_name in ("7z", "7zz", "7za"):
-        sz_exe = shutil.which(seven_zip_name)
+        sz_exe = safe_which(seven_zip_name)
         if sz_exe:
             return ("7z", sz_exe)
 
-    unrar_exe = shutil.which("unrar")
+    unrar_exe = safe_which("unrar")
     if unrar_exe:
         return ("unrar", unrar_exe)
 
@@ -463,7 +463,7 @@ def _prevalidate_rar_entries(
     elif backend == "unrar":
         cmd = [exe_path, "lt", abs_cbr]
     elif backend == "unar":
-        lsar_exe = shutil.which("lsar")
+        lsar_exe = safe_which("lsar")
         if not lsar_exe:
             raise CbrSecurityError(
                 "Для безопасной предварительной проверки архива .cbr через unar требуется утилита lsar."

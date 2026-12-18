@@ -19,7 +19,6 @@ import mimetypes
 import os
 import re
 import select
-import shutil
 import socket
 import subprocess
 import threading
@@ -31,6 +30,7 @@ import uuid
 
 from core.device_sync import EBOOK_SYNC_EXTENSIONS, collect_sync_book_files
 from core.fb2_processor import ConversionCancelledError
+from core.fs_utils import safe_which
 from core.logger import get_logger, redact_url_credentials
 from core.updater import _build_ssl_context, is_allowed_network_target, is_safe_http_url, safe_urlopen
 
@@ -368,7 +368,7 @@ def sync_books_to_sftp(
                 progress_callback(idx, total, fname)
         return {"copied": copied, "skipped": skipped, "dry_run": True, "no_books": False}
 
-    sftp_bin = shutil.which("sftp")
+    sftp_bin = safe_which("sftp")
     if not sftp_bin:
         raise RuntimeError("Системный клиент OpenSSH (sftp) не найден в PATH.")
 
@@ -909,7 +909,7 @@ def test_network_delivery_connection(mode: str, settings: dict | None = None, ti
             user = _validate_sftp_user(str(cfg.get("sftp_username") or ""))
             port = int(cfg.get("sftp_port") or 22)
             key_path = str(cfg.get("sftp_key_path") or "")
-            sftp_bin = shutil.which("sftp")
+            sftp_bin = safe_which("sftp")
             if not sftp_bin:
                 return False, "OpenSSH (sftp) не найден в системе."
             target_spec = f"{user}@{host}" if user else host

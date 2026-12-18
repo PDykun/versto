@@ -12,7 +12,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
-import shutil
 import threading
 import urllib.error
 import urllib.parse
@@ -22,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from core.ai.http import AiCancelledError
-from core.fs_utils import atomic_replace, ensure_within_dir
+from core.fs_utils import atomic_replace, ensure_within_dir, safe_which
 from core.logger import get_logger
 from core.updater import _build_ssl_context, safe_urlopen
 from core.version import __version__ as _APP_VERSION
@@ -769,7 +768,7 @@ def delete_piper_voice(voices_dir: str | Path, voice_id: str) -> bool:
 def detect_local_deploy_tools() -> dict[str, str]:
     """Detect installed local deployment tools (docker, uv, python3, piper, ffmpeg)."""
     tools = ("docker", "uv", "python3", "piper", "ffmpeg")
-    return {name: (shutil.which(name) or "") for name in tools}
+    return {name: (safe_which(name) or "") for name in tools}
 
 
 def generate_tts_server_bundle(
