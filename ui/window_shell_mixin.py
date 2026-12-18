@@ -7,7 +7,7 @@ import sys
 import webbrowser
 
 from PyQt6.QtCore import QEvent, Qt, QTimer
-from PyQt6.QtGui import QActionGroup, QDragEnterEvent, QDropEvent, QKeySequence
+from PyQt6.QtGui import QActionGroup, QDragEnterEvent, QDropEvent, QKeySequence, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
@@ -490,9 +490,36 @@ class MainWindowShellMixin:
         header_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.setSpacing(12)
 
+        brand_layout = QHBoxLayout()
+        brand_layout.setContentsMargins(0, 0, 0, 0)
+        brand_layout.setSpacing(10)
+
+        self.lbl_app_logo = QLabel()
+        self.lbl_app_logo.setObjectName("AppLogo")
+        self.lbl_app_logo.setFixedSize(28, 28)
+        self.lbl_app_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo_path = os.path.join(getattr(self, "icons_dir", ""), "app_logo.png")
+        if logo_path and os.path.isfile(logo_path):
+            pm = QPixmap(logo_path)
+            if not pm.isNull():
+                pm = pm.scaled(
+                    56,
+                    56,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+                pm.setDevicePixelRatio(2.0)
+                self.lbl_app_logo.setPixmap(pm)
+                brand_layout.addWidget(self.lbl_app_logo, 0, Qt.AlignmentFlag.AlignVCenter)
+            else:
+                self.lbl_app_logo.hide()
+        else:
+            self.lbl_app_logo.hide()
+
         self.lbl_app_title = QLabel(self.app_name)
         self.lbl_app_title.setObjectName("AppTitle")
-        header_layout.addWidget(self.lbl_app_title, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        brand_layout.addWidget(self.lbl_app_title, 0, Qt.AlignmentFlag.AlignVCenter)
+        header_layout.addLayout(brand_layout)
 
         header_layout.addStretch(1)
 

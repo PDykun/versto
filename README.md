@@ -1,9 +1,9 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/readme-header-dark.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/readme-header-light.webp">
-  <img alt="Versto (formerly FBC GUI) — Craft e-books built for E-Ink" src="https://pashka.eu/fbc_gui/assets/images/readme-header-dark.webp" width="900">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/readme-header-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/readme-header-light.webp">
+  <img alt="Versto (formerly FBC GUI) — Craft e-books built for E-Ink" src="https://versto.pashka.eu/assets/images/readme-header-dark.webp" width="900">
 </picture>
 
 <br>
@@ -43,9 +43,9 @@
 [License](#license--third-party-notices)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-converter-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-converter-light-en.webp">
-  <img alt="Versto — Converter & Metadata Studio" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-converter-dark-en.webp" width="900">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-converter-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-converter-light-en.webp">
+  <img alt="Versto — Converter & Metadata Studio" src="https://versto.pashka.eu/assets/images/themes/modern-converter-dark-en.webp" width="900">
 </picture>
 
 </div>
@@ -71,102 +71,102 @@
 *Collapsible source rail, books + comics filter, reading tracker, custom shelves, `'✓ On reader'` badges & OPDS / Wi-Fi button*
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-local-libraries-v219-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-local-libraries-v219-light-en.webp">
-  <img alt="Versto — Local Folders, OPDS, INPX, LitRes & Author.Today Library" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-local-libraries-v219-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-local-libraries-v219-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-local-libraries-v219-light-en.webp">
+  <img alt="Versto — Local Folders, OPDS, INPX, LitRes & Author.Today Library" src="https://versto.pashka.eu/assets/images/crops/crop-local-libraries-v219-dark-en.webp" width="850">
 </picture>
 
 ### Comic Books & Manga Studio (`CBZ`, `CBR` & `PDF`)
 *Native `.cbz`/`.cbr`/`.pdf` queue, Fixed-Layout EPUB/KEPUB & PDF conversion, Live Comic Preview, E Ink & Kaleido 3 optimization, Manga RTL, `ComicInfo.xml` write-back & Comic Omnibus*
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-comics-v219-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-comics-v219-light-en.webp">
-  <img alt="Versto — Comic Books & Manga Studio (CBZ / CBR / PDF)" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-comics-v219-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-comics-v219-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-comics-v219-light-en.webp">
+  <img alt="Versto — Comic Books & Manga Studio (CBZ / CBR / PDF)" src="https://versto.pashka.eu/assets/images/crops/crop-comics-v219-dark-en.webp" width="850">
 </picture>
 
 ### Online Cover & Metadata Lookup (9 Providers: Books, Comics & Manga)
 *Open Library, Google Books, OPDS, MangaDex, AniList, ComicVine, Metron (+ FantLab & LitRes) with side-by-side comparison & cover gallery*
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-online-lookup-v219-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-online-lookup-v219-light-en.webp">
-  <img alt="Versto — Online Cover & Metadata Lookup (9 Providers)" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-online-lookup-v219-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-online-lookup-v219-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-online-lookup-v219-light-en.webp">
+  <img alt="Versto — Online Cover & Metadata Lookup (9 Providers)" src="https://versto.pashka.eu/assets/images/crops/crop-online-lookup-v219-dark-en.webp" width="850">
 </picture>
 
 ### Built-in Wi-Fi / QR Web Shelf, Mini-OPDS 1.2 & KOReader KOSync Server
 *Zero-Docker wireless sharing & two-way KOReader progress sync for PocketBook, KyBook, Moon+ Reader & mobile browsers*
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-wifi-opds-v218-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-wifi-opds-v218-light-en.webp">
-  <img alt="Versto — Built-in Wi-Fi / QR & Mini-OPDS 1.2 Server" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-wifi-opds-v218-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-wifi-opds-v218-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-wifi-opds-v218-light-en.webp">
+  <img alt="Versto — Built-in Wi-Fi / QR & Mini-OPDS 1.2 Server" src="https://versto.pashka.eu/assets/images/crops/crop-wifi-opds-v218-dark-en.webp" width="850">
 </picture>
 
 ### Dynamic Reader Tab (MTP, USB & reMarkable SSH)
 *Automatic device tab on plug-in, storage usage bar, Pull Progress & Highlights sync, copy saving, sidecar-safe deletion & `'On reader'` highlighting*
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-reader-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-reader-light-en.webp">
-  <img alt="Versto — Dynamic Reader Tab (Kindle Scribe MTP)" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-reader-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-reader-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-reader-light-en.webp">
+  <img alt="Versto — Dynamic Reader Tab (Kindle Scribe MTP)" src="https://versto.pashka.eu/assets/images/themes/modern-reader-dark-en.webp" width="850">
 </picture>
 
 ### Book Inspector: Spam Cleaner, Typography Corrector & Interactive TOC Editor
 *Remove ads and author notes, fix OCR line breaks & typography, and edit chapter trees non-destructively*
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-inspector-cleaner-v218-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-inspector-cleaner-v218-light-en.webp">
-  <img alt="Versto — Book Inspector, Cleaner, Typography & TOC Editor" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-inspector-cleaner-v218-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-inspector-cleaner-v218-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-inspector-cleaner-v218-light-en.webp">
+  <img alt="Versto — Book Inspector, Cleaner, Typography & TOC Editor" src="https://versto.pashka.eu/assets/images/crops/crop-inspector-cleaner-v218-dark-en.webp" width="850">
 </picture>
 
 ### Local TTS → `.m4b` Audiobooks & Spoiler-Free X-Ray / Word Wise
 *9 TTS engines with voice cloning & Docker wizard; spoiler-free chapter-by-chapter X-Ray & Kindle `.asc` export*
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-audiobook-tts-v218-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-audiobook-tts-v218-light-en.webp">
-  <img alt="Versto — Local TTS Audiobook Export (.m4b)" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-audiobook-tts-v218-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-audiobook-tts-v218-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-audiobook-tts-v218-light-en.webp">
+  <img alt="Versto — Local TTS Audiobook Export (.m4b)" src="https://versto.pashka.eu/assets/images/crops/crop-audiobook-tts-v218-dark-en.webp" width="850">
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-xray-wordwise-v218-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-xray-wordwise-v218-light-en.webp">
-  <img alt="Versto — Spoiler-Free X-Ray Glossary & Word Wise" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-xray-wordwise-v218-light-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-xray-wordwise-v218-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-xray-wordwise-v218-light-en.webp">
+  <img alt="Versto — Spoiler-Free X-Ray Glossary & Word Wise" src="https://versto.pashka.eu/assets/images/crops/crop-xray-wordwise-v218-light-en.webp" width="850">
 </picture>
 
 ### Cover Studio (6 Templates, AI Backgrounds & E Ink Contrast Guard)
 *Offline typographic templates + optional AI background art (ComfyUI live WebSocket progress / Flux / A1111 / OpenAI) with live E Ink simulation*
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-cover-studio-v218-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-cover-studio-v218-light-en.webp">
-  <img alt="Versto — Cover Studio with AI Backgrounds & E Ink Simulation" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-cover-studio-v218-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-light-en.webp">
+  <img alt="Versto — Cover Studio with AI Backgrounds & E Ink Simulation" src="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-dark-en.webp" width="850">
 </picture>
 
 ### Styles Studio (Split View) & Fullscreen Two-Page Book Preview
 *Live CSS editor + preview Split View, base font size (`8pt–24pt`), display-aware E Ink palettes & fullscreen two-page spread with E Ink toggle*
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-styles-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-styles-light-en.webp">
-  <img alt="Versto — Visual CSS & E Ink Styles Studio" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-styles-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-styles-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-styles-light-en.webp">
+  <img alt="Versto — Visual CSS & E Ink Styles Studio" src="https://versto.pashka.eu/assets/images/themes/modern-styles-dark-en.webp" width="850">
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-preview-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-preview-light-en.webp">
-  <img alt="Versto — Live Two-Page Book Preview" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-preview-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-preview-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-preview-light-en.webp">
+  <img alt="Versto — Live Two-Page Book Preview" src="https://versto.pashka.eu/assets/images/themes/modern-preview-dark-en.webp" width="850">
 </picture>
 
 ### Redesigned Settings (8 Categories, Live Search & Modular `AI & Plugins`)
 *10 output formats, visual template builders, Watch Folders, native delivery transports & independent per-service AI/TTS toggles*
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-settings-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-settings-light-en.webp">
-  <img alt="Versto — Redesigned 8-Category Settings" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-settings-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-settings-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-settings-light-en.webp">
+  <img alt="Versto — Redesigned 8-Category Settings" src="https://versto.pashka.eu/assets/images/themes/modern-settings-dark-en.webp" width="850">
 </picture>
 
 *More interactive dark/light comparisons (including the **Golden** theme and all feature cards) are available on [versto.pashka.eu](https://versto.pashka.eu).*
