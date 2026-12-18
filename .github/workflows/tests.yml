@@ -32,5 +32,5 @@ jobs:
       - name: Run unittest
         env:
           QT_QPA_PLATFORM: offscreen
-          FBC_GUI_DISABLE_FILE_LOG: "1"
+          VERSTO_DISABLE_FILE_LOG: "1"
         run: python -m unittest discover -s tests -v

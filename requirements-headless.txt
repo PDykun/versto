@@ -10,5 +10,5 @@ ruamel.yaml==0.19.1
 # Optional: faster recovery of malformed FB2 XML
 # lxml>=5.0.0
 
-# Optional: OS keyring support (in headless Docker/SSH, use FBC_LLM_API_KEY / FBC_IMAGE_API_KEY env vars)
+# Optional: OS keyring support (in headless Docker/SSH, use VERSTO_LLM_API_KEY / VERSTO_IMAGE_API_KEY env vars; legacy FBC_* also supported)
 # keyring==25.7.0

@@ -424,7 +424,7 @@ class TestTtsAudiobook(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
-            resume_dir = tmp_dir / ".fbc_tts_cache"
+            resume_dir = tmp_dir / ".versto_tts_cache"
             out_m4b = tmp_dir / "resumed.m4b"
             cfg = {"ai_tts_engine": "kokoro", "ai_allow_local_endpoints": "true"}
 

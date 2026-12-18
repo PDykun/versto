@@ -543,7 +543,7 @@ class TestProfessionalModePolish(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, b"", b"")
 
         with tempfile.TemporaryDirectory() as tmp:
-            resume_dir = Path(tmp) / ".fbc_tts_cache"
+            resume_dir = Path(tmp) / ".versto_tts_cache"
             sdir = get_book_scripts_dir(resume_dir, _SAMPLE_FB2)
             script_path = save_directed_script(sdir / "chapter_0001_script.json", segs)
             loaded = load_directed_script(script_path)

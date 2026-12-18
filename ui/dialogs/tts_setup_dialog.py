@@ -430,7 +430,10 @@ class TtsSetupDialog(QDialog):
             return
         summary = preset.summary_ru if self._is_ru() else preset.summary_en
         self.lbl_preset_summary.setText(f"{summary}\n{preset.platform_hint}  •  {preset.base_url}")
-        default_dir = os.path.join(os.path.expanduser("~"), "fbc-tts-servers", preset.preset_id)
+        default_dir = os.path.join(os.path.expanduser("~"), "versto-tts-servers", preset.preset_id)
+        legacy_dir = os.path.join(os.path.expanduser("~"), "fbc-tts-servers", preset.preset_id)
+        if not os.path.isdir(default_dir) and os.path.isdir(legacy_dir):
+            default_dir = legacy_dir
         self.edit_target_dir.setText(default_dir)
 
         preview_parts = []

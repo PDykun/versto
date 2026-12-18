@@ -19,7 +19,7 @@ class TestThemeRegistry(unittest.TestCase):
 
             reg = ExternalThemeRegistry(themes_dir=td, bundled_dir=td)
             with mock.patch("builtins.open", side_effect=OSError("permission denied")):
-                with self.assertLogs("fbc_gui.theme", level="WARNING") as cm:
+                with self.assertLogs("versto.theme", level="WARNING") as cm:
                     out = reg.load_qss("Modern", "dark")
 
             self.assertEqual(out, "")

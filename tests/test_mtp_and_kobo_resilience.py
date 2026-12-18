@@ -73,7 +73,7 @@ class TestKoboWalBackupAndCheckpoint(unittest.TestCase):
             )
             self.assertTrue(res["applied"])
 
-            bak_path = db_path + ".fbc.bak"
+            bak_path = db_path + ".versto.bak"
             self.assertTrue(os.path.isfile(bak_path))
             bconn = sqlite3.connect(bak_path)
             try:
@@ -91,7 +91,7 @@ class TestMacOsLibMtpResilience(unittest.TestCase):
     """F-31: fail-closed при libmtp_version=None и атомарный download_file."""
 
     def test_clear_force_reset_skips_when_version_is_none(self) -> None:
-        with self.assertLogs("fbc_gui.mtp", level="WARNING") as cm:
+        with self.assertLogs("versto.mtp", level="WARNING") as cm:
             ok = _LibMtpBackend._clear_force_reset_on_close(
                 object(), 0x1949, 0x9981, 1, 2, libmtp_version=None
             )

@@ -193,7 +193,7 @@ class TestPiperSha256Verification(unittest.TestCase):
             fake_open = self._fake_download_factory(onnx_data, cfg_data)
             with (
                 patch.object(tts_installer, "safe_urlopen", side_effect=fake_open),
-                self.assertLogs("fbc_gui.ai_tts_installer", level="WARNING") as cm,
+                self.assertLogs("versto.ai_tts_installer", level="WARNING") as cm,
             ):
                 installed = tts_installer.download_piper_voice(spec, tmp)
             self.assertTrue(os.path.isfile(installed.onnx_path))

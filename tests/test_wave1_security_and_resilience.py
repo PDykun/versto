@@ -602,7 +602,7 @@ class TestLoggerPrivacyAndPermissions(unittest.TestCase):
 
     def test_crash_log_masking_and_posix_permissions(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            crash_path = os.path.join(tmpdir, "fbc_gui_crash.log")
+            crash_path = os.path.join(tmpdir, "versto_crash.log")
             with open(crash_path, "w", encoding="utf-8") as fh:
                 fh.write("Crash with Authorization: Bearer secret_abc and bob@example.org\n")
             _restrict_file_permissions(crash_path)

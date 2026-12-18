@@ -274,7 +274,7 @@ class TestConfig(unittest.TestCase):
             st = get_default_app_settings()
             with patch("core.config._load_smtp_password_secure", return_value=""), patch(
                 "core.config._save_smtp_password_secure", return_value=True
-            ), self.assertLogs("fbc_gui.config", level="WARNING") as cm:
+            ), self.assertLogs("versto.config", level="WARNING") as cm:
                 load_app_settings(sp, st)
             self.assertTrue(any("Повреждённый settings.json" in line for line in cm.output))
 
@@ -664,7 +664,7 @@ class TestConfig(unittest.TestCase):
                 patch.object(cfg, "_save_smtp_password_secure", return_value=False),
                 patch.object(cfg, "_save_google_books_key_secure", return_value=False),
                 patch.object(cfg, "_save_opds_password_secure", return_value=False),
-                self.assertLogs("fbc_gui.config", level="WARNING") as cm,
+                self.assertLogs("versto.config", level="WARNING") as cm,
             ):
                 cfg.load_app_settings(sp, app_settings)
 

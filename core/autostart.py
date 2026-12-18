@@ -132,7 +132,7 @@ def set_autostart_enabled(
                     "KeepAlive": False,
                     "ProcessType": "Interactive",
                 }
-                atomic_write_bytes(plist_path, plistlib.dumps(payload, fmt=plistlib.FMT_XML), prefix=".fbc_plist_")
+                atomic_write_bytes(plist_path, plistlib.dumps(payload, fmt=plistlib.FMT_XML), prefix=".versto_plist_")
                 logger.info("Автозапуск macOS включён: %s", plist_path)
             else:
                 if os.path.exists(plist_path):

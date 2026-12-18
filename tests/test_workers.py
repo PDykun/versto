@@ -83,13 +83,13 @@ class TestWorkers(unittest.TestCase):
 
         oversized = b"x" * (workers.SingleInstanceManager.MAX_IPC_PAYLOAD_BYTES + 10)
         mgr._server = _FakeServer([_FakeConn(oversized)])
-        with self.assertLogs("fbc_gui.workers", level="WARNING") as cm_big:
+        with self.assertLogs("versto.workers", level="WARNING") as cm_big:
             mgr._on_new_connection()
         self.assertEqual(received[-1], [])
         self.assertTrue(any("лимит" in line for line in cm_big.output))
 
         mgr._server = _FakeServer([_FakeConn(b"{bad json")])
-        with self.assertLogs("fbc_gui.workers", level="WARNING") as cm_bad:
+        with self.assertLogs("versto.workers", level="WARNING") as cm_bad:
             mgr._on_new_connection()
         self.assertEqual(received[-1], [])
         self.assertTrue(any("JSON" in line for line in cm_bad.output))

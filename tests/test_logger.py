@@ -15,12 +15,12 @@ class TestDebugLogging(unittest.TestCase):
         log_mod.set_debug_logging(False)
 
     def test_collect_system_diagnostics_contains_env_and_app_info(self):
-        text = log_mod.collect_system_diagnostics({"App": "FBC GUI v2.13", "Format": "epub3"})
-        self.assertIn("FBC GUI Debug Diagnostics", text)
+        text = log_mod.collect_system_diagnostics({"App": "Versto v3.0.0", "Format": "epub3"})
+        self.assertIn("Versto Debug Diagnostics", text)
         self.assertIn("OS / Platform:", text)
         self.assertIn("Python:", text)
         self.assertIn("SQLite:", text)
-        self.assertIn("App: FBC GUI v2.13", text)
+        self.assertIn("App: Versto v3.0.0", text)
         self.assertIn("Format: epub3", text)
 
     def test_format_all_threads_dump_includes_current_thread(self):
@@ -32,9 +32,9 @@ class TestDebugLogging(unittest.TestCase):
     def test_set_debug_logging_toggles_level_and_hooks(self):
         orig_sys_hook = sys.excepthook
         orig_thread_hook = getattr(threading, "excepthook", None)
-        root = logging.getLogger("fbc_gui")
+        root = logging.getLogger("versto")
 
-        with patch.dict(os.environ, {"FBC_GUI_DISABLE_FILE_LOG": "1"}):
+        with patch.dict(os.environ, {"VERSTO_DISABLE_FILE_LOG": "1", "FBC_GUI_DISABLE_FILE_LOG": ""}):
             log_mod.set_debug_logging(True, app_info={"App": "TestApp"})
             self.assertTrue(log_mod.is_debug_logging_enabled())
             self.assertEqual(root.level, logging.DEBUG)
@@ -57,10 +57,10 @@ class TestDebugLogging(unittest.TestCase):
                 captured.append(self.format(record))
 
         handler = _ListHandler()
-        root = logging.getLogger("fbc_gui")
+        root = logging.getLogger("versto")
         root.addHandler(handler)
         try:
-            with patch.dict(os.environ, {"FBC_GUI_DISABLE_FILE_LOG": "1"}):
+            with patch.dict(os.environ, {"VERSTO_DISABLE_FILE_LOG": "1", "FBC_GUI_DISABLE_FILE_LOG": ""}):
                 log_mod.set_debug_logging(True)
                 with patch.object(log_mod, "_ORIG_SYS_EXCEPTHOOK", None):
                     try:
@@ -90,13 +90,13 @@ class TestDebugLogging(unittest.TestCase):
 
     def test_faulthandler_uses_dedicated_crash_log_file(self):
         with tempfile.TemporaryDirectory() as tmp:
-            main_log = os.path.join(tmp, "fbc_gui.log")
-            expected_crash = os.path.join(tmp, "fbc_gui_crash.log")
+            main_log = os.path.join(tmp, "versto.log")
+            expected_crash = os.path.join(tmp, "versto_crash.log")
             orig_log_path = log_mod._LOG_FILE_PATH
             try:
                 log_mod._LOG_FILE_PATH = main_log
                 self.assertEqual(log_mod.get_crash_log_file_path(), expected_crash)
-                with patch.dict(os.environ, {"FBC_GUI_DISABLE_FILE_LOG": "0"}):
+                with patch.dict(os.environ, {"VERSTO_DISABLE_FILE_LOG": "0", "FBC_GUI_DISABLE_FILE_LOG": "0"}):
                     log_mod._enable_faulthandler()
                     self.assertIsNotNone(log_mod._FAULTHANDLER_FILE)
                     self.assertEqual(os.path.abspath(log_mod._FAULTHANDLER_FILE.name), os.path.abspath(expected_crash))
@@ -119,7 +119,7 @@ class TestDebugLogging(unittest.TestCase):
 
         handler = _ListHandler()
         handler.addFilter(log_mod._HomePathMaskFilter())
-        root = logging.getLogger("fbc_gui")
+        root = logging.getLogger("versto")
         root.addHandler(handler)
         try:
             log_mod.get_logger("app").info("Opening %s/Books/demo.fb2", home)
@@ -146,7 +146,7 @@ class TestDebugLogging(unittest.TestCase):
             exc_info = sys.exc_info()
 
         record = logging.LogRecord(
-            name="fbc_gui.test",
+            name="versto.test",
             level=logging.ERROR,
             pathname=__file__,
             lineno=1,
@@ -163,7 +163,7 @@ class TestDebugLogging(unittest.TestCase):
         if not home or len(home) <= 3:
             self.skipTest("Home path too short to mask")
         with tempfile.TemporaryDirectory() as tmp:
-            crash_path = os.path.join(tmp, "fbc_gui_crash.log")
+            crash_path = os.path.join(tmp, "versto_crash.log")
             raw_content = f"Fatal error in {os.path.join(home, 'Books', 'test.fb2')}\n"
             with open(crash_path, "w", encoding="utf-8") as fh:
                 fh.write(raw_content)

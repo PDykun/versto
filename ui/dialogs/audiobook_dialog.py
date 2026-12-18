@@ -480,13 +480,22 @@ class AudiobookDialog(QDialog):
         worker.finished.connect(worker.deleteLater)
         worker.start()
 
+    @staticmethod
+    def _resolve_resume_dir(out_path: str) -> str:
+        base_dir = os.path.dirname(os.path.abspath(out_path))
+        new_dir = os.path.join(base_dir, ".versto_tts_cache")
+        legacy_dir = os.path.join(base_dir, ".fbc_tts_cache")
+        if not os.path.isdir(new_dir) and os.path.isdir(legacy_dir):
+            return legacy_dir
+        return new_dir
+
     def _get_scripts_dir(self):
         from core.ai.tts_director import get_book_scripts_dir
 
         out_path = self.edit_output.text().strip()
         if not out_path or not self.chk_resume.isChecked():
             return None
-        resume_dir = os.path.join(os.path.dirname(os.path.abspath(out_path)), ".fbc_tts_cache")
+        resume_dir = self._resolve_resume_dir(out_path)
         return get_book_scripts_dir(resume_dir, self._xml_bytes)
 
     def _preload_persisted_scripts(self) -> None:
@@ -662,7 +671,7 @@ class AudiobookDialog(QDialog):
 
         voices_dir = str(get_voice_profiles_dir(self._base_dir or ".")) if self._base_dir else None
         cache_path = os.path.join(self._base_dir, DEFAULT_AI_CACHE_FILENAME) if self._base_dir else None
-        resume_dir = os.path.join(os.path.dirname(os.path.abspath(out_path)), ".fbc_tts_cache") if self.chk_resume.isChecked() else None
+        resume_dir = self._resolve_resume_dir(out_path) if self.chk_resume.isChecked() else None
         pro_mode = "professional" if (self.chk_pro_mode.isEnabled() and self.chk_pro_mode.isChecked()) else "standard"
         worker = _AudiobookWorker(
             self._xml_bytes,

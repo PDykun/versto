@@ -14,7 +14,7 @@ class TestLocaleManager(unittest.TestCase):
                 f.write("{invalid json")
 
             mgr = LocaleManager(locales_dir=td, bundled_dir=td)
-            with self.assertLogs("fbc_gui.i18n", level="WARNING") as cm:
+            with self.assertLogs("versto.i18n", level="WARNING") as cm:
                 data = mgr._read_json(bad_path)
 
             self.assertEqual(data, {})

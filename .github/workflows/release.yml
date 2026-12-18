@@ -112,7 +112,7 @@ jobs:
       - name: Run unit tests
         env:
           QT_QPA_PLATFORM: offscreen
-          FBC_GUI_DISABLE_FILE_LOG: "1"
+          VERSTO_DISABLE_FILE_LOG: "1"
         run: python -m unittest discover -s tests -v
 
       - name: Build macOS app bundle and DMG (${{ matrix.arch }})
@@ -277,7 +277,7 @@ jobs:
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
-          FBC_GUI_DISABLE_FILE_LOG: "1"
+          VERSTO_DISABLE_FILE_LOG: "1"
         run: python -m unittest discover -s tests -v
 
       - name: Build Versto.exe with PyInstaller (${{ matrix.arch }})

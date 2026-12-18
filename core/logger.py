@@ -139,7 +139,7 @@ def _is_file_log_disabled():
 
 
 def _flush_all_handlers():
-    root_logger = logging.getLogger("fbc_gui")
+    root_logger = logging.getLogger("versto")
     for h in list(root_logger.handlers):
         try:
             h.flush()
@@ -174,7 +174,7 @@ def collect_system_diagnostics(app_info=None):
         pass
 
     lines = [
-        "=== FBC GUI Debug Diagnostics ===",
+        "=== Versto Debug Diagnostics ===",
         f"OS / Platform: {platform.platform()} ({sys.platform}, arch={platform.machine()})",
         f"Python: {sys.version.splitlines()[0]} (frozen={getattr(sys, 'frozen', False)})",
         f"PyQt6 / Qt: PyQt6={pyqt_ver}, Qt={qt_ver}",
@@ -319,14 +319,14 @@ def _uninstall_debug_hooks():
         _QT_HANDLER_INSTALLED = False
 
 
-_CRASH_LOG_FILENAME = "fbc_gui_crash.log"
+_CRASH_LOG_FILENAME = "versto_crash.log"
 
 
 def get_crash_log_file_path():
     """Возвращает путь к отдельному файлу аварийного дампа faulthandler.
 
     Примечание о приватности: faulthandler пишет низкоуровневые стеки напрямую в файл в обход
-    logging.Formatter, поэтому fbc_gui_crash.log может содержать немаскированные пути домашнего каталога.
+    logging.Formatter, поэтому versto_crash.log может содержать немаскированные пути домашнего каталога.
     """
     if not _LOG_FILE_PATH:
         return ""
@@ -354,7 +354,7 @@ def _enable_faulthandler():
 
 
 def read_masked_crash_log(crash_log_path=None):
-    """Читает fbc_gui_crash.log и маскирует пути домашнего каталога, секреты и PII для безопасного экспорта диагностики."""
+    """Читает versto_crash.log и маскирует пути домашнего каталога, секреты и PII для безопасного экспорта диагностики."""
     path = crash_log_path or get_crash_log_file_path()
     if not path or not os.path.isfile(path):
         return ""
@@ -366,7 +366,7 @@ def read_masked_crash_log(crash_log_path=None):
 
 
 def mask_crash_log_file(crash_log_path=None):
-    """Перезаписывает fbc_gui_crash.log с маскированием путей домашнего каталога, секретов и PII, если файл непуст."""
+    """Перезаписывает versto_crash.log с маскированием путей домашнего каталога, секретов и PII, если файл непуст."""
     path = crash_log_path or get_crash_log_file_path()
     if not path or not os.path.isfile(path):
         return False
@@ -424,7 +424,7 @@ def set_debug_logging(enabled, *, app_info=None):
     was_enabled = _DEBUG_LOGGING_ENABLED
     _DEBUG_LOGGING_ENABLED = flag
 
-    root_logger = logging.getLogger("fbc_gui")
+    root_logger = logging.getLogger("versto")
     target_level = logging.DEBUG if flag else logging.INFO
     root_logger.setLevel(target_level)
 
@@ -451,14 +451,14 @@ def set_debug_logging(enabled, *, app_info=None):
     return _DEBUG_LOGGING_ENABLED
 
 
-def init_logging(base_dir, log_filename="fbc_gui.log", max_bytes=_STD_MAX_BYTES, backup_count=_STD_BACKUP_COUNT, debug=False):
+def init_logging(base_dir, log_filename="versto.log", max_bytes=_STD_MAX_BYTES, backup_count=_STD_BACKUP_COUNT, debug=False):
     """Настраивает централизованное логирование с ротацией файла."""
     global _LOG_FILE_PATH, _LOGGING_INITIALIZED, _FILE_HANDLER
     os.makedirs(base_dir, exist_ok=True)
     log_path = os.path.join(base_dir, log_filename)
     _LOG_FILE_PATH = log_path
 
-    root_logger = logging.getLogger("fbc_gui")
+    root_logger = logging.getLogger("versto")
     root_logger.setLevel(logging.DEBUG if debug else logging.INFO)
     root_logger.propagate = False
 
@@ -487,7 +487,7 @@ def init_logging(base_dir, log_filename="fbc_gui.log", max_bytes=_STD_MAX_BYTES,
             _FILE_HANDLER = file_handler
         except Exception as e:
             try:
-                sys.stderr.write(f"fbc_gui: failed to initialize file logger at {log_path}: {e}\n")
+                sys.stderr.write(f"versto: failed to initialize file logger at {log_path}: {e}\n")
             except Exception:
                 # stderr недоступен при отказе инициализации самого логгера
                 pass
@@ -507,12 +507,12 @@ def init_logging(base_dir, log_filename="fbc_gui.log", max_bytes=_STD_MAX_BYTES,
 
 
 def get_logger(name="app"):
-    """Возвращает именованный логгер в пространстве имён fbc_gui."""
-    if not name or name == "fbc_gui":
-        return logging.getLogger("fbc_gui")
-    if name.startswith("fbc_gui."):
+    """Возвращает именованный логгер в пространстве имён versto."""
+    if not name or name == "versto":
+        return logging.getLogger("versto")
+    if name.startswith("versto."):
         return logging.getLogger(name)
-    return logging.getLogger(f"fbc_gui.{name}")
+    return logging.getLogger(f"versto.{name}")
 
 
 def get_log_file_path():

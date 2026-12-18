@@ -159,7 +159,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
         fake_mod = types.SimpleNamespace(QtWebView=_NoJsApiWebView)
         with patch.dict(sys.modules, {"qtwebview2": fake_mod}):
-            with self.assertLogs("fbc_gui.native_webview", level="WARNING") as cm:
+            with self.assertLogs("versto.native_webview", level="WARNING") as cm:
                 wv = WindowsWebView2Widget(None)
             try:
                 self.assertTrue(any("JavaScript" in line for line in cm.output))
@@ -176,7 +176,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self._app.processEvents()
 
             with patch("ui.native_webview.sys.platform", "win32"), self.assertLogs(
-                "fbc_gui.native_webview", level="WARNING"
+                "versto.native_webview", level="WARNING"
             ):
                 widget, kind = create_preview_widget(None)
             try:

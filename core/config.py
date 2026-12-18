@@ -310,6 +310,13 @@ def get_ai_secret_value(app_settings, field_name, env_var=""):
     val = str((app_settings or {}).get(field_name) or "").strip()
     if val:
         return val
+    if isinstance(env_var, (tuple, list)):
+        for name in env_var:
+            if name:
+                env_val = str(os.environ.get(name) or "").strip()
+                if env_val:
+                    return env_val
+        return ""
     if env_var:
         return str(os.environ.get(env_var) or "").strip()
     return ""

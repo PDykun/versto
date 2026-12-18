@@ -146,7 +146,7 @@ class TestKoboDbDriver(unittest.TestCase):
             self.assertEqual(kobo_info["inserted_stubs"], 1)
             self.assertGreaterEqual(len(kobo_info["shelves_created"]), 2)
             self.assertGreaterEqual(kobo_info["shelf_links"], 2)
-            self.assertTrue(os.path.isfile(db_path + ".fbc.bak"))
+            self.assertTrue(os.path.isfile(db_path + ".versto.bak"))
 
             dst_book = os.path.join(target_books, "Dune.kepub.epub")
             cid = compute_kobo_content_id(kobo_root, dst_book)

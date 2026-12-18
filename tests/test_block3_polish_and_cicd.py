@@ -114,7 +114,7 @@ class TestBlock3ParsersAndSecurity(unittest.TestCase):
         self.assertEqual(normalize_safe_zip_path(""), "")
 
     def test_net05_warn_if_insecure_basic_auth_redacts_credentials(self):
-        with self.assertLogs("fbc_gui.network_delivery", level="WARNING") as cm:
+        with self.assertLogs("versto.network_delivery", level="WARNING") as cm:
             _warn_if_insecure_basic_auth("http://alice:supersecret@example.local/dav/", "WebDAV")
         joined = "\n".join(cm.output)
         self.assertIn("HTTP", joined)

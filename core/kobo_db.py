@@ -4,7 +4,7 @@
 - автоматическое создание коллекций/полок (``Shelf`` / ``ShelfContent``) на ридере по названию серии и/или жанра;
 - запись метаданных серии (``Series``, ``SeriesNumber``, ``SeriesID``) с первого подключения без «двойного переподключения» кабеля
   (через создание минимальной предзаписи в ``content`` до индексации Kobo или обновление существующей записи);
-- резервную копию ``KoboReader.sqlite.fbc.bak`` и проверку целостности перед транзакцией.
+- резервную копию ``KoboReader.sqlite.versto.bak`` и проверку целостности перед транзакцией.
 """
 
 from __future__ import annotations
@@ -552,7 +552,7 @@ def sync_kobo_database(
         result["shelves_created"] = planned_shelves
         return result
 
-    backup_path = sqlite_path + ".fbc.bak"
+    backup_path = sqlite_path + ".versto.bak"
     conn = None
     try:
         conn = sqlite3.connect(sqlite_path, timeout=15.0)

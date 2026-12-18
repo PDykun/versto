@@ -375,7 +375,7 @@ class TestDev06RemarkableSftpResilience(unittest.TestCase):
             patch("core.remarkable.tree_ops._resolve_ssh_conn", return_value=("10.11.99.1", "root", 22, "")),
             patch("core.remarkable.tree_ops._run_remarkable_sftp_batch", side_effect=_fake_sftp_batch),
         ):
-            with self.assertLogs("fbc_gui.remarkable", level="WARNING"):
+            with self.assertLogs("versto.remarkable", level="WARNING"):
                 updated = _update_remarkable_metadata_ssh(
                     [uid_ok, uid_bad],
                     lambda data, ts: data.update({"parent": "trash", "lastModified": ts}),
@@ -477,7 +477,7 @@ class TestDev01WindowsWebView2Isolation(unittest.TestCase):
 
         fake_mod = types.SimpleNamespace(QtWebView=_JsOnlyWebView)
         with patch.dict(sys.modules, {"qtwebview2": fake_mod}):
-            with self.assertLogs("fbc_gui.native_webview", level="WARNING"):
+            with self.assertLogs("versto.native_webview", level="WARNING"):
                 wv = WindowsWebView2Widget(None)
             try:
                 self.assertTrue(wv.using_fallback)

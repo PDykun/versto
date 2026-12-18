@@ -151,12 +151,24 @@ class TestAiCache(unittest.TestCase):
 
 class TestAiClientAndSecrets(unittest.TestCase):
     def test_env_secret_fallback(self):
-        with patch.dict(os.environ, {"FBC_LLM_API_KEY": "demo-env-token"}, clear=False):
-            self.assertEqual(resolve_ai_secret({}, "ai_llm_api_key", "FBC_LLM_API_KEY"), "demo-env-token")
+        from core.ai.client import ENV_LLM_API_KEY
+
+        with patch.dict(
+            os.environ,
+            {"VERSTO_LLM_API_KEY": "demo-versto-token", "FBC_LLM_API_KEY": "demo-legacy-token"},
+            clear=False,
+        ):
+            self.assertEqual(resolve_ai_secret({}, "ai_llm_api_key", ENV_LLM_API_KEY), "demo-versto-token")
             self.assertEqual(
-                resolve_ai_secret({"ai_llm_api_key": "demo-cfg-token"}, "ai_llm_api_key", "FBC_LLM_API_KEY"),
+                resolve_ai_secret({"ai_llm_api_key": "demo-cfg-token"}, "ai_llm_api_key", ENV_LLM_API_KEY),
                 "demo-cfg-token",
             )
+        with patch.dict(
+            os.environ,
+            {"VERSTO_LLM_API_KEY": "", "FBC_LLM_API_KEY": "demo-legacy-token"},
+            clear=False,
+        ):
+            self.assertEqual(resolve_ai_secret({}, "ai_llm_api_key", ENV_LLM_API_KEY), "demo-legacy-token")
 
     def test_ollama_connection_and_chat_completion(self):
         cfg = {

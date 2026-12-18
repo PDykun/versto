@@ -4,7 +4,7 @@ import subprocess
 import warnings
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("FBC_GUI_DISABLE_FILE_LOG", "1")
+os.environ.setdefault("VERSTO_DISABLE_FILE_LOG", "1")
 
 # Всегда подсвечивать незакрытые файлы и SQLite-соединения (на Windows это ведёт к WinError 32)
 warnings.simplefilter("default", ResourceWarning)

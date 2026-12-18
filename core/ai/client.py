@@ -33,8 +33,14 @@ DEFAULT_IMAGE_URLS = {
     "openai_images": "https://api.openai.com/v1",
 }
 
-ENV_LLM_API_KEY = "FBC_LLM_API_KEY"
-ENV_IMAGE_API_KEY = "FBC_IMAGE_API_KEY"
+ENV_LLM_API_KEY = "VERSTO_LLM_API_KEY"
+ENV_IMAGE_API_KEY = "VERSTO_IMAGE_API_KEY"
+LEGACY_ENV_LLM_API_KEY = "FBC_LLM_API_KEY"
+LEGACY_ENV_IMAGE_API_KEY = "FBC_IMAGE_API_KEY"
+_LEGACY_AI_ENV_FALLBACKS = {
+    ENV_LLM_API_KEY: LEGACY_ENV_LLM_API_KEY,
+    ENV_IMAGE_API_KEY: LEGACY_ENV_IMAGE_API_KEY,
+}
 
 OLLAMA_RECOMMENDED_LLM_MODELS = (
     "qwen2.5:7b",
@@ -55,7 +61,9 @@ def resolve_ai_secret(app_settings: dict[str, Any] | None, field_name: str, env_
     """Возвращает API-ключ из настроек (keyring) или переменной окружения (через core.config)."""
     from core.config import get_ai_secret_value
 
-    return get_ai_secret_value(app_settings, field_name, env_var)
+    legacy_env = _LEGACY_AI_ENV_FALLBACKS.get(env_var, "")
+    env_candidates: str | tuple[str, str] = (env_var, legacy_env) if legacy_env else env_var
+    return get_ai_secret_value(app_settings, field_name, env_candidates)
 
 
 def _allow_local_for_provider(provider: str, local_providers: frozenset[str], app_settings: dict[str, Any]) -> bool:

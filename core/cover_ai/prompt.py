@@ -115,7 +115,7 @@ def resolve_ai_cache_path(base_dir: str | Path | None = None) -> Path:
     """Return path to ``ai_cache.sqlite`` inside ``base_dir`` or a temp fallback."""
     if base_dir:
         return Path(base_dir) / DEFAULT_AI_CACHE_FILENAME
-    return Path(tempfile.gettempdir()) / "fbc_gui_ai_cache" / DEFAULT_AI_CACHE_FILENAME
+    return Path(tempfile.gettempdir()) / "versto_ai_cache" / DEFAULT_AI_CACHE_FILENAME
 
 
 def _is_llm_usable(app_settings: Mapping[str, Any] | None) -> bool:
