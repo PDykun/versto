@@ -15,7 +15,13 @@ import time
 import uuid
 
 from core.fb2_processor import ConversionCancelledError
-from core.fs_utils import atomic_replace, safe_which
+from core.fs_utils import (
+    atomic_replace,
+    decode_cli_output,
+    safe_which,
+    subprocess_process_group_kwargs,
+    terminate_process_tree,
+)
 from core.logger import get_logger
 from core.mtp import MtpCancelledError, MtpStorageInfo
 from core.network_delivery import _quote_sftp_arg
@@ -76,7 +82,7 @@ def _run_subprocess_cancellable(
         stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        creationflags=_subprocess_creationflags(),
+        **subprocess_process_group_kwargs(),
     )
     out_chunks: list[bytes] = []
     err_chunks: list[bytes] = []
@@ -128,42 +134,21 @@ def _run_subprocess_cancellable(
             if rc is not None:
                 break
             if cancel_event is not None and cancel_event.is_set():
-                try:
-                    proc.terminate()
-                    proc.wait(timeout=2.0)
-                except Exception:
-                    try:
-                        proc.kill()
-                        proc.wait(timeout=2.0)
-                    except Exception:
-                        pass
+                terminate_process_tree(proc, timeout=2.0)
                 raise cancel_exc(cancel_message)
             if time.monotonic() >= deadline:
-                try:
-                    proc.terminate()
-                    proc.wait(timeout=2.0)
-                except Exception:
-                    try:
-                        proc.kill()
-                        proc.wait(timeout=2.0)
-                    except Exception:
-                        pass
+                terminate_process_tree(proc, timeout=2.0)
                 raise subprocess.TimeoutExpired(cmd, timeout)
             time.sleep(0.05)
     finally:
-        if proc.poll() is None:
-            try:
-                proc.kill()
-                proc.wait(timeout=2.0)
-            except Exception:
-                pass
+        terminate_process_tree(proc, timeout=2.0)
         if t_in is not None:
             t_in.join(timeout=2.0)
         t_out.join(timeout=2.0)
         t_err.join(timeout=2.0)
 
-    stdout_text = b"".join(out_chunks).decode("utf-8", errors="replace")
-    stderr_text = b"".join(err_chunks).decode("utf-8", errors="replace")
+    stdout_text = decode_cli_output(b"".join(out_chunks))
+    stderr_text = decode_cli_output(b"".join(err_chunks))
     return subprocess.CompletedProcess(cmd, proc.returncode, stdout_text, stderr_text)
 
 

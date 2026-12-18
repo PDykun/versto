@@ -25,7 +25,13 @@ from core.ai.client import (
 )
 from core.ai.http import AiCancelledError, AiHttpError, ai_http_bytes, allow_local_endpoints
 from core.ai.tts_voices import VoiceProfile, encode_profile_wav_base64, load_voice_profile
-from core.fs_utils import atomic_replace, safe_which
+from core.fs_utils import (
+    atomic_replace,
+    decode_cli_output,
+    safe_which,
+    subprocess_process_group_kwargs,
+    terminate_process_tree,
+)
 from core.logger import get_logger
 
 logger = get_logger("ai_tts")
@@ -525,14 +531,13 @@ def _run_subprocess_cancellable(
 ) -> subprocess.CompletedProcess[bytes]:
     if cancel_event is not None and cancel_event.is_set():
         raise AiCancelledError("TTS operation cancelled")
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     proc = subprocess.Popen(
         cmd,
         stdin=subprocess.PIPE if stdin_bytes is not None else subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=dict(env) if env is not None else None,
-        creationflags=creationflags,
+        **subprocess_process_group_kwargs(),
     )
     out_chunks: list[bytes] = []
     err_chunks: list[bytes] = []
@@ -569,20 +574,11 @@ def _run_subprocess_cancellable(
         step = 0.15
         while proc.poll() is None:
             if cancel_event is not None and cancel_event.is_set():
-                proc.terminate()
-                try:
-                    proc.wait(timeout=3.0)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=2.0)
+                terminate_process_tree(proc, timeout=3.0)
                 raise AiCancelledError("TTS operation cancelled")
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                proc.kill()
-                try:
-                    proc.wait(timeout=2.0)
-                except subprocess.TimeoutExpired:
-                    pass
+                terminate_process_tree(proc, timeout=2.0)
                 raise TtsError(f"Subprocess timed out after {int(timeout)}s: {cmd[0]}")
             wait_for = min(step, remaining)
             if cancel_event is not None:
@@ -593,18 +589,7 @@ def _run_subprocess_cancellable(
         t_err.join(timeout=2.0)
         return subprocess.CompletedProcess(cmd, proc.returncode or 0, b"".join(out_chunks), b"".join(err_chunks))
     finally:
-        if proc.poll() is None:
-            try:
-                proc.terminate()
-                proc.wait(timeout=2.0)
-            except subprocess.TimeoutExpired:
-                try:
-                    proc.kill()
-                    proc.wait(timeout=2.0)
-                except OSError:
-                    pass
-            except OSError:
-                pass
+        terminate_process_tree(proc, timeout=2.0)
         t_out.join(timeout=1.0)
         t_err.join(timeout=1.0)
         for stream in (proc.stdin, proc.stdout, proc.stderr):
@@ -845,7 +830,7 @@ def synthesize_text_chunk(
             cmd.extend(["--length_scale", f"{1.0 / eff_speed:.2f}"])
         res = run_subproc(cmd, stdin_bytes=text.encode("utf-8"), cancel_event=cancel_event)
         if res.returncode != 0 or not out_path.is_file():
-            err_txt = (res.stderr or b"").decode("utf-8", errors="replace").strip()
+            err_txt = decode_cli_output(res.stderr).strip()
             raise TtsError(f"Piper failed (exit {res.returncode}): {err_txt}")
         return out_path
 
@@ -879,7 +864,7 @@ def synthesize_text_chunk(
                 except OSError:
                     pass
             if res.returncode != 0 or not out_path.is_file():
-                err_txt = (res.stderr or b"").decode("utf-8", errors="replace").strip()
+                err_txt = decode_cli_output(res.stderr).strip()
                 raise TtsError(f"edge-tts failed (exit {res.returncode}): {err_txt}")
             return out_path
         try:

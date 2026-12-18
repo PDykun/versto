@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import errno
+import locale
 import ntpath
 import os
 import re
 import shutil
+import signal
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -560,3 +563,147 @@ def safe_which(name: str, extra_dirs: Sequence[str] = ()) -> str | None:
     if cwd_untrusted and _is_under_dir(found, cwd_path):
         return None
     return found
+
+
+def subprocess_process_group_kwargs(*, extra_creationflags: int = 0) -> dict[str, object]:
+    """Возвращает кроссплатформенные kwargs для изоляции подпроцесса в собственной группе/сессии."""
+    if os.name == "nt":
+        flags = (
+            getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            | int(extra_creationflags or 0)
+        )
+        return {"creationflags": flags}
+    return {"start_new_session": True}
+
+
+def terminate_process_tree(
+    proc: subprocess.Popen | None,
+    *,
+    timeout: float = 1.5,
+    kill_timeout: float = 2.0,
+    force: bool = False,
+) -> None:
+    """Надёжно завершает подпроцесс вместе с его дочерним деревом (killpg на POSIX, taskkill /T на Windows)."""
+    if proc is None:
+        return
+    try:
+        if proc.poll() is not None:
+            return
+    except Exception:
+        return
+
+    term_timeout = max(0.2, float(timeout))
+    final_timeout = max(0.2, float(kill_timeout))
+    pid = getattr(proc, "pid", None)
+    has_int_pid = isinstance(pid, int) and pid > 0
+
+    if os.name == "nt":
+        if not force:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=term_timeout)
+                return
+            except subprocess.TimeoutExpired:
+                pass
+        if has_int_pid:
+            try:
+                subprocess.run(
+                    ["taskkill", "/PID", str(pid), "/T", "/F"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    timeout=3,
+                    check=False,
+                )
+            except Exception:
+                pass
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=final_timeout)
+        except subprocess.TimeoutExpired:
+            pass
+        return
+
+    pgid = None
+    if has_int_pid:
+        try:
+            cand_pgid = os.getpgid(pid)
+            my_pgid = os.getpgid(os.getpid())
+            if cand_pgid > 0 and cand_pgid != my_pgid:
+                pgid = cand_pgid
+        except (OSError, AttributeError):
+            pgid = None
+
+    if not force:
+        try:
+            if pgid is not None:
+                os.killpg(pgid, signal.SIGTERM)
+            else:
+                proc.terminate()
+        except ProcessLookupError:
+            return
+        except OSError:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+
+        try:
+            proc.wait(timeout=term_timeout)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+
+    try:
+        if pgid is not None:
+            os.killpg(pgid, signal.SIGKILL)
+        else:
+            proc.kill()
+    except ProcessLookupError:
+        return
+    except OSError:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=final_timeout)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def decode_cli_output(raw: bytes | str | None) -> str:
+    """Декодирует stdout/stderr внешнего CLI с поддержкой UTF-8, OEM (cp866) и ANSI (cp1251)."""
+    if raw is None:
+        return ""
+    if isinstance(raw, str):
+        return raw
+    if not raw:
+        return ""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    if _looks_like_damaged_utf8(raw):
+        return raw.decode("utf-8", errors="replace")
+    cp866_text = raw.decode("cp866", errors="replace")
+    cp1251_text = raw.decode("cp1251", errors="replace")
+    score_866 = _score_cyrillic_decoding(cp866_text)
+    score_1251 = _score_cyrillic_decoding(cp1251_text)
+    if max(score_866, score_1251) > 0:
+        return cp866_text if score_866 >= score_1251 else cp1251_text
+    pref = (locale.getpreferredencoding(False) or "").strip().lower()
+    if pref and pref not in ("utf-8", "utf8", "cp866", "cp1251", "windows-1251", "ascii"):
+        try:
+            return raw.decode(pref)
+        except (LookupError, UnicodeDecodeError):
+            pass
+    return raw.decode("utf-8", errors="replace")

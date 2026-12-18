@@ -31,6 +31,8 @@ from core.fs_utils import (
     atomic_replace,
     fit_windows_path,
     prepare_windows_io_path,
+    subprocess_process_group_kwargs,
+    terminate_process_tree,
 )
 from core.zip_security import ZipReadBudget, validate_zip_entries_count
 
@@ -167,14 +169,14 @@ def _run_cancellable_process(cmd, cwd, cancel_event=None, on_output_line=None, t
 
     popen_kwargs = {
         "cwd": cwd,
+        "stdin": subprocess.DEVNULL,
         "stdout": subprocess.PIPE,
         "stderr": subprocess.PIPE,
         "text": True,
         "encoding": "utf-8",
         "errors": "replace",
     }
-    if os.name == "nt":
-        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    popen_kwargs.update(subprocess_process_group_kwargs())
 
     proc = subprocess.Popen(cmd, **popen_kwargs)
     if on_output_line is not None:
@@ -202,26 +204,10 @@ def _run_cancellable_process(cmd, cwd, cancel_event=None, on_output_line=None, t
         try:
             while proc.poll() is None:
                 if cancel_event is not None and cancel_event.is_set():
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=1.5)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        try:
-                            proc.wait(timeout=2.0)
-                        except subprocess.TimeoutExpired:
-                            logger.warning("Процесс %s не завершился после kill() за 2.0 с", cmd[0] if cmd else "subprocess")
+                    terminate_process_tree(proc, timeout=1.5)
                     raise ConversionCancelledError("Conversion cancelled")
                 if deadline is not None and time.monotonic() >= deadline:
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=1.5)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        try:
-                            proc.wait(timeout=2.0)
-                        except subprocess.TimeoutExpired:
-                            logger.warning("Процесс %s не завершился после kill() за 2.0 с", cmd[0] if cmd else "subprocess")
+                    terminate_process_tree(proc, timeout=1.5)
                     raise subprocess.TimeoutExpired(cmd, timeout_sec, output="".join(out_lines), stderr="".join(err_lines))
                 try:
                     proc.wait(timeout=0.1)
@@ -230,14 +216,10 @@ def _run_cancellable_process(cmd, cwd, cancel_event=None, on_output_line=None, t
         except (ConversionCancelledError, subprocess.TimeoutExpired):
             raise
         except Exception:
-            if proc.poll() is None:
-                proc.kill()
-                try:
-                    proc.wait(timeout=2.0)
-                except subprocess.TimeoutExpired:
-                    logger.warning("Процесс %s не завершился после kill() за 2.0 с", cmd[0] if cmd else "subprocess")
+            terminate_process_tree(proc, timeout=1.5)
             raise
         finally:
+            terminate_process_tree(proc, timeout=1.5)
             for stream in (proc.stdout, proc.stderr):
                 if stream is not None:
                     try:
@@ -252,27 +234,15 @@ def _run_cancellable_process(cmd, cwd, cancel_event=None, on_output_line=None, t
         try:
             while True:
                 if cancel_event is not None and cancel_event.is_set():
-                    proc.terminate()
-                    try:
-                        proc.communicate(timeout=1.5)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        try:
-                            proc.communicate(timeout=2.0)
-                        except subprocess.TimeoutExpired:
-                            logger.warning("Процесс %s не завершился после kill() за 2.0 с", cmd[0] if cmd else "subprocess")
+                    terminate_process_tree(proc, timeout=1.5)
                     raise ConversionCancelledError("Conversion cancelled")
                 if deadline is not None and time.monotonic() >= deadline:
-                    proc.terminate()
+                    terminate_process_tree(proc, timeout=1.5)
                     out_t = err_t = ""
                     try:
-                        out_t, err_t = proc.communicate(timeout=1.5)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        try:
-                            out_t, err_t = proc.communicate(timeout=2.0)
-                        except subprocess.TimeoutExpired:
-                            logger.warning("Процесс %s не завершился после kill() за 2.0 с", cmd[0] if cmd else "subprocess")
+                        out_t, err_t = proc.communicate(timeout=0.5)
+                    except Exception:
+                        pass
                     raise subprocess.TimeoutExpired(cmd, timeout_sec, output=out_t, stderr=err_t)
                 try:
                     stdout, stderr = proc.communicate(timeout=0.1)
@@ -282,13 +252,11 @@ def _run_cancellable_process(cmd, cwd, cancel_event=None, on_output_line=None, t
         except (ConversionCancelledError, subprocess.TimeoutExpired):
             raise
         except Exception:
-            if proc.poll() is None:
-                proc.kill()
-                try:
-                    proc.communicate(timeout=2.0)
-                except subprocess.TimeoutExpired:
-                    logger.warning("Процесс %s не завершился после kill() за 2.0 с", cmd[0] if cmd else "subprocess")
+            terminate_process_tree(proc, timeout=1.5)
             raise
+        finally:
+            if proc.poll() is None:
+                terminate_process_tree(proc, timeout=1.5)
 
     if cancel_event is not None and cancel_event.is_set():
         raise ConversionCancelledError("Conversion cancelled")

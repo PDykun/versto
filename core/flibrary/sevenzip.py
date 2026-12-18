@@ -10,7 +10,13 @@ import sys
 import threading
 import time
 
-from core.fs_utils import prepare_windows_io_path, safe_which
+from core.fs_utils import (
+    decode_cli_output,
+    prepare_windows_io_path,
+    safe_which,
+    subprocess_process_group_kwargs,
+    terminate_process_tree,
+)
 from core.logger import get_logger
 
 logger = get_logger("flibrary_7z")
@@ -189,117 +195,109 @@ def extract_entry_from_7z(
             "либо укажите путь к нему в настройках библиотеки."
         )
 
-    cmd = [exe, "e", "-so", "-bd", "-y", "--", os.path.abspath(archive_path), safe_entry]
-    proc = subprocess.Popen(
-        cmd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        creationflags=_subprocess_creationflags(),
-    )
-
-    out_chunks: list[bytes] = []
-    err_chunks: list[bytes] = []
-    out_state = {"total": 0, "overflow": False}
-
-    def _drain_stdout() -> None:
-        stream = proc.stdout
-        if stream is None:
-            return
-        try:
-            while True:
-                chunk = stream.read(65536)
-                if not chunk:
-                    break
-                out_state["total"] += len(chunk)
-                if out_state["total"] > max_bytes:
-                    out_state["overflow"] = True
-                    try:
-                        proc.kill()
-                    except Exception:
-                        pass
-                    break
-                out_chunks.append(chunk)
-        except Exception:
-            pass
-        finally:
-            try:
-                stream.close()
-            except Exception:
-                pass
-
-    def _drain_stderr() -> None:
-        stream = proc.stderr
-        if stream is None:
-            return
-        try:
-            total_err = 0
-            while True:
-                chunk = stream.read(16384)
-                if not chunk:
-                    break
-                if total_err < 65536:
-                    err_chunks.append(chunk)
-                    total_err += len(chunk)
-        except Exception:
-            pass
-        finally:
-            try:
-                stream.close()
-            except Exception:
-                pass
-
-    t_out = threading.Thread(target=_drain_stdout, daemon=True)
-    t_err = threading.Thread(target=_drain_stderr, daemon=True)
-    t_out.start()
-    t_err.start()
-
-    deadline = time.monotonic() + max(1.0, float(timeout_sec))
-    try:
-        while proc.poll() is None:
-            if cancel_event is not None and cancel_event.is_set():
-                try:
-                    proc.terminate()
-                    proc.wait(timeout=2.0)
-                except Exception:
-                    try:
-                        proc.kill()
-                        proc.wait(timeout=2.0)
-                    except Exception:
-                        pass
-                raise Flibrary7zError("Извлечение из .7z отменено.")
-            if time.monotonic() >= deadline:
-                try:
-                    proc.terminate()
-                    proc.wait(timeout=2.0)
-                except Exception:
-                    try:
-                        proc.kill()
-                        proc.wait(timeout=2.0)
-                    except Exception:
-                        pass
-                raise TimeoutError(f"Превышен таймаут извлечения из .7z ({timeout_sec:.0f} с).")
-            time.sleep(0.02)
-    finally:
-        if proc.poll() is None:
-            try:
-                proc.kill()
-                proc.wait(timeout=2.0)
-            except Exception:
-                pass
-        t_out.join(timeout=2.0)
-        t_err.join(timeout=2.0)
-
-    if out_state["overflow"]:
-        raise Flibrary7zError(f"Файл {safe_entry} превышает допустимый лимит размера ({max_bytes} байт).")
-
-    if proc.returncode != 0:
-        err_text = b"".join(err_chunks).decode("utf-8", errors="replace").strip()
-        raise Flibrary7zError(
-            f"Ошибка 7z (код {proc.returncode}) при чтении {safe_entry}: {err_text or 'нет подробностей'}"
+    def _run_extract(use_scc: bool) -> tuple[int, bytes, bytes, bool]:
+        cmd = [exe, "e", "-so", "-bd", "-y"]
+        if use_scc:
+            cmd.append("-sccUTF-8")
+        cmd.extend(["--", os.path.abspath(archive_path), safe_entry])
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            **subprocess_process_group_kwargs(),
         )
 
-    return b"".join(out_chunks)
+        out_chunks: list[bytes] = []
+        err_chunks: list[bytes] = []
+        out_state = {"total": 0, "overflow": False}
+
+        def _drain_stdout() -> None:
+            stream = proc.stdout
+            if stream is None:
+                return
+            try:
+                while True:
+                    chunk = stream.read(65536)
+                    if not chunk:
+                        break
+                    out_state["total"] += len(chunk)
+                    if out_state["total"] > max_bytes:
+                        out_state["overflow"] = True
+                        terminate_process_tree(proc, force=True)
+                        try:
+                            proc.kill()
+                        except Exception:
+                            pass
+                        break
+                    out_chunks.append(chunk)
+            except Exception:
+                pass
+            finally:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+
+        def _drain_stderr() -> None:
+            stream = proc.stderr
+            if stream is None:
+                return
+            try:
+                total_err = 0
+                while True:
+                    chunk = stream.read(16384)
+                    if not chunk:
+                        break
+                    if total_err < 65536:
+                        err_chunks.append(chunk)
+                        total_err += len(chunk)
+            except Exception:
+                pass
+            finally:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+
+        t_out = threading.Thread(target=_drain_stdout, daemon=True)
+        t_err = threading.Thread(target=_drain_stderr, daemon=True)
+        t_out.start()
+        t_err.start()
+
+        deadline = time.monotonic() + max(1.0, float(timeout_sec))
+        try:
+            while proc.poll() is None:
+                if cancel_event is not None and cancel_event.is_set():
+                    terminate_process_tree(proc, timeout=2.0)
+                    raise Flibrary7zError("Извлечение из .7z отменено.")
+                if time.monotonic() >= deadline:
+                    terminate_process_tree(proc, timeout=2.0)
+                    raise TimeoutError(f"Превышен таймаут извлечения из .7z ({timeout_sec:.0f} с).")
+                time.sleep(0.02)
+        finally:
+            terminate_process_tree(proc, timeout=2.0)
+            t_out.join(timeout=2.0)
+            t_err.join(timeout=2.0)
+        return int(proc.returncode or 0), b"".join(out_chunks), b"".join(err_chunks), bool(out_state["overflow"])
+
+    rc, out_raw, err_raw, overflow = _run_extract(use_scc=True)
+    if overflow:
+        raise Flibrary7zError(f"Файл {safe_entry} превышает допустимый лимит размера ({max_bytes} байт).")
+    if rc != 0:
+        err_text = decode_cli_output(err_raw).strip()
+        if "-scc" in err_text.lower() or "incorrect command line" in err_text.lower():
+            rc, out_raw, err_raw, overflow = _run_extract(use_scc=False)
+            if overflow:
+                raise Flibrary7zError(f"Файл {safe_entry} превышает допустимый лимит размера ({max_bytes} байт).")
+            if rc == 0:
+                return out_raw
+            err_text = decode_cli_output(err_raw).strip()
+        raise Flibrary7zError(
+            f"Ошибка 7z (код {rc}) при чтении {safe_entry}: {err_text or 'нет подробностей'}"
+        )
+
+    return out_raw
 
 
 def list_7z_entries(
@@ -314,7 +312,7 @@ def list_7z_entries(
     exe = find_7z_executable(seven_zip_path)
     if not exe:
         return []
-    cmd = [exe, "l", "-slt", "-ba", "--", os.path.abspath(archive_path)]
+    cmd = [exe, "l", "-slt", "-ba", "-sccUTF-8", "--", os.path.abspath(archive_path)]
     try:
         proc = subprocess.run(
             cmd,
@@ -323,12 +321,22 @@ def list_7z_entries(
             timeout=max(1.0, float(timeout_sec)),
             creationflags=_subprocess_creationflags(),
         )
+        if proc.returncode != 0:
+            err_low = decode_cli_output(proc.stderr).lower()
+            if "-scc" in err_low or "incorrect command line" in err_low:
+                proc = subprocess.run(
+                    [exe, "l", "-slt", "-ba", "--", os.path.abspath(archive_path)],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    timeout=max(1.0, float(timeout_sec)),
+                    creationflags=_subprocess_creationflags(),
+                )
     except Exception as exc:
         logger.debug("Не удалось получить список файлов .7z (%s): %s", archive_path, exc)
         return []
     if proc.returncode != 0:
         return []
-    text = proc.stdout.decode("utf-8", errors="replace")
+    text = decode_cli_output(proc.stdout)
     entries: list[str] = []
     cur_path = ""
     cur_is_dir = False
