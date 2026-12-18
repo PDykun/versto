@@ -7,6 +7,7 @@ reference clips alongside their exact ``ref_text`` transcript and metadata JSON.
 from __future__ import annotations
 
 import base64
+import functools
 import json
 import os
 import re
@@ -306,11 +307,26 @@ def delete_voice_profile(voices_dir: str | Path, slug: str) -> bool:
     return removed
 
 
-def encode_profile_wav_base64(profile: VoiceProfile, *, max_bytes: int = 16 * 1024 * 1024) -> str:
-    """Read a voice profile WAV file and return its base64-encoded string."""
-    if not profile.wav_path.is_file():
-        raise VoiceProfileError(f"Reference WAV missing: {profile.wav_path}")
-    raw = profile.wav_path.read_bytes()
+@functools.lru_cache(maxsize=16)
+def _encode_wav_file_base64_cached(resolved_path: str, mtime_ns: int, size: int, max_bytes: int) -> str:
+    del mtime_ns, size  # Used strictly as cache invalidation keys
+    raw = Path(resolved_path).read_bytes()
     if len(raw) > max_bytes:
         raise VoiceProfileError("Reference WAV exceeds maximum allowed size (16 MB)")
     return base64.b64encode(raw).decode("ascii")
+
+
+def encode_profile_wav_base64(profile: VoiceProfile, *, max_bytes: int = 16 * 1024 * 1024) -> str:
+    """Read a voice profile WAV file and return its base64-encoded string (LRU-cached by path/mtime/size)."""
+    if not profile.wav_path.is_file():
+        raise VoiceProfileError(f"Reference WAV missing: {profile.wav_path}")
+    resolved = profile.wav_path.resolve()
+    st = resolved.stat()
+    limit = int(max_bytes)
+    if st.st_size > limit:
+        raise VoiceProfileError("Reference WAV exceeds maximum allowed size (16 MB)")
+    return _encode_wav_file_base64_cached(str(resolved), st.st_mtime_ns, st.st_size, limit)
+
+
+encode_profile_wav_base64.cache_clear = _encode_wav_file_base64_cached.cache_clear  # type: ignore[attr-defined]
+encode_profile_wav_base64.cache_info = _encode_wav_file_base64_cached.cache_info  # type: ignore[attr-defined]

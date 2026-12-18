@@ -17,6 +17,7 @@ Pure-Python headless module (zero PyQt6 imports) implementing a hybrid pipeline:
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -629,99 +630,106 @@ def _analyze_blocks_with_llm(
     results: dict[int, dict[str, Any]] = {}
     lang_label = "Russian" if (lang or "ru").lower().startswith("ru") else "English"
 
-    for batch in batches:
-        if cancel_event is not None and cancel_event.is_set():
-            raise AiCancelledError("TTS LLM text analysis cancelled")
-
-        payload_blocks = [{"id": b.index, "kind": b.kind, "text": b.text} for b in batch]
-        batch_hash = hashlib.sha256(
-            json.dumps(payload_blocks, ensure_ascii=False, sort_keys=True).encode("utf-8")
-        ).hexdigest()
-        cache_key = (
-            AiCache.make_key("tts_director_v2", provider, model, lang_label, batch_hash, chars_key)
-            if chars_key
-            else AiCache.make_key("tts_director_v2", provider, model, lang_label, batch_hash)
-        )
-
-        parsed: dict[str, Any] | None = None
+    with contextlib.ExitStack() as stack:
+        cache: AiCache | None = None
         if cache_path is not None:
             try:
-                with AiCache(cache_path) as cache:
+                cache = stack.enter_context(AiCache(cache_path))
+            except Exception as e:
+                logger.debug("TTS director cache open failed: %s", e)
+                cache = None
+
+        for batch in batches:
+            if cancel_event is not None and cancel_event.is_set():
+                raise AiCancelledError("TTS LLM text analysis cancelled")
+
+            payload_blocks = [{"id": b.index, "kind": b.kind, "text": b.text} for b in batch]
+            batch_hash = hashlib.sha256(
+                json.dumps(payload_blocks, ensure_ascii=False, sort_keys=True).encode("utf-8")
+            ).hexdigest()
+            cache_key = (
+                AiCache.make_key("tts_director_v2", provider, model, lang_label, batch_hash, chars_key)
+                if chars_key
+                else AiCache.make_key("tts_director_v2", provider, model, lang_label, batch_hash)
+            )
+
+            parsed: dict[str, Any] | None = None
+            if cache is not None:
+                try:
                     cached = cache.get_json(cache_key)
                     if isinstance(cached, dict) and isinstance(cached.get("blocks"), list):
                         parsed = cached
-            except Exception as e:
-                logger.debug("TTS director cache read failed: %s", e)
+                except Exception as e:
+                    logger.debug("TTS director cache read failed: %s", e)
 
-        if parsed is None:
-            char_hint_line = (
-                f"Known characters in this book (use to disambiguate male/female dialogue roles): {', '.join(clean_chars)}\n"
-                if clean_chars
-                else ""
-            )
-            user_prompt = (
-                f"Book language: {lang_label}\n"
-                f"{char_hint_line}"
-                f"Analyze these blocks for professional audiobook narration:\n"
-                f"{json.dumps(payload_blocks, ensure_ascii=False)}"
-            )
-            try:
-                min_timeout = 240.0 if provider in LOCAL_LLM_PROVIDERS else 120.0
-                raw = chat_completion(
-                    dict(app_settings),
-                    [
-                        {"role": "system", "content": _SYSTEM_PROMPT_TTS_DIRECTOR},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                    json_mode=True,
-                    temperature=0.1,
-                    max_tokens=1600,
-                    timeout=min_timeout,
-                    num_ctx=eff_num_ctx,
-                    cancel_event=cancel_event,
+            if parsed is None:
+                char_hint_line = (
+                    f"Known characters in this book (use to disambiguate male/female dialogue roles): {', '.join(clean_chars)}\n"
+                    if clean_chars
+                    else ""
                 )
-                parsed = _extract_director_json(raw)
-                if cache_path is not None and isinstance(parsed.get("blocks"), list):
-                    try:
-                        with AiCache(cache_path) as cache:
+                user_prompt = (
+                    f"Book language: {lang_label}\n"
+                    f"{char_hint_line}"
+                    f"Analyze these blocks for professional audiobook narration:\n"
+                    f"{json.dumps(payload_blocks, ensure_ascii=False)}"
+                )
+                try:
+                    min_timeout = 240.0 if provider in LOCAL_LLM_PROVIDERS else 120.0
+                    raw = chat_completion(
+                        dict(app_settings),
+                        [
+                            {"role": "system", "content": _SYSTEM_PROMPT_TTS_DIRECTOR},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                        json_mode=True,
+                        temperature=0.1,
+                        max_tokens=1600,
+                        timeout=min_timeout,
+                        num_ctx=eff_num_ctx,
+                        cancel_event=cancel_event,
+                    )
+                    parsed = _extract_director_json(raw)
+                    if cache is not None and isinstance(parsed.get("blocks"), list):
+                        try:
                             cache.set(cache_key, "tts_director", parsed)
-                    except Exception as e:
-                        logger.debug("TTS director cache write failed: %s", e)
-            except AiCancelledError:
-                raise
-            except Exception as e:
-                logger.warning("TTS director LLM batch failed; falling back to deterministic mode: %s", e)
-                parsed = {}
+                        except Exception as e:
+                            logger.debug("TTS director cache write failed: %s", e)
+                except AiCancelledError:
+                    raise
+                except Exception as e:
+                    logger.warning("TTS director LLM batch failed; falling back to deterministic mode: %s", e)
+                    parsed = {}
 
-        for item in parsed.get("blocks") if isinstance(parsed, dict) and isinstance(parsed.get("blocks"), list) else []:
-            if not isinstance(item, Mapping):
-                continue
-            try:
-                bid = int(item.get("id", -1))
-            except (TypeError, ValueError):
-                continue
-            if bid < 0:
-                continue
-            role = str(item.get("role") or "narrator").strip().lower()
-            if role not in _VALID_ROLES:
-                role = "narrator"
-            emo = str(item.get("emotion") or "neutral").strip().lower()
-            if emo not in _VALID_EMOTIONS:
-                emo = "neutral"
-            pace = str(item.get("pace") or "normal").strip().lower()
-            if pace not in _VALID_PACES:
-                pace = "normal"
-            try:
-                pause_ms = max(150, min(2000, int(item.get("pause_ms") or 350)))
-            except (TypeError, ValueError):
-                pause_ms = 350
-            results[bid] = {
-                "role": role,
-                "emotion": emo,
-                "pace": pace,
-                "pause_ms": pause_ms,
-                "replacements": item.get("replacements") if isinstance(item.get("replacements"), list) else [],
-            }
+            for item in parsed.get("blocks") if isinstance(parsed, dict) and isinstance(parsed.get("blocks"), list) else []:
+                if not isinstance(item, Mapping):
+                    continue
+                try:
+                    bid = int(item.get("id", -1))
+                except (TypeError, ValueError):
+                    continue
+                if bid < 0:
+                    continue
+                role = str(item.get("role") or "narrator").strip().lower()
+                if role not in _VALID_ROLES:
+                    role = "narrator"
+                emo = str(item.get("emotion") or "neutral").strip().lower()
+                if emo not in _VALID_EMOTIONS:
+                    emo = "neutral"
+                pace = str(item.get("pace") or "normal").strip().lower()
+                if pace not in _VALID_PACES:
+                    pace = "normal"
+                try:
+                    pause_ms = max(150, min(2000, int(item.get("pause_ms") or 350)))
+                except (TypeError, ValueError):
+                    pause_ms = 350
+                results[bid] = {
+                    "role": role,
+                    "emotion": emo,
+                    "pace": pace,
+                    "pause_ms": pause_ms,
+                    "replacements": item.get("replacements") if isinstance(item.get("replacements"), list) else [],
+                }
 
     return results
 

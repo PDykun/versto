@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -642,6 +643,184 @@ def _run_subprocess_cancellable(
                     pass
 
 
+class PiperSession:
+    """Persistent ``piper --json-input`` worker process reused across chunks of a chapter/book."""
+
+    def __init__(
+        self,
+        model_path: str | Path,
+        *,
+        speed: float = 1.0,
+        piper_bin: str = "",
+        timeout: float = 180.0,
+    ) -> None:
+        self._piper_bin = piper_bin or _find_binary("piper")
+        if not self._piper_bin:
+            raise TtsError("piper binary not found in PATH")
+        raw_model = str(model_path or "").strip()
+        if not raw_model or not os.path.isfile(raw_model):
+            raise TtsError(f"Piper .onnx model file not found: {raw_model!r}")
+        resolved_model = str(Path(raw_model).resolve())
+        if resolved_model.startswith("-"):
+            raise TtsError(f"Unsafe Piper model path rejected: {resolved_model!r}")
+        self._resolved_model = resolved_model
+        self._speed = max(0.5, min(2.0, float(speed or 1.0)))
+        self._timeout = max(5.0, float(timeout))
+        self._proc: subprocess.Popen[bytes] | None = None
+        self._stdout_queue: queue.Queue[str | None] = queue.Queue()
+        self._stderr_chunks: list[bytes] = []
+        self._out_thread: threading.Thread | None = None
+        self._err_thread: threading.Thread | None = None
+
+    @property
+    def speed(self) -> float:
+        return self._speed
+
+    def _start(self) -> None:
+        self.close()
+        cmd = [self._piper_bin, "--model", self._resolved_model, "--json-input"]
+        if abs(self._speed - 1.0) > 0.02:
+            cmd.extend(["--length_scale", f"{1.0 / self._speed:.2f}"])
+        self._stdout_queue = queue.Queue()
+        self._stderr_chunks = []
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            **subprocess_process_group_kwargs(),
+        )
+        self._proc = proc
+
+        def _read_stdout() -> None:
+            stream = proc.stdout
+            if stream is None:
+                self._stdout_queue.put(None)
+                return
+            try:
+                for raw_line in iter(stream.readline, b""):
+                    self._stdout_queue.put(decode_cli_output(raw_line).strip())
+            except OSError:
+                pass
+            finally:
+                self._stdout_queue.put(None)
+
+        def _read_stderr() -> None:
+            stream = proc.stderr
+            if stream is None:
+                return
+            try:
+                while True:
+                    chunk = stream.read(65536)
+                    if not chunk:
+                        break
+                    self._stderr_chunks.append(chunk)
+            except OSError:
+                pass
+
+        self._out_thread = threading.Thread(target=_read_stdout, daemon=True)
+        self._err_thread = threading.Thread(target=_read_stderr, daemon=True)
+        self._out_thread.start()
+        self._err_thread.start()
+
+    def synthesize(
+        self,
+        text: str,
+        out_path: Path,
+        *,
+        speed: float | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> Path:
+        if cancel_event is not None and cancel_event.is_set():
+            self.close()
+            raise AiCancelledError("TTS operation cancelled")
+        if self._proc is None or self._proc.poll() is not None:
+            self._start()
+        proc = self._proc
+        assert proc is not None
+        if proc.stdin is None:
+            self.close()
+            raise TtsError("Piper session stdin is unavailable")
+
+        payload: dict[str, Any] = {
+            "text": text,
+            "output_file": str(out_path),
+        }
+        if speed is not None:
+            eff_speed = max(0.5, min(2.0, float(speed)))
+            if abs(eff_speed - self._speed) > 0.02:
+                payload["length_scale"] = round(1.0 / eff_speed, 2)
+        line_bytes = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
+        try:
+            proc.stdin.write(line_bytes)
+            proc.stdin.flush()
+        except (BrokenPipeError, OSError) as exc:
+            err_txt = decode_cli_output(b"".join(self._stderr_chunks)).strip()
+            self.close()
+            raise TtsError(f"Piper session write failed: {err_txt or exc}") from exc
+
+        deadline = time.monotonic() + self._timeout
+        while True:
+            if cancel_event is not None and cancel_event.is_set():
+                self.close()
+                raise AiCancelledError("TTS operation cancelled")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self.close()
+                raise TtsError(f"Piper session timed out after {int(self._timeout)}s")
+            try:
+                item = self._stdout_queue.get(timeout=min(0.15, remaining))
+            except queue.Empty:
+                if proc.poll() is not None:
+                    if out_path.is_file():
+                        self.close()
+                        return out_path
+                    err_txt = decode_cli_output(b"".join(self._stderr_chunks)).strip()
+                    rc = proc.returncode
+                    self.close()
+                    raise TtsError(f"Piper session exited unexpectedly (exit {rc}): {err_txt}") from None
+                continue
+            if item is None:
+                if out_path.is_file():
+                    self.close()
+                    return out_path
+                err_txt = decode_cli_output(b"".join(self._stderr_chunks)).strip()
+                rc = proc.poll()
+                self.close()
+                raise TtsError(f"Piper session closed before producing audio (exit {rc}): {err_txt}")
+            if out_path.is_file():
+                return out_path
+
+    def close(self) -> None:
+        proc = self._proc
+        self._proc = None
+        if proc is None:
+            return
+        if proc.stdin is not None:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+        terminate_process_tree(proc, timeout=2.0)
+        for th in (self._out_thread, self._err_thread):
+            if th is not None:
+                th.join(timeout=1.0)
+        self._out_thread = None
+        self._err_thread = None
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+
+    def __enter__(self) -> PiperSession:
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        self.close()
+
+
 def _validate_cli_voice_name(voice: str) -> str:
     """Validate a voice name before passing it as a CLI flag argument."""
     clean = str(voice or "").strip()
@@ -670,6 +849,7 @@ def synthesize_text_chunk(
     cfg_weight: float | None = None,
     use_ruaccent: bool | None = None,
     cancel_event: threading.Event | None = None,
+    piper_session: PiperSession | None = None,
 ) -> Path:
     """Synthesize a single text chunk to an audio file (WAV/MP3/AIFF) in ``out_dir``."""
     if cancel_event is not None and cancel_event.is_set():
@@ -858,6 +1038,9 @@ def synthesize_text_chunk(
         return out_path
 
     if eng == "piper":
+        out_path = out_dir / f"{chunk_stem}.wav"
+        if piper_session is not None:
+            return piper_session.synthesize(text, out_path, speed=eff_speed, cancel_event=cancel_event)
         piper_bin = _find_binary("piper")
         if not piper_bin:
             raise TtsError("piper binary not found in PATH")
@@ -866,7 +1049,6 @@ def synthesize_text_chunk(
         resolved_model = str(Path(eff_model).resolve())
         if resolved_model.startswith("-"):
             raise TtsError(f"Unsafe Piper model path rejected: {resolved_model!r}")
-        out_path = out_dir / f"{chunk_stem}.wav"
         cmd = [piper_bin, "--model", resolved_model, "--output_file", str(out_path)]
         if abs(eff_speed - 1.0) > 0.02:
             cmd.extend(["--length_scale", f"{1.0 / eff_speed:.2f}"])

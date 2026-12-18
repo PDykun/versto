@@ -10,6 +10,7 @@ delegating to focused submodules:
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import shutil
 import tempfile
@@ -49,6 +50,7 @@ from core.ai.tts_engines import (
     AudiobookChapter,
     AudiobookProgress,
     AudiobookResult,
+    PiperSession,
     TtsError,
     _allow_local,  # noqa: F401
     _extract_voice_names_from_json,  # noqa: F401
@@ -425,76 +427,102 @@ def export_book_to_m4b(
 
             chunk_entries: list[tuple[Path, int]] = []
             chapter_chunk_files: list[Path] = []
-            for c_idx, seg in enumerate(segments, start=1):
-                if cancel_event is not None and cancel_event.is_set():
-                    raise AiCancelledError("Audiobook export cancelled")
-                chunk_txt = seg.text
-                if eff_mode != "professional" and is_ru and eff_norm_ru and eff_ruaccent:
-                    acc = _get_ruaccent_instance()
-                    if acc is not None:
-                        try:
-                            chunk_txt = str(acc.process_all(chunk_txt) or chunk_txt)
-                        except Exception as e:
-                            logger.debug("RUAccent chunk processing failed: %s", e)
-                        if eff_engine in ("qwen3_tts", "xtts_v2"):
-                            chunk_txt = convert_plus_accents_to_combining(chunk_txt)
-                seg_speed = max(0.5, min(2.0, eff_speed * float(seg.speed_factor or 1.0)))
-                seg_instruct = seg.instruct if (eff_mode == "professional" and seg.instruct) else instruct
-                seg_exag = (
-                    seg.exaggeration
-                    if (eff_mode == "professional" and seg.exaggeration is not None)
-                    else exaggeration
-                )
-                seg_cfg_w = (
-                    seg.cfg_weight
-                    if (eff_mode == "professional" and seg.cfg_weight is not None)
-                    else cfg_weight
-                )
-                seg_voice = seg.voice_override if (eff_mode == "professional" and seg.voice_override) else voice
-                seg_profile = (
-                    _resolve_seg_profile(seg.profile_slug)
-                    if (eff_mode == "professional" and seg.profile_slug)
-                    else eff_profile
-                )
-                t0 = time.monotonic()
-                cf_raw = synthesize_text_chunk(
-                    chunk_txt,
-                    tmp_dir,
-                    f"ch{idx:04d}_part{c_idx:04d}",
-                    engine=eff_engine,
-                    app_settings=cfg,
-                    voice=seg_voice,
-                    model=model,
-                    speed=seg_speed,
-                    lang=book_lang or "ru",
-                    voice_profile=seg_profile,
-                    voices_dir=voices_dir,
-                    instruct=seg_instruct,
-                    exaggeration=seg_exag,
-                    cfg_weight=seg_cfg_w,
-                    use_ruaccent=eff_ruaccent,
-                    cancel_event=cancel_event,
-                )
-                chapter_chunk_files.append(cf_raw)
-                cf = cf_raw
-                synth_time_sec += max(0.0, time.monotonic() - t0)
-                if eff_mode == "professional":
-                    chunk_atempo = seg_speed if (eff_engine == "ollama_tts" and abs(seg_speed - 1.0) > 0.01) else 1.0
-                    cf = _postprocess_chunk_audio(
-                        cf_raw,
-                        tmp_dir / f"ch{idx:04d}_part{c_idx:04d}_pp.wav",
-                        ffmpeg_bin=ffmpeg_bin,
-                        ffprobe_bin=ffprobe_bin,
-                        atempo_speed=chunk_atempo,
-                        apply_micro_fade=True,
-                        cancel_event=cancel_event,
+            with contextlib.ExitStack() as ch_stack:
+                piper_sess: PiperSession | None = None
+                if eff_engine == "piper":
+                    eff_piper_model = (model or str(cfg.get("ai_tts_model") or "")).strip()
+                    if eff_piper_model and Path(eff_piper_model).is_file():
+                        piper_bin = _find_binary("piper")
+                        if piper_bin:
+                            piper_sess = ch_stack.enter_context(
+                                PiperSession(eff_piper_model, speed=eff_speed, piper_bin=piper_bin)
+                            )
+                for c_idx, seg in enumerate(segments, start=1):
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise AiCancelledError("Audiobook export cancelled")
+                    chunk_txt = seg.text
+                    if eff_mode != "professional" and is_ru and eff_norm_ru and eff_ruaccent:
+                        acc = _get_ruaccent_instance()
+                        if acc is not None:
+                            try:
+                                chunk_txt = str(acc.process_all(chunk_txt) or chunk_txt)
+                            except Exception as e:
+                                logger.debug("RUAccent chunk processing failed: %s", e)
+                            if eff_engine in ("qwen3_tts", "xtts_v2"):
+                                chunk_txt = convert_plus_accents_to_combining(chunk_txt)
+                    seg_speed = max(0.5, min(2.0, eff_speed * float(seg.speed_factor or 1.0)))
+                    seg_instruct = seg.instruct if (eff_mode == "professional" and seg.instruct) else instruct
+                    seg_exag = (
+                        seg.exaggeration
+                        if (eff_mode == "professional" and seg.exaggeration is not None)
+                        else exaggeration
                     )
-                    if cf != cf_raw:
-                        chapter_chunk_files.append(cf)
-                chunk_entries.append((cf, seg.pause_after_ms))
-                done_chunks += 1
-                done_synth_chars += len(seg.text)
-                _emit_detail("synthesizing", idx, ch.title, c_idx, len(segments))
+                    seg_cfg_w = (
+                        seg.cfg_weight
+                        if (eff_mode == "professional" and seg.cfg_weight is not None)
+                        else cfg_weight
+                    )
+                    seg_voice = seg.voice_override if (eff_mode == "professional" and seg.voice_override) else voice
+                    seg_profile = (
+                        _resolve_seg_profile(seg.profile_slug)
+                        if (eff_mode == "professional" and seg.profile_slug)
+                        else eff_profile
+                    )
+                    t0 = time.monotonic()
+                    synth_kwargs: dict[str, Any] = {
+                        "engine": eff_engine,
+                        "app_settings": cfg,
+                        "voice": seg_voice,
+                        "model": model,
+                        "speed": seg_speed,
+                        "lang": book_lang or "ru",
+                        "voice_profile": seg_profile,
+                        "voices_dir": voices_dir,
+                        "instruct": seg_instruct,
+                        "exaggeration": seg_exag,
+                        "cfg_weight": seg_cfg_w,
+                        "use_ruaccent": eff_ruaccent,
+                        "cancel_event": cancel_event,
+                    }
+                    if piper_sess is not None:
+                        synth_kwargs["piper_session"] = piper_sess
+                    try:
+                        cf_raw = synthesize_text_chunk(
+                            chunk_txt,
+                            tmp_dir,
+                            f"ch{idx:04d}_part{c_idx:04d}",
+                            **synth_kwargs,
+                        )
+                    except TypeError:
+                        if "piper_session" not in synth_kwargs:
+                            raise
+                        synth_kwargs.pop("piper_session", None)
+                        cf_raw = synthesize_text_chunk(
+                            chunk_txt,
+                            tmp_dir,
+                            f"ch{idx:04d}_part{c_idx:04d}",
+                            **synth_kwargs,
+                        )
+                    chapter_chunk_files.append(cf_raw)
+                    cf = cf_raw
+                    synth_time_sec += max(0.0, time.monotonic() - t0)
+                    if eff_mode == "professional":
+                        chunk_atempo = seg_speed if (eff_engine == "ollama_tts" and abs(seg_speed - 1.0) > 0.01) else 1.0
+                        cf = _postprocess_chunk_audio(
+                            cf_raw,
+                            tmp_dir / f"ch{idx:04d}_part{c_idx:04d}_pp.wav",
+                            ffmpeg_bin=ffmpeg_bin,
+                            ffprobe_bin=ffprobe_bin,
+                            atempo_speed=chunk_atempo,
+                            apply_micro_fade=True,
+                            cancel_event=cancel_event,
+                        )
+                        if cf != cf_raw:
+                            chapter_chunk_files.append(cf)
+                    chunk_entries.append((cf, seg.pause_after_ms))
+                    done_chunks += 1
+                    done_synth_chars += len(seg.text)
+                    _emit_detail("synthesizing", idx, ch.title, c_idx, len(segments))
 
             target_ch_wav = tmp_dir / f"chapter_{idx:04d}.wav"
             ch_wav = _merge_chapter_wav(
