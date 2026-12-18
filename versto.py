@@ -29,6 +29,8 @@ from ui.app_runtime import (
     THIRD_PARTY_NAME,
     THIRD_PARTY_URL,
     THIRD_PARTY_VERSION,
+    AppContext,
+    AppRuntimePaths,
     FbcApplication,
     _read_startup_debug_flag,
     get_user_guide_url,
@@ -62,6 +64,7 @@ APP_URL = __url__
 
 logger = get_logger("app")
 _RUNTIME_INITIALIZED = False
+RUNTIME_PATHS: AppRuntimePaths | None = None
 LAST_MIGRATION_REPORT = None
 BASE_DIR = FBC_CMD = FBC_DETECTED_VERSION = FBC_CONFIG = CSS_PATH = BUNDLED_CSS_PATH = ""
 FONTS_DIR = ICONS_DIR = SETTINGS_PATH = LOCALES_DIR = BUNDLED_LOCALES_DIR = ""
@@ -79,13 +82,14 @@ def setup_app_environment():
     return env_paths
 
 
-def init_app_runtime():
+def init_app_runtime() -> AppRuntimePaths:
     """Инициализирует рабочую среду, логирование, локали и темы один раз при запуске приложения."""
-    global _RUNTIME_INITIALIZED, BASE_DIR, FBC_CMD, FBC_DETECTED_VERSION, FBC_CONFIG
+    global _RUNTIME_INITIALIZED, RUNTIME_PATHS, BASE_DIR, FBC_CMD, FBC_DETECTED_VERSION, FBC_CONFIG
     global CSS_PATH, BUNDLED_CSS_PATH, FONTS_DIR, ICONS_DIR, SETTINGS_PATH, LOCALES_DIR, BUNDLED_LOCALES_DIR
     global THEMES_DIR, BUNDLED_THEMES_DIR, PRESETS_DIR, BUNDLED_PRESETS_DIR, LOG_PATH
-    if _RUNTIME_INITIALIZED:
-        return
+    if _RUNTIME_INITIALIZED and RUNTIME_PATHS is not None:
+        return RUNTIME_PATHS
+    env_paths = setup_app_environment()
     (
         BASE_DIR,
         FBC_CMD,
@@ -102,7 +106,7 @@ def init_app_runtime():
         BUNDLED_THEMES_DIR,
         PRESETS_DIR,
         BUNDLED_PRESETS_DIR,
-    ) = setup_app_environment()
+    ) = env_paths
     startup_debug = _read_startup_debug_flag(SETTINGS_PATH)
     LOG_PATH = init_logging(BASE_DIR, debug=startup_debug)
     if startup_debug:
@@ -120,7 +124,13 @@ def init_app_runtime():
         logger.debug("Очищено устаревших временных каталогов: %d", cleaned_tmp)
     init_locale(LOCALES_DIR, BUNDLED_LOCALES_DIR)
     init_themes(THEMES_DIR, BUNDLED_THEMES_DIR)
+    RUNTIME_PATHS = AppRuntimePaths.from_env_tuple(
+        env_paths,
+        log_path=LOG_PATH,
+        migration_report=LAST_MIGRATION_REPORT,
+    )
     _RUNTIME_INITIALIZED = True
+    return RUNTIME_PATHS
 
 
 class MainWindow(
@@ -133,8 +143,6 @@ class MainWindow(
     LibraryController,
     ReaderController,
     ConversionController,
-    LanServerController,
-    TrayWatchController,
     UpdatesController,
     QMainWindow,
 ):
@@ -144,25 +152,30 @@ class MainWindow(
     settings_changed = pyqtSignal(str, object)
     reader_connected = pyqtSignal(list)
 
-    def __init__(self):
-        init_app_runtime()
+    def __init__(self, runtime: AppRuntimePaths | None = None):
+        runtime_paths = runtime if runtime is not None else init_app_runtime()
+        if runtime is not None:
+            if not LOCALE.strings:
+                init_locale(runtime_paths.locales_dir, runtime_paths.bundled_locales_dir)
+            init_themes(runtime_paths.themes_dir, runtime_paths.bundled_themes_dir)
         super().__init__()
         install_rounded_popup_filter(QApplication.instance())
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
         self.setMinimumSize(1020, 680)
         self.resize(1380, 880)
 
-        # Рабочие пути и метаданные, используемые контроллерами без связи с глобальными переменными
-        self.base_dir = BASE_DIR
-        self.fbc_config_path = FBC_CONFIG
-        self.css_path = CSS_PATH
-        self.bundled_css_path = BUNDLED_CSS_PATH
-        self.fonts_dir = FONTS_DIR
-        self.icons_dir = ICONS_DIR
-        self.settings_path = SETTINGS_PATH
-        self.presets_dir = PRESETS_DIR
-        self.bundled_presets_dir = BUNDLED_PRESETS_DIR
-        self.log_path = LOG_PATH
+        # Рабочие пути и метаданные, инкапсулированные в AppRuntimePaths
+        self.runtime = runtime_paths
+        self.base_dir = runtime_paths.base_dir
+        self.fbc_config_path = runtime_paths.fbc_config_path
+        self.css_path = runtime_paths.css_path
+        self.bundled_css_path = runtime_paths.bundled_css_path
+        self.fonts_dir = runtime_paths.fonts_dir
+        self.icons_dir = runtime_paths.icons_dir
+        self.settings_path = runtime_paths.settings_path
+        self.presets_dir = runtime_paths.presets_dir
+        self.bundled_presets_dir = runtime_paths.bundled_presets_dir
+        self.log_path = runtime_paths.log_path
         self.app_name = APP_NAME
         self.app_version = APP_VERSION
         self.build_number = BUILD_NUMBER
@@ -199,8 +212,8 @@ class MainWindow(
         self._fbc_setup_dlg = None
         self._device_sync_dlg = None
         self._fbc_ready_callback = None
-        self.fbc_cmd = FBC_CMD
-        self.fbc_version = FBC_DETECTED_VERSION or THIRD_PARTY_VERSION
+        self.fbc_cmd = runtime_paths.fbc_cmd
+        self.fbc_version = runtime_paths.fbc_detected_version or THIRD_PARTY_VERSION
         self._table_status_filter = "all"
         self.undo_stack = QUndoStack(self)
         self.undo_stack.setUndoLimit(50)
@@ -211,6 +224,24 @@ class MainWindow(
         self.undo_stack.indexChanged.connect(self._prune_unused_clean_revisions)
 
         self.app_settings = get_default_app_settings()
+        self.app_context = AppContext(
+            runtime=self.runtime,
+            settings_store=self.app_settings,
+            host=self,
+            signals={
+                "queue_changed": self.queue_changed,
+                "settings_changed": self.settings_changed,
+                "reader_connected": self.reader_connected,
+            },
+            app_name=self.app_name,
+            app_version=self.app_version,
+            build_number=self.build_number,
+            third_party_version=self.third_party_version,
+        )
+        self.updates_controller = UpdatesController(self.app_context)
+        self.lan_server_controller = LanServerController(self.app_context)
+        self.tray_watch_controller = TrayWatchController(self.app_context)
+
         self.load_app_settings()
         LOCALE.set_language(self.app_settings.get("language", ""))
         self.sync_settings_from_fbc_config()
@@ -266,7 +297,7 @@ class MainWindow(
         self._startup_update_timer.timeout.connect(self._schedule_startup_update_check)
         self._startup_update_timer.start()
 
-        self._startup_migration_report = LAST_MIGRATION_REPORT
+        self._startup_migration_report = runtime_paths.migration_report
         self._startup_migration_timer = None
         if self._startup_migration_report is not None and self._startup_migration_report.has_user_visible_changes():
             self._startup_migration_timer = QTimer(self)
@@ -275,6 +306,116 @@ class MainWindow(
             self._startup_migration_timer.timeout.connect(self._show_startup_migration_toast)
             self._startup_migration_timer.start()
 
+    # --- Тонкие делегирующие методы композиции контроллеров (Updates, LAN/OPDS, Tray/Watch) ---
+
+    def open_first_run_wizard(self, *, is_first_run=False):
+        return self.updates_controller.open_first_run_wizard(is_first_run=is_first_run)
+
+    def _ensure_fbc_on_startup(self, interactive=False, on_ready=None):
+        return self.updates_controller._ensure_fbc_on_startup(interactive=interactive, on_ready=on_ready)
+
+    def _schedule_startup_update_check(self):
+        return self.updates_controller._schedule_startup_update_check()
+
+    def check_for_updates(self, manual=False):
+        return self.updates_controller.check_for_updates(manual=manual)
+
+    def _cancel_fbc_worker(self):
+        return self.updates_controller._cancel_fbc_worker()
+
+    def _cancel_update_dl_worker(self):
+        return self.updates_controller._cancel_update_dl_worker()
+
+    def is_lan_server_running(self) -> bool:
+        return self.lan_server_controller.is_lan_server_running()
+
+    def get_lan_server_urls(self) -> tuple[str, str]:
+        return self.lan_server_controller.get_lan_server_urls()
+
+    def sync_lan_server_queue_snapshot(self) -> tuple[int, int]:
+        return self.lan_server_controller.sync_lan_server_queue_snapshot()
+
+    def refresh_lan_server_ui_state(self) -> None:
+        return self.lan_server_controller.refresh_lan_server_ui_state()
+
+    def start_lan_server_background(self, *, quiet: bool = False) -> bool:
+        return self.lan_server_controller.start_lan_server_background(quiet=quiet)
+
+    def stop_lan_server(self, *, refresh_ui: bool = True) -> None:
+        return self.lan_server_controller.stop_lan_server(refresh_ui=refresh_ui)
+
+    def toggle_lan_server_background(self) -> None:
+        return self.lan_server_controller.toggle_lan_server_background()
+
+    def copy_lan_opds_url_to_clipboard(self) -> None:
+        return self.lan_server_controller.copy_lan_opds_url_to_clipboard()
+
+    def init_lan_server_autostart(self) -> None:
+        return self.lan_server_controller.init_lan_server_autostart()
+
+    def on_lan_server_setting_changed(self, key: str, value) -> None:
+        return self.lan_server_controller.on_lan_server_setting_changed(key, value)
+
+    def open_lan_server_dialog(self, initial_mode: str = "web") -> None:
+        return self.lan_server_controller.open_lan_server_dialog(initial_mode=initial_mode)
+
+    def init_tray_and_watch(self):
+        return self.tray_watch_controller.init_tray_and_watch()
+
+    def _sync_tray_icon_state(self):
+        return self.tray_watch_controller._sync_tray_icon_state()
+
+    def is_tray_active(self):
+        return self.tray_watch_controller.is_tray_active()
+
+    def should_minimize_to_tray_on_close(self):
+        return self.tray_watch_controller.should_minimize_to_tray_on_close()
+
+    def refresh_tray_menu(self):
+        return self.tray_watch_controller.refresh_tray_menu()
+
+    def hide_to_tray(self):
+        return self.tray_watch_controller.hide_to_tray()
+
+    def restore_from_tray(self):
+        return self.tray_watch_controller.restore_from_tray()
+
+    def toggle_watch_pause(self):
+        return self.tray_watch_controller.toggle_watch_pause()
+
+    def quit_application(self):
+        return self.tray_watch_controller.quit_application()
+
+    def on_tray_enabled_changed(self, val):
+        return self.tray_watch_controller.on_tray_enabled_changed(val)
+
+    def on_tray_minimize_on_close_changed(self, val):
+        return self.tray_watch_controller.on_tray_minimize_on_close_changed(val)
+
+    def on_tray_hide_dock_changed(self, val):
+        return self.tray_watch_controller.on_tray_hide_dock_changed(val)
+
+    def on_watch_notifications_changed(self, val):
+        return self.tray_watch_controller.on_watch_notifications_changed(val)
+
+    def on_autostart_changed(self, val):
+        return self.tray_watch_controller.on_autostart_changed(val)
+
+    def add_watch_folder_clicked(self):
+        return self.tray_watch_controller.add_watch_folder_clicked()
+
+    def on_watch_table_context_menu(self, pos):
+        return self.tray_watch_controller.on_watch_table_context_menu(pos)
+
+    def edit_watch_folder_clicked(self):
+        return self.tray_watch_controller.edit_watch_folder_clicked()
+
+    def delete_watch_folder_clicked(self):
+        return self.tray_watch_controller.delete_watch_folder_clicked()
+
+    def refresh_watch_folders_table(self):
+        return self.tray_watch_controller.refresh_watch_folders_table()
+
 
 def main():
     if len(sys.argv) > 1 and sys.argv[1] in ("--version", "-V"):
@@ -282,7 +423,7 @@ def main():
         sys.exit(0)
     start_minimized = any(a in ("--minimized", "--background") for a in sys.argv[1:])
     set_windows_app_user_model_id()
-    init_app_runtime()
+    runtime = init_app_runtime()
     app = FbcApplication(sys.argv)
     startup_paths = collect_startup_paths(sys.argv)
 
@@ -296,7 +437,7 @@ def main():
 
     app.setStyle("Fusion")
     apply_base_app_font(app)
-    window = MainWindow()
+    window = MainWindow(runtime=runtime)
     app.files_opened.connect(window.activate_and_import)
     single_instance.activation_requested.connect(window.activate_and_import)
     if start_minimized and window.is_tray_active() and not startup_paths:
@@ -322,9 +463,12 @@ __all__ = [
     "APP_URL",
     "APP_VERSION",
     "BUILD_NUMBER",
+    "RUNTIME_PATHS",
     "THIRD_PARTY_NAME",
     "THIRD_PARTY_URL",
     "THIRD_PARTY_VERSION",
+    "AppContext",
+    "AppRuntimePaths",
     "FbcApplication",
     "MainWindow",
     "get_user_guide_url",

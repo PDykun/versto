@@ -75,3 +75,85 @@ def _install_offline_test_guards() -> None:
 
 
 _install_offline_test_guards()
+
+
+def snapshot_test_global_state() -> dict:
+    """Снимает снимок глобального состояния core.i18n.LOCALE и core.logger для изоляции тестов."""
+    import logging
+
+    import core.logger as logger_mod
+    from core.i18n import LOCALE
+
+    base_logger = logging.getLogger("versto")
+    return {
+        "locale": {
+            "locales_dir": LOCALE.locales_dir,
+            "bundled_dir": LOCALE.bundled_dir,
+            "lang_code": LOCALE.lang_code,
+            "strings": dict(LOCALE.strings),
+            "fallback": dict(LOCALE.fallback),
+        },
+        "logger": {
+            "debug_enabled": logger_mod._DEBUG_LOGGING_ENABLED,
+            "qt_event_loop_active": logger_mod._QT_EVENT_LOOP_ACTIVE,
+            "base_level": base_logger.level,
+            "handlers": list(base_logger.handlers),
+        },
+    }
+
+
+def restore_test_global_state(snapshot: dict) -> None:
+    """Восстанавливает глобальное состояние core.i18n.LOCALE и core.logger из снимка."""
+    import logging
+
+    import core.logger as logger_mod
+    from core.i18n import LOCALE
+
+    loc_state = snapshot.get("locale") or {}
+    LOCALE.locales_dir = loc_state.get("locales_dir", "")
+    LOCALE.bundled_dir = loc_state.get("bundled_dir", "")
+    LOCALE.lang_code = loc_state.get("lang_code", "ru")
+    LOCALE.strings = dict(loc_state.get("strings") or {})
+    LOCALE.fallback = dict(loc_state.get("fallback") or {})
+
+    log_state = snapshot.get("logger") or {}
+    logger_mod._DEBUG_LOGGING_ENABLED = bool(log_state.get("debug_enabled", False))
+    logger_mod._QT_EVENT_LOOP_ACTIVE = bool(log_state.get("qt_event_loop_active", False))
+    base_logger = logging.getLogger("versto")
+    base_logger.setLevel(int(log_state.get("base_level", logging.INFO)))
+    base_logger.handlers[:] = list(log_state.get("handlers") or [])
+
+
+def reset_test_global_state() -> None:
+    """Сбрасывает глобальное состояние LOCALE и core.logger в чистое состояние по умолчанию."""
+    import logging
+
+    import core.logger as logger_mod
+    from core.i18n import LOCALE
+
+    if LOCALE.locales_dir or LOCALE.bundled_dir:
+        LOCALE.set_language("ru")
+    else:
+        LOCALE.lang_code = "ru"
+        LOCALE.strings = {}
+        LOCALE.fallback = {}
+
+    logger_mod._DEBUG_LOGGING_ENABLED = False
+    logger_mod._QT_EVENT_LOOP_ACTIVE = False
+    base_logger = logging.getLogger("versto")
+    base_logger.setLevel(logging.INFO)
+
+
+def isolated_global_state():
+    """Контекст-менеджер для изоляции глобального состояния LOCALE и core.logger в тестах."""
+    from contextlib import contextmanager
+
+    @contextmanager
+    def _ctx():
+        snap = snapshot_test_global_state()
+        try:
+            yield snap
+        finally:
+            restore_test_global_state(snap)
+
+    return _ctx()

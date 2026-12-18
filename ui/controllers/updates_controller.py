@@ -17,6 +17,7 @@ from core.updater import (
     UpdateDownloadWorker,
     is_safe_http_url,
 )
+from ui.app_runtime import AppContext, ContextAwareController
 from ui.dialogs import (
     FbcSetupDialog,
     FirstRunWizardDialog,
@@ -29,8 +30,59 @@ from ui.dialogs import (
 logger = get_logger("app")
 
 
-class UpdatesController:
-    """Контроллер проверки/установки fb2cng и автообновлений Versto."""
+class UpdatesController(ContextAwareController):
+    """Контроллер проверки/установки fb2cng и автообновлений Versto (композиция через AppContext)."""
+
+    _HOST_SYNC_ATTRS = frozenset(
+        {
+            "_closing",
+            "_wizard_open",
+            "_pending_first_run_wizard",
+            "_fbc_worker",
+            "_fbc_setup_dlg",
+            "_fbc_ready_callback",
+            "_warned_unverified_fbc",
+            "_update_worker",
+            "_update_dl_worker",
+            "_update_dl_dlg",
+            "fbc_cmd",
+            "fbc_version",
+        }
+    )
+
+    def __init__(self, ctx: AppContext | None = None, *args, **kwargs):
+        super().__init__(ctx, *args, **kwargs)
+        if ctx is not None and ctx.host is None:
+            self._closing = False
+            self._wizard_open = False
+            self._pending_first_run_wizard = False
+            self._fbc_worker = None
+            self._fbc_setup_dlg = None
+            self._fbc_ready_callback = None
+            self._warned_unverified_fbc = False
+            self._update_worker = None
+            self._update_dl_worker = None
+            self._update_dl_dlg = None
+            self.fbc_cmd = ctx.runtime.fbc_cmd
+            self.fbc_version = ctx.runtime.fbc_detected_version or ctx.third_party_version
+
+    def _notify_message(self, title: str, text: str, kind: str = "info"):
+        ctx = self.__dict__.get("_ctx")
+        if ctx is not None and ctx.dialog_service is not None and hasattr(ctx.dialog_service, "show_message"):
+            return ctx.dialog_service.show_message(self._qt_parent(), title, text, kind)
+        return show_themed_message(self._qt_parent(), title, text, kind)
+
+    def _ask_update_dialog(self, title: str, msg: str, ok_label: str, cancel_label: str):
+        ctx = self.__dict__.get("_ctx")
+        if ctx is not None and ctx.dialog_service is not None and hasattr(ctx.dialog_service, "show_update_dialog"):
+            return ctx.dialog_service.show_update_dialog(self._qt_parent(), title, msg, ok_label, cancel_label)
+        return show_update_dialog(self._qt_parent(), title, msg, ok_label, cancel_label)
+
+    def _ask_rebrand_dialog(self, **kwargs):
+        ctx = self.__dict__.get("_ctx")
+        if ctx is not None and ctx.dialog_service is not None and hasattr(ctx.dialog_service, "show_rebrand_update_dialog"):
+            return ctx.dialog_service.show_rebrand_update_dialog(self._qt_parent(), **kwargs)
+        return show_rebrand_update_dialog(self._qt_parent(), **kwargs)
 
     def _should_show_first_run_wizard(self) -> bool:
         raw = self.app_settings.get("onboarding_completed", "false")
@@ -52,7 +104,7 @@ class UpdatesController:
             restart_update_timer = True
 
         dlg = FirstRunWizardDialog(
-            self,
+            self._qt_parent(),
             base_dir=self.base_dir,
             presets_dir=self.presets_dir,
             bundled_presets_dir=self.bundled_presets_dir,
@@ -105,7 +157,7 @@ class UpdatesController:
             if not self.isVisible():
                 self._pending_first_run_wizard = True
                 return
-            self.open_first_run_wizard(is_first_run=True)
+            self._call_host_or_self("open_first_run_wizard", is_first_run=True)
             return
         if self._fbc_worker is not None and self._fbc_worker.isRunning():
             if on_ready is not None:
@@ -122,7 +174,7 @@ class UpdatesController:
             user_data_dir=self.base_dir,
             target_version=FBC_TARGET_VERSION,
             allow_download=True,
-            parent=self,
+            parent=self._qt_parent(),
         )
         self._fbc_worker = worker
         worker.status_changed.connect(self._on_fbc_status_changed)
@@ -143,7 +195,7 @@ class UpdatesController:
 
     def _open_fbc_setup_dialog(self, status_text):
         if self._fbc_setup_dlg is None:
-            self._fbc_setup_dlg = FbcSetupDialog(self, initial_status=status_text)
+            self._fbc_setup_dlg = FbcSetupDialog(self._qt_parent(), initial_status=status_text)
             if self._fbc_worker is not None:
                 self._fbc_setup_dlg.cancel_requested.connect(self._cancel_fbc_worker)
             self._fbc_setup_dlg.open()
@@ -200,10 +252,11 @@ class UpdatesController:
                         self.lbl_third_party_ver.setText(f"<b>{tr('about.third_party_ver', ver=self.fbc_version)}</b>")
                     except RuntimeError:
                         pass
-            try:
-                self.update_header_status()
-            except RuntimeError:
-                pass
+            if hasattr(self, "update_header_status"):
+                try:
+                    self.update_header_status()
+                except RuntimeError:
+                    pass
             if result.get("downloaded") and not cb:
                 logger.info("fb2cng v%s успешно установлен в %s", self.fbc_version, self.fbc_cmd)
             if result.get("unverified") and not getattr(self, "_warned_unverified_fbc", False):
@@ -213,8 +266,7 @@ class UpdatesController:
                     result.get("reason", ""),
                     result["path"],
                 )
-                show_themed_message(
-                    self,
+                self._notify_message(
                     tr("common.warning"),
                     tr("fbc_setup.unverified_warn", path=result["path"]),
                     "warning",
@@ -227,8 +279,7 @@ class UpdatesController:
             return
 
         err_text = result.get("error") or result.get("reason") or "unknown error"
-        retry = show_update_dialog(
-            self,
+        retry = self._ask_update_dialog(
             tr("fbc_setup.err_title"),
             tr("fbc_setup.err_msg", e=err_text),
             tr("fbc_setup.btn_retry"),
@@ -242,7 +293,7 @@ class UpdatesController:
             return
         last_check = float(self.app_settings.get("last_update_check", 0) or 0)
         if time.time() - last_check >= UPDATE_CHECK_INTERVAL_SEC:
-            self.check_for_updates(manual=False)
+            self._call_host_or_self("check_for_updates", manual=False)
 
     def check_for_updates(self, manual=False):
         if getattr(self, "_closing", False):
@@ -262,7 +313,7 @@ class UpdatesController:
             manual=manual,
             lang=LOCALE.lang_code,
             fallback_url=DEFAULT_RELEASES_URL,
-            parent=self,
+            parent=self._qt_parent(),
         )
         self._update_worker = worker
         worker.checked.connect(self._on_update_check_finished)
@@ -286,7 +337,7 @@ class UpdatesController:
 
         if result.get("error"):
             if manual:
-                show_themed_message(self, tr("common.error"), tr("about.updates_err", e=result["error"]), "error")
+                self._notify_message(tr("common.error"), tr("about.updates_err", e=result["error"]), "error")
             return
 
         if result.get("has_update"):
@@ -301,8 +352,7 @@ class UpdatesController:
                     pkg_hint = str(result.get("winget_hint") or "").strip()
                 else:
                     pkg_hint = ""
-                if show_rebrand_update_dialog(
-                    self,
+                if self._ask_rebrand_dialog(
                     new_name=new_name,
                     former_name=former_name,
                     new_ver=str(result.get("version") or ""),
@@ -339,8 +389,7 @@ class UpdatesController:
             else:
                 action_label = tr("about.btn_download_update")
 
-            if show_update_dialog(
-                self,
+            if self._ask_update_dialog(
                 tr("about.update_avail_title"),
                 msg,
                 action_label,
@@ -355,8 +404,7 @@ class UpdatesController:
                         dl_url = DEFAULT_RELEASES_URL
                     webbrowser.open(dl_url)
         elif manual:
-            show_themed_message(
-                self,
+            self._notify_message(
                 tr("common.info"),
                 tr("about.updates_none", ver=self.app_version, build=self.build_number),
                 "info",
@@ -371,7 +419,7 @@ class UpdatesController:
         build = int(update_info.get("build") or 0)
         ver_display = f"{ver}.{build}" if (ver == self.app_version and build > 0) else ver
         self._update_dl_dlg = UpdateDownloadDialog(
-            self,
+            self._qt_parent(),
             version_str=ver_display,
             initial_status=tr("about.update_dl_preparing", ver=ver_display),
         )
@@ -381,7 +429,7 @@ class UpdatesController:
             filename=update_info.get("filename", ""),
             kind=update_info.get("kind", "auto"),
             app_version=self.app_version,
-            parent=self,
+            parent=self._qt_parent(),
         )
         self._update_dl_worker = worker
         self._update_dl_dlg.cancel_requested.connect(self._cancel_update_dl_worker)
@@ -436,7 +484,7 @@ class UpdatesController:
 
         if not result.get("ok"):
             err_key = "about.update_sha256_err" if result.get("hash_mismatch") else "about.update_dl_err"
-            show_themed_message(self, tr("common.error"), tr(err_key, e=result.get("error", "")), "error")
+            self._notify_message(tr("common.error"), tr(err_key, e=result.get("error", "")), "error")
             return
 
         if result.get("should_quit"):
@@ -448,8 +496,7 @@ class UpdatesController:
                     QTimer.singleShot(150, app_inst.quit)
         elif result.get("action") == "dmg_mounted":
             name = os.path.basename(result.get("path", "")) or f"{self.app_name}.dmg"
-            show_themed_message(
-                self,
+            self._notify_message(
                 tr("common.done"),
                 tr("about.update_dmg_opened", name=name, app=self.app_name),
                 "info",

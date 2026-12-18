@@ -16,6 +16,7 @@ from core.i18n import tr
 from core.lan_server import DEFAULT_LAN_PORT, LanDeliveryServer, LanQueueBook, get_lan_ipv4_addresses
 from core.logger import get_logger
 from core.online_libraries.models import PROVIDER_LOCAL_FOLDER
+from ui.app_runtime import AppContext, ContextAwareController
 from ui.dialogs import LanServerDialog, show_themed_message
 
 logger = get_logger("lan_server")
@@ -23,8 +24,23 @@ logger = get_logger("lan_server")
 _MAX_TRANSFER_HISTORY = 50
 
 
-class LanServerController:
-    """Миксин MainWindow для одноразового и фонового Wi-Fi / LAN + OPDS-сервера."""
+class LanServerController(ContextAwareController):
+    """Контроллер одноразового и фонового Wi-Fi / LAN + OPDS-сервера (композиция через AppContext)."""
+
+    _HOST_SYNC_ATTRS = frozenset({"_lan_server", "_lan_server_dialog"})
+
+    def __init__(self, ctx: AppContext | None = None, *args, **kwargs):
+        super().__init__(ctx, *args, **kwargs)
+        if ctx is not None:
+            self._ensure_lan_state()
+            if ctx.host is None:
+                self._lan_server = None
+
+    def _notify_message(self, parent, title: str, text: str, kind: str = "info"):
+        ctx = self.__dict__.get("_ctx")
+        if ctx is not None and ctx.dialog_service is not None and hasattr(ctx.dialog_service, "show_message"):
+            return ctx.dialog_service.show_message(parent, title, text, kind)
+        return show_themed_message(parent, title, text, kind)
 
     def _ensure_lan_state(self) -> None:
         if not hasattr(self, "_lan_transfers_lock"):
@@ -366,7 +382,7 @@ class LanServerController:
         except Exception as e:
             logger.error("Не удалось запустить Wi-Fi / LAN-сервер в фоне: %s", e)
             if not quiet:
-                show_themed_message(self, tr("common.error"), tr("lan_server.err_start", e=e), "error")
+                self._notify_message(self._qt_parent(), tr("common.error"), tr("lan_server.err_start", e=e), "error")
             self.refresh_lan_server_ui_state()
             return False
 
@@ -431,7 +447,7 @@ class LanServerController:
                 srv, total_cnt, ready_cnt = self._start_lan_server_instance()
             except Exception as e:
                 logger.error("Не удалось запустить Wi-Fi / LAN-сервер: %s", e)
-                show_themed_message(self, tr("common.error"), tr("lan_server.err_start", e=e), "error")
+                self._notify_message(self._qt_parent(), tr("common.error"), tr("lan_server.err_start", e=e), "error")
                 return
 
         bg_mode = str(self.app_settings.get("lan_server_background_mode", "false")).strip().lower() == "true"
@@ -439,7 +455,7 @@ class LanServerController:
         kosync_builder = srv.build_kosync_url if (srv.kosync_enabled and srv.user_state_store is not None) else None
 
         dlg = LanServerDialog(
-            self,
+            self._qt_parent(),
             ips=ips,
             port=srv.port,
             url_builder=srv.build_base_url,
@@ -484,7 +500,7 @@ class LanServerController:
                 )
             except Exception as err:
                 logger.error("Ошибка перезапуска LAN-сервера: %s", err)
-                show_themed_message(dlg, tr("common.error"), tr("lan_server.err_start", e=err), "error")
+                self._notify_message(dlg, tr("common.error"), tr("lan_server.err_start", e=err), "error")
 
         def _on_bg_changed(keep_bg: bool) -> None:
             val = "true" if keep_bg else "false"

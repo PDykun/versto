@@ -1,4 +1,4 @@
-"""Инициализация рабочей среды Versto, URL документации и класс FbcApplication."""
+"""Инициализация рабочей среды Versto, URL документации, AppRuntimePaths/AppContext и FbcApplication."""
 
 from __future__ import annotations
 
@@ -6,9 +6,11 @@ import json
 import os
 import shutil
 import sys
+from dataclasses import dataclass, field
+from typing import Any
 
 from PyQt6.QtCore import QEvent, QTimer, pyqtSignal
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from core.app_identity import USER_DATA_DIR_NAME
 from core.config import migrate_fbc_config_211
@@ -22,6 +24,183 @@ from core.version import __build__
 THIRD_PARTY_NAME = "fbc2ng"
 THIRD_PARTY_VERSION = "2.1.1"
 THIRD_PARTY_URL = "https://github.com/rupor-github/fb2cng"
+
+_RUNTIME_PATH_ATTRS = frozenset(
+    {
+        "base_dir",
+        "fbc_config_path",
+        "css_path",
+        "bundled_css_path",
+        "fonts_dir",
+        "icons_dir",
+        "settings_path",
+        "locales_dir",
+        "bundled_locales_dir",
+        "themes_dir",
+        "bundled_themes_dir",
+        "presets_dir",
+        "bundled_presets_dir",
+        "log_path",
+    }
+)
+_CTX_META_ATTRS = frozenset({"app_name", "app_version", "build_number", "third_party_version"})
+
+
+@dataclass
+class AppRuntimePaths:
+    """Инкапсулированные рабочие пути и метаданные среды запуска Versto."""
+
+    base_dir: str = ""
+    fbc_cmd: str = ""
+    fbc_detected_version: str = ""
+    fbc_config_path: str = ""
+    css_path: str = ""
+    bundled_css_path: str = ""
+    fonts_dir: str = ""
+    icons_dir: str = ""
+    settings_path: str = ""
+    locales_dir: str = ""
+    bundled_locales_dir: str = ""
+    themes_dir: str = ""
+    bundled_themes_dir: str = ""
+    presets_dir: str = ""
+    bundled_presets_dir: str = ""
+    log_path: str = ""
+    migration_report: Any = None
+
+    def as_env_tuple(self) -> tuple[str, ...]:
+        """Возвращает legacy-кортеж из 15 путей для обратной совместимости."""
+        return (
+            self.base_dir,
+            self.fbc_cmd,
+            self.fbc_detected_version,
+            self.fbc_config_path,
+            self.css_path,
+            self.bundled_css_path,
+            self.fonts_dir,
+            self.icons_dir,
+            self.settings_path,
+            self.locales_dir,
+            self.bundled_locales_dir,
+            self.themes_dir,
+            self.bundled_themes_dir,
+            self.presets_dir,
+            self.bundled_presets_dir,
+        )
+
+    @classmethod
+    def from_env_tuple(
+        cls,
+        env_paths: tuple[str, ...],
+        *,
+        log_path: str = "",
+        migration_report: Any = None,
+    ) -> AppRuntimePaths:
+        """Создаёт AppRuntimePaths из кортежа, возвращаемого setup_app_environment()."""
+        return cls(
+            base_dir=env_paths[0],
+            fbc_cmd=env_paths[1],
+            fbc_detected_version=env_paths[2],
+            fbc_config_path=env_paths[3],
+            css_path=env_paths[4],
+            bundled_css_path=env_paths[5],
+            fonts_dir=env_paths[6],
+            icons_dir=env_paths[7],
+            settings_path=env_paths[8],
+            locales_dir=env_paths[9],
+            bundled_locales_dir=env_paths[10],
+            themes_dir=env_paths[11],
+            bundled_themes_dir=env_paths[12],
+            presets_dir=env_paths[13],
+            bundled_presets_dir=env_paths[14],
+            log_path=log_path,
+            migration_report=migration_report,
+        )
+
+
+@dataclass
+class AppContext:
+    """Контекст приложения для композиции автономных UI-контроллеров без привязки к MainWindow."""
+
+    runtime: AppRuntimePaths
+    settings_store: dict[str, Any] = field(default_factory=dict)
+    dialog_service: Any = None
+    host: Any = None
+    signals: dict[str, Any] = field(default_factory=dict)
+    app_name: str = ""
+    app_version: str = ""
+    build_number: int = 0
+    third_party_version: str = THIRD_PARTY_VERSION
+    save_settings_cb: Any = None
+
+    @property
+    def parent_widget(self) -> QWidget | None:
+        """Возвращает QWidget-родителя для Qt-диалогов и QThread (или None в unit-тестах)."""
+        if isinstance(self.host, QWidget):
+            return self.host
+        return None
+
+    def save_settings(self) -> None:
+        if callable(self.save_settings_cb):
+            self.save_settings_cb()
+        elif self.host is not None and hasattr(self.host, "save_app_settings"):
+            self.host.save_app_settings()
+
+
+class ContextAwareController:
+    """Базовый класс контроллеров, поддерживающий композицию через AppContext и legacy-миксин режим."""
+
+    _HOST_SYNC_ATTRS: frozenset[str] = frozenset()
+
+    def __init__(self, ctx: AppContext | None = None, *args, **kwargs):
+        object.__setattr__(self, "_ctx", ctx)
+        if ctx is None:
+            super().__init__(*args, **kwargs)
+
+    def _qt_parent(self) -> Any:
+        ctx = object.__getattribute__(self, "_ctx") if "_ctx" in self.__dict__ else None
+        if ctx is not None:
+            return ctx.parent_widget
+        return self
+
+    def _call_host_or_self(self, method_name: str, *args, **kwargs) -> Any:
+        """Вызывает метод на host, если он переопределён/замокан на экземпляре host, иначе на self."""
+        ctx = self.__dict__.get("_ctx")
+        if ctx is not None and ctx.host is not None and method_name in getattr(ctx.host, "__dict__", {}):
+            return getattr(ctx.host, method_name)(*args, **kwargs)
+        return getattr(self, method_name)(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        ctx = self.__dict__.get("_ctx")
+        if ctx is None:
+            raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+        if name == "app_settings":
+            if ctx.host is not None and hasattr(ctx.host, "app_settings"):
+                return ctx.host.app_settings
+            return ctx.settings_store
+        if name == "save_app_settings":
+            return ctx.save_settings
+        if name in _RUNTIME_PATH_ATTRS:
+            if ctx.host is not None and name in getattr(ctx.host, "__dict__", {}):
+                return ctx.host.__dict__[name]
+            return getattr(ctx.runtime, name)
+        if name in _CTX_META_ATTRS:
+            val = getattr(ctx, name, None)
+            if val:
+                return val
+            if ctx.host is not None and hasattr(ctx.host, name):
+                return getattr(ctx.host, name)
+            return val
+        if ctx.host is not None and hasattr(ctx.host, name):
+            return getattr(ctx.host, name)
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        ctx = self.__dict__.get("_ctx")
+        if ctx is not None and ctx.host is not None and name in self._HOST_SYNC_ATTRS:
+            setattr(ctx.host, name, value)
+            return
+        object.__setattr__(self, name, value)
 
 
 def setup_app_environment(root_dir: str | None = None, *, build_number: int = __build__):

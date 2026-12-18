@@ -23,14 +23,49 @@ from core.i18n import tr
 from core.logger import get_logger
 from core.notifier import send_system_notification, set_macos_dock_visible
 from core.watch_folder import PRESET_CURRENT_TOKEN, WatchFolderManager, normalize_watch_rules
+from ui.app_runtime import AppContext, ContextAwareController
 from ui.dialogs import WatchFolderRuleDialog, show_themed_confirm, show_themed_message
 from ui.pages import PAGE_SETTINGS_INDEX
 
 logger = get_logger("tray")
 
 
-class TrayWatchController:
-    """Миксин-контроллер MainWindow для системного трея, macOS Menu Bar и Watch Folder."""
+class TrayWatchController(ContextAwareController):
+    """Контроллер системного трея, macOS Menu Bar и Watch Folder (композиция через AppContext)."""
+
+    _HOST_SYNC_ATTRS = frozenset(
+        {
+            "_force_quit",
+            "_tray_icon",
+            "_tray_menu",
+            "_watch_busy",
+            "_watch_busy_label",
+            "watch_manager",
+            "_pending_first_run_wizard",
+        }
+    )
+
+    def __init__(self, ctx: AppContext | None = None, *args, **kwargs):
+        super().__init__(ctx, *args, **kwargs)
+        if ctx is not None and ctx.host is None:
+            self._force_quit = False
+            self._tray_icon = None
+            self._tray_menu = None
+            self._watch_busy = False
+            self._watch_busy_label = ""
+            self.watch_manager = None
+
+    def _notify_message(self, title: str, text: str, kind: str = "info"):
+        ctx = self.__dict__.get("_ctx")
+        if ctx is not None and ctx.dialog_service is not None and hasattr(ctx.dialog_service, "show_message"):
+            return ctx.dialog_service.show_message(self._qt_parent(), title, text, kind)
+        return show_themed_message(self._qt_parent(), title, text, kind)
+
+    def _ask_confirm(self, title: str, text: str, ok_label: str):
+        ctx = self.__dict__.get("_ctx")
+        if ctx is not None and ctx.dialog_service is not None and hasattr(ctx.dialog_service, "show_confirm"):
+            return ctx.dialog_service.show_confirm(self._qt_parent(), title, text, ok_label)
+        return show_themed_confirm(self._qt_parent(), title, text, ok_label)
 
     def init_tray_and_watch(self):
         """Инициализирует WatchFolderManager и QSystemTrayIcon после создания UI."""
@@ -57,7 +92,7 @@ class TrayWatchController:
             presets_dir=self.presets_dir,
             app_name=self.app_name,
             app_version=self.app_version,
-            parent=self,
+            parent=self._qt_parent(),
         )
         self.watch_manager.status_changed.connect(self._on_watch_status_changed)
         self.watch_manager.activity_changed.connect(self._on_watch_activity_changed)
@@ -102,9 +137,10 @@ class TrayWatchController:
             fpath = os.path.join(icons_dir, "tray_win.ico") if icons_dir else ""
             if fpath and os.path.isfile(fpath):
                 return QIcon(fpath)
-        fallback = self.windowIcon()
-        if not fallback.isNull():
-            return fallback
+        if hasattr(self, "windowIcon"):
+            fallback = self.windowIcon()
+            if not fallback.isNull():
+                return fallback
         return QApplication.windowIcon()
 
     def _sync_tray_icon_state(self):
@@ -125,9 +161,10 @@ class TrayWatchController:
                 set_macos_dock_visible(True)
             return
 
+        parent = self._qt_parent()
         if self._tray_icon is None:
-            self._tray_icon = QSystemTrayIcon(self._load_tray_qicon(self._watch_busy), self)
-            self._tray_menu = QMenu(self)
+            self._tray_icon = QSystemTrayIcon(self._load_tray_qicon(self._watch_busy), parent)
+            self._tray_menu = QMenu(parent)
             self._tray_icon.setContextMenu(self._tray_menu)
             self._tray_icon.activated.connect(self._on_tray_activated)
             self._tray_icon.show()
@@ -277,15 +314,17 @@ class TrayWatchController:
     def quit_application(self):
         """Полный выход из приложения (минуя сворачивание в трей и с корректным завершением модальных циклов)."""
         self._force_quit = True
+        parent = self._qt_parent()
         app_inst = QApplication.instance()
         if app_inst is not None:
             for widget in list(app_inst.topLevelWidgets()):
-                if widget is not self and isinstance(widget, QDialog) and widget.isVisible():
+                if widget is not parent and isinstance(widget, QDialog) and widget.isVisible():
                     try:
                         widget.close()
                     except RuntimeError:
                         pass
-        self.close()
+        if hasattr(self, "close"):
+            self.close()
         if app_inst is not None:
             QTimer.singleShot(0, app_inst.quit)
 
@@ -366,14 +405,14 @@ class TrayWatchController:
     def on_tray_enabled_changed(self, val):
         self.app_settings["tray_enabled"] = str(val)
         self.save_app_settings()
-        self._sync_tray_icon_state()
+        self._call_host_or_self("_sync_tray_icon_state")
         if hasattr(self, "refresh_settings_visibility"):
             self.refresh_settings_visibility()
 
     def on_tray_minimize_on_close_changed(self, val):
         self.app_settings["tray_minimize_on_close"] = str(val)
         self.save_app_settings()
-        self._sync_tray_icon_state()
+        self._call_host_or_self("_sync_tray_icon_state")
 
     def on_tray_hide_dock_changed(self, val):
         self.app_settings["tray_hide_dock_macos"] = str(val)
@@ -393,7 +432,7 @@ class TrayWatchController:
             self.app_settings["autostart_enabled"] = prev
             if hasattr(self, "autostart_selector"):
                 self.autostart_selector.set(prev)
-            show_themed_message(self, tr("common.error"), tr("watch.err_autostart", e=err), "error")
+            self._notify_message(tr("common.error"), tr("watch.err_autostart", e=err), "error")
             return
         self.app_settings["autostart_enabled"] = "true" if want else "false"
         self.save_app_settings()
@@ -416,7 +455,7 @@ class TrayWatchController:
 
     def add_watch_folder_clicked(self):
         dlg = WatchFolderRuleDialog(
-            self,
+            self._qt_parent(),
             presets_dir=self.presets_dir,
             app_settings=self.app_settings,
         )
@@ -456,7 +495,7 @@ class TrayWatchController:
         table.selectRow(row)
         table.setCurrentCell(row, index.column())
 
-        menu = QMenu(self)
+        menu = QMenu(self._qt_parent())
         try:
             act_edit = menu.addAction(tr("watch.btn_edit"))
             menu.addSeparator()
@@ -475,7 +514,7 @@ class TrayWatchController:
         if row < 0 or row >= len(rules):
             return
         dlg = WatchFolderRuleDialog(
-            self,
+            self._qt_parent(),
             rule=rules[row],
             presets_dir=self.presets_dir,
             app_settings=self.app_settings,
@@ -493,8 +532,7 @@ class TrayWatchController:
         if row < 0 or row >= len(rules):
             return
         name = rules[row].get("name") or rules[row].get("folder")
-        if not show_themed_confirm(
-            self,
+        if not self._ask_confirm(
             tr("common.warning"),
             tr("watch.confirm_delete", name=name),
             tr("watch.btn_delete"),
