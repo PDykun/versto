@@ -1,4 +1,4 @@
-"""Общий фундамент опционального интеллектуального слоя FBC GUI (HTTP, кэш, провайдеры AI)."""
+"""Общий фундамент опционального интеллектуального слоя Versto (HTTP, кэш, провайдеры AI)."""
 
 from core.ai.cache import DEFAULT_AI_CACHE_FILENAME, AiCache
 from core.ai.capabilities import (

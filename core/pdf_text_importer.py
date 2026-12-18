@@ -436,7 +436,7 @@ def pdf_to_fb2_bytes(
         genres=genres,
         lang=lang,
         annotation=annotation,
-        program_used="FBC GUI PDF Text Importer",
+        program_used="Versto PDF Text Importer",
     )
 
     binaries: dict[str, tuple[str, bytes]] = {}

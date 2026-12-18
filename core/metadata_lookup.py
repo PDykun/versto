@@ -69,7 +69,7 @@ if HAS_PIL:
 
 logger = get_logger("metadata_lookup")
 
-LOOKUP_USER_AGENT = f"FBC-GUI/{_APP_VERSION} (Book Metadata Lookup)"
+LOOKUP_USER_AGENT = f"Versto/{_APP_VERSION} (Book Metadata Lookup)"
 
 
 def _http_get_bytes(

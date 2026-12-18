@@ -514,7 +514,7 @@ class _EpubToFb2Builder:
             ET.SubElement(ti, _fb2_tag("sequence"), seq_attrib)
 
         doc_info = ET.SubElement(desc, _fb2_tag("document-info"))
-        ET.SubElement(doc_info, _fb2_tag("program-used")).text = "FBC GUI EPUB Importer"
+        ET.SubElement(doc_info, _fb2_tag("program-used")).text = "Versto EPUB Importer"
 
         if self.pkg.get("publisher") or self.pkg.get("isbn"):
             pub_info = ET.SubElement(desc, _fb2_tag("publish-info"))

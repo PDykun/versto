@@ -1,4 +1,4 @@
-"""Ядро подсистемы сетевых библиотек FBC GUI (Литрес, Author.Today, OPDS и будущие источники)."""
+"""Ядро подсистемы сетевых библиотек Versto (Литрес, Author.Today, OPDS и будущие источники)."""
 
 from core.online_libraries.author_today_provider import (
     DEFAULT_AUTHOR_TODAY_ALLOWED_HOSTS,

@@ -50,7 +50,7 @@ def build_migration_meta(
     qsettings_info: dict | None = None,
     sys_platform: str | None = None,
 ) -> dict:
-    """Формирует словарь метаданных окружения текущей установки FBC GUI."""
+    """Формирует словарь метаданных окружения текущей установки Versto."""
     base = _abs_path(base_dir or user_data_dir)
     settings = app_settings if isinstance(app_settings, dict) else {}
 

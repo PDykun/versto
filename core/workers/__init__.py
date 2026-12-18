@@ -91,7 +91,7 @@ class TestEmailWorker(QThread):
 
     finished_test = pyqtSignal(bool, str)
 
-    def __init__(self, app_settings, app_name="FBC GUI", app_version="", parent=None):
+    def __init__(self, app_settings, app_name="Versto", app_version="", parent=None):
         super().__init__(parent)
         self.app_settings = copy.deepcopy(app_settings or {})
         self.app_name = app_name

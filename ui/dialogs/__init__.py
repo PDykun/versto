@@ -1,4 +1,4 @@
-"""Диалоговые окна FBC GUI, разбитые по функциональным модулям."""
+"""Диалоговые окна Versto, разбитые по функциональным модулям."""
 
 from ui.dialogs.audiobook_dialog import AudiobookDialog
 from ui.dialogs.author_today_login_dialog import AuthorTodayLoginDialog

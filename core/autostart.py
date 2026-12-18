@@ -1,4 +1,4 @@
-"""Кроссплатформенное управление автозапуском FBC GUI при входе в систему (macOS LaunchAgents / Windows Run)."""
+"""Кроссплатформенное управление автозапуском Versto при входе в систему (macOS LaunchAgents / Windows Run)."""
 
 import os
 import plistlib
@@ -26,7 +26,7 @@ def is_autostart_supported(platform=None):
 
 
 def get_macos_launch_agent_path(home_dir=None):
-    """Возвращает путь к файлу ~/Library/LaunchAgents/eu.pashka.fbc-gui.plist."""
+    """Возвращает путь к файлу ~/Library/LaunchAgents/eu.pashka.versto.plist."""
     base = home_dir or os.path.expanduser("~")
     return os.path.join(base, "Library", "LaunchAgents", f"{MACOS_AGENT_LABEL}.plist")
 

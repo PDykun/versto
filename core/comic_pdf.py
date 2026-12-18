@@ -143,7 +143,7 @@ def _extract_pdf_toc_bookmarks(doc: Any, page_count: int) -> list[tuple[int, str
 
 
 def _build_meta_from_pdf_dict(raw_meta: dict[str, str], filepath: str) -> dict[str, Any]:
-    """Преобразует словарь метаданных PDF (Title/Author/Subject/Keywords) в формат FBC GUI."""
+    """Преобразует словарь метаданных PDF (Title/Author/Subject/Keywords) в формат Versto."""
     meta = _empty_meta()
     title = str(raw_meta.get("Title") or "").strip()
     author_raw = str(raw_meta.get("Author") or "").strip()

@@ -57,7 +57,7 @@ def _build_fb2_shell(
     series: str = "",
     series_num: str = "",
     publisher: str = "",
-    program_used: str = "FBC GUI Importer",
+    program_used: str = "Versto Importer",
 ) -> tuple[ET.Element, ET.Element]:
     fb2 = ET.Element(_fb2_tag("FictionBook"))
     desc = ET.SubElement(fb2, _fb2_tag("description"))

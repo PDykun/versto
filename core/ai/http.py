@@ -77,7 +77,7 @@ def ai_http_bytes(
     if not is_allowed_network_target(clean_url, allow_private=bool(allow_local)):
         raise AiHttpError(f"Blocked disallowed AI network address: {clean_url}")
 
-    req_headers = {"User-Agent": f"FBC-GUI/{__version__}"}
+    req_headers = {"User-Agent": f"Versto/{__version__}"}
     if headers:
         for k, v in headers.items():
             if k and v is not None:
@@ -203,7 +203,7 @@ def ai_http_ndjson_stream(
         raise AiHttpError(f"Blocked disallowed AI network address: {clean_url}")
 
     req_headers = {
-        "User-Agent": f"FBC-GUI/{__version__}",
+        "User-Agent": f"Versto/{__version__}",
         "Accept": "application/x-ndjson, application/json",
     }
     if headers:

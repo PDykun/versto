@@ -654,7 +654,7 @@ class _Fb3ToFb2Builder:
             ET.SubElement(ti, _fb2_tag("sequence"), seq_attrs)
 
         doc_info = ET.SubElement(desc, _fb2_tag("document-info"))
-        ET.SubElement(doc_info, _fb2_tag("program-used")).text = "FBC GUI FB3 Importer"
+        ET.SubElement(doc_info, _fb2_tag("program-used")).text = "Versto FB3 Importer"
         if self.meta.get("doc_id"):
             ET.SubElement(doc_info, _fb2_tag("id")).text = self.meta["doc_id"]
 

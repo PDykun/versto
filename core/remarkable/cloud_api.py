@@ -72,7 +72,7 @@ def sync_to_remarkable_usb_web(
                     "Content-Length": str(len(body)),
                     "Origin": f"http://{host_part}",
                     "Referer": f"http://{host_part}/",
-                    "User-Agent": "FBC-GUI",
+                    "User-Agent": "Versto",
                 },
             )
             try:
@@ -128,7 +128,7 @@ def register_remarkable_cloud_device(
         url,
         data=payload,
         method="POST",
-        headers={"Content-Type": "application/json", "User-Agent": "FBC-GUI"},
+        headers={"Content-Type": "application/json", "User-Agent": "Versto"},
     )
     ctx = _build_ssl_context()
     with _rm_attr("safe_urlopen", safe_urlopen)(req, timeout=timeout, context=ctx, require_https=True) as resp:
@@ -145,7 +145,7 @@ def _fetch_remarkable_user_token(device_token: str, auth_url: str, timeout: int 
         url,
         data=b"",
         method="POST",
-        headers={"Authorization": "Bearer " + str(device_token or "").strip(), "User-Agent": "FBC-GUI"},
+        headers={"Authorization": "Bearer " + str(device_token or "").strip(), "User-Agent": "Versto"},
     )
     ctx = _build_ssl_context()
     with _rm_attr("safe_urlopen", safe_urlopen)(req, timeout=timeout, context=ctx, require_https=True) as resp:
@@ -211,7 +211,7 @@ def sync_to_remarkable_cloud(
                 "Content-Length": str(len(data)),
                 "rm-meta": rm_meta_b64,
                 "x-fbc-sha256": crc_hex,
-                "User-Agent": "FBC-GUI",
+                "User-Agent": "Versto",
             },
         )
         try:
@@ -299,7 +299,7 @@ def test_remarkable_connection(settings: dict | None = None, timeout: int = 10) 
         if transport == "usb_web":
             host = _validate_host(str(cfg.get("remarkable_host") or REMARKABLE_DEFAULT_HOST))
             url = f"http://{host}/documents/"
-            req = urllib.request.Request(url, method="GET", headers={"User-Agent": "FBC-GUI"})
+            req = urllib.request.Request(url, method="GET", headers={"User-Agent": "Versto"})
             with _rm_attr("safe_urlopen", safe_urlopen)(req, timeout=timeout, require_https=False, allow_private_ips=True) as resp:
                 return True, f"reMarkable USB Web ({host}) — HTTP {getattr(resp, 'status', 200)}"
         if transport == "ssh":
@@ -358,7 +358,7 @@ def download_remarkable_usb_web_book(
     safe_id = urllib.parse.quote(clean_id, safe="")
     url = f"http://{host_part}/download/{safe_id}/placeholder"
 
-    req = urllib.request.Request(url, method="GET", headers={"User-Agent": "FBC-GUI"})
+    req = urllib.request.Request(url, method="GET", headers={"User-Agent": "Versto"})
     abs_dest = os.path.abspath(dest_path)
     dest_dir = os.path.dirname(abs_dest) or "."
     os.makedirs(dest_dir, exist_ok=True)

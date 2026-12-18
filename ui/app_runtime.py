@@ -1,4 +1,4 @@
-"""Инициализация рабочей среды FBC GUI, URL документации и класс FbcApplication."""
+"""Инициализация рабочей среды Versto, URL документации и класс FbcApplication."""
 
 from __future__ import annotations
 

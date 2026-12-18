@@ -60,7 +60,7 @@ def _new_feed(
     prefix: str,
     self_href: str,
     kind_mime: str,
-    app_name: str = "FBC GUI",
+    app_name: str = "Versto",
     include_search: bool = True,
     next_href: str = "",
     prev_href: str = "",
@@ -131,7 +131,7 @@ def _add_nav_entry(
     })
 
 
-def render_opensearch_xml(prefix: str, *, app_name: str = "FBC GUI") -> bytes:
+def render_opensearch_xml(prefix: str, *, app_name: str = "Versto") -> bytes:
     """Формирует OpenSearch 1.1 дескриптор для поиска в KOReader, Moon+ Reader и KyBook."""
     root = ET.Element(f"{{{OPENSEARCH_NS}}}OpenSearchDescription")
     ET.SubElement(root, f"{{{OPENSEARCH_NS}}}ShortName").text = app_name
@@ -148,7 +148,7 @@ def render_opensearch_xml(prefix: str, *, app_name: str = "FBC GUI") -> bytes:
 def render_root_feed(
     prefix: str,
     *,
-    app_name: str = "FBC GUI",
+    app_name: str = "Versto",
     has_inpx: bool = False,
     collection_name: str = "",
     total_inpx_books: int = 0,
@@ -162,7 +162,7 @@ def render_root_feed(
     title = f"{app_name} — {collection_name}" if (has_inpx and collection_name) else f"{app_name} OPDS"
     now = _utc_now_iso()
     feed = _new_feed(
-        feed_id="urn:fbc-gui:opds:root",
+        feed_id="urn:versto:opds:root",
         title=title,
         prefix=prefix,
         self_href=f"{prefix}/opds",
@@ -173,7 +173,7 @@ def render_root_feed(
 
     _add_nav_entry(
         feed,
-        entry_id="urn:fbc-gui:opds:queue",
+        entry_id="urn:versto:opds:queue",
         title=tr("lan_server.opds_section_queue"),
         href=f"{prefix}/opds/queue",
         link_type=MIME_ACQ,
@@ -184,7 +184,7 @@ def render_root_feed(
     if has_local_folders:
         _add_nav_entry(
             feed,
-            entry_id="urn:fbc-gui:opds:local",
+            entry_id="urn:versto:opds:local",
             title=tr("lan_server.opds_section_local_folders"),
             href=f"{prefix}/opds/local",
             link_type=MIME_NAV,
@@ -199,7 +199,7 @@ def render_root_feed(
     if has_inpx:
         _add_nav_entry(
             feed,
-            entry_id="urn:fbc-gui:opds:authors",
+            entry_id="urn:versto:opds:authors",
             title=tr("lan_server.opds_section_authors"),
             href=f"{prefix}/opds/authors",
             link_type=MIME_NAV,
@@ -208,7 +208,7 @@ def render_root_feed(
         )
         _add_nav_entry(
             feed,
-            entry_id="urn:fbc-gui:opds:series",
+            entry_id="urn:versto:opds:series",
             title=tr("lan_server.opds_section_series"),
             href=f"{prefix}/opds/series",
             link_type=MIME_NAV,
@@ -217,7 +217,7 @@ def render_root_feed(
         )
         _add_nav_entry(
             feed,
-            entry_id="urn:fbc-gui:opds:genres",
+            entry_id="urn:versto:opds:genres",
             title=tr("lan_server.opds_section_genres"),
             href=f"{prefix}/opds/genres",
             link_type=MIME_NAV,
@@ -228,7 +228,7 @@ def render_root_feed(
     if has_user_state and (has_inpx or has_local_folders):
         _add_nav_entry(
             feed,
-            entry_id="urn:fbc-gui:opds:shelves",
+            entry_id="urn:versto:opds:shelves",
             title=tr("lan_server.opds_section_shelves"),
             href=f"{prefix}/opds/shelves",
             link_type=MIME_NAV,
@@ -244,12 +244,12 @@ def render_alphabet_feed(
     *,
     section: str,
     title: str,
-    app_name: str = "FBC GUI",
+    app_name: str = "Versto",
 ) -> bytes:
     """Алфавитный указатель (А–Я, A–Z, #) для разделов Авторы и Серии."""
     now = _utc_now_iso()
     feed = _new_feed(
-        feed_id=f"urn:fbc-gui:opds:{section}:alpha",
+        feed_id=f"urn:versto:opds:{section}:alpha",
         title=title,
         prefix=prefix,
         self_href=f"{prefix}/opds/{section}",
@@ -260,7 +260,7 @@ def render_alphabet_feed(
         qch = urllib.parse.quote(ch, safe="")
         _add_nav_entry(
             feed,
-            entry_id=f"urn:fbc-gui:opds:{section}:letter:{qch}",
+            entry_id=f"urn:versto:opds:{section}:letter:{qch}",
             title=ch,
             href=f"{prefix}/opds/{section}/letter/{qch}",
             link_type=MIME_NAV,
@@ -278,7 +278,7 @@ def render_navigation_feed(
     self_href: str,
     next_href: str = "",
     prev_href: str = "",
-    app_name: str = "FBC GUI",
+    app_name: str = "Versto",
 ) -> bytes:
     """Универсальный навигационный OPDS-фид (списки авторов, серий, жанров, полок)."""
     now = _utc_now_iso()
@@ -333,13 +333,13 @@ def render_queue_acquisition_feed(
     books: list,
     *,
     can_convert: bool = False,
-    app_name: str = "FBC GUI",
+    app_name: str = "Versto",
     guess_mime_fn=None,
 ) -> bytes:
     """Acquisition-фид OPDS для текущей очереди конвертера."""
     now = _utc_now_iso()
     feed = _new_feed(
-        feed_id="urn:fbc-gui:opds:queue",
+        feed_id="urn:versto:opds:queue",
         title=tr("lan_server.opds_section_queue"),
         prefix=prefix,
         self_href=f"{prefix}/opds/queue",
@@ -350,7 +350,7 @@ def render_queue_acquisition_feed(
     for book in books:
         safe_id = urllib.parse.quote(book.item_id, safe="")
         entry = ET.SubElement(feed, _atom_tag("entry"))
-        ET.SubElement(entry, _atom_tag("id")).text = f"urn:fbc-gui:queue:{book.item_id}"
+        ET.SubElement(entry, _atom_tag("id")).text = f"urn:versto:queue:{book.item_id}"
         ET.SubElement(entry, _atom_tag("title")).text = book.title or book.target_filename or "Untitled"
         ET.SubElement(entry, _atom_tag("updated")).text = now
         if book.author:
@@ -404,7 +404,7 @@ def _add_local_book_entry(
     if rowid <= 0 or book is None:
         return
     entry = ET.SubElement(feed, _atom_tag("entry"))
-    ET.SubElement(entry, _atom_tag("id")).text = f"urn:fbc-gui:local:{rowid}"
+    ET.SubElement(entry, _atom_tag("id")).text = f"urn:versto:local:{rowid}"
     title_str = (
         str(getattr(book, "title", "") or "").strip()
         or os.path.basename(str(getattr(book, "local_path", "") or getattr(book, "remote_id", "") or ""))
@@ -488,7 +488,7 @@ def render_inpx_acquisition_feed(
     prev_href: str = "",
     convert_format: str = "",
     can_convert: bool = False,
-    app_name: str = "FBC GUI",
+    app_name: str = "Versto",
 ) -> bytes:
     """Acquisition-фид OPDS для книг из INPX-кэша и локальных папок."""
     now = _utc_now_iso()
@@ -522,7 +522,7 @@ def render_inpx_acquisition_feed(
         if bid <= 0:
             continue
         entry = ET.SubElement(feed, _atom_tag("entry"))
-        ET.SubElement(entry, _atom_tag("id")).text = f"urn:fbc-gui:inpx:{bid}"
+        ET.SubElement(entry, _atom_tag("id")).text = f"urn:versto:inpx:{bid}"
         ET.SubElement(entry, _atom_tag("title")).text = str(row.get("title") or row.get("file") or f"Book #{bid}")
         date_val = str(row.get("date") or "").strip()
         ET.SubElement(entry, _atom_tag("updated")).text = f"{date_val}T00:00:00Z" if len(date_val) == 10 else now

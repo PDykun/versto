@@ -1,4 +1,4 @@
-"""Cover Studio — local typographic e-book cover generator for FBC GUI.
+"""Cover Studio — local typographic e-book cover generator for Versto.
 
 Renders high-resolution (2x supersampled) typographic covers using Pillow and
 fonts from the application ``fonts/`` directory, with deterministic per-series

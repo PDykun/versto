@@ -323,7 +323,7 @@ def mobi_to_fb2_bytes(filepath: str) -> bytes:
         lang=_normalize_lang(lang),
         annotation=annotation,
         publisher=publisher,
-        program_used="FBC GUI MOBI Importer",
+        program_used="Versto MOBI Importer",
     )
 
     # Если есть ISBN — добавляем в <publish-info>

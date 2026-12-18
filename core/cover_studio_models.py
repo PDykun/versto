@@ -195,7 +195,7 @@ class CoverMetadata:
 
     @classmethod
     def from_book_data(cls, book: Any, *, lang: str = "ru") -> CoverMetadata:
-        """Build CoverMetadata from an FBC GUI queue entry ``data``, ``meta`` dict, or object."""
+        """Build CoverMetadata from an Versto queue entry ``data``, ``meta`` dict, or object."""
         if isinstance(book, Mapping) and isinstance(book.get("meta"), Mapping):
             src: Any = book["meta"]
         else:

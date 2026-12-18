@@ -1,4 +1,4 @@
-"""Провайдер сетевой библиотеки Author.Today для FBC GUI (строго легальный режим).
+"""Провайдер сетевой библиотеки Author.Today для Versto (строго легальный режим).
 
 Работает исключительно с официальным REST API Author.Today (https://api.author.today/v1/)
 и скачивает только книги, для которых автор явно разрешил загрузку файла (allowDownloads=True).
@@ -65,7 +65,7 @@ logger = get_logger("online_libraries.author_today")
 
 DEFAULT_AUTHOR_TODAY_API_URL = "https://api.author.today/v1"
 DEFAULT_AUTHOR_TODAY_ALLOWED_HOSTS = ("author.today", "api.author.today", "cm.author.today")
-DEFAULT_AUTHOR_TODAY_USER_AGENT = f"FBC-GUI/{FBC_VERSION} (AuthorToday)"
+DEFAULT_AUTHOR_TODAY_USER_AGENT = f"Versto/{FBC_VERSION} (AuthorToday)"
 DEFAULT_AUTHOR_TODAY_TIMEOUT_SEC = 20.0
 DEFAULT_AUTHOR_TODAY_DOWNLOAD_TIMEOUT_SEC = 60.0
 DEFAULT_AUTHOR_TODAY_PAGE_SIZE = 50
@@ -281,7 +281,7 @@ def parse_author_today_work_item(
     api_base_url: str = DEFAULT_AUTHOR_TODAY_API_URL,
     web_base_url: str = DEFAULT_AUTHOR_TODAY_URL,
 ) -> RemoteBook | None:
-    """Конвертирует JSON-запись книги Author.Today в RemoteBook FBC GUI."""
+    """Конвертирует JSON-запись книги Author.Today в RemoteBook Versto."""
     if not isinstance(raw, Mapping):
         return None
     work = raw.get("work") if isinstance(raw.get("work"), Mapping) else raw
@@ -465,7 +465,7 @@ def clean_downloaded_fb2(
     lang: str = "ru",
     remove_orphan_binaries: bool = True,
 ) -> CleanerReport:
-    """Прогоняет скачанный .fb2 или .fb2.zip через встроенный Чистильщик FBC GUI."""
+    """Прогоняет скачанный .fb2 или .fb2.zip через встроенный Чистильщик Versto."""
     if mode not in ("high", "all"):
         raise ValueError(f"Unsupported cleaner mode: {mode!r}")
     if not os.path.isfile(filepath):

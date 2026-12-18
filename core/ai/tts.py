@@ -1,4 +1,4 @@
-"""Local TTS -> M4B audiobook exporter for FBC GUI (Module 10).
+"""Local TTS -> M4B audiobook exporter for Versto (Module 10).
 
 Pure-Python headless facade & audiobook orchestrator (zero PyQt6 imports)
 delegating to focused submodules:

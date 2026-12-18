@@ -23,7 +23,7 @@ logger = get_logger("notifier")
 
 
 def set_windows_app_user_model_id(app_id=WINDOWS_APP_USER_MODEL_ID):
-    """Задаёт AppUserModelID на Windows, чтобы Toast-уведомления подписывались как FBC GUI."""
+    """Задаёт AppUserModelID на Windows, чтобы Toast-уведомления подписывались как Versto."""
     if os.name != "nt":
         return False
     try:

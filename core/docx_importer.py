@@ -268,7 +268,7 @@ def docx_to_fb2_bytes(filepath: str) -> bytes:
                 lang=core["lang"],
                 annotation=core["annotation"],
                 publisher=core["publisher"],
-                program_used="FBC GUI DOCX Importer",
+                program_used="Versto DOCX Importer",
             )
 
             binaries: dict[str, tuple[str, bytes]] = {}

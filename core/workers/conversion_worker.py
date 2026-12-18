@@ -71,7 +71,7 @@ class ConversionWorker(QThread):
         fbc_cmd="",
         fbc_config="",
         base_dir="",
-        app_name="FBC GUI",
+        app_name="Versto",
         app_version="",
         library_temp_dir="",
         temp_for_all=False,

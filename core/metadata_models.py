@@ -182,7 +182,7 @@ class BookMetadataCandidate:
     score: float = 0.0
 
     def to_meta_patch(self):
-        """Возвращает словарь полей, совместимый с форматом data['meta'] в FBC GUI."""
+        """Возвращает словарь полей, совместимый с форматом data['meta'] в Versto."""
         patch = {
             "title": self.title,
             "first": self.first,

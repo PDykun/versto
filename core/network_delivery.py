@@ -184,7 +184,7 @@ def sync_books_to_webdav(
         return {"copied": [], "skipped": [], "dry_run": bool(dry_run), "no_books": True}
 
     dir_segments = _clean_remote_segments(remote_dir)
-    headers = {"User-Agent": "FBC-GUI"}
+    headers = {"User-Agent": "Versto"}
     if username or password:
         _warn_if_insecure_basic_auth(base_url, "WebDAV")
         headers["Authorization"] = _basic_auth_header(username, password)
@@ -507,7 +507,7 @@ def _recv_calibre_packet(
 def _start_koreader_udp_beacon(tcp_port: int, stop_event: threading.Event) -> list[socket.socket]:
     """Запускает фоновый UDP-ответчик на широковещательные запросы обнаружения KOReader."""
     sockets: list[socket.socket] = []
-    hostname = socket.gethostname() or "FBC-GUI"
+    hostname = socket.gethostname() or "Versto"
     reply_msg = f"calibre wireless device client (on {hostname});{tcp_port},{tcp_port}".encode()
 
     for uport in KOREADER_DISCOVERY_PORTS:
@@ -577,7 +577,7 @@ def _sync_koreader_http_push(
             headers = {
                 "Content-Type": ctype,
                 "Content-Length": str(len(body)),
-                "User-Agent": "FBC-GUI",
+                "User-Agent": "Versto",
             }
             if password:
                 _warn_if_insecure_basic_auth(clean_url, "KOReader HTTP")
@@ -813,7 +813,7 @@ def test_network_delivery_connection(mode: str, settings: dict | None = None, ti
     try:
         if norm_mode == "webdav":
             base_url = _validate_webdav_url(str(cfg.get("webdav_url") or ""))
-            headers = {"User-Agent": "FBC-GUI", "Depth": "0"}
+            headers = {"User-Agent": "Versto", "Depth": "0"}
             user = str(cfg.get("webdav_username") or "")
             pwd = str(cfg.get("webdav_password") or "")
             if user or pwd:
@@ -867,7 +867,7 @@ def test_network_delivery_connection(mode: str, settings: dict | None = None, ti
             host = str(cfg.get("koreader_host") or "").strip()
             if host.lower().startswith(("http://", "https://")):
                 clean = _validate_webdav_url(host)
-                req = urllib.request.Request(clean, method="GET", headers={"User-Agent": "FBC-GUI"})
+                req = urllib.request.Request(clean, method="GET", headers={"User-Agent": "Versto"})
                 with safe_urlopen(
                     req,
                     timeout=timeout,

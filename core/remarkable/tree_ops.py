@@ -72,7 +72,7 @@ def _fetch_remarkable_usb_web_folder(
     req = urllib.request.Request(
         url,
         method="GET",
-        headers={"Accept": "application/json", "User-Agent": "FBC-GUI"},
+        headers={"Accept": "application/json", "User-Agent": "Versto"},
     )
     try:
         with _rm_attr("safe_urlopen", safe_urlopen)(

@@ -86,7 +86,7 @@ class _LanOpdsHandlerMixin:
         extra = {"q": q_text} if q_text else {}
         body = render_inpx_acquisition_feed(
             prefix,
-            feed_id=f"urn:fbc-gui:opds:search:{urllib.parse.quote(q_text, safe='')}:p{page}",
+            feed_id=f"urn:versto:opds:search:{urllib.parse.quote(q_text, safe='')}:p{page}",
             title=tr("lan_server.opds_search_title", query=q_text) if q_text else tr("lan_server.opds_search_desc"),
             books=items,
             self_href=self._opds_page_href(base, page, extra),
@@ -135,7 +135,7 @@ class _LanOpdsHandlerMixin:
             base = f"{prefix}/opds/authors/letter/{qch}"
             nav_items = [
                 {
-                    "id": f"urn:fbc-gui:opds:author:{r['id']}",
+                    "id": f"urn:versto:opds:author:{r['id']}",
                     "title": r["name"],
                     "href": f"{prefix}/opds/authors/{r['id']}",
                     "link_type": MIME_ACQ,
@@ -145,7 +145,7 @@ class _LanOpdsHandlerMixin:
             ]
             body = render_navigation_feed(
                 prefix,
-                feed_id=f"urn:fbc-gui:opds:authors:letter:{qch}:p{page}",
+                feed_id=f"urn:versto:opds:authors:letter:{qch}:p{page}",
                 title=f"{tr('lan_server.opds_section_authors')} — {ch}",
                 items=nav_items,
                 self_href=self._opds_page_href(base, page),
@@ -168,7 +168,7 @@ class _LanOpdsHandlerMixin:
             base = f"{prefix}/opds/authors/{aid}"
             body = render_inpx_acquisition_feed(
                 prefix,
-                feed_id=f"urn:fbc-gui:opds:author:{aid}:p{page}",
+                feed_id=f"urn:versto:opds:author:{aid}:p{page}",
                 title=str(author_row["name"]),
                 books=rows,
                 self_href=self._opds_page_href(base, page),
@@ -221,7 +221,7 @@ class _LanOpdsHandlerMixin:
             base = f"{prefix}/opds/series/letter/{qch}"
             nav_items = [
                 {
-                    "id": f"urn:fbc-gui:opds:series:{urllib.parse.quote(r['name'], safe='')}",
+                    "id": f"urn:versto:opds:series:{urllib.parse.quote(r['name'], safe='')}",
                     "title": r["name"],
                     "href": f"{prefix}/opds/series/item?{urllib.parse.urlencode({'name': r['name']})}",
                     "link_type": MIME_ACQ,
@@ -231,7 +231,7 @@ class _LanOpdsHandlerMixin:
             ]
             body = render_navigation_feed(
                 prefix,
-                feed_id=f"urn:fbc-gui:opds:series:letter:{qch}:p{page}",
+                feed_id=f"urn:versto:opds:series:letter:{qch}:p{page}",
                 title=f"{tr('lan_server.opds_section_series')} — {ch}",
                 items=nav_items,
                 self_href=self._opds_page_href(base, page),
@@ -254,7 +254,7 @@ class _LanOpdsHandlerMixin:
             extra = {"name": series_name}
             body = render_inpx_acquisition_feed(
                 prefix,
-                feed_id=f"urn:fbc-gui:opds:series:item:{urllib.parse.quote(series_name, safe='')}:p{page}",
+                feed_id=f"urn:versto:opds:series:item:{urllib.parse.quote(series_name, safe='')}:p{page}",
                 title=series_name,
                 books=rows,
                 self_href=self._opds_page_href(base, page, extra),
@@ -291,7 +291,7 @@ class _LanOpdsHandlerMixin:
                 if lbl == g_key:
                     lbl = code
                 nav_items.append({
-                    "id": f"urn:fbc-gui:opds:genre:{code}",
+                    "id": f"urn:versto:opds:genre:{code}",
                     "title": lbl,
                     "href": f"{prefix}/opds/genres/{urllib.parse.quote(code, safe='')}",
                     "link_type": MIME_ACQ,
@@ -300,7 +300,7 @@ class _LanOpdsHandlerMixin:
             nav_items.sort(key=lambda it: str(it["title"]).lower())
             body = render_navigation_feed(
                 prefix,
-                feed_id="urn:fbc-gui:opds:genres",
+                feed_id="urn:versto:opds:genres",
                 title=tr("lan_server.opds_section_genres"),
                 items=nav_items,
                 self_href=f"{prefix}/opds/genres",
@@ -322,7 +322,7 @@ class _LanOpdsHandlerMixin:
             base = f"{prefix}/opds/genres/{qcode}"
             body = render_inpx_acquisition_feed(
                 prefix,
-                feed_id=f"urn:fbc-gui:opds:genre:{qcode}:p{page}",
+                feed_id=f"urn:versto:opds:genre:{qcode}:p{page}",
                 title=lbl,
                 books=items,
                 self_href=self._opds_page_href(base, page),
@@ -360,7 +360,7 @@ class _LanOpdsHandlerMixin:
                     st_counts[it.status] += 1
             nav_items = [
                 {
-                    "id": f"urn:fbc-gui:opds:shelves:status:{st_code}",
+                    "id": f"urn:versto:opds:shelves:status:{st_code}",
                     "title": tr(lbl_key),
                     "href": f"{prefix}/opds/shelves/status/{st_code}",
                     "link_type": MIME_ACQ,
@@ -375,7 +375,7 @@ class _LanOpdsHandlerMixin:
             for sh in owner.user_state_store.list_shelves():
                 cnt = len(owner.user_state_store.get_books_on_shelf(sh.id))
                 nav_items.append({
-                    "id": f"urn:fbc-gui:opds:shelves:shelf:{sh.id}",
+                    "id": f"urn:versto:opds:shelves:shelf:{sh.id}",
                     "title": sh.name,
                     "href": f"{prefix}/opds/shelves/shelf/{sh.id}",
                     "link_type": MIME_ACQ,
@@ -383,7 +383,7 @@ class _LanOpdsHandlerMixin:
                 })
             body = render_navigation_feed(
                 prefix,
-                feed_id="urn:fbc-gui:opds:shelves",
+                feed_id="urn:versto:opds:shelves",
                 title=tr("lan_server.opds_section_shelves"),
                 items=nav_items,
                 self_href=f"{prefix}/opds/shelves",
@@ -404,7 +404,7 @@ class _LanOpdsHandlerMixin:
             base = f"{prefix}/opds/shelves/status/{st}"
             body = render_inpx_acquisition_feed(
                 prefix,
-                feed_id=f"urn:fbc-gui:opds:shelves:status:{st}:p{page}",
+                feed_id=f"urn:versto:opds:shelves:status:{st}:p{page}",
                 title=tr(f"library.status_{st}"),
                 books=slice_books,
                 self_href=self._opds_page_href(base, page),
@@ -433,7 +433,7 @@ class _LanOpdsHandlerMixin:
             base = f"{prefix}/opds/shelves/shelf/{sid}"
             body = render_inpx_acquisition_feed(
                 prefix,
-                feed_id=f"urn:fbc-gui:opds:shelves:shelf:{sid}:p{page}",
+                feed_id=f"urn:versto:opds:shelves:shelf:{sid}:p{page}",
                 title=sh.name,
                 books=slice_books,
                 self_href=self._opds_page_href(base, page),
@@ -542,7 +542,7 @@ class _LanOpdsHandlerMixin:
                 mtypes = tuple(getattr(src, "include_media_types", ()) or (MEDIA_TYPE_TEXT, MEDIA_TYPE_COMIC))
                 cnt = int(owner.online_catalog_index.get_counts(sid, media_types=mtypes).get("total", 0))
                 nav_items.append({
-                    "id": f"urn:fbc-gui:opds:local:{sid}",
+                    "id": f"urn:versto:opds:local:{sid}",
                     "title": str(getattr(src, "name", "") or sid),
                     "href": f"{prefix}/opds/local/{urllib.parse.quote(sid, safe='')}",
                     "link_type": MIME_ACQ,
@@ -550,7 +550,7 @@ class _LanOpdsHandlerMixin:
                 })
             body = render_navigation_feed(
                 prefix,
-                feed_id="urn:fbc-gui:opds:local",
+                feed_id="urn:versto:opds:local",
                 title=tr("lan_server.opds_section_local_folders"),
                 items=nav_items,
                 self_href=f"{prefix}/opds/local",
@@ -647,7 +647,7 @@ class _LanOpdsHandlerMixin:
             base = f"{prefix}/opds/local/{qsid}"
             body = render_inpx_acquisition_feed(
                 prefix,
-                feed_id=f"urn:fbc-gui:opds:local:{qsid}:p{page}",
+                feed_id=f"urn:versto:opds:local:{qsid}:p{page}",
                 title=str(getattr(src, "name", "") or source_id),
                 books=items,
                 self_href=self._opds_page_href(base, page),

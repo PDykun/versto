@@ -171,7 +171,7 @@ def _parse_comic_xml_root(xml_bytes: bytes | None) -> ET.Element | None:
 
 
 def parse_comic_info_xml(xml_bytes: bytes | None) -> dict[str, Any]:
-    """Безопасно разбирает ComicInfo.xml в словарь метаданных FBC GUI и комикс-атрибуты."""
+    """Безопасно разбирает ComicInfo.xml в словарь метаданных Versto и комикс-атрибуты."""
     meta = _empty_meta()
     extra: dict[str, Any] = {
         "manga": "",
@@ -500,7 +500,7 @@ def build_comic_info_xml(
     manga: str | None = None,
     page_bookmarks: Sequence[tuple[int, str]] | None = None,
 ) -> bytes:
-    """Формирует ComicInfo.xml из метаданных FBC GUI, сохраняя дополнительные теги исходного файла."""
+    """Формирует ComicInfo.xml из метаданных Versto, сохраняя дополнительные теги исходного файла."""
     root = _parse_comic_xml_root(existing_xml_bytes)
     if root is None:
         root = ET.Element("ComicInfo")

@@ -1,4 +1,4 @@
-"""Spoiler-free X-Ray glossary & Word Wise generator for FBC GUI.
+"""Spoiler-free X-Ray glossary & Word Wise generator for Versto.
 
 Pure-Python headless facade & X-Ray Map-Reduce orchestrator (zero PyQt6 imports)
 delegating to focused submodules:

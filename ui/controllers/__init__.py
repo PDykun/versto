@@ -1,4 +1,4 @@
-"""Контроллеры главного окна FBC GUI."""
+"""Контроллеры главного окна Versto."""
 
 from ui.controllers.conversion_controller import ConversionController
 from ui.controllers.lan_server_controller import LanServerController

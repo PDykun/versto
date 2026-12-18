@@ -30,7 +30,7 @@ logger = get_logger("app")
 
 
 class UpdatesController:
-    """Контроллер проверки/установки fb2cng и автообновлений FBC GUI."""
+    """Контроллер проверки/установки fb2cng и автообновлений Versto."""
 
     def _should_show_first_run_wizard(self) -> bool:
         raw = self.app_settings.get("onboarding_completed", "false")

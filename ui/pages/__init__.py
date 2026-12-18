@@ -1,4 +1,4 @@
-"""Канонические индексы страниц QStackedWidget главного окна FBC GUI."""
+"""Канонические индексы страниц QStackedWidget главного окна Versto."""
 
 PAGE_CONVERTER_INDEX = 0
 PAGE_STYLES_INDEX = 1

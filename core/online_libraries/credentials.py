@@ -28,7 +28,7 @@ def make_credential_account(source_id: str, kind: str = "secret") -> str:
 
 
 class OnlineLibraryCredentials:
-    """Обёртка над системным защищённым хранилищем секретов FBC GUI с резервным кэшем в памяти сессии."""
+    """Обёртка над системным защищённым хранилищем секретов Versto с резервным кэшем в памяти сессии."""
 
     def __init__(self, saver_fn=None, loader_fn=None, availability_fn=None) -> None:
         self._save_fn = saver_fn or _save_secret_secure

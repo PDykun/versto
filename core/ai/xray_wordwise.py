@@ -1,4 +1,4 @@
-"""Word Wise rare-word hint generator for FBC GUI.
+"""Word Wise rare-word hint generator for Versto.
 
 Pure-Python headless module (zero PyQt6 imports) extracted from ``core/ai/xray.py``.
 """

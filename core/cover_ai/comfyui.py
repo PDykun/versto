@@ -270,7 +270,7 @@ class _ComfyUiWsClient:
                 f"Connection: Upgrade\r\n"
                 f"Sec-WebSocket-Key: {ws_key}\r\n"
                 f"Sec-WebSocket-Version: 13\r\n"
-                f"User-Agent: FBC-GUI/{__version__}\r\n"
+                f"User-Agent: Versto/{__version__}\r\n"
                 f"\r\n"
             ).encode("ascii")
             sock.sendall(req)

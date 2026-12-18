@@ -50,7 +50,7 @@ from core.version import __version__ as _APP_VERSION
 
 logger = get_logger("online_libraries.opds")
 
-OPDS_USER_AGENT = f"FBC-GUI/{_APP_VERSION} (OPDS Library Client)"
+OPDS_USER_AGENT = f"Versto/{_APP_VERSION} (OPDS Library Client)"
 DEFAULT_OPDS_TIMEOUT_SEC = 15.0
 DEFAULT_OPDS_DOWNLOAD_TIMEOUT_SEC = 60.0
 MAX_OPDS_FEED_BYTES = 8 * 1024 * 1024

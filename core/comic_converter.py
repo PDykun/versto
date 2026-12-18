@@ -497,7 +497,7 @@ def _build_comic_pdf(
             ).encode("ascii")
         )
 
-        info_parts = [b"/Producer (FBC GUI)"]
+        info_parts = [b"/Producer (Versto)"]
         if title:
             info_parts.append(b"/Title " + _pdf_utf16be_hex(title))
         if author:

@@ -1,6 +1,6 @@
 """Headless Piper ONNX voice manager and local neural TTS server deployment generator (Stage 3).
 
-Pure-Python module (zero PyQt6 imports). Keeps FBC GUI lightweight:
+Pure-Python module (zero PyQt6 imports). Keeps Versto lightweight:
 - Downloads Piper ONNX voice models (.onnx + .onnx.json) on demand with streaming progress,
   cancellation, and optional SHA-256 verification.
 - Generates clean docker-compose.yml and setup guides for external neural TTS servers
@@ -118,7 +118,7 @@ class TtsServerPreset:
     instructions_md: str = ""
 
     def settings_patch(self) -> dict[str, str]:
-        """Return FBC GUI settings keys matching this server preset."""
+        """Return Versto settings keys matching this server preset."""
         return {
             "ai_tts_engine": self.engine,
             "ai_tts_base_url": self.base_url,
@@ -242,7 +242,7 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
         instructions_md=(
             "# Qwen3-TTS (Docker + NVIDIA CUDA)\n\n"
             "1. Install Docker Desktop / Docker Engine with NVIDIA Container Toolkit.\n"
-            "2. Choose the model variant in `docker-compose.yml` (`TTS_MODEL`) and matching FBC GUI **TTS model** field:\n"
+            "2. Choose the model variant in `docker-compose.yml` (`TTS_MODEL`) and matching Versto **TTS model** field:\n"
             "   - Built-in voices + `instruct` style: `Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice` (default)\n"
             "   - Zero-shot voice cloning (**Clones...**): `Qwen/Qwen3-TTS-12Hz-1.7B-Base` (or `...0.6B-Base`)\n"
             "   - Russian stress-tuned voice cloning (`U+0301` + `RUAccent`): `siriusfreak/qwen3-tts-12hz-1.7b-ru-stress-cf`\n"
@@ -253,7 +253,7 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
             "```\n\n"
             "4. Wait for the first model download (~3.5 GB) to finish (`docker compose logs -f`).\n"
             "   Built-in CustomVoice speakers are bundled inside the model: `Ryan`, `Vivian`, `Serena`, `Aiden`, `Ono_Anna`, `Sohee`, `Uncle_Fu`, `Dylan`, `Eric`.\n"
-            "5. In FBC GUI Settings -> AI -> TTS, click **Voices...** and **Test** (URL: `http://localhost:8880`).\n"
+            "5. In Versto Settings -> AI -> TTS, click **Voices...** and **Test** (URL: `http://localhost:8880`).\n"
         ),
     ),
     TtsServerPreset(
@@ -275,7 +275,7 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
             "```bash\n"
             "uvx --from 'mlx-audio[server,tts]' mlx_audio.server --port 8880\n"
             "```\n\n"
-            "3. Choose which model ID to enter in FBC GUI **TTS model** depending on your task:\n"
+            "3. Choose which model ID to enter in Versto **TTS model** depending on your task:\n"
             "   - **Built-in speakers + `instruct` style** (9 speakers: `Ryan`, `Vivian`, `Serena`, `Aiden`, `Ono_Anna`, `Sohee`, `Uncle_Fu`, `Dylan`, `Eric`):\n"
             "     `mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit`\n"
             "   - **Zero-shot voice cloning** (record 6-12s clip + exact `ref_text` in **Clones...**):\n"
@@ -289,7 +289,7 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
             "uvx --from huggingface_hub hf download mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit\n"
             "uvx --from huggingface_hub hf download mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit\n"
             "```\n\n"
-            "5. In FBC GUI Settings -> AI -> TTS, click **Voices...** and **Test** (URL: `http://localhost:8880`).\n"
+            "5. In Versto Settings -> AI -> TTS, click **Voices...** and **Test** (URL: `http://localhost:8880`).\n"
         ),
     ),
     TtsServerPreset(
@@ -397,7 +397,7 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
             "@app.post(\"/v1/audio/speech\")\n"
             "def speech(req: SpeechReq):\n"
             "    if not req.ref_audio:\n"
-            "        raise HTTPException(400, \"Select a voice profile in FBC GUI (Clones...)\")\n"
+            "        raise HTTPException(400, \"Select a voice profile in Versto (Clones...)\")\n"
             "    tmp_path = \"\"\n"
             "    try:\n"
             "        with tempfile.NamedTemporaryFile(suffix=\".wav\", delete=False) as tf:\n"
@@ -428,14 +428,14 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
             "curl http://localhost:7860/v1/models\n"
             "```\n\n"
             "*(Alternative: ready-made wrappers on GitHub — https://github.com/matthewhand/openai-f5-tts or https://github.com/asaddi/f5-tts-serve.)*\n\n"
-            "## Step 4. Connect in FBC GUI (Mandatory Voice Clone Profile)\n\n"
+            "## Step 4. Connect in Versto (Mandatory Voice Clone Profile)\n\n"
             "> **IMPORTANT:** F5-TTS Russian has **no built-in voices**. Narration will fail with HTTP 400\n"
             "> until you record/import a voice clip and select it in **Clones...**.\n\n"
             "1. Record a clean **10–11.5s** Russian sample (strictly **<= 12s** — F5-TTS auto-trims audio\n"
             "   longer than 12s while keeping full `ref_text`, which clips word endings; leave ~0.5–1s\n"
             "   of silence at the end). Recommended calibration text:\n"
             "   `Тёплым осенним вечером лёгкий ветер шуршал жёлтой листвой, а в тишине старого сада мерцали фонари, обещая спокойный и долгий рассказ.`\n"
-            "2. In FBC GUI Settings -> AI & Plugins -> Audiobook Narration, click **Clones...**,\n"
+            "2. In Versto Settings -> AI & Plugins -> Audiobook Narration, click **Clones...**,\n"
             "   import the recording, paste the exact `ref_text`, click **Save Text**, test with\n"
             "   **Test TTS (1 sentence)**, and click **Use Profile**.\n"
             "3. (Recommended) Keep `ruaccent` installed in the TTS server `.venv` and enable **RUAccent stress marks**.\n"
@@ -472,7 +472,7 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
             "docker compose up -d\n"
             "```\n\n"
             "2. Wait until `http://localhost:8004/v1/models` responds.\n"
-            "3. Tune **Exaggeration** (0.4–0.65) and **CFG weight** (0.4–0.5) in FBC GUI Settings.\n"
+            "3. Tune **Exaggeration** (0.4–0.65) and **CFG weight** (0.4–0.5) in Versto Settings.\n"
         ),
     ),
     TtsServerPreset(
@@ -507,7 +507,7 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
             "```bash\n"
             "docker compose up -d\n"
             "```\n\n"
-            "2. Check server status at `http://localhost:8000` in FBC GUI Settings -> AI -> TTS.\n"
+            "2. Check server status at `http://localhost:8000` in Versto Settings -> AI -> TTS.\n"
         ),
     ),
     TtsServerPreset(
@@ -536,7 +536,7 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
             "```bash\n"
             "docker compose up -d\n"
             "```\n\n"
-            "2. Click **Test** in FBC GUI Settings -> AI -> TTS (`http://localhost:8880`).\n"
+            "2. Click **Test** in Versto Settings -> AI -> TTS (`http://localhost:8880`).\n"
         ),
     ),
 )
@@ -626,7 +626,7 @@ def _download_https_file(
 
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": f"FBC-GUI/{_APP_VERSION}"},
+        headers={"User-Agent": f"Versto/{_APP_VERSION}"},
         method="GET",
     )
     ctx = _build_ssl_context()

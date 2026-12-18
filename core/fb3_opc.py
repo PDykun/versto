@@ -397,7 +397,7 @@ def _parse_fb3_description(desc_root: ET.Element) -> dict:
 
 
 def _fb3_meta_to_standard_dict(raw_meta: dict) -> dict:
-    """Преобразует внутренний словарь _parse_fb3_description в стандартный формат метаданных FBC GUI."""
+    """Преобразует внутренний словарь _parse_fb3_description в стандартный формат метаданных Versto."""
     authors = list(raw_meta.get("authors") or [])
     first, mid, last = authors[0] if authors else ("", "", "")
     translators = list(raw_meta.get("translators") or [])

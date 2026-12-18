@@ -145,7 +145,7 @@ def validate_downloaded_archive(
 
 
 def _unwrap_zipped_book_if_needed(tmp_path: str, actual_fmt: str) -> str:
-    """Распаковывает однофайловую ZIP-обёртку для форматов, которые FBC GUI читает напрямую (fb3/epub/mobi/prc/azw3/docx/txt/md)."""
+    """Распаковывает однофайловую ZIP-обёртку для форматов, которые Versto читает напрямую (fb3/epub/mobi/prc/azw3/docx/txt/md)."""
     norm_fmt = str(actual_fmt or "").strip().lower().lstrip(".")
     if norm_fmt in _NATIVE_ZIP_BOOK_FORMATS or not _has_zip_magic(tmp_path):
         return norm_fmt

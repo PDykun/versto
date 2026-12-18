@@ -1,4 +1,4 @@
-"""Модульная страница настроек FBC GUI (разбита по категориям)."""
+"""Модульная страница настроек Versto (разбита по категориям)."""
 
 from PyQt6.QtCore import QObject, Qt
 from PyQt6.QtWidgets import (

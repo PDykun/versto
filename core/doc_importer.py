@@ -239,7 +239,7 @@ def md_to_fb2_bytes(filepath: str) -> bytes:
         annotation=annotation,
         series=series,
         series_num=series_num,
-        program_used="FBC GUI Markdown Importer",
+        program_used="Versto Markdown Importer",
     )
 
     base_dir = os.path.dirname(os.path.abspath(filepath))
@@ -507,7 +507,7 @@ def txt_to_fb2_bytes(filepath: str) -> bytes:
     fb2, body = _build_fb2_shell(
         title=title,
         authors=authors,
-        program_used="FBC GUI TXT Importer",
+        program_used="Versto TXT Importer",
     )
 
     # Разбиваем на абзацы: если есть двойные переводы строк — по ним, иначе каждая непустая строка = абзац

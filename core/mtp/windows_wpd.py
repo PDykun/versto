@@ -303,7 +303,7 @@ class _WpdBackend(_BaseMtpBackend):
             # PortableDeviceTypes.h: IPortableDeviceValues::SetStringValue (slot 7), SetUnsignedIntegerValue (slot 9)
             set_str = _com_vtable_fn(vals, 7, ctypes.c_long, ctypes.POINTER(_PROPERTYKEY), ctypes.c_wchar_p)
             set_u32 = _com_vtable_fn(vals, 9, ctypes.c_long, ctypes.POINTER(_PROPERTYKEY), ctypes.c_uint32)
-            set_str(vals, ctypes.byref(_WPD_CLIENT_NAME), "FBC GUI")
+            set_str(vals, ctypes.byref(_WPD_CLIENT_NAME), "Versto")
             set_u32(vals, ctypes.byref(_WPD_CLIENT_MAJOR_VERSION), 2)
             set_u32(vals, ctypes.byref(_WPD_CLIENT_MINOR_VERSION), 14)
             set_u32(vals, ctypes.byref(_WPD_CLIENT_REVISION), 0)
