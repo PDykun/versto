@@ -552,28 +552,32 @@ class XRayDialog(QDialog):
                 pass
 
     def _populate_xray_table(self) -> None:
-        self.xray_table.setRowCount(0)
-        if self._glossary is None:
-            return
-        for ent in self._glossary.entities:
-            r = self.xray_table.rowCount()
-            self.xray_table.insertRow(r)
-            display_name = (
-                f"{ent.name} ({', '.join(ent.aliases[:3])})"
-                if ent.aliases
-                else ent.name
-            )
-            it_name = QTableWidgetItem(display_name)
-            if ent.aliases:
-                it_name.setToolTip(f"{ent.name} — {', '.join(ent.aliases)}")
-            else:
-                it_name.setToolTip(ent.name)
-            self.xray_table.setItem(r, 0, it_name)
-            self.xray_table.setItem(r, 1, QTableWidgetItem(self._category_label(ent.category)))
-            self.xray_table.setItem(r, 2, QTableWidgetItem(str(ent.first_chapter)))
-            it_sum = QTableWidgetItem(ent.summary)
-            it_sum.setToolTip(ent.summary)
-            self.xray_table.setItem(r, 3, it_sum)
+        self.xray_table.setUpdatesEnabled(False)
+        try:
+            self.xray_table.setRowCount(0)
+            if self._glossary is None:
+                return
+            for ent in self._glossary.entities:
+                r = self.xray_table.rowCount()
+                self.xray_table.insertRow(r)
+                display_name = (
+                    f"{ent.name} ({', '.join(ent.aliases[:3])})"
+                    if ent.aliases
+                    else ent.name
+                )
+                it_name = QTableWidgetItem(display_name)
+                if ent.aliases:
+                    it_name.setToolTip(f"{ent.name} — {', '.join(ent.aliases)}")
+                else:
+                    it_name.setToolTip(ent.name)
+                self.xray_table.setItem(r, 0, it_name)
+                self.xray_table.setItem(r, 1, QTableWidgetItem(self._category_label(ent.category)))
+                self.xray_table.setItem(r, 2, QTableWidgetItem(str(ent.first_chapter)))
+                it_sum = QTableWidgetItem(ent.summary)
+                it_sum.setToolTip(ent.summary)
+                self.xray_table.setItem(r, 3, it_sum)
+        finally:
+            self.xray_table.setUpdatesEnabled(True)
 
     def _remove_selected_xray_rows(self) -> None:
         if self._glossary is None:
@@ -698,17 +702,21 @@ class XRayDialog(QDialog):
                 pass
 
     def _populate_ww_table(self) -> None:
-        self.ww_table.setRowCount(0)
-        if self._wordwise is None:
-            return
-        for h in self._wordwise.hints:
-            r = self.ww_table.rowCount()
-            self.ww_table.insertRow(r)
-            self.ww_table.setItem(r, 0, QTableWidgetItem(h.word))
-            self.ww_table.setItem(r, 1, QTableWidgetItem(h.lemma))
-            it_hint = QTableWidgetItem(h.hint)
-            it_hint.setToolTip(h.example or h.hint)
-            self.ww_table.setItem(r, 2, it_hint)
+        self.ww_table.setUpdatesEnabled(False)
+        try:
+            self.ww_table.setRowCount(0)
+            if self._wordwise is None:
+                return
+            for h in self._wordwise.hints:
+                r = self.ww_table.rowCount()
+                self.ww_table.insertRow(r)
+                self.ww_table.setItem(r, 0, QTableWidgetItem(h.word))
+                self.ww_table.setItem(r, 1, QTableWidgetItem(h.lemma))
+                it_hint = QTableWidgetItem(h.hint)
+                it_hint.setToolTip(h.example or h.hint)
+                self.ww_table.setItem(r, 2, it_hint)
+        finally:
+            self.ww_table.setUpdatesEnabled(True)
 
     def _remove_selected_ww_rows(self) -> None:
         if self._wordwise is None:

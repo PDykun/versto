@@ -392,6 +392,8 @@ class ConversionController:
                 pass
             if lib_temp_dir and os.path.isdir(lib_temp_dir):
                 shutil.rmtree(lib_temp_dir, ignore_errors=True)
+            if hasattr(self, "_flush_table_filter_refresh"):
+                self._flush_table_filter_refresh()
 
         if getattr(self, "_closing", False):
             return None

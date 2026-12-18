@@ -1,6 +1,6 @@
 import os
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -61,8 +61,12 @@ class OrganizeBooksDialog(QDialog):
         dest_l = QHBoxLayout(dest_w)
         dest_l.setContentsMargins(0, 0, 0, 0)
         dest_l.setSpacing(8)
+        self._dest_debounce_timer = QTimer(self)
+        self._dest_debounce_timer.setSingleShot(True)
+        self._dest_debounce_timer.setInterval(180)
+        self._dest_debounce_timer.timeout.connect(self._refresh_preview)
         self.ed_dest = QLineEdit(default_dest_dir or os.path.expanduser("~"))
-        self.ed_dest.textChanged.connect(self._refresh_preview)
+        self.ed_dest.textChanged.connect(self._schedule_refresh_preview)
         btn_browse = QPushButton(tr("settings.btn_choose_dir"))
         btn_browse.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_browse.clicked.connect(self._choose_dest)
@@ -119,7 +123,12 @@ class OrganizeBooksDialog(QDialog):
         if folder:
             self.ed_dest.setText(folder)
 
+    def _schedule_refresh_preview(self, _text=None):
+        self._dest_debounce_timer.start(180)
+
     def _refresh_preview(self):
+        if self._dest_debounce_timer.isActive():
+            self._dest_debounce_timer.stop()
         dest_root = self.ed_dest.text().strip() or os.path.expanduser("~")
         pattern = self.cb_structure.currentData() or "author_series"
         self._current_plan = plan_organize_fb2_files(
@@ -129,11 +138,16 @@ class OrganizeBooksDialog(QDialog):
             filename_mode=self._filename_mode,
             filename_tokens=self._filename_tokens,
         )
-        self.preview_table.setRowCount(len(self._current_plan))
-        for r, entry in enumerate(self._current_plan):
-            rel_dst = os.path.relpath(entry["dst_path"], dest_root) if (os.path.isdir(dest_root) or dest_root) else entry["dst_path"]
-            self.preview_table.setItem(r, 0, QTableWidgetItem(entry["display_name"]))
-            self.preview_table.setItem(r, 1, QTableWidgetItem(rel_dst))
+        use_rel = os.path.isdir(dest_root) or bool(dest_root)
+        self.preview_table.setUpdatesEnabled(False)
+        try:
+            self.preview_table.setRowCount(len(self._current_plan))
+            for r, entry in enumerate(self._current_plan):
+                rel_dst = os.path.relpath(entry["dst_path"], dest_root) if use_rel else entry["dst_path"]
+                self.preview_table.setItem(r, 0, QTableWidgetItem(entry["display_name"]))
+                self.preview_table.setItem(r, 1, QTableWidgetItem(rel_dst))
+        finally:
+            self.preview_table.setUpdatesEnabled(True)
         self.btn_run.setEnabled(bool(self._current_plan))
 
     def get_plan(self):

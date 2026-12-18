@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QObject, Qt, QTimer
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import QMenu, QTableWidgetItem
 
@@ -386,6 +386,27 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         if data is not None:
             data["converted_outputs"] = [p for p in (paths or []) if p and os.path.isfile(p)]
 
+    def _schedule_status_filter_refresh(self):
+        self._status_filter_dirty = True
+        timer = getattr(self, "_status_filter_coalesce_timer", None)
+        if timer is None:
+            parent = self if isinstance(self, QObject) else None
+            timer = QTimer(parent)
+            timer.setSingleShot(True)
+            timer.setInterval(120)
+            timer.timeout.connect(self._flush_table_filter_refresh)
+            self._status_filter_coalesce_timer = timer
+        if not timer.isActive():
+            timer.start(120)
+
+    def _flush_table_filter_refresh(self):
+        timer = getattr(self, "_status_filter_coalesce_timer", None)
+        if timer is not None and timer.isActive():
+            timer.stop()
+        if getattr(self, "_status_filter_dirty", False):
+            self._status_filter_dirty = False
+            self.apply_table_filter()
+
     def _set_item_status(self, item_id, status_code, error_msg=""):
         data = self.files_data.get(item_id)
         warnings = None
@@ -402,7 +423,16 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                 self.table.setItem(r, 8, self._make_status_item(status_code, error_msg, warnings))
             finally:
                 self._updating_table_items = False
-        self.apply_table_filter()
+        status_filter = getattr(self, "_table_status_filter", "all")
+        if status_filter == "all":
+            return
+        if r is not None and data is not None:
+            query = self.search_edit.text() if hasattr(self, "search_edit") else ""
+            it_target = self.table.item(r, 7)
+            target_name = it_target.text() if it_target else ""
+            visible = book_matches_filter(data, query=query, status_filter=status_filter, target_name=target_name)
+            self.table.setRowHidden(r, not visible)
+        self._schedule_status_filter_refresh()
 
     def focus_table_search(self):
         if hasattr(self, "pages") and self.pages.currentIndex() != PAGE_CONVERTER_INDEX:
@@ -412,7 +442,15 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             self.search_edit.selectAll()
 
     def on_table_filter_changed(self, _text=None):
-        self.apply_table_filter()
+        timer = getattr(self, "_table_search_debounce_timer", None)
+        if timer is None:
+            parent = self if isinstance(self, QObject) else None
+            timer = QTimer(parent)
+            timer.setSingleShot(True)
+            timer.setInterval(180)
+            timer.timeout.connect(self.apply_table_filter)
+            self._table_search_debounce_timer = timer
+        timer.start(180)
 
     def on_status_filter_changed(self, val):
         self._table_status_filter = val if val in ("all", "pending", "ok", "error", "warnings") else "all"
@@ -541,6 +579,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         drop = set(item_ids)
         first_removed_row = None
         self._updating_table_items = True
+        self.table.setUpdatesEnabled(False)
         try:
             for r in range(self.table.rowCount() - 1, -1, -1):
                 it0 = self.table.item(r, 0)
@@ -552,6 +591,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             if self.table.rowCount() > 0 and first_removed_row is not None:
                 self.table.selectRow(min(first_removed_row, self.table.rowCount() - 1))
         finally:
+            self.table.setUpdatesEnabled(True)
             self._updating_table_items = False
         self._refresh_duplicates_state()
         self.apply_table_filter()
@@ -566,6 +606,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         self._updating_table_items = True
         was_sorting = self.table.isSortingEnabled()
         self.table.setSortingEnabled(False)
+        self.table.setUpdatesEnabled(False)
         try:
             restored_rows = []
             for row_idx, item_id, data in sorted(removed_entries, key=lambda x: x[0]):
@@ -579,6 +620,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             for r in restored_rows:
                 self.table.selectRow(r)
         finally:
+            self.table.setUpdatesEnabled(True)
             self.table.setSortingEnabled(was_sorting)
             self._updating_table_items = False
         self._refresh_duplicates_state()
@@ -598,7 +640,8 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                 checked_ids.add(it0.data(Qt.ItemDataRole.UserRole))
         selected_set = set(selected_ids or [])
         existing_order = [iid for iid in ordered_ids if iid in self.files_data]
-        remaining = [iid for iid in self.files_data.keys() if iid not in existing_order]
+        existing_set = set(existing_order)
+        remaining = [iid for iid in self.files_data.keys() if iid not in existing_set]
         final_order = existing_order + remaining
 
         self.files_data = {iid: self.files_data[iid] for iid in final_order}
@@ -607,6 +650,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         was_sorting = self.table.isSortingEnabled()
         self.table.setSortingEnabled(False)
         self.table.horizontalHeader().setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
+        self.table.setUpdatesEnabled(False)
         try:
             self.table.setRowCount(0)
             selected_rows = []
@@ -620,6 +664,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             for r in selected_rows:
                 self.table.selectRow(r)
         finally:
+            self.table.setUpdatesEnabled(True)
             if was_sorting:
                 self.table.setSortingEnabled(True)
             self._updating_table_items = False
