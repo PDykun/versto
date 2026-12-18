@@ -8,11 +8,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import wave
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -304,7 +306,97 @@ def _prepare_audiobook_scripts_and_cache(
         cache_job_dir = Path(resume_dir) / job_key
         cache_job_dir.mkdir(parents=True, exist_ok=True)
 
+    if resume_dir:
+        prune_tts_resume_cache(
+            resume_dir,
+            exclude_dir=cache_job_dir,
+            exclude_dirs=[scripts_dir] if scripts_dir is not None else None,
+        )
+
     return edited_scripts_map, cache_job_dir
+
+
+def _dir_total_bytes(path: Path) -> int:
+    total = 0
+    for root_dir, _dirs, files in os.walk(path):
+        for fname in files:
+            try:
+                total += os.path.getsize(os.path.join(root_dir, fname))
+            except OSError:
+                pass
+    return total
+
+
+def prune_tts_resume_cache(
+    resume_dir: str | Path | None,
+    *,
+    max_age_days: float = 7.0,
+    max_total_bytes: int = 3 * 1024**3,
+    exclude_dir: str | Path | None = None,
+    exclude_dirs: Iterable[str | Path] | None = None,
+) -> list[Path]:
+    """Prune stale or oversized subdirectories in TTS ``resume_dir`` excluding active job dirs."""
+    if not resume_dir:
+        return []
+    root = Path(resume_dir)
+    if not root.is_dir():
+        return []
+
+    excluded: set[Path] = set()
+    if exclude_dir is not None:
+        try:
+            excluded.add(Path(exclude_dir).resolve())
+        except OSError:
+            pass
+    for ex in exclude_dirs or ():
+        if ex:
+            try:
+                excluded.add(Path(ex).resolve())
+            except OSError:
+                pass
+
+    now = time.time()
+    max_age_sec = float(max_age_days) * 86400.0 if max_age_days is not None else -1.0
+    removed: list[Path] = []
+    remaining: list[tuple[float, int, Path]] = []
+
+    try:
+        children = list(root.iterdir())
+    except OSError:
+        return []
+
+    for entry in children:
+        try:
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            resolved = entry.resolve()
+        except OSError:
+            continue
+        if resolved in excluded:
+            continue
+        try:
+            mtime = entry.stat().st_mtime
+        except OSError:
+            continue
+        if max_age_sec >= 0.0 and (now - mtime) > max_age_sec:
+            shutil.rmtree(entry, ignore_errors=True)
+            removed.append(entry)
+            continue
+        remaining.append((mtime, _dir_total_bytes(entry), entry))
+
+    if max_total_bytes is not None and int(max_total_bytes) >= 0:
+        limit = int(max_total_bytes)
+        total = sum(sz for _mt, sz, _p in remaining)
+        if total > limit:
+            remaining.sort(key=lambda item: item[0])
+            for _mt, sz, entry in remaining:
+                if total <= limit:
+                    break
+                shutil.rmtree(entry, ignore_errors=True)
+                removed.append(entry)
+                total = max(0, total - sz)
+
+    return removed
 
 
 def _merge_chapter_wav(

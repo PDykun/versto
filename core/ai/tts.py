@@ -33,6 +33,7 @@ from core.ai.tts_audio import (
     build_ffmetadata,
     make_silence_wav,
     measure_audio_duration_ms,
+    prune_tts_resume_cache,
 )
 from core.ai.tts_engines import (
     _ENGINE_LABELS,  # noqa: F401
@@ -102,6 +103,7 @@ __all__ = [
     "measure_audio_duration_ms",
     "normalize_russian_text_for_tts",
     "parse_chapter_selection",
+    "prune_tts_resume_cache",
     "release_ruaccent_instance",
     "schedule_ruaccent_release",
     "split_text_for_tts",
@@ -422,6 +424,7 @@ def export_book_to_m4b(
             _emit_detail("synthesizing", idx, ch.title, 0, len(segments))
 
             chunk_entries: list[tuple[Path, int]] = []
+            chapter_chunk_files: list[Path] = []
             for c_idx, seg in enumerate(segments, start=1):
                 if cancel_event is not None and cancel_event.is_set():
                     raise AiCancelledError("Audiobook export cancelled")
@@ -454,7 +457,7 @@ def export_book_to_m4b(
                     else eff_profile
                 )
                 t0 = time.monotonic()
-                cf = synthesize_text_chunk(
+                cf_raw = synthesize_text_chunk(
                     chunk_txt,
                     tmp_dir,
                     f"ch{idx:04d}_part{c_idx:04d}",
@@ -472,11 +475,13 @@ def export_book_to_m4b(
                     use_ruaccent=eff_ruaccent,
                     cancel_event=cancel_event,
                 )
+                chapter_chunk_files.append(cf_raw)
+                cf = cf_raw
                 synth_time_sec += max(0.0, time.monotonic() - t0)
                 if eff_mode == "professional":
                     chunk_atempo = seg_speed if (eff_engine == "ollama_tts" and abs(seg_speed - 1.0) > 0.01) else 1.0
                     cf = _postprocess_chunk_audio(
-                        cf,
+                        cf_raw,
                         tmp_dir / f"ch{idx:04d}_part{c_idx:04d}_pp.wav",
                         ffmpeg_bin=ffmpeg_bin,
                         ffprobe_bin=ffprobe_bin,
@@ -484,14 +489,17 @@ def export_book_to_m4b(
                         apply_micro_fade=True,
                         cancel_event=cancel_event,
                     )
+                    if cf != cf_raw:
+                        chapter_chunk_files.append(cf)
                 chunk_entries.append((cf, seg.pause_after_ms))
                 done_chunks += 1
                 done_synth_chars += len(seg.text)
                 _emit_detail("synthesizing", idx, ch.title, c_idx, len(segments))
 
+            target_ch_wav = tmp_dir / f"chapter_{idx:04d}.wav"
             ch_wav = _merge_chapter_wav(
                 chunk_entries,
-                tmp_dir / f"chapter_{idx:04d}.wav",
+                target_ch_wav,
                 tmp_dir=tmp_dir,
                 idx=idx,
                 ffmpeg_bin=ffmpeg_bin,
@@ -501,11 +509,31 @@ def export_book_to_m4b(
                 get_silence_wav=_get_silence_wav,
                 cancel_event=cancel_event,
             )
+            if ch_wav.resolve() != target_ch_wav.resolve():
+                atomic_replace(ch_wav, target_ch_wav)
+                ch_wav = target_ch_wav
+
+            keep_resolved = ch_wav.resolve()
+            for tmp_part in (
+                *chapter_chunk_files,
+                *tmp_dir.glob(f"ch{idx:04d}_part*"),
+                tmp_dir / f"chapter_{idx:04d}_concat.txt",
+            ):
+                try:
+                    if tmp_part.exists() and tmp_part.resolve() != keep_resolved:
+                        tmp_part.unlink()
+                except OSError:
+                    pass
 
             if cached_ch_wav is not None:
                 tmp_cache = cached_ch_wav.with_suffix(".tmp.wav")
                 shutil.copy2(ch_wav, tmp_cache)
                 atomic_replace(tmp_cache, cached_ch_wav)
+                try:
+                    if ch_wav.exists() and ch_wav.resolve() != cached_ch_wav.resolve():
+                        ch_wav.unlink()
+                except OSError:
+                    pass
                 ch_wav = cached_ch_wav
 
             dur_ms = measure_audio_duration_ms(ch_wav, ffprobe_bin=ffprobe_bin)
