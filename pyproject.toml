@@ -9,9 +9,10 @@ select = ["E9", "F", "I", "B", "UP"]
 [tool.ruff.lint.isort]
 known-first-party = ["core", "ui", "versto", "versto_cli", "tests"]
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-python_files = ["test_*.py", "local_release_*.py"]
-markers = [
-    "local_release: tests verifying gitignored local release files (update_version_json.py, installer.iss)",
-]
+# Тесты запускаются через стандартный unittest (./test.sh или `python -m unittest discover -s tests -v`).
+[tool.coverage.run]
+source = ["core"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
