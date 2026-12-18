@@ -194,7 +194,7 @@ class TestBlock2DataMigrationsAndSearch(unittest.TestCase):
             finally:
                 db.close()
 
-            preset_fp = os.path.join(tmp, "bom.fbcpreset.json")
+            preset_fp = os.path.join(tmp, "bom.verstopreset.json")
             payload = {"schema_version": "bad", "name": "BOM Preset", "settings": {"output_format": "epub"}}
             with open(preset_fp, "w", encoding="utf-8-sig") as fh:
                 json.dump(payload, fh)

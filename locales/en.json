@@ -559,7 +559,7 @@
     "dlg_preset_save_prompt": "Preset name:",
     "dlg_preset_export_title": "Export Preset",
     "dlg_preset_import_title": "Import Preset",
-    "filter_preset_files": "Versto Presets (*.fbcpreset.json *.json)",
+    "filter_preset_files": "Versto Presets (*.verstopreset.json *.fbcpreset.json *.json)",
     "msg_preset_saved": "Preset '{name}' saved.",
     "msg_preset_applied": "Preset '{name}' applied.",
     "msg_preset_reset_default": "Settings and styles have been reset to defaults.",

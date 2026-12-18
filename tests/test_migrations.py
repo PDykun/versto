@@ -83,7 +83,7 @@ class TestMigrations(unittest.TestCase):
             bundled = os.path.join(td, "presets_defaults")
             presets = os.path.join(td, "presets")
             _write_json(
-                os.path.join(bundled, "Kindle_Scribe.fbcpreset.json"),
+                os.path.join(bundled, "Kindle_Scribe.verstopreset.json"),
                 {
                     "schema_version": 1,
                     "name": "Kindle Scribe",
@@ -107,7 +107,7 @@ class TestMigrations(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             bundled = os.path.join(td, "presets_defaults")
             presets = os.path.join(td, "presets")
-            preset_fname = "Kindle_Scribe.fbcpreset.json"
+            preset_fname = "Kindle_Scribe.verstopreset.json"
 
             # Релиз 1 (build 284): ставим исходный эталон
             _write_json(
@@ -189,7 +189,7 @@ class TestMigrations(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             bundled = os.path.join(td, "presets_defaults")
             presets = os.path.join(td, "presets")
-            fname = "PocketBook.fbcpreset.json"
+            fname = "PocketBook.verstopreset.json"
 
             _write_json(
                 os.path.join(bundled, fname),
@@ -228,7 +228,7 @@ class TestMigrations(unittest.TestCase):
             os.makedirs(presets, exist_ok=True)
 
             # Личный ч/б пресет пользователя со старым grayscale='none' и неполным css_ui_state
-            custom_bw_fp = os.path.join(presets, "My_Scribe.fbcpreset.json")
+            custom_bw_fp = os.path.join(presets, "My_Scribe.verstopreset.json")
             _write_json(
                 custom_bw_fp,
                 {
@@ -247,7 +247,7 @@ class TestMigrations(unittest.TestCase):
             )
 
             # Личный цветной пресет пользователя — grayscale должен остаться 'none'
-            custom_color_fp = os.path.join(presets, "My_Kobo_Colour.fbcpreset.json")
+            custom_color_fp = os.path.join(presets, "My_Kobo_Colour.verstopreset.json")
             _write_json(
                 custom_color_fp,
                 {
@@ -396,6 +396,118 @@ class TestMigrations(unittest.TestCase):
                 _read_json(settings_fp)["online_libraries"][0]["path_template"],
                 LEGACY_DEFAULT_ONLINE_PATH_TEMPLATE,
             )
+
+    def test_legacy_fbcpreset_extension_auto_migrated_preserving_user_edits_and_baselines(self):
+        with tempfile.TemporaryDirectory() as td:
+            bundled = os.path.join(td, "presets_defaults")
+            presets = os.path.join(td, "presets")
+            os.makedirs(bundled, exist_ok=True)
+            os.makedirs(presets, exist_ok=True)
+
+            # В bundled уже новый формат .verstopreset.json (обновлён fit_to_screen)
+            _write_json(
+                os.path.join(bundled, "Kindle_Scribe.verstopreset.json"),
+                {
+                    "schema_version": 1,
+                    "name": "Kindle Scribe",
+                    "settings": {
+                        "device_profile": "kindle_scribe_2024",
+                        "output_format": "kfx",
+                        "jpeg_quality_level": "95",
+                        "grayscale": "luma",
+                        "fit_to_screen": "true",
+                        "image_color_profile": "eink_bw",
+                    },
+                    "css_content": "p {}",
+                },
+            )
+
+            # У пользователя лежат старые *.fbcpreset.json (встроенный с правкой и личный)
+            old_builtin = os.path.join(presets, "Kindle_Scribe.fbcpreset.json")
+            _write_json(
+                old_builtin,
+                {
+                    "schema_version": 1,
+                    "name": "Kindle Scribe",
+                    "settings": {
+                        "device_profile": "kindle_scribe_2024",
+                        "output_format": "kfx",
+                        "jpeg_quality_level": "81",
+                        "grayscale": "luma",
+                        "image_color_profile": "eink_bw",
+                    },
+                    "css_content": "p {}",
+                },
+            )
+            old_custom = os.path.join(presets, "My_Custom.fbcpreset.json")
+            _write_json(
+                old_custom,
+                {
+                    "schema_version": 1,
+                    "name": "My Custom",
+                    "settings": {"output_format": "epub3"},
+                    "css_content": "body {}",
+                },
+            )
+            # И конфликтная пара: уже есть Both.verstopreset.json -> не должен быть перезаписан
+            _write_json(
+                os.path.join(presets, "Both.fbcpreset.json"),
+                {"schema_version": 1, "name": "Old Both", "settings": {"output_format": "epub"}, "css_content": ""},
+            )
+            _write_json(
+                os.path.join(presets, "Both.verstopreset.json"),
+                {"schema_version": 1, "name": "New Both", "settings": {"output_format": "kfx"}, "css_content": ""},
+            )
+
+            # В .migration_state.json записан старый baseline под ключом .fbcpreset.json
+            _write_json(
+                os.path.join(td, MIGRATION_STATE_FILENAME),
+                {
+                    "schema_version": 1,
+                    "last_migrated_build": 470,
+                    "applied_migrations": [
+                        "284_bw_grayscale_luma",
+                        "285_split_ai_service_toggles",
+                        "383_online_libraries_default_path_template",
+                        "448_existing_user_skip_onboarding",
+                    ],
+                    "builtin_preset_baselines": {
+                        "Kindle_Scribe.fbcpreset.json": {
+                            "settings": {
+                                "device_profile": "kindle_scribe_2024",
+                                "output_format": "kfx",
+                                "jpeg_quality_level": "95",
+                                "grayscale": "luma",
+                                "image_color_profile": "eink_bw",
+                            },
+                            "css_sha256": "",
+                        }
+                    },
+                },
+            )
+
+            report = run_startup_migrations(td, bundled, presets, current_build=471)
+            # Встроенный и личный переведены в .verstopreset.json без дубликатов
+            new_builtin = os.path.join(presets, "Kindle_Scribe.verstopreset.json")
+            new_custom = os.path.join(presets, "My_Custom.verstopreset.json")
+            self.assertFalse(os.path.exists(old_builtin))
+            self.assertFalse(os.path.exists(old_custom))
+            self.assertTrue(os.path.isfile(new_builtin))
+            self.assertTrue(os.path.isfile(new_custom))
+            self.assertEqual(report.copied_presets, [])
+
+            # Пользовательская правка сохранена, а новый ключ из эталона добавлен через 3-way merge
+            upgraded = _read_json(new_builtin)
+            self.assertEqual(upgraded["settings"]["jpeg_quality_level"], "81")
+            self.assertEqual(upgraded["settings"]["fit_to_screen"], "true")
+
+            # Существующий Both.verstopreset.json не перезаписан
+            self.assertEqual(_read_json(os.path.join(presets, "Both.verstopreset.json"))["name"], "New Both")
+
+            # Ключи baselines переведены на .verstopreset.json
+            state = load_migration_state(td)
+            self.assertIn("Kindle_Scribe.verstopreset.json", state["builtin_preset_baselines"])
+            self.assertNotIn("Kindle_Scribe.fbcpreset.json", state["builtin_preset_baselines"])
 
 
 if __name__ == "__main__":

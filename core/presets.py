@@ -18,7 +18,9 @@ from core.vignettes import (
 logger = get_logger("presets")
 
 PRESET_SCHEMA_VERSION = 1
-PRESET_FILE_EXT = ".fbcpreset.json"
+PRESET_FILE_EXT = ".verstopreset.json"
+LEGACY_PRESET_FILE_EXT = ".fbcpreset.json"
+ALL_PRESET_FILE_EXTS = (PRESET_FILE_EXT, LEGACY_PRESET_FILE_EXT)
 MAX_PRESET_FILE_BYTES = 2 * 1024 * 1024  # 2 MB
 
 
@@ -86,6 +88,24 @@ def slugify_preset_name(name):
     if cleaned.upper() in WIN_RESERVED_NAMES:
         cleaned = f"{cleaned}_"
     return cleaned or "preset"
+
+
+def is_preset_filename(filename):
+    """Возвращает True, если файл имеет расширение пресета Versto или legacy FBC GUI."""
+    low = str(filename or "").lower()
+    return any(low.endswith(ext) for ext in ALL_PRESET_FILE_EXTS)
+
+
+def strip_preset_ext(filename):
+    """Удаляет расширение пресета (.verstopreset.json / .fbcpreset.json / .json) из имени файла."""
+    raw = str(filename or "")
+    low = raw.lower()
+    for ext in ALL_PRESET_FILE_EXTS:
+        if low.endswith(ext):
+            return raw[: -len(ext)]
+    if low.endswith(".json"):
+        return raw[:-5]
+    return raw
 
 
 def _sanitize_cover_studio_spec(val):
@@ -160,7 +180,7 @@ def build_preset_payload(name, app_settings, css_content=""):
 
 
 def load_preset_file(filepath):
-    """Загружает и валидирует файл пресета .fbcpreset.json."""
+    """Загружает и валидирует файл пресета (.verstopreset.json или legacy .fbcpreset.json)."""
     if os.path.getsize(filepath) > MAX_PRESET_FILE_BYTES:
         raise ValueError(f"Preset file exceeds maximum allowed size ({MAX_PRESET_FILE_BYTES} bytes)")
     with open(filepath, encoding="utf-8-sig") as f:
@@ -173,11 +193,7 @@ def load_preset_file(filepath):
     if not settings and not data.get("css_content"):
         raise ValueError("Preset file contains neither settings nor CSS content")
 
-    fallback_name = os.path.basename(filepath)
-    if fallback_name.lower().endswith(PRESET_FILE_EXT):
-        fallback_name = fallback_name[:-len(PRESET_FILE_EXT)]
-    elif fallback_name.lower().endswith(".json"):
-        fallback_name = fallback_name[:-5]
+    fallback_name = strip_preset_ext(os.path.basename(filepath))
 
     clean_settings = extract_preset_settings(settings or {})
     clean_css = sanitize_preset_css(data.get("css_content") or "")
@@ -204,10 +220,19 @@ def list_presets(presets_dir):
     """Возвращает отсортированный список доступных пользовательских пресетов."""
     if not presets_dir or not os.path.isdir(presets_dir):
         return []
-    items = []
-    for fname in sorted(os.listdir(presets_dir)):
-        if not fname.lower().endswith(PRESET_FILE_EXT):
+    # При наличии пары <stem>.verstopreset.json и <stem>.fbcpreset.json приоритет у нового формата
+    raw_files = sorted(os.listdir(presets_dir))
+    preferred_by_stem = {}
+    for fname in raw_files:
+        if not is_preset_filename(fname):
             continue
+        stem_key = strip_preset_ext(fname).lower()
+        is_new = fname.lower().endswith(PRESET_FILE_EXT)
+        if stem_key not in preferred_by_stem or is_new:
+            preferred_by_stem[stem_key] = fname
+
+    items = []
+    for fname in sorted(preferred_by_stem.values()):
         fp = os.path.join(presets_dir, fname)
         if not os.path.isfile(fp):
             continue
@@ -243,7 +268,7 @@ def delete_preset(filepath):
 
 
 def export_preset_to_file(filepath, name, app_settings, css_content=""):
-    """Атомарно экспортирует пресет в произвольный файл .fbcpreset.json."""
+    """Атомарно экспортирует пресет в произвольный файл .verstopreset.json."""
     target = str(filepath)
     if not target.lower().endswith(".json"):
         target += PRESET_FILE_EXT
@@ -293,16 +318,23 @@ def find_builtin_preset_path(bundled_dir, name=None, filename=None):
     if not bundled_dir or not os.path.isdir(bundled_dir):
         return None
     if filename:
-        candidate = os.path.join(bundled_dir, os.path.basename(filename))
+        base = os.path.basename(filename)
+        candidate = os.path.join(bundled_dir, base)
         if os.path.isfile(candidate):
             return candidate
+        if base.lower().endswith(LEGACY_PRESET_FILE_EXT):
+            migrated = os.path.join(bundled_dir, strip_preset_ext(base) + PRESET_FILE_EXT)
+            if os.path.isfile(migrated):
+                return migrated
     if name:
-        slug_candidate = os.path.join(bundled_dir, slugify_preset_name(name) + PRESET_FILE_EXT)
-        if os.path.isfile(slug_candidate):
-            return slug_candidate
+        slug = slugify_preset_name(name)
+        for ext in ALL_PRESET_FILE_EXTS:
+            slug_candidate = os.path.join(bundled_dir, slug + ext)
+            if os.path.isfile(slug_candidate):
+                return slug_candidate
         target = str(name).strip().lower()
         for fname in sorted(os.listdir(bundled_dir)):
-            if not fname.lower().endswith(PRESET_FILE_EXT):
+            if not is_preset_filename(fname):
                 continue
             fp = os.path.join(bundled_dir, fname)
             try:
@@ -322,7 +354,14 @@ def restore_builtin_preset(presets_dir, bundled_dir, name=None, filename=None):
         raise FileNotFoundError(f"Built-in preset not found: {name or filename}")
     payload = load_preset_file(builtin_fp)
     os.makedirs(presets_dir, exist_ok=True)
-    target_name = os.path.basename(filename) if filename else os.path.basename(builtin_fp)
+    if filename:
+        base = os.path.basename(filename)
+        if base.lower().endswith(LEGACY_PRESET_FILE_EXT):
+            target_name = strip_preset_ext(base) + PRESET_FILE_EXT
+        else:
+            target_name = base
+    else:
+        target_name = os.path.basename(builtin_fp)
     target_path = os.path.join(presets_dir, target_name)
     with open(builtin_fp, encoding="utf-8") as sf:
         atomic_write_text(target_path, sf.read())

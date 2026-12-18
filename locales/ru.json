@@ -559,7 +559,7 @@
     "dlg_preset_save_prompt": "Название пресета:",
     "dlg_preset_export_title": "Экспортировать пресет",
     "dlg_preset_import_title": "Импортировать пресет",
-    "filter_preset_files": "Пресеты Versto (*.fbcpreset.json *.json)",
+    "filter_preset_files": "Пресеты Versto (*.verstopreset.json *.fbcpreset.json *.json)",
     "msg_preset_saved": "Пресет «{name}» сохранён.",
     "msg_preset_applied": "Пресет «{name}» применён.",
     "msg_preset_reset_default": "Настройки и стили сброшены к значениям по умолчанию.",

@@ -763,7 +763,7 @@ class TestCssPreview(unittest.TestCase):
         from core.presets import load_preset_file
 
         with tempfile.TemporaryDirectory() as td:
-            fp = os.path.join(td, "custom_fallback.fbcpreset.json")
+            fp = os.path.join(td, "custom_fallback.verstopreset.json")
             raw = {
                 "schema_version": 1,
                 "name": "Custom Fallback",

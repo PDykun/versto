@@ -311,7 +311,7 @@ class TestUiModeAndWizardGui(unittest.TestCase):
                 fh.write(b"#!/bin/sh\n")
 
             _write_json(
-                os.path.join(presets_dir, "Kobo_KEPUB3.fbcpreset.json"),
+                os.path.join(presets_dir, "Kobo_KEPUB3.verstopreset.json"),
                 {
                     "schema_version": 1,
                     "name": "Kobo (KEPUB3)",
@@ -320,7 +320,7 @@ class TestUiModeAndWizardGui(unittest.TestCase):
                 },
             )
             _write_json(
-                os.path.join(presets_dir, "Kindle_Paperwhite.fbcpreset.json"),
+                os.path.join(presets_dir, "Kindle_Paperwhite.verstopreset.json"),
                 {
                     "schema_version": 1,
                     "name": "Kindle Paperwhite",

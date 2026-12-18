@@ -1,4 +1,4 @@
-"""Механизм версионированных миграций и 3-Way обогащения пресетов и настроек при обновлении FBC GUI."""
+"""Механизм версионированных миграций и 3-Way обогащения пресетов и настроек при обновлении Versto."""
 
 from __future__ import annotations
 
@@ -17,12 +17,15 @@ from core.config import (
     update_fbc_config_file,
 )
 from core.css_preview import get_default_css_ui_state, get_monochrome_css_ui_state
-from core.fs_utils import normalize_nfc
+from core.fs_utils import atomic_replace, normalize_nfc
 from core.logger import get_logger
 from core.presets import (
+    LEGACY_PRESET_FILE_EXT,
     PRESET_FILE_EXT,
     extract_preset_settings,
+    is_preset_filename,
     sanitize_preset_css,
+    strip_preset_ext,
 )
 from core.version import __build__ as CURRENT_APP_BUILD
 
@@ -338,7 +341,7 @@ def _migrate_bw_grayscale_luma(ctx: MigrationContext) -> None:
     # 1. Все пресеты в presets_dir (включая личные пользовательские)
     if ctx.presets_dir and os.path.isdir(ctx.presets_dir):
         for fname in sorted(os.listdir(ctx.presets_dir)):
-            if not fname.lower().endswith(PRESET_FILE_EXT):
+            if not is_preset_filename(fname):
                 continue
             fp = os.path.join(ctx.presets_dir, fname)
             if not os.path.isfile(fp):
@@ -537,6 +540,55 @@ def _migrate_existing_user_skip_onboarding(ctx: MigrationContext) -> None:
         atomic_write_text(ctx.settings_path, json.dumps(st_data, ensure_ascii=False, indent=2))
 
 
+def _migrate_legacy_preset_extensions(
+    presets_dir: str,
+    baselines: dict,
+    backup_mgr: _BackupManager,
+) -> dict:
+    """
+    Переводит существующие пользовательские пресеты *.fbcpreset.json -> *.verstopreset.json
+    и синхронизирует ключи builtin_preset_baselines, не перезаписывая уже существующие
+    файлы .verstopreset.json.
+    """
+    updated_baselines = copy.deepcopy(baselines) if isinstance(baselines, dict) else {}
+    for key in list(updated_baselines.keys()):
+        if isinstance(key, str) and key.lower().endswith(LEGACY_PRESET_FILE_EXT):
+            new_key = strip_preset_ext(key) + PRESET_FILE_EXT
+            val = updated_baselines.pop(key)
+            if new_key not in updated_baselines:
+                updated_baselines[new_key] = val
+
+    if not presets_dir or not os.path.isdir(presets_dir):
+        return updated_baselines
+
+    migrated_count = 0
+    for fname in sorted(os.listdir(presets_dir)):
+        if not fname.lower().endswith(LEGACY_PRESET_FILE_EXT):
+            continue
+        old_fp = os.path.join(presets_dir, fname)
+        if not os.path.isfile(old_fp):
+            continue
+        new_fname = strip_preset_ext(fname) + PRESET_FILE_EXT
+        new_fp = os.path.join(presets_dir, new_fname)
+        if os.path.exists(new_fp):
+            continue
+        try:
+            backup_mgr.backup(old_fp)
+            atomic_replace(old_fp, new_fp)
+            migrated_count += 1
+        except OSError as e:
+            logger.warning("Не удалось мигрировать расширение пресета %s: %s", fname, e)
+
+    if migrated_count:
+        logger.info(
+            "Мигрированы расширения пресетов (%s -> %s): %d",
+            LEGACY_PRESET_FILE_EXT,
+            PRESET_FILE_EXT,
+            migrated_count,
+        )
+    return updated_baselines
+
+
 def _sync_builtin_presets_3way(
     bundled_dir: str,
     presets_dir: str,
@@ -555,7 +607,7 @@ def _sync_builtin_presets_3way(
     os.makedirs(presets_dir, exist_ok=True)
 
     for fname in sorted(os.listdir(bundled_dir)):
-        if not fname.lower().endswith(PRESET_FILE_EXT):
+        if not is_preset_filename(fname):
             continue
         src_fp = os.path.join(bundled_dir, fname)
         dst_fp = os.path.join(presets_dir, fname)
@@ -656,14 +708,14 @@ def _enrich_custom_presets(
     """
     if not presets_dir or not os.path.isdir(presets_dir):
         return
-    builtin_names = set()
+    builtin_stems = set()
     if bundled_dir and os.path.isdir(bundled_dir):
-        builtin_names = {
-            normalize_nfc(f).lower() for f in os.listdir(bundled_dir) if f.lower().endswith(PRESET_FILE_EXT)
+        builtin_stems = {
+            normalize_nfc(strip_preset_ext(f)).lower() for f in os.listdir(bundled_dir) if is_preset_filename(f)
         }
 
     for fname in sorted(os.listdir(presets_dir)):
-        if not fname.lower().endswith(PRESET_FILE_EXT) or normalize_nfc(fname).lower() in builtin_names:
+        if not is_preset_filename(fname) or normalize_nfc(strip_preset_ext(fname)).lower() in builtin_stems:
             continue
         fp = os.path.join(presets_dir, fname)
         if not os.path.isfile(fp):
@@ -733,6 +785,13 @@ def run_startup_migrations(
 
     report = MigrationReport(from_build=from_build, to_build=to_build)
     backup_mgr = _BackupManager(user_data_dir, from_build, to_build)
+
+    # 0. Миграция расширений legacy-пресетов (*.fbcpreset.json -> *.verstopreset.json)
+    baselines = _migrate_legacy_preset_extensions(
+        presets_dir,
+        baselines,
+        backup_mgr,
+    )
 
     # 1. Встроенные пресеты (3-Way Deep Merge)
     new_baselines = _sync_builtin_presets_3way(

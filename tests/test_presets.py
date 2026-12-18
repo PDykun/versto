@@ -86,7 +86,7 @@ class TestPresets(unittest.TestCase):
             self.assertTrue(os.path.isfile(saved_path))
             self.assertEqual(payload["settings"]["screen_dpi"], "229")
 
-            bad_file = os.path.join(td, "bad.fbcpreset.json")
+            bad_file = os.path.join(td, "bad.verstopreset.json")
             with open(bad_file, "w", encoding="utf-8") as fh:
                 json.dump({"name": "Empty"}, fh)
             with self.assertRaises(ValueError):
@@ -191,9 +191,9 @@ class TestPresets(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             # 1. Невалидный JSON, не-словарь и некорректное поле settings
             for fname, raw in (
-                ("broken.fbcpreset.json", "{not valid json"),
-                ("array.fbcpreset.json", "[1, 2, 3]"),
-                ("bad_settings.fbcpreset.json", json.dumps({"name": "Bad", "settings": "nope"})),
+                ("broken.verstopreset.json", "{not valid json"),
+                ("array.verstopreset.json", "[1, 2, 3]"),
+                ("bad_settings.verstopreset.json", json.dumps({"name": "Bad", "settings": "nope"})),
             ):
                 p = os.path.join(td, fname)
                 with open(p, "w", encoding="utf-8") as fh:
@@ -324,13 +324,13 @@ class TestPresets(unittest.TestCase):
         self.assertIn("PT-Astra-Serif_Regular.ttf", cleaned)
 
         with tempfile.TemporaryDirectory() as td:
-            p_dirty = os.path.join(td, "dirty.fbcpreset.json")
+            p_dirty = os.path.join(td, "dirty.verstopreset.json")
             with open(p_dirty, "w", encoding="utf-8") as fh:
                 json.dump({"name": "Dirty", "settings": {"output_format": "epub3"}, "css_content": dirty_css}, fh)
             loaded = load_preset_file(p_dirty)
             self.assertNotIn("evil.invalid", loaded["css_content"])
 
-            p_huge = os.path.join(td, "huge.fbcpreset.json")
+            p_huge = os.path.join(td, "huge.verstopreset.json")
             with open(p_huge, "wb") as fh:
                 fh.write(b"{" + b" " * (MAX_PRESET_FILE_BYTES + 16) + b"}")
             with self.assertRaises(ValueError):
@@ -498,6 +498,53 @@ class TestPresets(unittest.TestCase):
             self.assertEqual(target["vignettes_slots"]["book.title_top"], "vignettes/vintage_book_top.svg")
             self.assertEqual(target["vignettes_slots"]["chapter.end"], "builtin")
             self.assertEqual(target["vignettes_slots"]["section.end"], "")
+
+    def test_legacy_fbcpreset_read_list_import_restore_and_dedup(self):
+        from core.presets import LEGACY_PRESET_FILE_EXT, find_builtin_preset_path
+
+        self.assertEqual(PRESET_FILE_EXT, ".verstopreset.json")
+        self.assertEqual(LEGACY_PRESET_FILE_EXT, ".fbcpreset.json")
+
+        with tempfile.TemporaryDirectory() as td:
+            presets_dir = os.path.join(td, "presets")
+            os.makedirs(presets_dir, exist_ok=True)
+
+            # 1. Загрузка и листинг legacy .fbcpreset.json (включая fallback имени без расширения)
+            legacy_only = os.path.join(presets_dir, "Legacy_Reader.fbcpreset.json")
+            with open(legacy_only, "w", encoding="utf-8") as fh:
+                json.dump({"settings": {"output_format": "epub3"}}, fh)
+            loaded = load_preset_file(legacy_only)
+            self.assertEqual(loaded["name"], "Legacy_Reader")
+            listed = list_presets(presets_dir)
+            self.assertEqual([it["filename"] for it in listed], ["Legacy_Reader.fbcpreset.json"])
+
+            # 2. Если рядом есть и .verstopreset.json, и .fbcpreset.json с тем же именем — без дублей, приоритет новому
+            new_same = os.path.join(presets_dir, "Legacy_Reader.verstopreset.json")
+            with open(new_same, "w", encoding="utf-8") as fh:
+                json.dump({"name": "Legacy Reader New", "settings": {"output_format": "kfx"}}, fh)
+            listed_dedup = list_presets(presets_dir)
+            self.assertEqual(len(listed_dedup), 1)
+            self.assertEqual(listed_dedup[0]["filename"], "Legacy_Reader.verstopreset.json")
+            self.assertEqual(listed_dedup[0]["name"], "Legacy Reader New")
+
+            # 3. Импорт внешнего .fbcpreset.json сохраняется как .verstopreset.json
+            import_target = os.path.join(td, "imported")
+            name, saved_path, _ = import_preset_from_file(legacy_only, import_target)
+            self.assertEqual(name, "Legacy_Reader")
+            self.assertTrue(saved_path.endswith(PRESET_FILE_EXT))
+            self.assertTrue(os.path.isfile(saved_path))
+
+            # 4. Поиск и восстановление встроенного пресета по legacy-имени файла
+            project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            bundled_dir = os.path.join(project_root, "presets_defaults")
+            found = find_builtin_preset_path(bundled_dir, filename="Kindle_Scribe_(2025).fbcpreset.json")
+            self.assertIsNotNone(found)
+            self.assertTrue(found.endswith(PRESET_FILE_EXT))
+            _, restored_path, _ = restore_builtin_preset(
+                import_target, bundled_dir, filename="Kindle_Scribe_(2025).fbcpreset.json"
+            )
+            self.assertTrue(restored_path.endswith("Kindle_Scribe_(2025).verstopreset.json"))
+            self.assertTrue(os.path.isfile(restored_path))
 
 
 if __name__ == "__main__":
