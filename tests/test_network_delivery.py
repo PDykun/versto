@@ -204,6 +204,113 @@ class TestNetworkDeliveryDrivers(unittest.TestCase):
                     download_remarkable_ssh_book("valid-doc-id", bad_dest)
             popen_mock.assert_not_called()
 
+    def test_sftp_sync_drains_large_output_without_deadlock(self):
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory() as tmp:
+            book = os.path.join(tmp, "sample.epub")
+            with open(book, "wb") as f:
+                f.write(b"epubdata")
+
+            script = os.path.join(tmp, "fake_sftp.py")
+            with open(script, "w", encoding="utf-8") as f:
+                f.write(
+                    "import sys\n"
+                    "sys.stdin.read()\n"
+                    "sys.stdout.write('O' * 220000)\n"
+                    "sys.stderr.write('E' * 220000)\n"
+                    "sys.stdout.flush()\n"
+                    "sys.stderr.flush()\n"
+                )
+
+            real_popen = subprocess.Popen
+
+            def fake_popen(_cmd, **kwargs):
+                return real_popen([sys.executable, script], **kwargs)
+
+            with (
+                mock.patch("core.network_delivery.shutil.which", return_value="/usr/bin/sftp"),
+                mock.patch("core.network_delivery.subprocess.Popen", side_effect=fake_popen),
+            ):
+                res = sync_books_to_sftp(tmp, "nas.local", username="reader", timeout=10)
+            self.assertEqual(res["copied"], ["sample.epub"])
+
+    def test_sftp_sync_cancel_terminates_and_kills_hung_process(self):
+        import subprocess
+
+        from core.fb2_processor import ConversionCancelledError
+
+        with tempfile.TemporaryDirectory() as tmp:
+            book = os.path.join(tmp, "sample.epub")
+            with open(book, "wb") as f:
+                f.write(b"epubdata")
+
+            cancel_ev = threading.Event()
+
+            class _HungProc:
+                def __init__(self):
+                    self.returncode = None
+                    self.stdin = io.StringIO()
+                    self.stdout = io.StringIO("")
+                    self.stderr = io.StringIO("")
+                    self.terminated = False
+                    self.killed = False
+                    self.wait_calls = 0
+
+                def poll(self):
+                    cancel_ev.set()
+                    return self.returncode
+
+                def terminate(self):
+                    self.terminated = True
+
+                def wait(self, timeout=None):
+                    self.wait_calls += 1
+                    if not self.killed:
+                        raise subprocess.TimeoutExpired("sftp", timeout or 2.0)
+                    self.returncode = -9
+                    return self.returncode
+
+                def kill(self):
+                    self.killed = True
+
+            hung = _HungProc()
+            with (
+                mock.patch("core.network_delivery.shutil.which", return_value="/usr/bin/sftp"),
+                mock.patch("core.network_delivery.subprocess.Popen", return_value=hung),
+            ):
+                with self.assertRaises(ConversionCancelledError):
+                    sync_books_to_sftp(tmp, "nas.local", username="reader", cancel_event=cancel_ev, timeout=10)
+            self.assertTrue(hung.terminated)
+            self.assertTrue(hung.killed)
+            self.assertGreaterEqual(hung.wait_calls, 2)
+            self.assertIsNotNone(hung.poll())
+
+    def test_network_delivery_connection_sftp_passes_utf8_and_create_no_window_on_nt(self):
+        import subprocess
+
+        from core.network_delivery import test_network_delivery_connection
+
+        captured_kwargs = {}
+
+        def fake_run(_cmd, **kwargs):
+            captured_kwargs.update(kwargs)
+            return subprocess.CompletedProcess(_cmd, 0, "/home/reader\n", "")
+
+        with (
+            mock.patch("core.network_delivery.shutil.which", return_value="C:\\Windows\\System32\\OpenSSH\\sftp.exe"),
+            mock.patch("core.network_delivery.os.name", "nt"),
+            mock.patch.object(subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True),
+            mock.patch("core.network_delivery.subprocess.run", side_effect=fake_run),
+        ):
+            ok, msg = test_network_delivery_connection("sftp", {"sftp_host": "nas.local", "sftp_username": "reader"})
+        self.assertTrue(ok)
+        self.assertIn("OK", msg)
+        self.assertEqual(captured_kwargs.get("encoding"), "utf-8")
+        self.assertEqual(captured_kwargs.get("errors"), "replace")
+        self.assertEqual(captured_kwargs.get("creationflags"), 0x08000000)
+
     def test_koreader_calibre_wireless_protocol_handshake_and_send(self):
         with tempfile.TemporaryDirectory() as tmp:
             book = os.path.join(tmp, "test_book.epub")
