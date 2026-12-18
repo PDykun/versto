@@ -3,6 +3,7 @@
 import copy
 import os
 import threading
+from collections import OrderedDict
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
@@ -22,6 +23,8 @@ from core.fb2_processor import (
 from core.logger import get_logger
 
 logger = get_logger("workers")
+
+MAX_OPEN_ZIPS = 16
 
 
 class FileImportWorker(QThread):
@@ -166,7 +169,7 @@ class FileImportWorker(QThread):
             from core.fb2.xml_io import _read_zip_entry_limited
 
             total = len(self.explicit_entries)
-            open_zips = {}
+            open_zips = OrderedDict()
             try:
                 for idx, item in enumerate(self.explicit_entries, start=1):
                     if self.isInterruptionRequested():
@@ -200,7 +203,15 @@ class FileImportWorker(QThread):
                     if archive_entry is not None and path and os.path.isfile(path):
                         try:
                             zf = open_zips.get(path)
-                            if zf is None:
+                            if zf is not None:
+                                open_zips.move_to_end(path)
+                            else:
+                                while len(open_zips) >= MAX_OPEN_ZIPS:
+                                    _, old_zf = open_zips.popitem(last=False)
+                                    try:
+                                        old_zf.close()
+                                    except Exception:
+                                        pass
                                 zf = zipfile.ZipFile(path, "r")
                                 open_zips[path] = zf
                             xml_bytes = _read_zip_entry_limited(zf, archive_entry)
@@ -234,6 +245,7 @@ class FileImportWorker(QThread):
                         zf.close()
                     except Exception:
                         pass
+                open_zips.clear()
             self.skipped_files = list(skipped)
             self.finished_import.emit(imported, cancelled, skipped)
             return
