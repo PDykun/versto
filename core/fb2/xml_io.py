@@ -549,8 +549,8 @@ def _has_disallowed_xml_declarations(raw_bytes):
             decoded_low = _decode_fb2_text(raw).lower()
             if '<!doctype' in decoded_low or '<!entity' in decoded_low:
                 return True
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Не удалось выполнить резервную проверку XML-деклараций после ExpatError: %s", exc)
     return False
 
 

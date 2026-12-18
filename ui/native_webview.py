@@ -558,8 +558,8 @@ def _is_preview_url_allowed(url_obj, allowed_dir):
         if not local_path:
             return False
         try:
-            real_target = os.path.realpath(local_path)
-            real_root = os.path.realpath(allowed_dir)
+            real_target = os.path.normcase(os.path.realpath(local_path))
+            real_root = os.path.normcase(os.path.realpath(allowed_dir))
             return os.path.commonpath([real_target, real_root]) == real_root
         except ValueError:
             return False

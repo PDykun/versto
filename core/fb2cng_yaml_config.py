@@ -100,7 +100,9 @@ def _normalize_stylesheet_path(cfg_path, css_path):
     if not css_path:
         return "ebook_styles.css"
     try:
-        if cfg_path and os.path.dirname(os.path.abspath(cfg_path)) == os.path.dirname(os.path.abspath(css_path)):
+        if cfg_path and os.path.normcase(os.path.dirname(os.path.abspath(cfg_path))) == os.path.normcase(
+            os.path.dirname(os.path.abspath(css_path))
+        ):
             return os.path.basename(css_path)
     except OSError:
         pass

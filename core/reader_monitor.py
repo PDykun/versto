@@ -732,6 +732,13 @@ class _MacOsUsbWatcher:
             self._thread.join(timeout=1.5)
         self._thread = None
 
+    def _dispatch_usb_change(self) -> None:
+        if not self._stop_event.is_set():
+            try:
+                self._on_usb_change()
+            except Exception as exc:
+                logger.warning("Ошибка в обработчике USB-события: %s", exc, exc_info=True)
+
     def _run(self) -> None:
         try:
             iokit = ctypes.CDLL("/System/Library/Frameworks/IOKit.framework/IOKit")
@@ -802,11 +809,7 @@ class _MacOsUsbWatcher:
 
             def _on_event(_refcon, iterator_val):
                 _drain(iterator_val)
-                if not self._stop_event.is_set():
-                    try:
-                        self._on_usb_change()
-                    except Exception:
-                        pass
+                self._dispatch_usb_change()
 
             c_cb = cb_type(_on_event)
             self._cb_refs = [c_cb]
