@@ -144,6 +144,8 @@ ALL_STATIC_KEYRING_ACCOUNTS = (
     KEYRING_AI_IMAGE_ACCOUNT,
 )
 _KEYCHAIN_ACCOUNT_RE = re.compile(r"^[a-z0-9_]+$")
+_CLEARED_LEGACY_SECRETS: set[str] = set()
+_LEGACY_FALLBACK_SUPPRESSED = False
 
 logger = get_logger("config")
 
@@ -154,6 +156,11 @@ def _save_secret_secure(account, secret, *, service=None):
         logger.warning("Отклонён некорректный идентификатор аккаунта секрета: %r", account)
         return False
     target_service = str(service or KEYRING_SERVICE)
+    if service is None or target_service == KEYRING_SERVICE:
+        if secret:
+            _CLEARED_LEGACY_SECRETS.discard(account)
+        else:
+            _CLEARED_LEGACY_SECRETS.add(account)
     if HAS_KEYRING:
         try:
             if secret:
@@ -243,7 +250,13 @@ def _load_secret_secure(account, *, service=None, allow_legacy_fallback=True):
     val = _load_secret_from_service(account, KEYRING_SERVICE)
     if val:
         return val
-    if allow_legacy_fallback and LEGACY_KEYRING_SERVICE and LEGACY_KEYRING_SERVICE != KEYRING_SERVICE:
+    if (
+        allow_legacy_fallback
+        and not _LEGACY_FALLBACK_SUPPRESSED
+        and account not in _CLEARED_LEGACY_SECRETS
+        and LEGACY_KEYRING_SERVICE
+        and LEGACY_KEYRING_SERVICE != KEYRING_SERVICE
+    ):
         legacy_val = _load_secret_from_service(account, LEGACY_KEYRING_SERVICE)
         if legacy_val:
             return legacy_val
@@ -347,6 +360,16 @@ def save_app_settings(settings_path, app_settings):
                 "Защищённое хранилище секретов (keyring) недоступно; %s оставлен только в памяти сессии и не записан в settings.json",
                 label,
             )
+    existing_cleared = data_to_save.get("cleared_legacy_secrets")
+    merged_cleared = {
+        str(a) for a in (existing_cleared if isinstance(existing_cleared, list) else ())
+        if isinstance(a, str) and _KEYCHAIN_ACCOUNT_RE.fullmatch(a)
+    }
+    merged_cleared.update(_CLEARED_LEGACY_SECRETS)
+    if merged_cleared:
+        data_to_save["cleared_legacy_secrets"] = sorted(merged_cleared)
+    elif "cleared_legacy_secrets" in data_to_save:
+        data_to_save["cleared_legacy_secrets"] = []
     raw_online = data_to_save.get("online_libraries")
     if isinstance(raw_online, list):
         from core.online_libraries.models import strip_secret_fields
@@ -427,36 +450,57 @@ def load_app_settings(settings_path, app_settings):
                 _backup_corrupt_settings_file(settings_path)
             except Exception as bak_err:
                 logger.warning("Не удалось создать резервную копию %s: %s", settings_path, bak_err)
+        raw_cleared = app_settings.get("cleared_legacy_secrets")
+        if isinstance(raw_cleared, list):
+            for acc in raw_cleared:
+                if isinstance(acc, str) and _KEYCHAIN_ACCOUNT_RE.fullmatch(acc):
+                    _CLEARED_LEGACY_SECRETS.add(acc)
+        keyring_already_migrated = False
+        marker_fp = os.path.join(os.path.dirname(os.path.abspath(settings_path)), ".migrated_from_fbc_gui.json")
+        if os.path.isfile(marker_fp):
+            try:
+                with open(marker_fp, encoding="utf-8") as mfh:
+                    mdata = json.load(mfh)
+                if isinstance(mdata, dict) and bool(mdata.get("keyring_migrated")):
+                    keyring_already_migrated = True
+            except Exception:
+                pass
+        global _LEGACY_FALLBACK_SUPPRESSED
+        prev_suppressed = _LEGACY_FALLBACK_SUPPRESSED
+        _LEGACY_FALLBACK_SUPPRESSED = keyring_already_migrated
         changed = False
-        for field_name, saver_fn, loader_fn, label in (
-            ("smtp_password", _save_smtp_password_secure, _load_smtp_password_secure, "SMTP-пароль"),
-            ("google_books_api_key", _save_google_books_key_secure, _load_google_books_key_secure, "API-ключ Google Books"),
-            ("opds_password", _save_opds_password_secure, _load_opds_password_secure, "пароль OPDS"),
-            ("comicvine_api_key", lambda s: _save_secret_secure(KEYRING_COMICVINE_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_COMICVINE_ACCOUNT), "API-ключ ComicVine"),
-            ("metron_password", lambda s: _save_secret_secure(KEYRING_METRON_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_METRON_ACCOUNT), "пароль Metron"),
-            ("remarkable_cloud_token", lambda s: _save_secret_secure(KEYRING_REMARKABLE_CLOUD_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_REMARKABLE_CLOUD_ACCOUNT), "токен reMarkable Cloud"),
-            ("webdav_password", lambda s: _save_secret_secure(KEYRING_WEBDAV_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_WEBDAV_ACCOUNT), "пароль WebDAV"),
-            ("koreader_password", lambda s: _save_secret_secure(KEYRING_KOREADER_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_KOREADER_ACCOUNT), "пароль KOReader"),
-            ("lan_server_password", lambda s: _save_secret_secure(KEYRING_LAN_SERVER_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_LAN_SERVER_ACCOUNT), "пароль LAN-сервера"),
-            ("ai_llm_api_key", lambda s: _save_secret_secure(KEYRING_AI_LLM_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_AI_LLM_ACCOUNT), "API-ключ LLM"),
-            ("ai_image_api_key", lambda s: _save_secret_secure(KEYRING_AI_IMAGE_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_AI_IMAGE_ACCOUNT), "API-ключ генератора изображений"),
-        ):
-            legacy_val = app_settings.get(field_name, "")
-            if legacy_val:
-                if saver_fn(legacy_val):
-                    changed = True
+        try:
+            for field_name, saver_fn, loader_fn, label in (
+                ("smtp_password", _save_smtp_password_secure, _load_smtp_password_secure, "SMTP-пароль"),
+                ("google_books_api_key", _save_google_books_key_secure, _load_google_books_key_secure, "API-ключ Google Books"),
+                ("opds_password", _save_opds_password_secure, _load_opds_password_secure, "пароль OPDS"),
+                ("comicvine_api_key", lambda s: _save_secret_secure(KEYRING_COMICVINE_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_COMICVINE_ACCOUNT), "API-ключ ComicVine"),
+                ("metron_password", lambda s: _save_secret_secure(KEYRING_METRON_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_METRON_ACCOUNT), "пароль Metron"),
+                ("remarkable_cloud_token", lambda s: _save_secret_secure(KEYRING_REMARKABLE_CLOUD_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_REMARKABLE_CLOUD_ACCOUNT), "токен reMarkable Cloud"),
+                ("webdav_password", lambda s: _save_secret_secure(KEYRING_WEBDAV_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_WEBDAV_ACCOUNT), "пароль WebDAV"),
+                ("koreader_password", lambda s: _save_secret_secure(KEYRING_KOREADER_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_KOREADER_ACCOUNT), "пароль KOReader"),
+                ("lan_server_password", lambda s: _save_secret_secure(KEYRING_LAN_SERVER_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_LAN_SERVER_ACCOUNT), "пароль LAN-сервера"),
+                ("ai_llm_api_key", lambda s: _save_secret_secure(KEYRING_AI_LLM_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_AI_LLM_ACCOUNT), "API-ключ LLM"),
+                ("ai_image_api_key", lambda s: _save_secret_secure(KEYRING_AI_IMAGE_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_AI_IMAGE_ACCOUNT), "API-ключ генератора изображений"),
+            ):
+                legacy_val = app_settings.get(field_name, "")
+                if legacy_val:
+                    if saver_fn(legacy_val):
+                        changed = True
+                    else:
+                        logger.warning(
+                            "Не удалось перенести legacy-секрет (%s) в защищённое хранилище; "
+                            "значение удаляется из settings.json и остаётся только в памяти текущей сессии",
+                            label,
+                        )
+                        # Перезаписываем settings.json, чтобы не оставлять plaintext-секрет молча на диске
+                        changed = True
                 else:
-                    logger.warning(
-                        "Не удалось перенести legacy-секрет (%s) в защищённое хранилище; "
-                        "значение удаляется из settings.json и остаётся только в памяти текущей сессии",
-                        label,
-                    )
-                    # Перезаписываем settings.json, чтобы не оставлять plaintext-секрет молча на диске
-                    changed = True
-            else:
-                sec_val = loader_fn()
-                if sec_val:
-                    app_settings[field_name] = sec_val
+                    sec_val = loader_fn()
+                    if sec_val:
+                        app_settings[field_name] = sec_val
+        finally:
+            _LEGACY_FALLBACK_SUPPRESSED = prev_suppressed
         raw_provs = app_settings.get("metadata_providers")
         if not isinstance(raw_provs, list):
             eff_lang = app_settings.get("language") or LOCALE.detect_system_language()

@@ -225,12 +225,51 @@ def _copy_if_missing(src: str, dst: str) -> bool:
     return False
 
 
-def _migrate_keyring_secrets(legacy_service: str = LEGACY_KEYRING_SERVICE) -> int:
+def _collect_online_library_keyring_accounts(target_dir: str | None) -> list[str]:
+    """Собирает динамические аккаунты keyring для онлайн-библиотек из перенесённого settings.json."""
+    if not target_dir:
+        return []
+    settings_fp = os.path.join(target_dir, "settings.json")
+    if not os.path.isfile(settings_fp):
+        return []
+    try:
+        with open(settings_fp, encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+    except Exception:
+        return []
+    raw_libs = data.get("online_libraries") if isinstance(data, dict) else None
+    if not isinstance(raw_libs, list):
+        return []
+    from core.online_libraries.credentials import _CREDENTIAL_KINDS, make_credential_account
+
+    kinds = tuple(dict.fromkeys((*_CREDENTIAL_KINDS, "password", "cookies")))
+    accounts: list[str] = []
+    seen: set[str] = set()
+    for entry in raw_libs:
+        if not isinstance(entry, dict):
+            continue
+        src_id = str(entry.get("id") or "").strip()
+        if not src_id:
+            continue
+        for kind in kinds:
+            acc = make_credential_account(src_id, kind=kind)
+            if acc not in seen:
+                seen.add(acc)
+                accounts.append(acc)
+    return accounts
+
+
+def _migrate_keyring_secrets(
+    legacy_service: str = LEGACY_KEYRING_SERVICE,
+    *,
+    target_dir: str | None = None,
+) -> int:
     """Копирует сохранённые секреты из сервиса FBC_GUI в Versto (не удаляя старые записи)."""
     if not legacy_service or legacy_service == KEYRING_SERVICE:
         return 0
+    accounts = list(ALL_STATIC_KEYRING_ACCOUNTS) + _collect_online_library_keyring_accounts(target_dir)
     migrated = 0
-    for account in ALL_STATIC_KEYRING_ACCOUNTS:
+    for account in accounts:
         try:
             existing_new = _load_secret_secure(account, service=KEYRING_SERVICE)
             if existing_new:
@@ -432,7 +471,7 @@ def migrate_from_legacy_fbc_gui(
         if migrate_keyring:
             meta_kr = meta.get("keyring") if isinstance(meta.get("keyring"), dict) else {}
             legacy_kr_service = str(meta_kr.get("service") or LEGACY_KEYRING_SERVICE).strip()
-            migrated_secrets = _migrate_keyring_secrets(legacy_kr_service)
+            migrated_secrets = _migrate_keyring_secrets(legacy_kr_service, target_dir=target_abs)
 
         # 5. Переносим автозапуск ОС (если был включён для FBC GUI)
         autostart_migrated = False
@@ -463,6 +502,7 @@ def migrate_from_legacy_fbc_gui(
             "copied_items": copied_items,
             "rewritten_paths_count": rewritten,
             "migrated_secrets_count": migrated_secrets,
+            "keyring_migrated": bool(migrate_keyring),
             "autostart_migrated": autostart_migrated,
         }
         atomic_write_text(marker_path, json.dumps(marker_payload, ensure_ascii=False, indent=2) + "\n")

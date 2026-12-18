@@ -286,6 +286,87 @@ class TestLegacyRebrandMigration(unittest.TestCase):
         with mock.patch.dict(os.environ, {"FBC_GUI_DISABLE_FILE_LOG": "", "VERSTO_DISABLE_FILE_LOG": ""}, clear=False):
             self.assertFalse(logger._is_file_log_disabled())
 
+    def test_deleted_secret_in_versto_does_not_fallback_to_legacy_fbc_gui(self):
+        store: dict[tuple[str, str], str] = {
+            (LEGACY_KEYRING_SERVICE, config.KEYRING_SMTP_ACCOUNT): "legacy-smtp-secret",
+            (KEYRING_SERVICE, config.KEYRING_SMTP_ACCOUNT): "legacy-smtp-secret",
+        }
+
+        def fake_get(service, account):
+            return store.get((service, account))
+
+        def fake_set(service, account, secret):
+            store[(service, account)] = secret
+
+        def fake_delete(service, account):
+            store.pop((service, account), None)
+
+        fake_kr = mock.MagicMock()
+        fake_kr.get_password.side_effect = fake_get
+        fake_kr.set_password.side_effect = fake_set
+        fake_kr.delete_password.side_effect = fake_delete
+
+        prev_cleared = set(config._CLEARED_LEGACY_SECRETS)
+        config._CLEARED_LEGACY_SECRETS.clear()
+        try:
+            with (
+                mock.patch.object(config, "HAS_KEYRING", True),
+                mock.patch.object(config, "keyring", fake_kr),
+            ):
+                self.assertEqual(config._load_secret_secure(config.KEYRING_SMTP_ACCOUNT), "legacy-smtp-secret")
+                self.assertTrue(config._save_secret_secure(config.KEYRING_SMTP_ACCOUNT, ""))
+                # Запись в FBC_GUI сохранена, но Versto больше не откатывается к ней
+                self.assertEqual(store[(LEGACY_KEYRING_SERVICE, config.KEYRING_SMTP_ACCOUNT)], "legacy-smtp-secret")
+                self.assertEqual(config._load_secret_secure(config.KEYRING_SMTP_ACCOUNT) or "", "")
+        finally:
+            config._CLEARED_LEGACY_SECRETS.clear()
+            config._CLEARED_LEGACY_SECRETS.update(prev_cleared)
+
+    def test_migration_copies_dynamic_online_library_secrets_and_sets_keyring_migrated(self):
+        store: dict[tuple[str, str], str] = {
+            (LEGACY_KEYRING_SERVICE, "onlinelib_src1_password"): "src1-pass",
+            (LEGACY_KEYRING_SERVICE, "onlinelib_src1_secret"): "src1-sec",
+            (LEGACY_KEYRING_SERVICE, "onlinelib_src1_token"): "src1-tok",
+        }
+
+        def fake_get(service, account):
+            return store.get((service, account))
+
+        def fake_set(service, account, secret):
+            store[(service, account)] = secret
+
+        fake_kr = mock.MagicMock()
+        fake_kr.get_password.side_effect = fake_get
+        fake_kr.set_password.side_effect = fake_set
+
+        with tempfile.TemporaryDirectory() as tmp:
+            legacy_dir = os.path.join(tmp, "FBC_GUI")
+            target_dir = os.path.join(tmp, "Versto")
+            os.makedirs(legacy_dir, exist_ok=True)
+            with open(os.path.join(legacy_dir, "settings.json"), "w", encoding="utf-8") as fh:
+                json.dump({"language": "ru", "online_libraries": [{"id": "src1", "name": "MyOPDS"}]}, fh)
+
+            with (
+                mock.patch.object(config, "HAS_KEYRING", True),
+                mock.patch.object(config, "keyring", fake_kr),
+            ):
+                report = migrate_from_legacy_fbc_gui(
+                    target_dir,
+                    legacy_dir=legacy_dir,
+                    migrate_keyring=True,
+                    migrate_autostart=False,
+                )
+
+            self.assertTrue(report["migrated"])
+            self.assertEqual(report["migrated_secrets_count"], 3)
+            self.assertEqual(store[(KEYRING_SERVICE, "onlinelib_src1_password")], "src1-pass")
+            self.assertEqual(store[(KEYRING_SERVICE, "onlinelib_src1_secret")], "src1-sec")
+            self.assertEqual(store[(KEYRING_SERVICE, "onlinelib_src1_token")], "src1-tok")
+
+            with open(os.path.join(target_dir, REBRAND_MIGRATION_MARKER), encoding="utf-8") as fh:
+                marker = json.load(fh)
+            self.assertTrue(marker.get("keyring_migrated"))
+
 
 if __name__ == "__main__":
     unittest.main()
