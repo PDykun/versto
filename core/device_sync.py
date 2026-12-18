@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
 import shutil
 import sys
@@ -378,6 +379,23 @@ def resolve_usb_reader_target(target_dir="", platform_name=None, volumes_roots=N
     return base_path
 
 
+def _get_windows_volume_label(root: str) -> str:
+    """Возвращает метку тома Windows для съёмных/локальных дисков, пропуская сетевые и CD-ROM."""
+    windll = getattr(ctypes, "windll", None)
+    if windll is None or not root:
+        return ""
+    try:
+        kernel32 = windll.kernel32
+        drive_type = int(kernel32.GetDriveTypeW(str(root)))
+        if drive_type not in (2, 3):  # DRIVE_REMOVABLE = 2, DRIVE_FIXED = 3
+            return ""
+        buf = ctypes.create_unicode_buffer(261)
+        ok = kernel32.GetVolumeInformationW(str(root), buf, len(buf), None, None, None, None, 0)
+        return str(buf.value or "").strip() if ok else ""
+    except Exception:
+        return ""
+
+
 def _classify_mounted_volume(vol_path, vol_name):
     """Определяет тип смонтированного USB-ридера по имени тома и служебным папкам."""
     low = str(vol_name or "").lower()
@@ -411,8 +429,11 @@ def _classify_mounted_volume(vol_path, vol_name):
             "path": pb_books if os.path.isdir(pb_books) else vol_path,
             "recommended_format": "epub3",
         }
-    if "boox" in low or "onyx" in low:
-        boox_books = os.path.join(vol_path, "Books")
+    boox_books = os.path.join(vol_path, "Books")
+    has_boox_dirs = os.path.isdir(boox_books) and any(
+        os.path.isdir(os.path.join(vol_path, d)) for d in ("note", "Note", "onyx", "Onyx", ".onyx")
+    )
+    if "boox" in low or "onyx" in low or has_boox_dirs:
         return {
             "name": f"ONYX BOOX ({vol_name})",
             "kind": "onyx_boox",
@@ -451,7 +472,8 @@ def detect_mounted_readers(platform_name=None, volumes_roots=None, home_dir=None
         if not root or not os.path.isdir(root):
             continue
         if plat.startswith("win") and len(root) <= 3 and root.endswith("\\"):
-            _add(_classify_mounted_volume(root, root.rstrip("\\")))
+            vol_label = _get_windows_volume_label(root)
+            _add(_classify_mounted_volume(root, vol_label or root.rstrip("\\")))
             continue
         try:
             entries = sorted(os.listdir(root))
