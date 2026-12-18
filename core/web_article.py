@@ -27,6 +27,7 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
+from core.app_identity import APP_NAME
 from core.cover_studio import resolve_font_path
 from core.doc_common import (
     _append_notes_and_binaries,
@@ -1757,7 +1758,7 @@ def build_web_article_fb2(
         annotation="\n".join(ann_lines),
         series=article.series,
         publisher=article.site_name or article.domain,
-        program_used="FBC GUI Web Article Importer",
+        program_used=f"{APP_NAME} Web Article Importer",
     )
 
     xlink_ns = "http://www.w3.org/1999/xlink"
@@ -1943,7 +1944,7 @@ def build_web_digest_fb2(
         annotation="\n".join(ann_lines),
         series=digest.series,
         publisher=publisher,
-        program_used="FBC GUI Web Digest Builder",
+        program_used=f"{APP_NAME} Web Digest Builder",
     )
 
     xlink_ns = "http://www.w3.org/1999/xlink"

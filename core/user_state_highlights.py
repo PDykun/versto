@@ -8,6 +8,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.app_identity import APP_NAME, APP_SLUG
+
 if TYPE_CHECKING:
     from core.user_state import ReadingItem
 
@@ -639,7 +641,7 @@ class UserStateHighlightsMixin:
             "document": doc,
             "progress": "",
             "percentage": round(max(0, min(100, int(item.progress_pct))) / 100.0, 4),
-            "device": str(item.source_device or "FBC GUI"),
-            "device_id": "fbc_gui",
+            "device": str(item.source_device or APP_NAME),
+            "device_id": APP_SLUG,
             "timestamp": ts_int,
         }
