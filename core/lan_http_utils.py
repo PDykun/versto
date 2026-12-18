@@ -263,7 +263,7 @@ class _LanConversionCache:
         self._max_bytes = max(1024 * 1024, int(max_bytes))
         self._sem = threading.Semaphore(max(1, int(max_concurrency)))
         self._lock = threading.Lock()
-        self._key_locks: dict[str, threading.Lock] = {}
+        self._key_locks: dict[str, tuple[threading.Lock, int]] = {}
         self._entries: collections.OrderedDict[str, tuple[str, int]] = collections.OrderedDict()
         self._total_bytes = 0
         self._cancel_event = threading.Event()
@@ -277,15 +277,33 @@ class _LanConversionCache:
     def cancel_event(self) -> threading.Event:
         return self._cancel_event
 
-    def _get_key_lock(self, key: str) -> threading.Lock:
+    def _acquire_key_lock(self, key: str) -> threading.Lock:
         with self._lock:
             if self._closed:
                 raise ConversionCancelledError("LAN server is stopping")
-            lk = self._key_locks.get(key)
-            if lk is None:
+            entry = self._key_locks.get(key)
+            if entry is None:
                 lk = threading.Lock()
-                self._key_locks[key] = lk
+                self._key_locks[key] = (lk, 1)
+            else:
+                lk, refcount = entry
+                self._key_locks[key] = (lk, refcount + 1)
             return lk
+
+    def _release_key_lock(self, key: str) -> None:
+        with self._lock:
+            entry = self._key_locks.get(key)
+            if entry is None:
+                return
+            lk, refcount = entry
+            new_ref = refcount - 1
+            if new_ref <= 0:
+                if key not in self._entries:
+                    self._key_locks.pop(key, None)
+                else:
+                    self._key_locks[key] = (lk, 0)
+            else:
+                self._key_locks[key] = (lk, new_ref)
 
     def get_or_convert(self, cache_key: str, converter_fn) -> str:
         """Возвращает путь к готовому файлу из кэша или запускает конвертацию с защитой от дублирования."""
@@ -300,7 +318,13 @@ class _LanConversionCache:
                 self._entries.move_to_end(cache_key)
                 return hit[0]
 
-        key_lock = self._get_key_lock(cache_key)
+        key_lock = self._acquire_key_lock(cache_key)
+        try:
+            return self._get_or_convert_with_lock(cache_key, key_lock, converter_fn)
+        finally:
+            self._release_key_lock(cache_key)
+
+    def _get_or_convert_with_lock(self, cache_key: str, key_lock: threading.Lock, converter_fn) -> str:
         with key_lock:
             if self._cancel_event.is_set():
                 raise ConversionCancelledError("LAN server is stopping")
@@ -351,8 +375,8 @@ class _LanConversionCache:
                 continue
             self._entries.pop(oldest_key, None)
             self._total_bytes = max(0, self._total_bytes - oldest_size)
-            old_lk = self._key_locks.get(oldest_key)
-            if old_lk is not None and not old_lk.locked():
+            old_entry = self._key_locks.get(oldest_key)
+            if old_entry is not None and old_entry[1] <= 0 and not old_entry[0].locked():
                 self._key_locks.pop(oldest_key, None)
             parent = os.path.dirname(oldest_path)
             try:

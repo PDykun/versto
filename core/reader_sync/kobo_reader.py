@@ -69,12 +69,18 @@ def _open_kobo_readonly(sqlite_path: str) -> sqlite3.Connection:
     """Открывает KoboReader.sqlite строго в read-only режиме через SQLite URI."""
     abs_path = os.path.abspath(sqlite_path)
     uri_base = Path(abs_path).as_uri()
+    conn: sqlite3.Connection | None = None
     try:
         conn = sqlite3.connect(f"{uri_base}?mode=ro", uri=True, timeout=5.0)
         conn.row_factory = sqlite3.Row
         conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
         return conn
     except sqlite3.OperationalError:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
         # На read-only томах без прав на создание WAL/SHM помогает immutable=1
         conn = sqlite3.connect(f"{uri_base}?mode=ro&immutable=1", uri=True, timeout=5.0)
         conn.row_factory = sqlite3.Row

@@ -42,34 +42,41 @@ class AiCache:
                 os.makedirs(parent, exist_ok=True)
             is_new = not os.path.exists(self.db_path) or os.path.getsize(self.db_path) == 0
             conn = sqlite3.connect(self.db_path, timeout=5.0, check_same_thread=False)
-            if is_new:
-                conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA synchronous=NORMAL")
-            conn.execute("PRAGMA busy_timeout=5000")
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS ai_cache (
-                    cache_key TEXT PRIMARY KEY,
-                    kind TEXT NOT NULL,
-                    content_type TEXT NOT NULL,
-                    payload BLOB NOT NULL,
-                    meta_json TEXT NOT NULL DEFAULT '{}',
-                    created_at INTEGER NOT NULL,
-                    expires_at INTEGER,
-                    last_accessed INTEGER NOT NULL DEFAULT 0
+            try:
+                if is_new:
+                    conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.execute("PRAGMA synchronous=NORMAL")
+                conn.execute("PRAGMA busy_timeout=5000")
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS ai_cache (
+                        cache_key TEXT PRIMARY KEY,
+                        kind TEXT NOT NULL,
+                        content_type TEXT NOT NULL,
+                        payload BLOB NOT NULL,
+                        meta_json TEXT NOT NULL DEFAULT '{}',
+                        created_at INTEGER NOT NULL,
+                        expires_at INTEGER,
+                        last_accessed INTEGER NOT NULL DEFAULT 0
+                    )
+                    """
                 )
-                """
-            )
-            cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(ai_cache)").fetchall()}
-            if "last_accessed" not in cols:
-                conn.execute("ALTER TABLE ai_cache ADD COLUMN last_accessed INTEGER NOT NULL DEFAULT 0")
-                conn.execute("UPDATE ai_cache SET last_accessed = created_at WHERE last_accessed = 0")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_cache_kind ON ai_cache(kind)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_cache_expires ON ai_cache(expires_at)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_cache_lru ON ai_cache(last_accessed, created_at)")
-            conn.execute(f"PRAGMA user_version = {AI_CACHE_SCHEMA_VERSION}")
-            conn.commit()
+                cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(ai_cache)").fetchall()}
+                if "last_accessed" not in cols:
+                    conn.execute("ALTER TABLE ai_cache ADD COLUMN last_accessed INTEGER NOT NULL DEFAULT 0")
+                    conn.execute("UPDATE ai_cache SET last_accessed = created_at WHERE last_accessed = 0")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_cache_kind ON ai_cache(kind)")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_cache_expires ON ai_cache(expires_at)")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_cache_lru ON ai_cache(last_accessed, created_at)")
+                conn.execute(f"PRAGMA user_version = {AI_CACHE_SCHEMA_VERSION}")
+                conn.commit()
+            except Exception:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                raise
             self._conn = conn
             return conn
 
