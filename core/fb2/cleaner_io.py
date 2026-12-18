@@ -6,6 +6,7 @@ import re
 import shutil
 import stat
 import tempfile
+import time
 import zipfile
 
 from core.fb2.common import MAX_FB2_XML_BYTES, logger
@@ -15,6 +16,102 @@ from core.fs_utils import atomic_replace
 from core.zip_security import ZipReadBudget, normalize_safe_zip_path, validate_zip_entries_count
 
 _SESSION_CLEAN_DIR = ""
+_STALE_CLEAN_DIR_RE = re.compile(r"^fbc_clean_(\d+)_")
+
+
+def _is_pid_alive(pid: int) -> bool | None:
+    """Проверяет, активен ли процесс с указанным PID (True/False, либо None при невозможности проверки)."""
+    if pid <= 0:
+        return False
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            return None
+    try:
+        import ctypes
+
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))
+        if handle:
+            ctypes.windll.kernel32.CloseHandle(handle)
+            return True
+        return False
+    except Exception:
+        return None
+
+
+def cleanup_stale_session_clean_dirs(temp_root: str | None = None, *, max_age_sec: float = 86400.0) -> int:
+    """Удаляет осиротевшие каталоги ``fbc_clean_<pid>_*`` от завершившихся процессов."""
+    root = temp_root or tempfile.gettempdir()
+    if not root or not os.path.isdir(root):
+        return 0
+    current_dir = os.path.realpath(_SESSION_CLEAN_DIR) if _SESSION_CLEAN_DIR else ""
+    now = time.time()
+    removed = 0
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return 0
+    for entry in entries:
+        if not entry.is_dir(follow_symlinks=False):
+            continue
+        m = _STALE_CLEAN_DIR_RE.match(entry.name)
+        if not m:
+            continue
+        full_path = entry.path
+        if current_dir and os.path.realpath(full_path) == current_dir:
+            continue
+        try:
+            pid = int(m.group(1))
+        except ValueError:
+            continue
+        alive = _is_pid_alive(pid)
+        should_remove = False
+        if alive is False:
+            should_remove = True
+        elif alive is None:
+            try:
+                should_remove = (now - os.path.getmtime(full_path)) > float(max_age_sec)
+            except OSError:
+                should_remove = False
+        if should_remove:
+            try:
+                shutil.rmtree(full_path, ignore_errors=False)
+                removed += 1
+            except OSError:
+                shutil.rmtree(full_path, ignore_errors=True)
+    return removed
+
+
+def prune_unreferenced_clean_revisions(active_paths) -> int:
+    """Удаляет из текущего ``_SESSION_CLEAN_DIR`` файлы ревизий, не входящие в ``active_paths``."""
+    clean_dir = _SESSION_CLEAN_DIR
+    if not clean_dir or not os.path.isdir(clean_dir):
+        return 0
+    keep = {os.path.realpath(p) for p in (active_paths or ()) if isinstance(p, str) and p}
+    removed = 0
+    try:
+        entries = list(os.scandir(clean_dir))
+    except OSError:
+        return 0
+    for entry in entries:
+        if not entry.is_file(follow_symlinks=False):
+            continue
+        if not entry.name.lower().endswith(".fb2") or entry.name.startswith(".fbc_ovl_"):
+            continue
+        if os.path.realpath(entry.path) in keep:
+            continue
+        try:
+            os.remove(entry.path)
+            removed += 1
+        except OSError:
+            pass
+    return removed
 
 
 def get_session_clean_dir():

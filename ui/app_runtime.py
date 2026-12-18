@@ -44,6 +44,13 @@ def setup_app_environment(root_dir: str | None = None, *, build_number: int = __
     if getattr(sys, "frozen", False) and bundle_dir != user_data_dir:
         migrate_from_legacy_fbc_gui(user_data_dir)
 
+    try:
+        from core.fb2.cleaner_io import cleanup_stale_session_clean_dirs
+
+        cleanup_stale_session_clean_dirs()
+    except Exception:
+        pass
+
     os.makedirs(user_data_dir, exist_ok=True)
     presets_dir = os.path.join(user_data_dir, "presets")
     bundled_presets_dir = os.path.join(bundle_dir, "presets_defaults")

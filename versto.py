@@ -203,10 +203,12 @@ class MainWindow(
         self.fbc_version = FBC_DETECTED_VERSION or THIRD_PARTY_VERSION
         self._table_status_filter = "all"
         self.undo_stack = QUndoStack(self)
+        self.undo_stack.setUndoLimit(50)
         self.undo_stack.canUndoChanged.connect(self._update_undo_redo_ui)
         self.undo_stack.canRedoChanged.connect(self._update_undo_redo_ui)
         self.undo_stack.undoTextChanged.connect(self._update_undo_redo_ui)
         self.undo_stack.redoTextChanged.connect(self._update_undo_redo_ui)
+        self.undo_stack.indexChanged.connect(self._prune_unused_clean_revisions)
 
         self.app_settings = get_default_app_settings()
         self.load_app_settings()

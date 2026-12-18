@@ -46,6 +46,47 @@ def _qc_attr(name: str, default):
 class QueueInspectorCleanerMixin:
     """Инспектор FB2, починка исходников, одиночный и пакетный Чистильщик книг."""
 
+    def _collect_active_clean_revision_paths(self) -> set[str]:
+        active: set[str] = set()
+        for data in (getattr(self, "files_data", None) or {}).values():
+            if isinstance(data, dict):
+                p = str(data.get("cleaned_xml_path") or "").strip()
+                if p:
+                    active.add(p)
+        undo_stack = getattr(self, "undo_stack", None)
+        if undo_stack is not None and hasattr(undo_stack, "count"):
+            try:
+                for i in range(undo_stack.count()):
+                    cmd = undo_stack.command(i)
+                    if cmd is None:
+                        continue
+                    for ch in getattr(cmd, "_changes", ()) or ():
+                        for side in ("before", "after"):
+                            snap = ch.get(side) if isinstance(ch, dict) else None
+                            if snap is None:
+                                continue
+                            p = (
+                                snap.get("cleaned_xml_path", "")
+                                if isinstance(snap, dict)
+                                else getattr(snap, "cleaned_xml_path", "")
+                            )
+                            p = str(p or "").strip()
+                            if p:
+                                active.add(p)
+                    for entry in getattr(cmd, "_removed_entries", ()) or ():
+                        if isinstance(entry, (tuple, list)) and len(entry) >= 3 and isinstance(entry[2], dict):
+                            p = str(entry[2].get("cleaned_xml_path") or "").strip()
+                            if p:
+                                active.add(p)
+            except RuntimeError:
+                pass
+        return active
+
+    def _prune_unused_clean_revisions(self, *_args) -> int:
+        from core.fb2.cleaner_io import prune_unreferenced_clean_revisions
+
+        return prune_unreferenced_clean_revisions(self._collect_active_clean_revision_paths())
+
     def _get_cleaner_rules_paths(self):
         base_dir = getattr(self, "base_dir", "") or ""
         if not base_dir:
