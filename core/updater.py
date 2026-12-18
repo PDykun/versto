@@ -1080,10 +1080,16 @@ def apply_downloaded_update(
             target_exe = current_exe or sys.executable
             pid = current_pid if current_pid is not None else os.getpid()
             bat_path = create_windows_portable_update_script(target_exe, file_path, pid)
-            no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            portable_flags = (
+                getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            )
             subprocess.Popen(
                 ["cmd.exe", "/c", bat_path],
-                creationflags=creationflags | no_win,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=portable_flags,
                 close_fds=True,
             )
             logger.info("Запущен скрипт обновления портативной версии: %s", bat_path)

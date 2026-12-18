@@ -630,5 +630,36 @@ class TestThemeRegistry(unittest.TestCase):
                 app.processEvents()
 
 
+    def test_detect_system_dark_mode_uses_qt_color_scheme_without_spawning_defaults(self):
+        from unittest.mock import MagicMock, patch
+
+        from PyQt6.QtCore import Qt
+
+        from ui import theme as theme_mod
+
+        fake_hints = MagicMock()
+        fake_hints.colorScheme.return_value = Qt.ColorScheme.Light
+        with (
+            patch.object(theme_mod.sys, "platform", "darwin"),
+            patch.object(theme_mod.QGuiApplication, "styleHints", return_value=fake_hints),
+            patch.object(theme_mod.subprocess, "run") as mock_run,
+        ):
+            self.assertFalse(theme_mod.detect_system_dark_mode())
+            mock_run.assert_not_called()
+
+        fake_hints.colorScheme.return_value = Qt.ColorScheme.Unknown
+        with (
+            patch.object(theme_mod.sys, "platform", "darwin"),
+            patch.object(theme_mod.QGuiApplication, "styleHints", return_value=fake_hints),
+            patch.object(
+                theme_mod.subprocess,
+                "run",
+                return_value=MagicMock(returncode=0, stdout="Dark\n"),
+            ) as mock_run,
+        ):
+            self.assertTrue(theme_mod.detect_system_dark_mode())
+            mock_run.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -272,15 +272,6 @@ def apply_base_app_font(app):
 
 def detect_system_dark_mode():
     """Определяет, включена ли в ОС темная тема оформления."""
-    if sys.platform == "darwin":
-        try:
-            res = subprocess.run(
-                ["defaults", "read", "-g", "AppleInterfaceStyle"],
-                capture_output=True, text=True, timeout=1
-            )
-            return res.returncode == 0 and "dark" in res.stdout.strip().lower()
-        except Exception as e:
-            get_logger("theme").debug("Не удалось определить AppleInterfaceStyle: %s", e)
     try:
         hints = QGuiApplication.styleHints()
         if hints and hasattr(hints, "colorScheme"):
@@ -291,6 +282,19 @@ def detect_system_dark_mode():
                 return False
     except Exception as e:
         get_logger("theme").debug("Не удалось определить системную схему Qt: %s", e)
+    if sys.platform == "darwin":
+        try:
+            res = subprocess.run(
+                ["defaults", "read", "-g", "AppleInterfaceStyle"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=1,
+            )
+            return res.returncode == 0 and "dark" in res.stdout.strip().lower()
+        except Exception as e:
+            get_logger("theme").debug("Не удалось определить AppleInterfaceStyle: %s", e)
     return True
 
 

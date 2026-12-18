@@ -386,5 +386,23 @@ class TestCoverStudioDialogAndUndo(unittest.TestCase):
         self.assertIsNone(files_data["2"]["cover_bytes"])
 
 
+    def test_system_font_candidates_include_macos_supplemental_and_windir(self):
+        import tempfile
+        from unittest import mock
+
+        from core import cover_studio
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_windir = Path(td) / "CustomWin"
+            fonts_dir = fake_windir / "Fonts"
+            fonts_dir.mkdir(parents=True)
+            georgia = fonts_dir / "georgia.ttf"
+            georgia.write_bytes(b"TTF")
+
+            with mock.patch.dict(os.environ, {"WINDIR": str(fake_windir)}, clear=False):
+                found = cover_studio._system_font_candidates(bold=False, serif=True)
+            self.assertIn(georgia, found)
+
+
 if __name__ == "__main__":
     unittest.main()

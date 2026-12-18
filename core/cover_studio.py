@@ -157,11 +157,14 @@ def _system_font_candidates(bold: bool = False, serif: bool = True) -> list[Path
             ]
         )
 
+    win_dir = os.environ.get("WINDIR") or "C:/Windows"
     search_roots = [
         Path("/usr/share/fonts"),
         Path("/System/Library/Fonts"),
+        Path("/System/Library/Fonts/Supplemental"),
         Path("/Library/Fonts"),
-        Path("C:/Windows/Fonts"),
+        Path.home() / "Library" / "Fonts",
+        Path(win_dir) / "Fonts",
     ]
     found: list[Path] = []
     for root in search_roots:

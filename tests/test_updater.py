@@ -717,5 +717,44 @@ class TestUpdater(unittest.TestCase):
         blocked_create.assert_not_called()
 
 
+    def test_apply_downloaded_update_portable_does_not_combine_detached_and_no_window(self):
+        from core import updater
+
+        with tempfile.TemporaryDirectory() as td:
+            new_exe = os.path.join(td, "Versto_new.exe")
+            cur_exe = os.path.join(td, "Versto.exe")
+            with open(new_exe, "wb") as fh:
+                fh.write(b"MZ")
+            captured = {}
+
+            def _fake_popen(cmd, **kwargs):
+                captured["cmd"] = cmd
+                captured["kwargs"] = kwargs
+                return mock.MagicMock()
+
+            with (
+                mock.patch.object(updater.subprocess, "Popen", side_effect=_fake_popen),
+                mock.patch.object(updater.subprocess, "DETACHED_PROCESS", 0x00000008, create=True),
+                mock.patch.object(updater.subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True),
+                mock.patch.object(updater.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200, create=True),
+            ):
+                res = updater.apply_downloaded_update(
+                    new_exe,
+                    kind="portable",
+                    sys_platform="win32",
+                    current_exe=cur_exe,
+                    current_pid=12345,
+                )
+
+            self.assertEqual(res["action"], "portable_script_launched")
+            flags = captured["kwargs"].get("creationflags", 0)
+            self.assertTrue(flags & 0x08000000)
+            self.assertTrue(flags & 0x00000200)
+            self.assertFalse(flags & 0x00000008)
+            self.assertEqual(captured["kwargs"].get("stdin"), updater.subprocess.DEVNULL)
+            self.assertEqual(captured["kwargs"].get("stdout"), updater.subprocess.DEVNULL)
+            self.assertEqual(captured["kwargs"].get("stderr"), updater.subprocess.DEVNULL)
+
+
 if __name__ == "__main__":
     unittest.main()
