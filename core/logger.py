@@ -6,6 +6,7 @@ import platform
 import re
 import sqlite3
 import sys
+import tempfile
 import threading
 import traceback
 from logging.handlers import RotatingFileHandler
@@ -352,6 +353,7 @@ def _uninstall_debug_hooks():
 
 
 _CRASH_LOG_FILENAME = "versto_crash.log"
+_CRASH_LOG_MAX_BYTES = 2 * 1024 * 1024
 
 
 def get_crash_log_file_path():
@@ -365,6 +367,21 @@ def get_crash_log_file_path():
     return os.path.join(os.path.dirname(os.path.abspath(_LOG_FILE_PATH)), _CRASH_LOG_FILENAME)
 
 
+def _rotate_crash_log_if_needed(path, max_bytes=_CRASH_LOG_MAX_BYTES):
+    """Ротирует versto_crash.log -> versto_crash.log.1, если размер файла превышает max_bytes."""
+    if not path or not os.path.isfile(path):
+        return False
+    try:
+        if os.path.getsize(path) <= max_bytes:
+            return False
+        backup_path = f"{path}.1"
+        os.replace(path, backup_path)
+        _restrict_file_permissions(backup_path)
+        return True
+    except OSError:
+        return False
+
+
 def _enable_faulthandler():
     global _FAULTHANDLER_FILE
     crash_log_path = get_crash_log_file_path()
@@ -373,6 +390,7 @@ def _enable_faulthandler():
     if _FAULTHANDLER_FILE is not None:
         return
     try:
+        _rotate_crash_log_if_needed(crash_log_path)
         fh = open(crash_log_path, "a", encoding="utf-8", buffering=1)
         _restrict_file_permissions(crash_log_path)
         faulthandler.enable(file=fh, all_threads=True)
@@ -385,30 +403,50 @@ def _enable_faulthandler():
         get_logger("app").debug("Не удалось включить faulthandler: %s", e)
 
 
-def read_masked_crash_log(crash_log_path=None):
-    """Читает versto_crash.log и маскирует пути домашнего каталога, секреты и PII для безопасного экспорта диагностики."""
+def read_masked_crash_log(crash_log_path=None, max_bytes=_CRASH_LOG_MAX_BYTES):
+    """Читает versto_crash.log (не более max_bytes с конца) и маскирует домашние пути, секреты и PII."""
     path = crash_log_path or get_crash_log_file_path()
     if not path or not os.path.isfile(path):
         return ""
     try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            return _redact_sensitive_text(fh.read())
+        size = os.path.getsize(path)
+        with open(path, "rb") as fh:
+            if max_bytes and size > max_bytes:
+                fh.seek(size - max_bytes)
+            raw = fh.read().decode("utf-8", errors="replace")
+        return _redact_sensitive_text(raw)
     except OSError:
         return ""
 
 
-def mask_crash_log_file(crash_log_path=None):
-    """Перезаписывает versto_crash.log с маскированием путей домашнего каталога, секретов и PII, если файл непуст."""
+def mask_crash_log_file(crash_log_path=None, max_bytes=_CRASH_LOG_MAX_BYTES):
+    """Ротирует при превышении max_bytes и атомарно перезаписывает versto_crash.log с маскированием PII/секретов."""
     path = crash_log_path or get_crash_log_file_path()
     if not path or not os.path.isfile(path):
         return False
+    _rotate_crash_log_if_needed(path, max_bytes=max_bytes)
+    if not os.path.isfile(path):
+        return False
+    tmp_path = ""
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             raw = fh.read()
         masked = _redact_sensitive_text(raw)
         if masked != raw:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(masked)
+            parent_dir = os.path.dirname(os.path.abspath(path)) or "."
+            fd, tmp_path = tempfile.mkstemp(prefix=".versto_crash_", suffix=".tmp", dir=parent_dir)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as tmp_fh:
+                    tmp_fh.write(masked)
+                _restrict_file_permissions(tmp_path)
+                os.replace(tmp_path, path)
+                tmp_path = ""
+            finally:
+                if tmp_path and os.path.exists(tmp_path):
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
             _restrict_file_permissions(path)
             return True
         _restrict_file_permissions(path)

@@ -714,7 +714,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
             self._render_book_details_html(book, details=None)
             self._schedule_book_details_load(book)
         except Exception as e:
-            logger.error("Ошибка отображения карточки книги: %s", e)
+            logger.exception("Ошибка отображения карточки книги: %s", e)
 
     def _after_library_state_mutated(self, *, recheck_filter=True):
         st_flt, sh_flt = self._get_library_tracker_filters()

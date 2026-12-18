@@ -380,7 +380,7 @@ class LanServerController(ContextAwareController):
             self._start_lan_server_instance()
             return True
         except Exception as e:
-            logger.error("Не удалось запустить Wi-Fi / LAN-сервер в фоне: %s", e)
+            logger.exception("Не удалось запустить Wi-Fi / LAN-сервер в фоне: %s", e)
             if not quiet:
                 self._notify_message(self._qt_parent(), tr("common.error"), tr("lan_server.err_start", e=e), "error")
             self.refresh_lan_server_ui_state()
@@ -446,7 +446,7 @@ class LanServerController(ContextAwareController):
             try:
                 srv, total_cnt, ready_cnt = self._start_lan_server_instance()
             except Exception as e:
-                logger.error("Не удалось запустить Wi-Fi / LAN-сервер: %s", e)
+                logger.exception("Не удалось запустить Wi-Fi / LAN-сервер: %s", e)
                 self._notify_message(self._qt_parent(), tr("common.error"), tr("lan_server.err_start", e=e), "error")
                 return
 
@@ -499,7 +499,7 @@ class LanServerController(ContextAwareController):
                     ready_count=new_ready,
                 )
             except Exception as err:
-                logger.error("Ошибка перезапуска LAN-сервера: %s", err)
+                logger.exception("Ошибка перезапуска LAN-сервера: %s", err)
                 self._notify_message(dlg, tr("common.error"), tr("lan_server.err_start", e=err), "error")
 
         def _on_bg_changed(keep_bg: bool) -> None:

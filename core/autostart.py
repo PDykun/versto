@@ -140,7 +140,7 @@ def set_autostart_enabled(
                     logger.info("Автозапуск macOS выключен: удалён %s", plist_path)
             return True, ""
         except Exception as e:
-            logger.error("Ошибка настройки автозапуска macOS: %s", e)
+            logger.exception("Ошибка настройки автозапуска macOS: %s", e)
             return False, str(e)
 
     if plat.startswith("win"):
@@ -162,7 +162,7 @@ def set_autostart_enabled(
                         pass
             return True, ""
         except Exception as e:
-            logger.error("Ошибка настройки автозапуска Windows: %s", e)
+            logger.exception("Ошибка настройки автозапуска Windows: %s", e)
             return False, str(e)
 
     return False, f"Autostart is not supported on platform: {plat}"

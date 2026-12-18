@@ -205,7 +205,7 @@ class MetadataLookupWorker(QThread):
             )
             self.finished_lookup.emit(res)
         except Exception as e:
-            logger.error("Ошибка фонового поиска метаданных: %s", e)
+            logger.exception("Ошибка фонового поиска метаданных: %s", e)
             self.finished_lookup.emit(LookupResult(candidates=[], errors={"lookup": str(e)}))
 
 
@@ -249,7 +249,7 @@ class CoverFetchWorker(QThread):
             )
             self.finished_covers.emit(covers)
         except Exception as e:
-            logger.error("Ошибка фоновой загрузки обложек: %s", e)
+            logger.exception("Ошибка фоновой загрузки обложек: %s", e)
             self.finished_covers.emit([])
 
 

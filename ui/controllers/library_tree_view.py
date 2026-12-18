@@ -694,7 +694,7 @@ class LibraryTreeViewMixin:
             self.lib_book_cover.setPixmap(QPixmap())
             self.lib_book_cover.setText(tr("library.cover_missing"))
         except Exception as e:
-            logger.error("Ошибка обновления карточки предпросмотра книги: %s", e)
+            logger.exception("Ошибка обновления карточки предпросмотра книги: %s", e)
 
     # --- Декларативное контекстное меню и меню полок карточки ---
 

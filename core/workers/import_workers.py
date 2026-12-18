@@ -351,7 +351,7 @@ class InpxIndexWorker(QThread):
         except InterruptedError:
             self.finished_index.emit(False, "", True)
         except Exception as e:
-            logger.error("Ошибка индексации INPX (%s): %s", self.inpx_path, e)
+            logger.exception("Ошибка индексации INPX (%s): %s", self.inpx_path, e)
             self.finished_index.emit(False, str(e), False)
         finally:
             if index is not None:

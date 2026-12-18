@@ -964,7 +964,7 @@ class PreviewController:
                 self._notify_preview_info(tr("common.success"), tr("styles.msg_reset", path=self.css_path))
             return True
         except Exception as e:
-            logger.error("Ошибка сброса CSS: %s", e)
+            logger.exception("Ошибка сброса CSS: %s", e)
             show_themed_message(self, tr("common.error"), tr("styles.err_reset", e=e), "error")
             return False
 

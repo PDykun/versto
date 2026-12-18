@@ -67,7 +67,7 @@ class LibraryBackupMixin:
                     tr("library.msg_user_state_db_switched", path=self._get_user_state_db_path()),
                 )
             except Exception as e:
-                logger.error("Ошибка переключения user_state.db на %s: %s", target, e)
+                logger.exception("Ошибка переключения user_state.db на %s: %s", target, e)
                 show_themed_message(self, tr("common.error"), tr("library.err_user_state_db", e=e), "error")
 
         self._get_library_task_runner().run_latest_query(

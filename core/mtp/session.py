@@ -565,7 +565,7 @@ class MtpSession:
             )
         except Exception as exc:
             if deleted_existing_non_atomic:
-                logger.error(
+                logger.exception(
                     "Сбой загрузки '%s' после удаления прежней версии при неатомарной перезаписи на MTP-устройстве: %s",
                     target_name,
                     exc,

@@ -299,5 +299,5 @@ class DeviceSyncWorker(QThread):
             if self._cancel_event.is_set():
                 self.finished_sync.emit(False, tr("settings.sync_cancelled"), self.dry_run)
                 return
-            logger.error("Ошибка синхронизации с ридером: %s", e)
+            logger.exception("Ошибка синхронизации с ридером: %s", e)
             self.finished_sync.emit(False, str(e), self.dry_run)

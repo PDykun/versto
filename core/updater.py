@@ -1219,7 +1219,7 @@ if HAS_PYQT:
                     "error": str(e),
                 })
             except Exception as e:
-                logger.error("Ошибка загрузки/установки обновления: %s", e)
+                logger.exception("Ошибка загрузки/установки обновления: %s", e)
                 self.finished_download.emit({
                     "ok": False,
                     "cancelled": False,

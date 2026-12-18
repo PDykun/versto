@@ -80,7 +80,7 @@ def scan_books_for_spam_batch(
                 }
             )
         except Exception as e:
-            logger.error("Ошибка пакетного сканирования Чистильщика (%s): %s", display_name, e)
+            logger.exception("Ошибка пакетного сканирования Чистильщика (%s): %s", display_name, e)
             err_msg = str(e)
             errors.append((display_name, err_msg))
             items.append(
@@ -209,7 +209,7 @@ def apply_batch_spam_cleanup(
                     }
                 )
         except Exception as e:
-            logger.error("Ошибка пакетной очистки (%s): %s", display_name, e)
+            logger.exception("Ошибка пакетной очистки (%s): %s", display_name, e)
             errors.append((display_name, str(e)))
 
     return {

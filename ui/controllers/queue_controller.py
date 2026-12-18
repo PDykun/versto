@@ -410,7 +410,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                     _path, updates = save_book_changes_to_source(snap, mutate=False, return_updates=True)
                     saved_updates.append((item_id, updates))
                 except Exception as e:
-                    logger.error("Ошибка сохранения в исходный FB2 (%s): %s", snap.get("display_name") or snap.get("path"), e)
+                    logger.exception("Ошибка сохранения в исходный FB2 (%s): %s", snap.get("display_name") or snap.get("path"), e)
                     errors.append(f"{snap.get('display_name') or os.path.basename(snap['path'])}: {e}")
             return saved_updates, errors
 
@@ -456,7 +456,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                     info = inspect_cbz(cbz_path)
                     converted.append((item_id, cbz_path, info))
                 except Exception as e:
-                    logger.error("Ошибка конвертации CBR -> CBZ (%s): %s", cbr_path, e)
+                    logger.exception("Ошибка конвертации CBR -> CBZ (%s): %s", cbr_path, e)
                     errors.append(f"{os.path.basename(cbr_path)}: {e}")
             return converted, errors
 
@@ -584,7 +584,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                             )
                         )
                 except Exception as e:
-                    logger.error("Ошибка переоткрытия PDF (%s -> %s): %s", pdf_path, mode, e)
+                    logger.exception("Ошибка переоткрытия PDF (%s -> %s): %s", pdf_path, mode, e)
                     errors.append(f"{os.path.basename(pdf_path)}: {e}")
             return reimported, errors
 
@@ -908,7 +908,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                 )
                 fb2_path = save_web_article_to_library(article, fb2_bytes, library_dir)
         except Exception as e:
-            logger.error("Ошибка сохранения веб-статьи / дайджеста: %s", e)
+            logger.exception("Ошибка сохранения веб-статьи / дайджеста: %s", e)
             show_themed_message(self, tr("common.error"), tr("web_article.err_save", e=e), "error")
             return
 

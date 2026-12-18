@@ -226,6 +226,93 @@ class TestDebugLogging(unittest.TestCase):
                 on_disk = fh.read()
             self.assertNotIn(home, on_disk)
             self.assertIn("~", on_disk)
+            if os.name == "posix":
+                self.assertEqual(os.stat(crash_path).st_mode & 0o777, 0o600)
+            leftovers = [f for f in os.listdir(tmp) if f.endswith(".tmp")]
+            self.assertEqual(leftovers, [])
+
+    def test_enable_faulthandler_rotates_oversized_crash_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            main_log = os.path.join(tmp, "versto.log")
+            crash_path = os.path.join(tmp, "versto_crash.log")
+            backup_path = f"{crash_path}.1"
+            oversized = b"X" * (2_600_000)
+            with open(crash_path, "wb") as fh:
+                fh.write(oversized)
+
+            orig_log_path = log_mod._LOG_FILE_PATH
+            try:
+                log_mod._LOG_FILE_PATH = main_log
+                with patch.dict(os.environ, {"VERSTO_DISABLE_FILE_LOG": "0", "FBC_GUI_DISABLE_FILE_LOG": "0"}):
+                    log_mod._enable_faulthandler()
+                    self.assertTrue(os.path.isfile(backup_path))
+                    self.assertEqual(os.path.getsize(backup_path), len(oversized))
+                    self.assertTrue(os.path.isfile(crash_path))
+                    self.assertLess(os.path.getsize(crash_path), log_mod._CRASH_LOG_MAX_BYTES)
+            finally:
+                log_mod._disable_faulthandler()
+                log_mod._LOG_FILE_PATH = orig_log_path
+
+    def test_mask_crash_log_file_rotates_before_reading_oversized(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            crash_path = os.path.join(tmp, "versto_crash.log")
+            backup_path = f"{crash_path}.1"
+            with open(crash_path, "wb") as fh:
+                fh.write(b"Y" * (2_600_000))
+
+            self.assertFalse(log_mod.mask_crash_log_file(crash_path))
+            self.assertFalse(os.path.exists(crash_path))
+            self.assertTrue(os.path.isfile(backup_path))
+            self.assertEqual(os.path.getsize(backup_path), 2_600_000)
+
+    def test_conversion_worker_logs_traceback_on_unexpected_exception(self):
+        from core.workers.conversion_worker import ConversionWorker
+
+        captured = []
+
+        class _FmtHandler(logging.Handler):
+            def emit(self, record):
+                captured.append(self.format(record))
+
+        handler = _FmtHandler()
+        handler.setFormatter(log_mod._HomePathMaskFormatter("%(levelname)s: %(message)s"))
+        workers_logger = logging.getLogger("versto.workers")
+        workers_logger.addHandler(handler)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                src_path = os.path.join(tmp, "broken.fb2")
+                with open(src_path, "w", encoding="utf-8") as fh:
+                    fh.write("<FictionBook/>")
+                item = {
+                    "item_id": "id1",
+                    "path": src_path,
+                    "display_name": "broken.fb2",
+                    "meta": {"title": "Broken", "first": "", "mid": "", "last": ""},
+                }
+                worker = ConversionWorker(
+                    items=[item],
+                    selected_format="epub",
+                    save_mode="custom",
+                    custom_dir=tmp,
+                    title_style_params={},
+                    compression=None,
+                    email_enabled=False,
+                    app_settings={},
+                )
+                worker._claimed_outputs = set()
+                worker._batch_resources = None
+
+                def _boom(*_args, **_kwargs):
+                    raise RuntimeError("unexpected-converter-crash")
+
+                with patch("core.workers.conversion_worker._resolve_convert_book_file", return_value=_boom):
+                    worker._convert_single_item(0, item)
+        finally:
+            workers_logger.removeHandler(handler)
+
+        joined = "\n".join(captured)
+        self.assertIn("Traceback (most recent call last):", joined)
+        self.assertIn("RuntimeError: unexpected-converter-crash", joined)
 
 
 if __name__ == "__main__":

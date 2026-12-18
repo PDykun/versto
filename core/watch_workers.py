@@ -394,7 +394,7 @@ class WatchJobWorker(QThread):
                 break
             except Exception as e:
                 src_err = str(e)
-                logger.error("Watch Folder ошибка конвертации %s: %s", os.path.basename(src_path), e)
+                logger.exception("Watch Folder ошибка конвертации %s: %s", os.path.basename(src_path), e)
 
             source_outcomes.append((src_path, src_size, src_mtime, src_created, src_err, src_written_back))
         return source_outcomes
@@ -415,7 +415,7 @@ class WatchJobWorker(QThread):
                     cancel_event=self._cancel_event,
                 )
             except Exception as e:
-                logger.error("Watch Folder ошибка отправки по Email: %s", e)
+                logger.exception("Watch Folder ошибка отправки по Email: %s", e)
                 return str(e)
         elif delivery_mode == "device_sync":
             try:
@@ -425,7 +425,7 @@ class WatchJobWorker(QThread):
                     book_metadata_map=getattr(self, "_output_meta_map", None),
                 )
             except Exception as e:
-                logger.error("Watch Folder ошибка доставки на ридер: %s", e)
+                logger.exception("Watch Folder ошибка доставки на ридер: %s", e)
                 return str(e)
         return ""
 

@@ -241,7 +241,7 @@ class ConversionWorker(QThread):
             return idx, display_name, source_label, [], None, True, False
         except Exception as e:
             elapsed = time.monotonic() - t0
-            logger.error("Конвертация ОШИБКА [%.2fs]: %s: %s", elapsed, source_label, e)
+            logger.exception("Конвертация ОШИБКА [%.2fs]: %s: %s", elapsed, source_label, e)
             if item_id:
                 self.item_status.emit(item_id, "error", str(e))
             return idx, display_name, source_label, [], str(e), False, False

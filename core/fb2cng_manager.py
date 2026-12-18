@@ -273,7 +273,7 @@ def ensure_fbc_available(
             "error": "cancelled",
         }
     except Exception as e:
-        logger.error("Не удалось скачать fb2cng с GitHub: %s", e)
+        logger.exception("Не удалось скачать fb2cng с GitHub: %s", e)
         return {
             "ok": False,
             "path": "",

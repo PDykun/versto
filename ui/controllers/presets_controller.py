@@ -131,7 +131,7 @@ class PresetsController:
                         return True
                     return False
                 except Exception as e:
-                    logger.error("Ошибка применения пресета %s: %s", clean_name, e)
+                    logger.exception("Ошибка применения пресета %s: %s", clean_name, e)
                     show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
                     return False
         return False
@@ -148,7 +148,7 @@ class PresetsController:
                 logger.info("Применён пользовательский пресет (быстрый выбор): %s", payload["name"])
                 self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_applied", name=payload["name"]))
         except Exception as e:
-            logger.error("Ошибка быстрого применения пресета %s: %s", item_data.get("path"), e)
+            logger.exception("Ошибка быстрого применения пресета %s: %s", item_data.get("path"), e)
             show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
 
     def refresh_user_presets_combo(self, selected_name=None):
@@ -334,7 +334,7 @@ class PresetsController:
             logger.info("Сохранён пользовательский пресет: %s", name)
             self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_saved", name=name))
         except Exception as e:
-            logger.error("Ошибка сохранения пресета %s: %s", name, e)
+            logger.exception("Ошибка сохранения пресета %s: %s", name, e)
             show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
 
     def apply_user_preset_clicked(self):
@@ -352,7 +352,7 @@ class PresetsController:
                 logger.info("Применён пользовательский пресет: %s", payload["name"])
                 self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_applied", name=payload["name"]))
         except Exception as e:
-            logger.error("Ошибка применения пресета %s: %s", item.get("path"), e)
+            logger.exception("Ошибка применения пресета %s: %s", item.get("path"), e)
             show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
 
     def delete_user_preset_clicked(self):
@@ -373,7 +373,7 @@ class PresetsController:
             logger.info("Удалён пользовательский пресет: %s", name)
             self._notify_preset_info(tr("common.info"), tr("settings.msg_preset_deleted", name=name), kind="info")
         except Exception as e:
-            logger.error("Ошибка удаления пресета: %s", e)
+            logger.exception("Ошибка удаления пресета: %s", e)
             show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
 
     def restore_user_preset_clicked(self):
@@ -393,7 +393,7 @@ class PresetsController:
                 logger.info("Восстановлен встроенный пресет по умолчанию: %s", name)
                 self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_restored", name=name))
         except Exception as e:
-            logger.error("Ошибка восстановления пресета: %s", e)
+            logger.exception("Ошибка восстановления пресета: %s", e)
             show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
 
     def export_user_preset_clicked(self):
@@ -421,7 +421,7 @@ class PresetsController:
             logger.info("Экспортирован пресет в %s", final_path)
             self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_exported", path=final_path))
         except Exception as e:
-            logger.error("Ошибка экспорта пресета: %s", e)
+            logger.exception("Ошибка экспорта пресета: %s", e)
             show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
 
     def import_user_preset_clicked(self):
@@ -439,5 +439,5 @@ class PresetsController:
                 logger.info("Импортирован и применён пресет: %s", name)
                 self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_imported", name=name))
         except Exception as e:
-            logger.error("Ошибка импорта пресета %s: %s", in_path, e)
+            logger.exception("Ошибка импорта пресета %s: %s", in_path, e)
             show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=e), "error")
