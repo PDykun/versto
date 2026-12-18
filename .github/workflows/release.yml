@@ -108,6 +108,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-build.txt
+          python -c "import pypdfium2, lxml, trafilatura, PyQt6, PIL, ruamel.yaml, keyring, certifi"
 
       - name: Run unit tests
         env:
@@ -124,29 +125,7 @@ jobs:
           APP_BUILD=$(python -c "from core.version import __build__; print(__build__)")
           echo "Building Versto v${APP_VER} (build ${APP_BUILD}) for macOS (${TARGET_ARCH})..."
 
-          python -m PyInstaller \
-            --noconfirm \
-            --clean \
-            --windowed \
-            --name "Versto" \
-            --osx-bundle-identifier "eu.pashka.versto" \
-            --icon "icon.icns" \
-            --add-data "config.yaml:." \
-            --add-data "ebook_styles.css:." \
-            --add-data "fonts/PT-Astra-Serif_Regular.ttf:fonts" \
-            --add-data "fonts/PT-Astra-Serif_Italic.ttf:fonts" \
-            --add-data "fonts/PT-Astra-Serif_Bold.ttf:fonts" \
-            --add-data "fonts/PT-Astra-Serif_Bold-Italic.ttf:fonts" \
-            --add-data "fonts/PomorskyUnicode.otf:fonts" \
-            --add-data "fonts/OFL-1.1.txt:fonts" \
-            --add-data "locales:locales" \
-            --add-data "themes:themes" \
-            --add-data "presets_defaults:presets_defaults" \
-            --add-data "cleaner_rules_defaults:cleaner_rules_defaults" \
-            --add-data "icons:icons" \
-            --add-data "vignettes:vignettes" \
-            --collect-data certifi \
-            versto.py
+          python -m PyInstaller --noconfirm --clean Versto.spec
 
           PLIST_PATH="dist/Versto.app/Contents/Info.plist"
           python - "$PLIST_PATH" "$APP_VER" "$APP_BUILD" << 'EOF'
@@ -193,10 +172,14 @@ jobs:
             "$DMG_PATH"
           rm -rf build/dmg_staging
 
-      - name: Verify bundle excludes fbc and includes license files
+      - name: Verify bundle excludes fbc and includes required assets
         run: |
           if find "dist/Versto.app" -name "fbc" -type f | grep -q .; then
             echo "ERROR: Third-party fbc binary was unexpectedly bundled!"
+            exit 1
+          fi
+          if ! find "dist/Versto.app" -name "LICENSE" -type f | grep -q .; then
+            echo "ERROR: Root LICENSE is missing from app bundle!"
             exit 1
           fi
           if ! find "dist/Versto.app" -name "OFL-1.1.txt" -type f | grep -q .; then
@@ -205,6 +188,14 @@ jobs:
           fi
           if ! find "dist/Versto.app" -path "*/vignettes/LICENSE.txt" -type f | grep -q .; then
             echo "ERROR: vignettes/LICENSE.txt is missing from app bundle!"
+            exit 1
+          fi
+          if ! find "dist/Versto.app" -name "libpdfium.dylib" -type f | grep -q .; then
+            echo "ERROR: libpdfium.dylib is missing from app bundle!"
+            exit 1
+          fi
+          if ! find "dist/Versto.app" -path "*/trafilatura/settings.cfg" -type f | grep -q .; then
+            echo "ERROR: trafilatura/settings.cfg is missing from app bundle!"
             exit 1
           fi
           ls -lh installer/*.dmg
@@ -255,13 +246,15 @@ jobs:
             pip install -r requirements-build.txt
             if ($LASTEXITCODE -ne 0) {
               Write-Host "Pinned wheel unavailable on win_arm64, installing compatible version ranges..."
-              pip install "PyQt6>=6.8,<7" "Pillow>=11.0,<13" "pillow-jxl-plugin>=1.3.0" "pyinstaller>=6.11,<7" "ruamel.yaml>=0.18,<1" "keyring>=25.0.0,<27" "certifi>=2024.8.30" "packaging>=24.0,<28"
+              pip install "PyQt6>=6.8,<7" "Pillow>=11.0,<13" "pillow-jxl-plugin>=1.3.0" "pyinstaller>=6.11,<7" "ruamel.yaml>=0.18,<1" "keyring>=25.0.0,<27" "certifi>=2024.8.30" "packaging>=24.0,<28" "pypdfium2>=4.30,<6" "lxml>=5.3,<7" "trafilatura>=2.0,<3"
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             }
           } else {
             pip install -r requirements-build.txt
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+          python -c "import pypdfium2, lxml, trafilatura, PyQt6, PIL, ruamel.yaml, keyring, certifi"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pip install "qtwebview2==0.5.0"
           if ($LASTEXITCODE -ne 0) {
             if ($env:TARGET_ARCH -eq "arm64") {
@@ -314,33 +307,11 @@ jobs:
           "APP_VER=$($meta.version)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "APP_BUILD=$($meta.build)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-          pyinstaller --noconfirm --clean --windowed --onefile `
-            --name Versto `
-            --distpath dist `
-            --workpath build_win `
-            --hidden-import=keyring.backends.Windows `
-            --collect-data=certifi `
-            --version-file build_win/version_info.txt `
-            --icon icon.ico `
-            --add-data "icon.ico;." `
-            --add-data "config.yaml;." `
-            --add-data "ebook_styles.css;." `
-            --add-data "fonts/PT-Astra-Serif_Regular.ttf;fonts" `
-            --add-data "fonts/PT-Astra-Serif_Italic.ttf;fonts" `
-            --add-data "fonts/PT-Astra-Serif_Bold.ttf;fonts" `
-            --add-data "fonts/PT-Astra-Serif_Bold-Italic.ttf;fonts" `
-            --add-data "fonts/PomorskyUnicode.otf;fonts" `
-            --add-data "fonts/OFL-1.1.txt;fonts" `
-            --add-data "locales;locales" `
-            --add-data "themes;themes" `
-            --add-data "presets_defaults;presets_defaults" `
-            --add-data "cleaner_rules_defaults;cleaner_rules_defaults" `
-            --add-data "icons;icons" `
-            --add-data "vignettes;vignettes" `
-            versto.py
+          $env:VERSTO_WIN_VERSION_FILE = "build_win/version_info.txt"
+          pyinstaller --noconfirm --clean --distpath dist --workpath build_win Versto.spec
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Verify bundle excludes fbc.exe and includes license files
+      - name: Verify bundle excludes fbc.exe and includes required assets
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -356,10 +327,16 @@ jobs:
           lower_names = [n.lower() for n in names]
           if any(n.endswith("/fbc.exe") or n == "fbc.exe" for n in lower_names):
               raise SystemExit("ERROR: Third-party fbc.exe binary was unexpectedly bundled!")
+          if not any(n == "license" or n.endswith("/license") for n in lower_names):
+              raise SystemExit("ERROR: Root LICENSE is missing from Versto.exe!")
           if not any(n.endswith("fonts/ofl-1.1.txt") for n in lower_names):
               raise SystemExit("ERROR: fonts/OFL-1.1.txt is missing from Versto.exe!")
           if not any(n.endswith("vignettes/license.txt") for n in lower_names):
               raise SystemExit("ERROR: vignettes/LICENSE.txt is missing from Versto.exe!")
+          if not any(n.endswith("pdfium.dll") for n in lower_names):
+              raise SystemExit("ERROR: pdfium.dll is missing from Versto.exe!")
+          if not any(n.endswith("trafilatura/settings.cfg") for n in lower_names):
+              raise SystemExit("ERROR: trafilatura/settings.cfg is missing from Versto.exe!")
           print(f"Verified Versto.exe bundle integrity ({len(names)} entries).")
           '@ | python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -371,95 +348,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           if (-not (Test-Path "installer.iss")) {
-            @'
-          #define MyAppName "Versto"
-          #define MyAppExeName "Versto.exe"
-          #ifndef MyAppVersion
-            #define MyAppVersion GetStringFileInfo("dist\Versto.exe", "ProductVersion")
-          #endif
-          #ifndef MyAppFullVersion
-            #ifdef MyAppBuild
-              #define MyAppFullVersion MyAppVersion + "." + MyAppBuild
-            #else
-              #define MyAppFullVersion GetStringFileInfo("dist\Versto.exe", "FileVersion")
-            #endif
-          #endif
-          #ifndef MyAppArch
-            #define MyAppArch "x64"
-          #endif
-          #define MyAppPublisher "Paul Dykoun"
-          #define MyAppURL "https://versto.pashka.eu"
-
-          [Setup]
-          AppId={{4D1DCA42-FFF3-4F09-87CD-4F8C645C8313}
-          AppName={#MyAppName}
-          AppVersion={#MyAppFullVersion}
-          AppPublisher={#MyAppPublisher}
-          AppPublisherURL={#MyAppURL}
-          AppSupportURL={#MyAppURL}
-          AppUpdatesURL={#MyAppURL}
-          DefaultDirName={autopf}\{#MyAppName}
-          DefaultGroupName={#MyAppName}
-          DisableProgramGroupPage=yes
-          PrivilegesRequired=lowest
-          PrivilegesRequiredOverridesAllowed=dialog
-          OutputDir=installer
-          OutputBaseFilename=Versto_Setup_v{#MyAppVersion}_win_{#MyAppArch}
-          Compression=lzma2/max
-          SolidCompression=yes
-          WizardStyle=modern
-          #if MyAppArch == "arm64"
-          ArchitecturesAllowed=arm64
-          ArchitecturesInstallIn64BitMode=arm64
-          #else
-          ArchitecturesAllowed=x64compatible
-          ArchitecturesInstallIn64BitMode=x64compatible
-          #endif
-          SetupIconFile=icon.ico
-          UninstallDisplayIcon={app}\{#MyAppExeName}
-          CloseApplications=yes
-          RestartApplications=no
-
-          [Languages]
-          Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
-          Name: "english"; MessagesFile: "compiler:Default.isl"
-
-          [CustomMessages]
-          russian.ContextMenuTask=Добавить «Открыть в Versto» в контекстное меню .fb2 и .zip
-          english.ContextMenuTask=Add "Open with Versto" to .fb2 and .zip context menu
-          russian.OpenWithApp=Открыть в Versto
-          english.OpenWithApp=Open with Versto
-
-          [Tasks]
-          Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-          Name: "contextmenu"; Description: "{cm:ContextMenuTask}"; GroupDescription: "{cm:AdditionalIcons}"
-
-          [Files]
-          Source: "dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-          Source: "icon.ico"; DestDir: "{app}"; Flags: ignoreversion
-
-          [Registry]
-          Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.fb2\shell\Versto"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithApp}"; Flags: uninsdeletekey; Tasks: contextmenu
-          Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.fb2\shell\Versto"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#MyAppExeName}"",0"; Flags: uninsdeletekey; Tasks: contextmenu
-          Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.fb2\shell\Versto\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey; Tasks: contextmenu
-          Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.zip\shell\Versto"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithApp}"; Flags: uninsdeletekey; Tasks: contextmenu
-          Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.zip\shell\Versto"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#MyAppExeName}"",0"; Flags: uninsdeletekey; Tasks: contextmenu
-          Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.zip\shell\Versto\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey; Tasks: contextmenu
-
-          [Icons]
-          Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\icon.ico"
-          Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\icon.ico"; Tasks: desktopicon
-
-          [Run]
-          Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
-          Filename: "{app}\{#MyAppExeName}"; Flags: nowait postinstall skipifnotsilent; Check: ShouldAutoLaunchSilent
-
-          [Code]
-          function ShouldAutoLaunchSilent(): Boolean;
-          begin
-            Result := ExpandConstant('{param:AUTORESTART|0}') = '1';
-          end;
-          '@ | Set-Content -Path "installer.iss" -Encoding utf8
+            throw "installer.iss not found in repository root"
           }
 
           $isccCandidates = @(

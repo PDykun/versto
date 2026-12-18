@@ -800,7 +800,7 @@ def _extract_with_trafilatura(
             favor_recall=favor_recall,
         )
     except Exception as e:
-        logger.debug("trafilatura.extract failed: %s", e)
+        logger.warning("trafilatura.extract failed: %s", e, exc_info=True)
         return [], meta_out
 
     if not xml_str:

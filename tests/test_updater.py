@@ -493,10 +493,13 @@ class TestUpdater(unittest.TestCase):
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(os.path.join(repo_root, ".github", "workflows", "release.yml"), encoding="utf-8") as fh:
             release_src = fh.read()
-        self.assertIn("Check: ShouldAutoLaunchSilent", release_src)
-        self.assertIn("AUTORESTART", release_src)
+        with open(os.path.join(repo_root, "installer.iss"), encoding="utf-8") as fh:
+            installer_src = fh.read()
+        self.assertIn("Check: ShouldAutoLaunchSilent", installer_src)
+        self.assertIn("AUTORESTART", installer_src)
+        self.assertIn("MyAppFullVersion", installer_src)
         self.assertIn("MyAppBuild", release_src)
-        self.assertIn("MyAppFullVersion", release_src)
+        self.assertIn("installer.iss", release_src)
         self.assertNotIn("PyQt6~=", release_src)
         self.assertNotIn("Pillow~=", release_src)
         self.assertIn("PyQt6>=6.8,<7", release_src)

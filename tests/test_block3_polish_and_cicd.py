@@ -287,18 +287,51 @@ class TestBlock3UiLocalesAndCicd(unittest.TestCase):
         rel = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         hb = (REPO_ROOT / ".github" / "workflows" / "homebrew-tap.yml").read_text(encoding="utf-8")
         wg = (REPO_ROOT / ".github" / "workflows" / "winget.yml").read_text(encoding="utf-8")
+        spec = (REPO_ROOT / "Versto.spec").read_text(encoding="utf-8")
+        iss = (REPO_ROOT / "installer.iss").read_text(encoding="utf-8")
 
-        # release.yml: Versto artifacts, bundle ID, new Inno AppId GUID, Schema v2 manifest
-        self.assertIn('--name "Versto"', rel)
-        self.assertIn('--osx-bundle-identifier "eu.pashka.versto"', rel)
+        # Versto.spec: единый источник правды для macOS и Windows (PDFium, trafilatura, LICENSE)
+        self.assertIn("name='Versto'", spec)
+        self.assertIn("bundle_identifier='eu.pashka.versto'", spec)
+        self.assertIn("('LICENSE', '.')", spec)
+        self.assertIn("collect_data_files('trafilatura')", spec)
+        self.assertIn("('pypdfium2', 'pypdfium2_raw')", spec)
+        self.assertIn("keyring.backends.Windows", spec)
+        self.assertNotIn("except Exception:\n    pass", spec)
+
+        # installer.iss: новый AppId GUID, имя установщика и LICENSE
+        self.assertIn("Versto_Setup_v{#MyAppVersion}_win_{#MyAppArch}", iss)
+        self.assertIn("4D1DCA42-FFF3-4F09-87CD-4F8C645C8313", iss)
+        self.assertNotIn("8D4F6A12-3C9B-4E7A-9F1E-2B5D8C7A0E3F", iss)
+        self.assertIn("LicenseFile=LICENSE", iss)
+        self.assertIn('Source: "LICENSE"; DestDir: "{app}"', iss)
+
+        # release.yml: сборка через Versto.spec, без дубликата installer.iss, проверки PDFium/trafilatura/LICENSE
+        self.assertIn("python -m PyInstaller --noconfirm --clean Versto.spec", rel)
+        self.assertIn("pyinstaller --noconfirm --clean --distpath dist --workpath build_win Versto.spec", rel)
         self.assertIn("Versto_v${APP_VER}_macos_${TARGET_ARCH}.dmg", rel)
         self.assertIn("dist/Versto.exe", rel)
-        self.assertIn("Versto_Setup_v{#MyAppVersion}_win_{#MyAppArch}", rel)
-        self.assertIn("4D1DCA42-FFF3-4F09-87CD-4F8C645C8313", rel)
-        self.assertNotIn("8D4F6A12-3C9B-4E7A-9F1E-2B5D8C7A0E3F", rel)
+        self.assertNotIn('Set-Content -Path "installer.iss"', rel)
+        self.assertIn("libpdfium.dylib", rel)
+        self.assertIn("pdfium.dll", rel)
+        self.assertIn("trafilatura/settings.cfg", rel)
+        self.assertIn("pypdfium2>=4.30,<6", rel)
+        self.assertIn("lxml>=5.3,<7", rel)
+        self.assertIn("trafilatura>=2.0,<3", rel)
+        self.assertIn("import pypdfium2, lxml, trafilatura", rel)
         self.assertIn('"schema_version": 2', rel)
         self.assertIn('"show_notice_below": "3.0.0"', rel)
         self.assertIn('--title "Versto ${TAG}"', rel)
+
+        # setup_and_build_win.bat (локальный скрипт сборки Windows, если присутствует в рабочей копии)
+        win_bat_path = REPO_ROOT / "setup_and_build_win.bat"
+        if win_bat_path.is_file():
+            win_bat = win_bat_path.read_text(encoding="utf-8")
+            self.assertIn("Versto.spec", win_bat)
+            self.assertIn("pypdfium2>=4.30,<6", win_bat)
+            self.assertIn("lxml>=5.3,<7", win_bat)
+            self.assertIn("trafilatura>=2.0,<3", win_bat)
+            self.assertIn("import pypdfium2, lxml, trafilatura", win_bat)
 
         # homebrew-tap.yml: Casks/versto.rb
         self.assertIn('cask "versto" do', hb)
