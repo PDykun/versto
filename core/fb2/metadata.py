@@ -36,7 +36,7 @@ from core.fb2.xml_io import (
     serialize_fb2_root,
 )
 from core.fb2_genres import normalize_genre_list
-from core.fs_utils import atomic_replace
+from core.fs_utils import atomic_replace, prepare_windows_io_path
 from core.zip_security import ZipReadBudget, normalize_safe_zip_path, validate_zip_entries_count
 
 _TITLE_INFO_RE = re.compile(r'<title-info\b[^>]*>.*?</title-info>', re.IGNORECASE | re.DOTALL)
@@ -733,7 +733,9 @@ def _compute_save_updates(data, refreshed_xml):
 def save_book_changes_to_source(data, *, mutate=True, return_updates=False):
     """Атомарно сохраняет изменённые метаданные и обложку обратно в исходный .fb2, .zip или .epub файл."""
     src_path = data.get("path")
-    if not src_path or not os.path.isfile(src_path):
+    plat_override = "win32" if os.name == "nt" else None
+    io_src_path = prepare_windows_io_path(src_path, platform_name=plat_override) if src_path else ""
+    if not src_path or not os.path.isfile(io_src_path):
         raise FileNotFoundError(f"Исходный файл не найден: {src_path}")
 
     low_src = src_path.lower()
@@ -855,12 +857,14 @@ def save_book_changes_to_source(data, *, mutate=True, return_updates=False):
             orig_mode = 0o644
 
     parent_dir = os.path.dirname(os.path.abspath(src_path)) or "."
+    io_parent_dir = prepare_windows_io_path(parent_dir, platform_name=plat_override)
     if src_path.lower().endswith(".zip"):
         target_entry = data.get("archive_entry")
-        fd, tmp_zip = tempfile.mkstemp(prefix=".fbc_save_", suffix=".zip", dir=parent_dir)
+        fd, tmp_zip = tempfile.mkstemp(prefix=".fbc_save_", suffix=".zip", dir=io_parent_dir)
         os.close(fd)
+        io_tmp_zip = prepare_windows_io_path(tmp_zip, platform_name=plat_override)
         try:
-            with zipfile.ZipFile(src_path, "r") as zin:
+            with zipfile.ZipFile(io_src_path, "r") as zin:
                 infos = validate_zip_entries_count(zin)
                 names = [info.filename for info in infos]
                 if not target_entry:
@@ -875,7 +879,7 @@ def save_book_changes_to_source(data, *, mutate=True, return_updates=False):
                     max_total_bytes=MAX_FB2_ARCHIVE_TOTAL_BYTES,
                     max_entry_bytes=MAX_FB2_XML_BYTES,
                 )
-                with zipfile.ZipFile(tmp_zip, "w") as zout:
+                with zipfile.ZipFile(io_tmp_zip, "w") as zout:
                     for info in infos:
                         if not normalize_safe_zip_path(info.filename):
                             continue
@@ -883,22 +887,23 @@ def save_book_changes_to_source(data, *, mutate=True, return_updates=False):
                             zout.writestr(info, new_xml_bytes, compress_type=zipfile.ZIP_DEFLATED)
                         else:
                             zout.writestr(info, _read_zip_entry_limited(zin, info, budget=budget))
-            with zipfile.ZipFile(tmp_zip, "r") as zchk:
+            with zipfile.ZipFile(io_tmp_zip, "r") as zchk:
                 bad_member = zchk.testzip()
                 if bad_member is not None:
                     raise RuntimeError(f"Ошибка проверки целостности ZIP ({bad_member})")
             if orig_mode is not None:
                 try:
-                    os.chmod(tmp_zip, orig_mode)
+                    os.chmod(io_tmp_zip, orig_mode)
                 except OSError:
                     pass
-            atomic_replace(tmp_zip, src_path)
+            atomic_replace(io_tmp_zip, io_src_path)
         except Exception:
-            if os.path.exists(tmp_zip):
-                os.remove(tmp_zip)
+            if os.path.exists(io_tmp_zip):
+                os.remove(io_tmp_zip)
             raise
     else:
-        fd, tmp_fb2 = tempfile.mkstemp(prefix=".fbc_save_", suffix=".fb2", dir=parent_dir)
+        fd, tmp_fb2 = tempfile.mkstemp(prefix=".fbc_save_", suffix=".fb2", dir=io_parent_dir)
+        io_tmp_fb2 = prepare_windows_io_path(tmp_fb2, platform_name=plat_override)
         try:
             with os.fdopen(fd, "wb") as fh:
                 fh.write(new_xml_bytes)
@@ -906,13 +911,13 @@ def save_book_changes_to_source(data, *, mutate=True, return_updates=False):
                 os.fsync(fh.fileno())
             if orig_mode is not None:
                 try:
-                    os.chmod(tmp_fb2, orig_mode)
+                    os.chmod(io_tmp_fb2, orig_mode)
                 except OSError:
                     pass
-            atomic_replace(tmp_fb2, src_path)
+            atomic_replace(io_tmp_fb2, io_src_path)
         except Exception:
-            if os.path.exists(tmp_fb2):
-                os.remove(tmp_fb2)
+            if os.path.exists(io_tmp_fb2):
+                os.remove(io_tmp_fb2)
             raise
 
     updates = _compute_save_updates(data, new_xml_bytes)

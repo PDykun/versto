@@ -26,7 +26,12 @@ from core.fb2.xml_io import (
     get_book_xml,
     serialize_fb2_root,
 )
-from core.fs_utils import atomic_replace
+from core.fs_utils import (
+    WIN_SAFE_PATH_LIMIT,
+    atomic_replace,
+    fit_windows_path,
+    prepare_windows_io_path,
+)
 from core.zip_security import ZipReadBudget, validate_zip_entries_count
 
 
@@ -586,34 +591,56 @@ def convert_book_file(
                     raise ConversionCancelledError("Conversion cancelled")
 
                 created_final = []
+                plat_override = "win32" if os.name == "nt" else None
+                abs_dest_dir = os.path.abspath(dest_dir)
+                io_dest_dir = prepare_windows_io_path(dest_dir, platform_name=plat_override)
                 with _DEST_MOVE_LOCK:
-                    os.makedirs(dest_dir, exist_ok=True)
+                    os.makedirs(io_dest_dir, exist_ok=True)
                     for src_fp in produced_tmp:
                         base_out = os.path.basename(src_fp)
-                        dst_fp = os.path.join(dest_dir, base_out)
+                        stem, ext = _split_output_name(base_out)
+                        _, fitted_stem, _ = fit_windows_path(
+                            abs_dest_dir,
+                            (),
+                            stem,
+                            ext,
+                            max_path=WIN_SAFE_PATH_LIMIT,
+                            platform_name=plat_override,
+                        )
+                        dst_fp = os.path.join(dest_dir, f"{fitted_stem}{ext}")
                         if claimed_outputs is not None:
-                            stem, ext = _split_output_name(base_out)
                             norm_dst = os.path.normcase(os.path.abspath(dst_fp))
                             suffix_n = 2
                             while norm_dst in claimed_outputs:
-                                dst_fp = os.path.join(dest_dir, f"{stem} ({suffix_n}){ext}")
+                                _, cand_stem, _ = fit_windows_path(
+                                    abs_dest_dir,
+                                    (),
+                                    f"{fitted_stem} ({suffix_n})",
+                                    ext,
+                                    max_path=WIN_SAFE_PATH_LIMIT,
+                                    platform_name=plat_override,
+                                )
+                                dst_fp = os.path.join(dest_dir, f"{cand_stem}{ext}")
                                 norm_dst = os.path.normcase(os.path.abspath(dst_fp))
                                 suffix_n += 1
                             claimed_outputs.add(norm_dst)
-                        fd_tmp, tmp_dst = tempfile.mkstemp(prefix=".fbc_out_", suffix=".tmp", dir=dest_dir)
+                        fd_tmp, tmp_dst = tempfile.mkstemp(prefix=".fbc_out_", suffix=".tmp", dir=io_dest_dir)
                         os.close(fd_tmp)
+                        io_src_fp = prepare_windows_io_path(src_fp, platform_name=plat_override)
+                        io_tmp_dst = prepare_windows_io_path(tmp_dst, platform_name=plat_override)
+                        io_dst_fp = prepare_windows_io_path(dst_fp, platform_name=plat_override)
                         try:
-                            shutil.copy2(src_fp, tmp_dst)
-                            atomic_replace(tmp_dst, dst_fp)
+                            shutil.copy2(io_src_fp, io_tmp_dst)
+                            atomic_replace(io_tmp_dst, io_dst_fp)
                         except Exception:
-                            if os.path.exists(tmp_dst):
+                            if os.path.exists(io_tmp_dst):
                                 try:
-                                    os.remove(tmp_dst)
+                                    os.remove(io_tmp_dst)
                                 except OSError:
                                     pass
                             raise
                         try:
-                            os.remove(src_fp)
+                            os.remove(io_src_fp)
                         except OSError:
                             pass
                         created_final.append(dst_fp)
