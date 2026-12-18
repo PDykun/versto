@@ -786,8 +786,8 @@ def _extract_with_trafilatura(
     meta_out: dict[str, str] = {}
     if extract_meta:
         try:
-            meta_input = tree_or_html if is_str else deepcopy(tree_or_html)
-            meta = trafilatura.extract_metadata(meta_input, default_url=base_url)
+            # trafilatura.extract_metadata читает DOM без мутации — deepcopy не нужен
+            meta = trafilatura.extract_metadata(tree_or_html, default_url=base_url)
             if meta is not None:
                 for attr_name in ("title", "author", "sitename", "date", "description", "image", "language"):
                     val = getattr(meta, attr_name, None)

@@ -304,25 +304,38 @@ def scan_fb2_for_spam(xml_bytes, rules=None, *, root=None, lang="ru"):
                 continue
 
             window_start = max(first_content_idx + 1, last_non_empty_idx - 18)
+            # Предвычисляем теги, тексты и признаки разделителей для хвоста секции один раз до цикла по правилам
+            precomp_start = max(first_content_idx, window_start - 4)
+            tail_tags = [_local_tag(children[i]) for i in range(precomp_start, len(children))]
+            tail_texts = [_element_plain_text(children[i]) for i in range(precomp_start, len(children))]
+            tail_is_div = [
+                (tag == "empty-line")
+                or (
+                    tag in ("p", "subtitle")
+                    and (not txt or (len(txt) <= 40 and bool(_DIVIDER_LINE_RE.fullmatch(txt))))
+                )
+                for tag, txt in zip(tail_tags, tail_texts, strict=True)
+            ]
+            tail_is_text_para = [
+                (tag in _CHAPTER_TAIL_TEXT_TAGS) and not is_div
+                for tag, is_div in zip(tail_tags, tail_is_div, strict=True)
+            ]
+
             matched_tail = False
             for rule in tail_rules:
                 for cand_idx in range(window_start, last_non_empty_idx + 1):
-                    cand_el = children[cand_idx]
-                    if _local_tag(cand_el) not in _CHAPTER_TAIL_TEXT_TAGS or _is_divider_or_empty(cand_el):
+                    rel_idx = cand_idx - precomp_start
+                    if not tail_is_text_para[rel_idx]:
                         continue
-                    cand_txt = _element_plain_text(cand_el)
+                    cand_txt = tail_texts[rel_idx]
                     if rule.start_compiled is not None and not rule.start_compiled.search(cand_txt):
                         continue
-                    tail_slice = children[cand_idx : last_non_empty_idx + 1]
-                    tail_lines = [_element_plain_text(el) for el in tail_slice if _element_plain_text(el)]
+                    rel_end = last_non_empty_idx - precomp_start + 1
+                    tail_lines = [txt for txt in tail_texts[rel_idx:rel_end] if txt]
                     if not tail_lines:
                         continue
                     block_text = "\n".join(tail_lines)
-                    para_cnt = sum(
-                        1
-                        for el in tail_slice
-                        if _local_tag(el) in _CHAPTER_TAIL_TEXT_TAGS and not _is_divider_or_empty(el)
-                    )
+                    para_cnt = sum(1 for flag in tail_is_text_para[rel_idx:rel_end] if flag)
                     if len(block_text) > rule.max_chars or para_cnt > rule.max_paragraphs:
                         continue
                     if not rule.compiled.search(block_text):
@@ -334,7 +347,7 @@ def scan_fb2_for_spam(xml_bytes, rules=None, *, root=None, lang="ru"):
                     while (
                         steps_back < 3
                         and block_start - 1 > first_content_idx
-                        and _is_divider_or_empty(children[block_start - 1])
+                        and tail_is_div[block_start - 1 - precomp_start]
                     ):
                         block_start -= 1
                         steps_back += 1
@@ -342,18 +355,23 @@ def scan_fb2_for_spam(xml_bytes, rules=None, *, root=None, lang="ru"):
                     # Гарантируем, что до блока в главе остаётся хотя бы 1 настоящий текстовый абзац
                     ctx_before = ""
                     for prev_i in range(block_start - 1, first_content_idx - 1, -1):
-                        prev_el = children[prev_i]
-                        if _local_tag(prev_el) in _CHAPTER_TAIL_TEXT_TAGS and not _is_divider_or_empty(prev_el):
-                            ctx_before = _truncate(_element_plain_text(prev_el), 220)
-                            break
+                        if prev_i >= precomp_start:
+                            if tail_is_text_para[prev_i - precomp_start]:
+                                ctx_before = _truncate(tail_texts[prev_i - precomp_start], 220)
+                                break
+                        else:
+                            prev_el = children[prev_i]
+                            if _local_tag(prev_el) in _CHAPTER_TAIL_TEXT_TAGS and not _is_divider_or_empty(prev_el):
+                                ctx_before = _truncate(_element_plain_text(prev_el), 220)
+                                break
                     if not ctx_before:
                         continue
 
                     block_paths = tuple(sec_path + (i,) for i in range(block_start, len(children)))
                     preview_lines = [
-                        _element_plain_text(el)
-                        for el in children[block_start : len(children)]
-                        if _element_plain_text(el)
+                        txt
+                        for txt in tail_texts[block_start - precomp_start :]
+                        if txt
                     ]
                     preview_joined = "\n".join(preview_lines[:12])
                     if len(preview_lines) > 12:
@@ -472,6 +490,18 @@ def _is_prefix_path(prefix, full):
     return len(prefix) < len(full) and full[: len(prefix)] == prefix
 
 
+def _filter_effective_paths(all_paths):
+    """Удаляет пути, вложенные в уже удаляемого родителя, за O(M log M)."""
+    if len(all_paths) <= 1:
+        return list(all_paths)
+    effective = []
+    for p in sorted(all_paths):
+        if effective and _is_prefix_path(effective[-1], p):
+            continue
+        effective.append(p)
+    return effective
+
+
 def _prune_empty_sections(body_el):
     """Удаляет секции, ставшие полностью пустыми после удаления их абзацев, сохраняя хотя бы 1 секцию."""
     removed = 0
@@ -557,13 +587,10 @@ def apply_spam_cleanup(
             if p not in path_to_match:
                 path_to_match[p] = m
     all_paths = list(path_to_match.keys())
-    effective_paths = [
-        p for p in all_paths
-        if not any(_is_prefix_path(other_p, p) for other_p in all_paths)
-    ]
+    effective_paths = _filter_effective_paths(all_paths)
 
     # Сортируем в обратном порядке путей, чтобы индексы в родителях не смещались при удалении
-    effective_paths.sort(reverse=True)
+    effective_paths.reverse()
 
     removed_image_refs = set()
     removed_sections = 0

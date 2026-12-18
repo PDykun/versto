@@ -36,14 +36,17 @@ from core.fs_utils import (
 )
 from core.zip_security import ZipReadBudget, validate_zip_entries_count
 
+_BODY_TITLE_HEADER_RE = re.compile(
+    r'(<(?P<tag>p|h[1-6])\b[^>]*class=["\'][^"\']*body-title-header[^"\']*["\'][^>]*>)(?P<inner>[\s\S]*?)(</(?P=tag)>)',
+    re.IGNORECASE,
+)
+_HTML_TAG_STRIP_RE = re.compile(r'<[^>]+>')
+_HTML_LINE_BREAK_TAG_RE = re.compile(r'<(?:br|/p|/div|/span|p|div|span)\b[^>]*>', re.IGNORECASE)
+
 
 def patch_html_title_elements(html_text, author_css, title_css, meta=None):
-    pattern = re.compile(
-        r'(<(?P<tag>p|h[1-6])\b[^>]*class=["\'][^"\']*body-title-header[^"\']*["\'][^>]*>)(?P<inner>[\s\S]*?)(</(?P=tag)>)',
-        re.IGNORECASE
-    )
-    matches = list(pattern.finditer(html_text))
-    valid = [m for m in matches if re.sub(r'<[^>]+>', '', m.group('inner')).strip()]
+    matches = list(_BODY_TITLE_HEADER_RE.finditer(html_text))
+    valid = [m for m in matches if _HTML_TAG_STRIP_RE.sub('', m.group('inner')).strip()]
 
     if len(valid) >= 2:
         title_m = valid[-1]
@@ -60,8 +63,12 @@ def patch_html_title_elements(html_text, author_css, title_css, meta=None):
     elif len(valid) == 1:
         m = valid[0]
         tag, inner = m.group('tag'), m.group('inner')
-        lines_raw = re.sub(r'<(?:br|/p|/div|/span|p|div|span)\b[^>]*>', '\n', inner, flags=re.IGNORECASE)
-        lines = [re.sub(r'<[^>]+>', '', line).strip() for line in lines_raw.split('\n') if re.sub(r'<[^>]+>', '', line).strip()]
+        lines_raw = _HTML_LINE_BREAK_TAG_RE.sub('\n', inner)
+        lines = []
+        for line in lines_raw.split('\n'):
+            stripped = _HTML_TAG_STRIP_RE.sub('', line).strip()
+            if stripped:
+                lines.append(stripped)
 
         if len(lines) >= 2:
             spans = [f'<span class="book-author" style="display: block; {author_css}">{a_line}</span>' for a_line in lines[:-1]]
