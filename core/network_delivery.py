@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import http.client
 import ipaddress
 import json
 import mimetypes
@@ -28,14 +29,34 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import xml.etree.ElementTree as ET
 
 from core.device_sync import EBOOK_SYNC_EXTENSIONS, collect_sync_book_files
 from core.fb2_processor import ConversionCancelledError
 from core.fs_utils import safe_which
 from core.logger import get_logger, redact_url_credentials
-from core.updater import _build_ssl_context, is_allowed_network_target, is_safe_http_url, safe_urlopen
+from core.updater import (
+    _ORIG_URLOPEN,
+    _build_ssl_context,
+    _PinnedIPHTTPConnection,
+    _PinnedIPHTTPSConnection,
+    is_allowed_network_target,
+    is_safe_http_url,
+    safe_urlopen,
+)
 
 logger = get_logger("network_delivery")
+
+_ORIG_SAFE_URLOPEN = safe_urlopen
+_STREAM_CHUNK_BYTES = 65536
+_MAX_PROPFIND_BYTES = 4 * 1024 * 1024
+_RETRIABLE_HTTP_ERRORS = (
+    http.client.RemoteDisconnected,
+    http.client.BadStatusLine,
+    http.client.CannotSendRequest,
+    ConnectionResetError,
+    BrokenPipeError,
+)
 
 _SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9._:\[\]-]{1,253}$")
 _SAFE_USER_RE = re.compile(r"^[A-Za-z0-9._@+-]{1,128}$")
@@ -113,7 +134,7 @@ def _guess_mime(filepath: str) -> str:
     return mimetypes.guess_type(filepath)[0] or "application/octet-stream"
 
 
-def _build_multipart_body(field_name: str, filename: str, file_bytes: bytes, content_type: str) -> tuple[bytes, str]:
+def _build_multipart_envelope(field_name: str, filename: str, content_type: str) -> tuple[bytes, bytes, str]:
     boundary = f"----FBCGuiUpload{uuid.uuid4().hex}"
     safe_fname = filename.replace('"', "'").replace("\r", "").replace("\n", "")
     head = (
@@ -122,7 +143,208 @@ def _build_multipart_body(field_name: str, filename: str, file_bytes: bytes, con
         f"Content-Type: {content_type}\r\n\r\n"
     ).encode()
     tail = f"\r\n--{boundary}--\r\n".encode()
-    return head + file_bytes + tail, f"multipart/form-data; boundary={boundary}"
+    return head, tail, f"multipart/form-data; boundary={boundary}"
+
+
+def _build_multipart_body(field_name: str, filename: str, file_bytes: bytes, content_type: str) -> tuple[bytes, str]:
+    head, tail, ctype = _build_multipart_envelope(field_name, filename, content_type)
+    return head + file_bytes + tail, ctype
+
+
+class _KeepAliveHttpSession:
+    """Потоковая HTTP/HTTPS Keep-Alive сессия на базе _PinnedIPHTTP(S)Connection (чанки 64 КБ)."""
+
+    def __init__(self, base_url: str, *, ctx=None, timeout: int = 30) -> None:
+        parsed = urllib.parse.urlsplit(base_url)
+        self._scheme = parsed.scheme.lower()
+        self._host = (parsed.hostname or "").strip()
+        self._port = parsed.port or (443 if self._scheme == "https" else 80)
+        self._ctx = ctx if ctx is not None else (_build_ssl_context() if self._scheme == "https" else None)
+        self._timeout = max(1.0, float(timeout))
+        self._conn: http.client.HTTPConnection | None = None
+
+    def _acquire(self) -> tuple[http.client.HTTPConnection, bool]:
+        if self._conn is not None and self._conn.sock is not None:
+            return self._conn, True
+        self.close()
+        if self._scheme == "https":
+            conn = _PinnedIPHTTPSConnection(
+                self._host,
+                port=self._port,
+                timeout=self._timeout,
+                context=self._ctx,
+                allow_private=True,
+            )
+        else:
+            conn = _PinnedIPHTTPConnection(
+                self._host,
+                port=self._port,
+                timeout=self._timeout,
+                allow_private=True,
+            )
+        self._conn = conn
+        return conn, False
+
+    def close(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
+
+    def __enter__(self) -> _KeepAliveHttpSession:
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.close()
+
+    @staticmethod
+    def _url_to_target(url: str) -> str:
+        p = urllib.parse.urlsplit(url)
+        target = p.path or "/"
+        if p.query:
+            target = f"{target}?{p.query}"
+        return target
+
+    def request_bytes(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str],
+        body: bytes | None = None,
+        max_response_bytes: int = 256 * 1024,
+    ) -> tuple[int, str, dict[str, str], bytes]:
+        target = self._url_to_target(url)
+        send_headers = dict(headers)
+        send_headers.setdefault("Connection", "keep-alive")
+        for attempt in range(2):
+            conn, reused = self._acquire()
+            try:
+                conn.request(method, target, body=body, headers=send_headers)
+                resp = conn.getresponse()
+                status = int(resp.status or 200)
+                reason = str(resp.reason or "")
+                resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+                should_close = resp.will_close or "close" in resp_headers.get("connection", "").lower()
+                raw = b"" if method.upper() == "HEAD" else resp.read(max_response_bytes + 1)
+                if method.upper() == "HEAD":
+                    resp.read()
+                if should_close or len(raw) > max_response_bytes:
+                    self.close()
+                return status, reason, resp_headers, raw
+            except _RETRIABLE_HTTP_ERRORS:
+                self.close()
+                if reused and attempt == 0:
+                    continue
+                raise
+            except Exception:
+                self.close()
+                raise
+        raise RuntimeError("Keep-Alive HTTP request failed after reconnect")
+
+    def stream_file(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str],
+        filepath: str,
+        file_size: int,
+        prefix: bytes = b"",
+        suffix: bytes = b"",
+        cancel_event=None,
+    ) -> tuple[int, str, dict[str, str]]:
+        target = self._url_to_target(url)
+        total_len = len(prefix) + int(file_size) + len(suffix)
+        send_headers = dict(headers)
+        send_headers["Content-Length"] = str(total_len)
+        send_headers.setdefault("Connection", "keep-alive")
+
+        for attempt in range(2):
+            if cancel_event is not None and cancel_event.is_set():
+                raise ConversionCancelledError("Сетевая отправка отменена.")
+            conn, reused = self._acquire()
+            try:
+                conn.putrequest(method, target)
+                for hk, hv in send_headers.items():
+                    conn.putheader(hk, hv)
+                conn.endheaders()
+                if prefix:
+                    conn.send(prefix)
+                remaining = int(file_size)
+                with open(filepath, "rb") as fh:
+                    while remaining > 0:
+                        if cancel_event is not None and cancel_event.is_set():
+                            self.close()
+                            raise ConversionCancelledError("Сетевая отправка отменена.")
+                        chunk = fh.read(min(_STREAM_CHUNK_BYTES, remaining))
+                        if not chunk:
+                            break
+                        conn.send(chunk)
+                        remaining -= len(chunk)
+                if suffix:
+                    conn.send(suffix)
+                resp = conn.getresponse()
+                status = int(resp.status or 200)
+                reason = str(resp.reason or "")
+                resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+                should_close = resp.will_close or "close" in resp_headers.get("connection", "").lower()
+                try:
+                    resp.read(65536)
+                except Exception:
+                    should_close = True
+                if should_close:
+                    self.close()
+                return status, reason, resp_headers
+            except ConversionCancelledError:
+                self.close()
+                raise
+            except _RETRIABLE_HTTP_ERRORS:
+                self.close()
+                if reused and attempt == 0:
+                    continue
+                raise
+            except Exception:
+                self.close()
+                raise
+        raise RuntimeError("Streaming upload failed after reconnect")
+
+
+def _parse_webdav_propfind_sizes(xml_bytes: bytes) -> dict[str, int]:
+    """Разбирает ответ WebDAV PROPFIND (Depth: 1) в карту ``{filename: content_length}``."""
+    sizes: dict[str, int] = {}
+    if not xml_bytes:
+        return sizes
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError:
+        return sizes
+
+    for elem in root.iter():
+        tag = elem.tag.rsplit("}", 1)[-1].lower()
+        if tag != "response":
+            continue
+        href_val = ""
+        size_val: int | None = None
+        for child in elem.iter():
+            ctag = child.tag.rsplit("}", 1)[-1].lower()
+            if ctag == "href" and not href_val and child.text:
+                href_val = child.text.strip()
+            elif ctag == "getcontentlength" and size_val is None and child.text:
+                raw_len = child.text.strip()
+                if raw_len.isdigit():
+                    size_val = int(raw_len)
+        if not href_val or size_val is None:
+            continue
+        path = urllib.parse.urlsplit(href_val).path
+        if path.endswith("/"):
+            continue
+        fname = urllib.parse.unquote(os.path.basename(path))
+        if fname:
+            sizes[fname] = size_val
+    return sizes
 
 
 # =============================================================================
@@ -160,12 +382,18 @@ def _webdav_ensure_dirs(
     *,
     ctx,
     timeout: int,
+    session: _KeepAliveHttpSession | None = None,
 ) -> None:
     allowed = _url_allowed_hosts(base_url)
     cur_segments: list[str] = []
     for seg in segments:
         cur_segments.append(seg)
         dir_url = _join_url_path(base_url, cur_segments) + "/"
+        if session is not None:
+            status, reason, _hdrs, _raw = session.request_bytes("MKCOL", dir_url, headers=headers)
+            if status >= 400 and status not in (301, 302, 405, 409):
+                raise RuntimeError(f"WebDAV MKCOL '{seg}' вернул HTTP {status}: {reason}")
+            continue
         req = urllib.request.Request(dir_url, method="MKCOL", headers=dict(headers))
         try:
             with safe_urlopen(
@@ -182,6 +410,62 @@ def _webdav_ensure_dirs(
             # 405 Method Not Allowed / 301 / 409 обычно означают, что каталог уже существует
             if e.code not in (301, 302, 405, 409):
                 raise RuntimeError(f"WebDAV MKCOL '{seg}' вернул HTTP {e.code}: {e.reason}") from e
+
+
+def _webdav_propfind_dir(
+    dir_url: str,
+    headers: dict[str, str],
+    *,
+    ctx,
+    timeout: int,
+    allowed: tuple[str, ...] | None,
+    session: _KeepAliveHttpSession | None = None,
+) -> dict[str, int] | None:
+    """Делает один PROPFIND (Depth: 1) целевого каталога; возвращает None при 405/501 для fallback на HEAD."""
+    propfind_headers = dict(headers)
+    propfind_headers["Depth"] = "1"
+    propfind_headers["Content-Type"] = "application/xml; charset=utf-8"
+    propfind_body = (
+        b'<?xml version="1.0" encoding="utf-8"?>'
+        b'<D:propfind xmlns:D="DAV:"><D:prop><D:getcontentlength/></D:prop></D:propfind>'
+    )
+    if session is not None:
+        try:
+            status, _reason, _hdrs, raw = session.request_bytes(
+                "PROPFIND",
+                dir_url,
+                headers=propfind_headers,
+                body=propfind_body,
+                max_response_bytes=_MAX_PROPFIND_BYTES,
+            )
+            if status == 207 and len(raw) <= _MAX_PROPFIND_BYTES:
+                return _parse_webdav_propfind_sizes(raw)
+            if status in (405, 501):
+                return None
+            return None
+        except Exception:
+            return None
+
+    req = urllib.request.Request(dir_url, data=propfind_body, method="PROPFIND", headers=propfind_headers)
+    try:
+        with safe_urlopen(
+            req,
+            timeout=min(15, timeout),
+            context=ctx,
+            require_https=False,
+            max_redirects=0,
+            allowed_hosts=allowed,
+            allow_private_ips=True,
+        ) as resp:
+            status = int(getattr(resp, "status", 200) or 200)
+            if status != 207:
+                return None
+            raw = resp.read(_MAX_PROPFIND_BYTES + 1)
+            if len(raw) > _MAX_PROPFIND_BYTES:
+                return None
+            return _parse_webdav_propfind_sizes(raw)
+    except Exception:
+        return None
 
 
 def sync_books_to_webdav(
@@ -209,92 +493,147 @@ def sync_books_to_webdav(
         _warn_if_insecure_basic_auth(base_url, "WebDAV")
         headers["Authorization"] = _basic_auth_header(username, password)
     ctx = _build_ssl_context()
-
-    if not dry_run and dir_segments:
-        _webdav_ensure_dirs(base_url, dir_segments, headers, ctx=ctx, timeout=timeout)
+    allowed = _url_allowed_hosts(base_url)
+    use_keepalive = safe_urlopen is _ORIG_SAFE_URLOPEN and urllib.request.urlopen is _ORIG_URLOPEN
 
     copied: list[str] = []
     skipped: list[str] = []
     total = len(files)
 
-    for idx, fp in enumerate(files, start=1):
-        if cancel_event is not None and cancel_event.is_set():
-            raise ConversionCancelledError("Отправка по WebDAV отменена.")
-        fname = os.path.basename(fp)
-        file_url = _join_url_path(base_url, [*dir_segments, fname])
-        try:
-            local_size = os.path.getsize(fp)
-        except OSError:
-            local_size = -1
+    session = _KeepAliveHttpSession(base_url, ctx=ctx, timeout=timeout) if use_keepalive else None
+    try:
+        if not dry_run and dir_segments:
+            _webdav_ensure_dirs(base_url, dir_segments, headers, ctx=ctx, timeout=timeout, session=session)
 
-        allowed = _url_allowed_hosts(base_url)
-        # Проверяем существование файла на сервере по HEAD + Content-Length
-        same_on_server = False
-        if local_size >= 0:
-            head_req = urllib.request.Request(file_url, method="HEAD", headers=dict(headers))
+        target_dir_url = _join_url_path(base_url, dir_segments) + "/"
+        remote_sizes = _webdav_propfind_dir(
+            target_dir_url,
+            headers,
+            ctx=ctx,
+            timeout=timeout,
+            allowed=allowed,
+            session=session,
+        )
+
+        for idx, fp in enumerate(files, start=1):
+            if cancel_event is not None and cancel_event.is_set():
+                raise ConversionCancelledError("Отправка по WebDAV отменена.")
+            fname = os.path.basename(fp)
+            file_url = _join_url_path(base_url, [*dir_segments, fname])
             try:
-                with safe_urlopen(
-                    head_req,
-                    timeout=min(15, timeout),
-                    context=ctx,
-                    require_https=False,
-                    max_redirects=0,
-                    allowed_hosts=allowed,
-                    allow_private_ips=True,
-                ) as hresp:
-                    cl = hresp.headers.get("Content-Length")
-                    if cl is not None and str(cl).strip().isdigit() and int(cl) == local_size:
-                        same_on_server = True
-            except urllib.error.HTTPError:
-                pass
-            except urllib.error.URLError:
-                if dry_run:
-                    raise
+                local_size = os.path.getsize(fp)
+            except OSError:
+                local_size = -1
 
-        if same_on_server:
-            skipped.append(fname)
+            # Проверяем существование файла на сервере: из PROPFIND-карты или fallback на HEAD
+            same_on_server = False
+            if local_size >= 0:
+                if remote_sizes is not None:
+                    same_on_server = remote_sizes.get(fname) == local_size
+                elif session is not None:
+                    try:
+                        h_status, _h_reason, h_hdrs, _h_raw = session.request_bytes(
+                            "HEAD",
+                            file_url,
+                            headers=headers,
+                        )
+                        if 200 <= h_status < 300:
+                            cl = h_hdrs.get("content-length")
+                            if cl is not None and str(cl).strip().isdigit() and int(cl) == local_size:
+                                same_on_server = True
+                    except Exception:
+                        if dry_run:
+                            raise
+                else:
+                    head_req = urllib.request.Request(file_url, method="HEAD", headers=dict(headers))
+                    try:
+                        with safe_urlopen(
+                            head_req,
+                            timeout=min(15, timeout),
+                            context=ctx,
+                            require_https=False,
+                            max_redirects=0,
+                            allowed_hosts=allowed,
+                            allow_private_ips=True,
+                        ) as hresp:
+                            cl = hresp.headers.get("Content-Length")
+                            if cl is not None and str(cl).strip().isdigit() and int(cl) == local_size:
+                                same_on_server = True
+                    except urllib.error.HTTPError:
+                        pass
+                    except urllib.error.URLError:
+                        if dry_run:
+                            raise
+
+            if same_on_server:
+                skipped.append(fname)
+                if progress_callback is not None:
+                    progress_callback(idx, total, fname)
+                continue
+
+            if not dry_run:
+                if local_size < 0:
+                    local_size = os.path.getsize(fp)
+                if local_size > MAX_NETWORK_UPLOAD_BYTES:
+                    raise ValueError(
+                        f"Файл '{fname}' превышает лимит сетевой отправки ({MAX_NETWORK_UPLOAD_BYTES} байт)."
+                    )
+                put_headers = dict(headers)
+                put_headers["Content-Type"] = _guess_mime(fp)
+                if session is not None:
+                    try:
+                        status, reason, _phdrs = session.stream_file(
+                            "PUT",
+                            file_url,
+                            headers=put_headers,
+                            filepath=fp,
+                            file_size=local_size,
+                            cancel_event=cancel_event,
+                        )
+                    except ConversionCancelledError:
+                        raise
+                    except Exception as e:
+                        raise RuntimeError(
+                            f"Ошибка соединения с WebDAV ({redact_url_credentials(base_url)}): "
+                            f"{redact_url_credentials(str(e))}"
+                        ) from e
+                    if status >= 400:
+                        raise RuntimeError(f"WebDAV отклонил загрузку '{fname}' (HTTP {status}): {reason}")
+                else:
+                    with open(fp, "rb") as fh:
+                        payload = fh.read(MAX_NETWORK_UPLOAD_BYTES + 1)
+                    if len(payload) > MAX_NETWORK_UPLOAD_BYTES:
+                        raise ValueError(
+                            f"Файл '{fname}' превышает лимит сетевой отправки ({MAX_NETWORK_UPLOAD_BYTES} байт)."
+                        )
+                    put_headers["Content-Length"] = str(len(payload))
+                    put_req = urllib.request.Request(file_url, data=payload, method="PUT", headers=put_headers)
+                    try:
+                        with safe_urlopen(
+                            put_req,
+                            timeout=timeout,
+                            context=ctx,
+                            require_https=False,
+                            max_redirects=0,
+                            allowed_hosts=allowed,
+                            allow_private_ips=True,
+                        ) as presp:
+                            status = int(getattr(presp, "status", 200) or 200)
+                            if status >= 400:
+                                raise RuntimeError(f"WebDAV PUT вернул HTTP {status}")
+                    except urllib.error.HTTPError as e:
+                        raise RuntimeError(f"WebDAV отклонил загрузку '{fname}' (HTTP {e.code}): {e.reason}") from e
+                    except urllib.error.URLError as e:
+                        raise RuntimeError(
+                            f"Ошибка соединения с WebDAV ({redact_url_credentials(base_url)}): {redact_url_credentials(str(e))}"
+                        ) from e
+
+            copied.append(fname)
             if progress_callback is not None:
                 progress_callback(idx, total, fname)
-            continue
-
-        if not dry_run:
-            if local_size > MAX_NETWORK_UPLOAD_BYTES:
-                raise ValueError(
-                    f"Файл '{fname}' превышает лимит сетевой отправки ({MAX_NETWORK_UPLOAD_BYTES} байт)."
-                )
-            with open(fp, "rb") as fh:
-                payload = fh.read(MAX_NETWORK_UPLOAD_BYTES + 1)
-            if len(payload) > MAX_NETWORK_UPLOAD_BYTES:
-                raise ValueError(
-                    f"Файл '{fname}' превышает лимит сетевой отправки ({MAX_NETWORK_UPLOAD_BYTES} байт)."
-                )
-            put_headers = dict(headers)
-            put_headers["Content-Type"] = _guess_mime(fp)
-            put_headers["Content-Length"] = str(len(payload))
-            put_req = urllib.request.Request(file_url, data=payload, method="PUT", headers=put_headers)
-            try:
-                with safe_urlopen(
-                    put_req,
-                    timeout=timeout,
-                    context=ctx,
-                    require_https=False,
-                    max_redirects=0,
-                    allowed_hosts=allowed,
-                    allow_private_ips=True,
-                ) as presp:
-                    status = int(getattr(presp, "status", 200) or 200)
-                    if status >= 400:
-                        raise RuntimeError(f"WebDAV PUT вернул HTTP {status}")
-            except urllib.error.HTTPError as e:
-                raise RuntimeError(f"WebDAV отклонил загрузку '{fname}' (HTTP {e.code}): {e.reason}") from e
-            except urllib.error.URLError as e:
-                raise RuntimeError(
-                    f"Ошибка соединения с WebDAV ({redact_url_credentials(base_url)}): {redact_url_credentials(str(e))}"
-                ) from e
-
-        copied.append(fname)
-        if progress_callback is not None:
-            progress_callback(idx, total, fname)
+    finally:
+        if session is not None:
+            session.close()
 
     return {"copied": copied, "skipped": skipped, "dry_run": bool(dry_run), "no_books": False}
 
@@ -645,52 +984,74 @@ def _sync_koreader_http_push(
     cancel_event=None,
     timeout: int = 30,
 ) -> dict:
-    """Прямая HTTP multipart-отправка книг на HTTP-приёмник (KOReader HTTP / BooxDrop)."""
+    """Прямая потоковая HTTP multipart-отправка книг на HTTP-приёмник (KOReader HTTP / BooxDrop)."""
     clean_url = _validate_webdav_url(url)
     copied: list[str] = []
     total = len(files)
     ctx = _build_ssl_context()
+    use_keepalive = safe_urlopen is _ORIG_SAFE_URLOPEN and urllib.request.urlopen is _ORIG_URLOPEN
 
-    for idx, fp in enumerate(files, start=1):
-        if cancel_event is not None and cancel_event.is_set():
-            raise ConversionCancelledError("Отправка KOReader отменена.")
-        fname = os.path.basename(fp)
-        if not dry_run:
-            if os.path.getsize(fp) > MAX_NETWORK_UPLOAD_BYTES:
-                raise ValueError(
-                    f"Файл '{fname}' превышает лимит сетевой отправки ({MAX_NETWORK_UPLOAD_BYTES} байт)."
-                )
-            with open(fp, "rb") as fh:
-                payload = fh.read(MAX_NETWORK_UPLOAD_BYTES + 1)
-            if len(payload) > MAX_NETWORK_UPLOAD_BYTES:
-                raise ValueError(
-                    f"Файл '{fname}' превышает лимит сетевой отправки ({MAX_NETWORK_UPLOAD_BYTES} байт)."
-                )
-            body, ctype = _build_multipart_body("file", fname, payload, _guess_mime(fp))
-            headers = {
-                "Content-Type": ctype,
-                "Content-Length": str(len(body)),
-                "User-Agent": "Versto",
-            }
-            if password:
-                _warn_if_insecure_basic_auth(clean_url, "KOReader HTTP")
-                headers["Authorization"] = _basic_auth_header("koreader", password)
-            req = urllib.request.Request(clean_url, data=body, method="POST", headers=headers)
-            with safe_urlopen(
-                req,
-                timeout=timeout,
-                context=ctx,
-                require_https=False,
-                max_redirects=0,
-                allowed_hosts=_url_allowed_hosts(clean_url),
-                allow_private_ips=True,
-            ) as resp:
-                status = int(getattr(resp, "status", 200) or 200)
-                if status >= 400:
-                    raise RuntimeError(f"HTTP-приёмник вернул код {status}")
-        copied.append(fname)
-        if progress_callback is not None:
-            progress_callback(idx, total, fname)
+    base_headers: dict[str, str] = {"User-Agent": "Versto"}
+    if password and not dry_run:
+        _warn_if_insecure_basic_auth(clean_url, "KOReader HTTP")
+        base_headers["Authorization"] = _basic_auth_header("koreader", password)
+
+    session = _KeepAliveHttpSession(clean_url, ctx=ctx, timeout=timeout) if (use_keepalive and not dry_run) else None
+    try:
+        for idx, fp in enumerate(files, start=1):
+            if cancel_event is not None and cancel_event.is_set():
+                raise ConversionCancelledError("Отправка KOReader отменена.")
+            fname = os.path.basename(fp)
+            if not dry_run:
+                file_size = os.path.getsize(fp)
+                if file_size > MAX_NETWORK_UPLOAD_BYTES:
+                    raise ValueError(
+                        f"Файл '{fname}' превышает лимит сетевой отправки ({MAX_NETWORK_UPLOAD_BYTES} байт)."
+                    )
+                head, tail, ctype = _build_multipart_envelope("file", fname, _guess_mime(fp))
+                headers = dict(base_headers)
+                headers["Content-Type"] = ctype
+                if session is not None:
+                    status, _reason, _rhdrs = session.stream_file(
+                        "POST",
+                        clean_url,
+                        headers=headers,
+                        filepath=fp,
+                        file_size=file_size,
+                        prefix=head,
+                        suffix=tail,
+                        cancel_event=cancel_event,
+                    )
+                    if status >= 400:
+                        raise RuntimeError(f"HTTP-приёмник вернул код {status}")
+                else:
+                    with open(fp, "rb") as fh:
+                        payload = fh.read(MAX_NETWORK_UPLOAD_BYTES + 1)
+                    if len(payload) > MAX_NETWORK_UPLOAD_BYTES:
+                        raise ValueError(
+                            f"Файл '{fname}' превышает лимит сетевой отправки ({MAX_NETWORK_UPLOAD_BYTES} байт)."
+                        )
+                    body = head + payload + tail
+                    headers["Content-Length"] = str(len(body))
+                    req = urllib.request.Request(clean_url, data=body, method="POST", headers=headers)
+                    with safe_urlopen(
+                        req,
+                        timeout=timeout,
+                        context=ctx,
+                        require_https=False,
+                        max_redirects=0,
+                        allowed_hosts=_url_allowed_hosts(clean_url),
+                        allow_private_ips=True,
+                    ) as resp:
+                        status = int(getattr(resp, "status", 200) or 200)
+                        if status >= 400:
+                            raise RuntimeError(f"HTTP-приёмник вернул код {status}")
+            copied.append(fname)
+            if progress_callback is not None:
+                progress_callback(idx, total, fname)
+    finally:
+        if session is not None:
+            session.close()
 
     return {"copied": copied, "skipped": [], "dry_run": bool(dry_run), "no_books": False, "transport": "http"}
 
