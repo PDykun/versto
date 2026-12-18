@@ -274,6 +274,7 @@ class LanServerDialog(QDialog):
         log_lay.addWidget(lbl_log)
 
         self.log_view = QPlainTextEdit()
+        self.log_view.setMaximumBlockCount(1500)
         self.log_view.setReadOnly(True)
         self.log_view.setMaximumHeight(92)
         self.log_view.setPlaceholderText(tr("lan_server.log_empty"))

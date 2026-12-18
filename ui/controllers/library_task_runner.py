@@ -242,9 +242,16 @@ class LibraryTaskRunner:
             if getattr(self._host, "_inpx_index_worker", None) is w:
                 self._host._inpx_index_worker = None
             if tm is not None:
+                if getattr(self._host, "_inpx_dlg_timer", None) is tm:
+                    self._host._inpx_dlg_timer = None
                 try:
                     if tm.isActive():
                         tm.stop()
+                    try:
+                        tm.timeout.disconnect()
+                    except (TypeError, RuntimeError):
+                        pass
+                    tm.deleteLater()
                 except RuntimeError:
                     pass
             if d is not None:
@@ -329,9 +336,16 @@ class LibraryTaskRunner:
             if getattr(self._host, "_import_worker", None) is w:
                 self._host._import_worker = None
             if tm is not None:
+                if getattr(self._host, "_import_dlg_timer", None) is tm:
+                    self._host._import_dlg_timer = None
                 try:
                     if tm.isActive():
                         tm.stop()
+                    try:
+                        tm.timeout.disconnect()
+                    except (TypeError, RuntimeError):
+                        pass
+                    tm.deleteLater()
                 except RuntimeError:
                     pass
             if d is not None:

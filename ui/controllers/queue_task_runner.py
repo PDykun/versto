@@ -136,9 +136,16 @@ class QueueTaskRunner:
             if getattr(self._host, "_bg_task_worker", None) is w:
                 self._host._bg_task_worker = None
             if tm is not None:
+                if getattr(self._host, "_bg_progress_timer", None) is tm:
+                    self._host._bg_progress_timer = None
                 try:
                     if tm.isActive():
                         tm.stop()
+                    try:
+                        tm.timeout.disconnect()
+                    except (TypeError, RuntimeError):
+                        pass
+                    tm.deleteLater()
                 except RuntimeError:
                     pass
             if d is not None:

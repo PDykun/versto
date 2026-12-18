@@ -398,9 +398,16 @@ def apply_cover_studio_to_books(
         if getattr(target, "_bg_task_worker", None) is w:
             target._bg_task_worker = None
         if tm is not None:
+            if getattr(target, "_bg_progress_timer", None) is tm:
+                target._bg_progress_timer = None
             try:
                 if tm.isActive():
                     tm.stop()
+                try:
+                    tm.timeout.disconnect()
+                except (TypeError, RuntimeError):
+                    pass
+                tm.deleteLater()
             except RuntimeError:
                 pass
         if d is not None:

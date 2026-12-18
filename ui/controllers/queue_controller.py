@@ -788,11 +788,19 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
     def _on_import_finished(self, imported_items, cancelled, skipped_items=None):
         self._import_worker = None
-        if getattr(self, "_closing", False):
-            return
         timer = getattr(self, "_import_dlg_timer", None)
-        if timer is not None and timer.isActive():
-            timer.stop()
+        if timer is not None:
+            self._import_dlg_timer = None
+            try:
+                if timer.isActive():
+                    timer.stop()
+                try:
+                    timer.timeout.disconnect()
+                except (TypeError, RuntimeError):
+                    pass
+                timer.deleteLater()
+            except RuntimeError:
+                pass
         dlg = getattr(self, "_import_progress_dlg", None)
         if dlg is not None:
             self._import_progress_dlg = None
@@ -801,6 +809,8 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                 dlg.deleteLater()
             except RuntimeError:
                 pass
+        if getattr(self, "_closing", False):
+            return
 
         first_new_row = None
         if imported_items:
