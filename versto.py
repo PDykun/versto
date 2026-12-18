@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import QApplication, QMainWindow
 from core.config import cleanup_stale_temp_dirs, get_default_app_settings
 from core.fb2_processor import collect_startup_paths
 from core.i18n import LOCALE, init_locale
-from core.logger import get_logger, init_logging, set_debug_logging
+from core.logger import get_logger, init_logging, set_debug_logging, set_qt_event_loop_active
 from core.migration_meta import write_migration_meta
 from core.notifier import set_windows_app_user_model_id
 from core.version import (
@@ -304,7 +304,12 @@ def main():
         QTimer.singleShot(0, lambda p=startup_paths: window.enqueue_import_paths(p))
     if app._pending_open_files:
         QTimer.singleShot(150, app._flush_pending_files)
-    sys.exit(app.exec())
+    set_qt_event_loop_active(True)
+    try:
+        exit_code = app.exec()
+    finally:
+        set_qt_event_loop_active(False)
+    sys.exit(exit_code)
 
 
 __all__ = [

@@ -29,8 +29,7 @@ class TestDebugLogging(unittest.TestCase):
         self.assertIn(threading.current_thread().name, dump)
         self.assertIn("test_format_all_threads_dump_includes_current_thread", dump)
 
-    def test_set_debug_logging_toggles_level_and_hooks(self):
-        orig_sys_hook = sys.excepthook
+    def test_set_debug_logging_toggles_level_and_keeps_crash_hooks(self):
         orig_thread_hook = getattr(threading, "excepthook", None)
         root = logging.getLogger("versto")
 
@@ -45,9 +44,59 @@ class TestDebugLogging(unittest.TestCase):
             log_mod.set_debug_logging(False)
             self.assertFalse(log_mod.is_debug_logging_enabled())
             self.assertEqual(root.level, logging.INFO)
-            self.assertIs(sys.excepthook, orig_sys_hook)
+            # Базовые crash-хуки остаются активными и при debug=False
+            self.assertIs(sys.excepthook, log_mod._debug_sys_excepthook)
             if orig_thread_hook is not None:
-                self.assertIs(threading.excepthook, orig_thread_hook)
+                self.assertIs(threading.excepthook, log_mod._debug_threading_excepthook)
+
+    def test_init_logging_debug_false_installs_crash_hooks_and_logs_critical(self):
+        captured = []
+
+        class _ListHandler(logging.Handler):
+            def emit(self, record):
+                captured.append((record.levelno, self.format(record)))
+
+        handler = _ListHandler()
+        root = logging.getLogger("versto")
+        root.addHandler(handler)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                with patch.dict(os.environ, {"VERSTO_DISABLE_FILE_LOG": "1", "FBC_GUI_DISABLE_FILE_LOG": ""}):
+                    log_mod.init_logging(tmp, debug=False)
+                    self.assertIs(sys.excepthook, log_mod._debug_sys_excepthook)
+                    if hasattr(threading, "excepthook"):
+                        self.assertIs(threading.excepthook, log_mod._debug_threading_excepthook)
+                    with patch.object(log_mod, "_ORIG_SYS_EXCEPTHOOK", None):
+                        try:
+                            raise ValueError("prod-crash-test")
+                        except ValueError as exc:
+                            log_mod._debug_sys_excepthook(type(exc), exc, exc.__traceback__)
+        finally:
+            root.removeHandler(handler)
+
+        self.assertTrue(any(lvl == logging.CRITICAL and "ValueError: prod-crash-test" in msg for lvl, msg in captured))
+
+    def test_qt_event_loop_active_prevents_abort_on_runtime_error(self):
+        called = []
+
+        def _fake_orig(exc_type, exc_value, exc_tb):
+            called.append(exc_type)
+
+        with patch.object(log_mod, "_ORIG_SYS_EXCEPTHOOK", _fake_orig):
+            log_mod.set_qt_event_loop_active(True)
+            try:
+                try:
+                    raise RuntimeError("qt-slot-error")
+                except RuntimeError as exc:
+                    log_mod._debug_sys_excepthook(type(exc), exc, exc.__traceback__)
+                self.assertEqual(called, [])
+                try:
+                    raise KeyboardInterrupt()
+                except KeyboardInterrupt as exc:
+                    log_mod._debug_sys_excepthook(type(exc), exc, exc.__traceback__)
+                self.assertEqual(called, [KeyboardInterrupt])
+            finally:
+                log_mod.set_qt_event_loop_active(False)
 
     def test_debug_excepthook_logs_traceback_and_thread_dump(self):
         captured = []

@@ -45,7 +45,7 @@ from core.fb2_processor import (
 from core.fb2cng_manager import resolve_local_fbc
 from core.fs_utils import atomic_write_bytes
 from core.i18n import LOCALE, init_locale
-from core.logger import get_logger, init_logging
+from core.logger import get_logger, init_logging, set_debug_logging
 from core.pdf_text_importer import is_comic_source_file
 from core.version import __app_name__, __build__, __version__
 from core.watch_folder import (
@@ -89,12 +89,12 @@ def resolve_cli_data_dir(explicit_dir: str = "") -> str:
     return os.path.expanduser(f"~/.config/{USER_DATA_DIR_NAME}")
 
 
-def load_cli_runtime(data_dir: str = "", fbc_override: str = "") -> dict:
+def load_cli_runtime(data_dir: str = "", fbc_override: str = "", *, debug_log: bool = False) -> dict:
     """Инициализирует окружение CLI без импорта PyQt6."""
     base_dir = resolve_cli_data_dir(data_dir)
     os.makedirs(base_dir, exist_ok=True)
     repo_dir = os.path.dirname(os.path.abspath(__file__))
-    init_logging(base_dir, debug=False)
+    init_logging(base_dir, debug=bool(debug_log))
     init_locale(os.path.join(base_dir, "locales"), os.path.join(repo_dir, "locales"))
 
     settings_path = os.path.join(base_dir, "settings.json")
@@ -132,6 +132,8 @@ def load_cli_runtime(data_dir: str = "", fbc_override: str = "") -> dict:
     app_settings = get_default_app_settings()
     if os.path.isfile(settings_path):
         load_app_settings(settings_path, app_settings)
+    if debug_log or str(app_settings.get("debug_logging", "false")).strip().lower() == "true":
+        set_debug_logging(True)
     LOCALE.set_language(app_settings.get("language", ""))
     sync_settings_from_fbc_config(cfg_path, app_settings)
 
@@ -173,7 +175,7 @@ def _install_signal_handlers(cancel_event: threading.Event) -> None:
 
 
 def cmd_convert(args: argparse.Namespace) -> int:
-    rt = load_cli_runtime(data_dir=args.data_dir, fbc_override=args.fbc)
+    rt = load_cli_runtime(data_dir=args.data_dir, fbc_override=args.fbc, debug_log=bool(getattr(args, "debug_log", False)))
     fbc_cmd = rt["fbc_cmd"]
 
     settings = dict(rt["app_settings"])
@@ -584,7 +586,7 @@ def run_watch_pass_headless(
 
 
 def cmd_watch(args: argparse.Namespace) -> int:
-    rt = load_cli_runtime(data_dir=args.data_dir, fbc_override=args.fbc)
+    rt = load_cli_runtime(data_dir=args.data_dir, fbc_override=args.fbc, debug_log=bool(getattr(args, "debug_log", False)))
     if not rt["fbc_cmd"] or not os.path.isfile(rt["fbc_cmd"]):
         _safe_print(
             "Warning: fb2cng (fbc) binary not found; only CBZ/CBR comics can be converted.",
@@ -613,7 +615,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from core.lan_server import DEFAULT_LAN_PORT, LanDeliveryServer, get_lan_ipv4_addresses
     from core.user_state import UserStateStore
 
-    rt = load_cli_runtime(data_dir=args.data_dir, fbc_override=args.fbc)
+    rt = load_cli_runtime(data_dir=args.data_dir, fbc_override=args.fbc, debug_log=bool(getattr(args, "debug_log", False)))
     settings = rt["app_settings"]
     port = int(args.port or settings.get("lan_server_port") or DEFAULT_LAN_PORT)
     auth_mode = args.auth or str(settings.get("lan_server_auth_mode") or "none")
@@ -707,7 +709,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def cmd_ai_check(args: argparse.Namespace) -> int:
-    rt = load_cli_runtime(data_dir=args.data_dir)
+    rt = load_cli_runtime(data_dir=args.data_dir, debug_log=bool(getattr(args, "debug_log", False)))
     settings = rt["app_settings"]
     target = args.target
     all_ok = True
@@ -758,7 +760,7 @@ def cmd_tts(args: argparse.Namespace) -> int:
     from core.ai.tts import export_book_to_m4b, parse_chapter_selection
     from core.ai.xray import extract_fb2_chapters
 
-    rt = load_cli_runtime(data_dir=args.data_dir)
+    rt = load_cli_runtime(data_dir=args.data_dir, debug_log=bool(getattr(args, "debug_log", False)))
     xml_bytes = b""
     try:
         for _key, _entry, _disp, chunk_xml in iter_fb2_from_file(args.book):
@@ -818,7 +820,7 @@ def cmd_xray(args: argparse.Namespace) -> int:
         generate_xray_glossary,
         inject_xray_and_wordwise_into_fb2,
     )
-    rt = load_cli_runtime(data_dir=args.data_dir)
+    rt = load_cli_runtime(data_dir=args.data_dir, debug_log=bool(getattr(args, "debug_log", False)))
     xml_bytes = b""
     try:
         for _key, _entry, _disp, chunk_xml in iter_fb2_from_file(args.book):
@@ -885,6 +887,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-V", "--version", action="version", version=f"{__app_name__} {__version__} (build {__build__})")
     parser.add_argument("--data-dir", default="", help="Override Versto data/config directory")
     parser.add_argument("--fbc", default="", help="Explicit path to fb2cng (fbc) binary")
+    parser.add_argument("--debug-log", action="store_true", help="Enable verbose debug logging")
 
     sub = parser.add_subparsers(dest="command", required=True)
 

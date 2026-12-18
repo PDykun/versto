@@ -21,6 +21,8 @@ _ORIG_THREADING_EXCEPTHOOK = None
 _ORIG_UNRAISABLEHOOK = None
 _QT_HANDLER_INSTALLED = False
 _PREV_QT_MSG_HANDLER = None
+_IN_EXCEPTHOOK = False
+_QT_EVENT_LOOP_ACTIVE = False
 
 _STD_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 _STD_DATEFMT = "%Y-%m-%d %H:%M:%S"
@@ -188,16 +190,34 @@ def collect_system_diagnostics(app_info=None):
     return "\n".join(lines)
 
 
+def set_qt_event_loop_active(active: bool) -> None:
+    """Помечает, что цикл событий QApplication.exec() активен (защита Qt-слотов от молчаливого SIGABRT)."""
+    global _QT_EVENT_LOOP_ACTIVE
+    _QT_EVENT_LOOP_ACTIVE = bool(active)
+
+
 def _debug_sys_excepthook(exc_type, exc_value, exc_tb):
+    global _IN_EXCEPTHOOK
+    if _IN_EXCEPTHOOK:
+        return
+    _IN_EXCEPTHOOK = True
     try:
-        log = get_logger("crash")
-        tb_str = "".join(traceback.format_exception(exc_type, exc_value, exc_tb)).rstrip()
-        log.critical("UNHANDLED EXCEPTION in main thread:\n%s\n\n%s", tb_str, format_all_threads_dump())
-        _flush_all_handlers()
-    except Exception:
-        pass
-    if _ORIG_SYS_EXCEPTHOOK is not None:
-        _ORIG_SYS_EXCEPTHOOK(exc_type, exc_value, exc_tb)
+        try:
+            log = get_logger("crash")
+            tb_str = "".join(traceback.format_exception(exc_type, exc_value, exc_tb)).rstrip()
+            if _DEBUG_LOGGING_ENABLED:
+                log.critical("UNHANDLED EXCEPTION in main thread:\n%s\n\n%s", tb_str, format_all_threads_dump())
+            else:
+                log.critical("UNHANDLED EXCEPTION in main thread:\n%s", tb_str)
+            _flush_all_handlers()
+        except Exception:
+            pass
+        if _QT_EVENT_LOOP_ACTIVE and not issubclass(exc_type, (KeyboardInterrupt, SystemExit)):
+            return
+        if _ORIG_SYS_EXCEPTHOOK is not None:
+            _ORIG_SYS_EXCEPTHOOK(exc_type, exc_value, exc_tb)
+    finally:
+        _IN_EXCEPTHOOK = False
 
 
 def _debug_threading_excepthook(args):
@@ -208,13 +228,21 @@ def _debug_threading_excepthook(args):
         tb_str = "".join(
             traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)
         ).rstrip()
-        log.critical(
-            "UNHANDLED EXCEPTION in thread %s (tid=%s):\n%s\n\n%s",
-            t_name,
-            t_ident,
-            tb_str,
-            format_all_threads_dump(),
-        )
+        if _DEBUG_LOGGING_ENABLED:
+            log.critical(
+                "UNHANDLED EXCEPTION in thread %s (tid=%s):\n%s\n\n%s",
+                t_name,
+                t_ident,
+                tb_str,
+                format_all_threads_dump(),
+            )
+        else:
+            log.critical(
+                "UNHANDLED EXCEPTION in thread %s (tid=%s):\n%s",
+                t_name,
+                t_ident,
+                tb_str,
+            )
         _flush_all_handlers()
     except Exception:
         pass
@@ -267,7 +295,8 @@ def _qt_message_handler(msg_type, context, message):
         pass
 
 
-def _install_debug_hooks():
+def _install_crash_hooks():
+    """Устанавливает базовые перехватчики необработанных исключений (активны всегда после init_logging)."""
     global _HOOKS_INSTALLED, _ORIG_SYS_EXCEPTHOOK, _ORIG_THREADING_EXCEPTHOOK, _ORIG_UNRAISABLEHOOK
     global _QT_HANDLER_INSTALLED, _PREV_QT_MSG_HANDLER
 
@@ -290,6 +319,9 @@ def _install_debug_hooks():
             _QT_HANDLER_INSTALLED = True
         except Exception:
             pass
+
+
+_install_debug_hooks = _install_crash_hooks
 
 
 def _uninstall_debug_hooks():
@@ -436,7 +468,7 @@ def set_debug_logging(enabled, *, app_info=None):
         _FILE_HANDLER.backupCount = _DEBUG_BACKUP_COUNT if flag else _STD_BACKUP_COUNT
 
     if flag:
-        _install_debug_hooks()
+        _install_crash_hooks()
         _enable_faulthandler()
         if not was_enabled or app_info:
             get_logger("app").info("Режим Debug-логирования включён\n%s", collect_system_diagnostics(app_info))
@@ -446,7 +478,6 @@ def set_debug_logging(enabled, *, app_info=None):
             get_logger("app").info("Режим Debug-логирования выключен")
             _flush_all_handlers()
         _disable_faulthandler()
-        _uninstall_debug_hooks()
 
     return _DEBUG_LOGGING_ENABLED
 
@@ -463,6 +494,7 @@ def init_logging(base_dir, log_filename="versto.log", max_bytes=_STD_MAX_BYTES, 
     root_logger.propagate = False
 
     if _LOGGING_INITIALIZED:
+        _install_crash_hooks()
         if debug != _DEBUG_LOGGING_ENABLED:
             set_debug_logging(debug)
         return log_path
@@ -501,6 +533,7 @@ def init_logging(base_dir, log_filename="versto.log", max_bytes=_STD_MAX_BYTES, 
         root_logger.addHandler(console_handler)
 
     _LOGGING_INITIALIZED = True
+    _install_crash_hooks()
     if debug:
         set_debug_logging(True)
     return log_path
