@@ -60,6 +60,7 @@ class VoiceProfilesDialog(QDialog):
         self._preview_worker: BackgroundTaskWorker | None = None
         self._preview_cancel = threading.Event()
         self._preview_tmp_dir: tempfile.TemporaryDirectory[str] | None = None
+        self._play_proc: subprocess.Popen | None = None
 
         self.setWindowTitle(tr("voice_profiles.title"))
         apply_themed_dialog_style(self, parent)
@@ -289,12 +290,35 @@ class VoiceProfilesDialog(QDialog):
             self._selected_slug = ""
         self._reload_list()
 
+    def _stop_playback(self) -> None:
+        proc = getattr(self, "_play_proc", None)
+        self._play_proc = None
+        if proc is None:
+            return
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=1.0)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=1.0)
+            else:
+                proc.wait(timeout=0.1)
+        except Exception:
+            pass
+
     def _play_audio_file(self, audio_path: Path) -> None:
         if not audio_path.is_file():
             return
+        self._stop_playback()
         if sys.platform == "darwin":
             try:
-                subprocess.Popen(["afplay", str(audio_path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self._play_proc = subprocess.Popen(
+                    ["afplay", str(audio_path)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
                 return
             except OSError:
                 pass
@@ -372,6 +396,7 @@ class VoiceProfilesDialog(QDialog):
     def _stop_worker(self) -> None:
         self._closing = True
         self._preview_cancel.set()
+        self._stop_playback()
         worker = self._preview_worker
         self._preview_worker = None
         if worker is not None:

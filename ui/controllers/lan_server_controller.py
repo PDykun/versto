@@ -209,6 +209,7 @@ class LanServerController:
         password = str(self.app_settings.get("lan_server_password", "") or "")
 
         inpx_index = None
+        owns_inpx_index = False
         inpx_path = ""
         inpx_books_dir = ""
         if opds_enabled:
@@ -246,6 +247,7 @@ class LanServerController:
                         inpx_index = self._get_library_index()
                     else:
                         inpx_index = InpxLibraryIndex(db_path)
+                        owns_inpx_index = True
                 except Exception as e:
                     logger.debug("Не удалось подключить INPX-индекс к OPDS: %s", e)
 
@@ -279,6 +281,7 @@ class LanServerController:
             lan_only=lan_only,
             convert_context_provider=lambda ctx=conv_ctx: ctx,
             inpx_index=inpx_index,
+            owns_inpx_index=owns_inpx_index,
             inpx_path=inpx_path,
             inpx_books_dir=inpx_books_dir,
             user_state_store=user_state_store,
@@ -288,7 +291,11 @@ class LanServerController:
             on_transfer=self._on_lan_transfer_event,
         )
         srv.update_queue_snapshot(books)
-        srv.start(bind_host="0.0.0.0", port=port_pref, fallback_random_port=True)
+        try:
+            srv.start(bind_host="0.0.0.0", port=port_pref, fallback_random_port=True)
+        except Exception:
+            srv.stop()
+            raise
         self._lan_server = srv
         self.refresh_lan_server_ui_state()
         return srv, len(books), ready_count

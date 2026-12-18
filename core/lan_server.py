@@ -153,6 +153,7 @@ class LanDeliveryServer:
         lan_only: bool = True,
         convert_context_provider=None,
         inpx_index=None,
+        owns_inpx_index: bool = False,
         inpx_path: str = "",
         inpx_books_dir: str = "",
         user_state_store=None,
@@ -178,6 +179,7 @@ class LanDeliveryServer:
         self.lan_only = bool(lan_only)
         self._convert_context_provider = convert_context_provider
         self.inpx_index = inpx_index
+        self._owns_inpx_index = bool(owns_inpx_index)
         self.inpx_path = str(inpx_path or "").strip()
         self.inpx_books_dir = str(inpx_books_dir or "").strip()
         self.user_state_store = user_state_store
@@ -388,6 +390,14 @@ class LanDeliveryServer:
         self._cover_cache.clear()
         with self._lock:
             self._local_cover_cache.clear()
+        if self._owns_inpx_index and self.inpx_index is not None:
+            idx = self.inpx_index
+            self.inpx_index = None
+            self._owns_inpx_index = False
+            try:
+                idx.close()
+            except Exception as e:
+                logger.debug("Ошибка закрытия собственного INPX-индекса LAN-сервера: %s", e)
         logger.info("LAN-сервер остановлен")
 
     def _is_auth_rate_limited(self, client_ip: str) -> int:
