@@ -245,15 +245,59 @@ class PreviewController:
         finally:
             self._loading_vignettes = False
 
+    def _schedule_style_commit(self, delay_ms=300):
+        if getattr(self, "_closing", False):
+            return
+        timer = getattr(self, "_style_commit_timer", None)
+        if timer is None:
+            parent = self if isinstance(self, QObject) else None
+            timer = QTimer(parent)
+            timer.setSingleShot(True)
+            timer.timeout.connect(self._flush_pending_style_saves)
+            self._style_commit_timer = timer
+        timer.start(int(delay_ms))
+
+    def _flush_pending_style_saves(self):
+        """Синхронно сохраняет отложенные правки CSS и виньеток на диск."""
+        timer = getattr(self, "_style_commit_timer", None)
+        if timer is not None:
+            try:
+                if timer.isActive():
+                    timer.stop()
+            except RuntimeError:
+                pass
+        custom_timer = getattr(self, "_custom_css_save_timer", None)
+        custom_was_active = False
+        if custom_timer is not None:
+            try:
+                custom_was_active = bool(custom_timer.isActive())
+                if custom_was_active:
+                    custom_timer.stop()
+            except RuntimeError:
+                pass
+        dirty_css = bool(getattr(self, "_dirty_css", False)) or custom_was_active
+        dirty_vig = bool(getattr(self, "_dirty_vignettes", False))
+        self._dirty_css = False
+        self._dirty_vignettes = False
+        if getattr(self, "_loading_css", False):
+            return
+        saved_settings = False
+        if dirty_css:
+            self.save_visual_css(show_alert=False)
+            saved_settings = hasattr(self, "_get_css_ui_state")
+        if dirty_vig:
+            if not saved_settings and hasattr(self, "save_app_settings"):
+                self.save_app_settings()
+            if hasattr(self, "update_fbc_config_file"):
+                self.update_fbc_config_file()
+
     def _commit_vignettes_settings(self, enabled, pack_id, slots):
         self.app_settings["vignettes_enabled"] = "true" if enabled else "false"
         self.app_settings["vignettes_pack"] = pack_id
         self.app_settings["vignettes_slots"] = dict(slots)
-        if hasattr(self, "save_app_settings"):
-            self.save_app_settings()
-        if hasattr(self, "update_fbc_config_file"):
-            self.update_fbc_config_file()
-        self.refresh_preview()
+        self._dirty_vignettes = True
+        self._schedule_style_commit(300)
+        self._schedule_refresh_preview(280)
 
     def on_vignettes_enabled_changed(self, checked):
         if getattr(self, "_loading_vignettes", False):
@@ -364,9 +408,10 @@ class PreviewController:
         timer.start(int(delay_ms))
 
     def on_style_param_changed(self, *args):
-        if getattr(self, '_loading_css', False):
+        if getattr(self, '_loading_css', False) or getattr(self, '_closing', False):
             return
-        self.save_visual_css(show_alert=False)
+        self._dirty_css = True
+        self._schedule_style_commit(300)
         self._schedule_refresh_preview(280)
 
     def on_custom_css_changed(self, *args):
@@ -924,11 +969,19 @@ class PreviewController:
             return False
 
     def save_visual_css(self, show_alert=False):
+        self._dirty_css = False
         timer = getattr(self, '_custom_css_save_timer', None)
         if timer is not None:
             try:
                 if timer.isActive():
                     timer.stop()
+            except RuntimeError:
+                pass
+        commit_timer = getattr(self, '_style_commit_timer', None)
+        if commit_timer is not None and not getattr(self, '_dirty_vignettes', False):
+            try:
+                if commit_timer.isActive():
+                    commit_timer.stop()
             except RuntimeError:
                 pass
         try:

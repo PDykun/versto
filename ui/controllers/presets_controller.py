@@ -209,6 +209,8 @@ class PresetsController:
             self.reset_to_default_preset()
 
     def _current_preset_css_and_settings(self):
+        if hasattr(self, "_flush_pending_style_saves"):
+            self._flush_pending_style_saves()
         if hasattr(self, "_get_css_ui_state"):
             self.app_settings["css_ui_state"] = self._get_css_ui_state()
         css_content = ""

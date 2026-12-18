@@ -251,6 +251,8 @@ class ConversionController:
             )
             return None
 
+        if hasattr(self, "_flush_pending_style_saves"):
+            self._flush_pending_style_saves()
         if needs_fbc:
             self.save_visual_css(show_alert=False)
             self.update_fbc_config_file()

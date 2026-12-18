@@ -513,9 +513,13 @@ class TestControllers(unittest.TestCase):
             self.assertEqual(mock_ext.call_count, 2)
 
         host.on_style_param_changed()
-        self.assertEqual(host.saved, 1)
+        self.assertEqual(host.saved, 0)
         self.assertEqual(host.refreshed, 0)
+        self.assertTrue(host._style_commit_timer.isActive())
         self.assertTrue(host._preview_refresh_timer.isActive())
+        host._flush_pending_style_saves()
+        self.assertEqual(host.saved, 1)
+        self.assertFalse(host._style_commit_timer.isActive())
         host._preview_refresh_timer.stop()
 
     def test_updates_controller_warns_once_on_unverified_fbc(self):
