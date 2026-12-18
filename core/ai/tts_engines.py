@@ -367,7 +367,15 @@ def fetch_tts_voices(
         say_bin = _find_binary("say")
         if say_bin:
             try:
-                res = subprocess.run([say_bin, "-v", "?"], capture_output=True, text=True, timeout=5, check=False)
+                res = subprocess.run(
+                    [say_bin, "-v", "?"],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=5,
+                    check=False,
+                )
                 if res.returncode == 0 and res.stdout:
                     names: list[str] = []
                     seen: set[str] = set()
@@ -382,6 +390,40 @@ def fetch_tts_voices(
                         return names, f"{len(names)} macOS say voice(s)"
             except Exception as e:
                 logger.debug("Failed to list macOS say voices: %s", e)
+
+    if eng == "system" and os.name == "nt":
+        ps_bin = _find_binary("powershell") or _find_binary("pwsh")
+        if ps_bin:
+            ps_cmd = (
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+                "Add-Type -AssemblyName System.Speech; "
+                "(New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() "
+                "| ForEach-Object { $_.VoiceInfo.Name }"
+            )
+            try:
+                res = subprocess.run(
+                    [ps_bin, "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=8,
+                    check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                if res.returncode == 0 and res.stdout:
+                    names = []
+                    seen = set()
+                    for line in res.stdout.splitlines():
+                        vname = line.strip()
+                        if vname and vname not in seen:
+                            seen.add(vname)
+                            names.append(vname)
+                    if names:
+                        return names, f"{len(names)} Windows SAPI voice(s)"
+            except Exception as e:
+                logger.debug("Failed to list Windows SAPI voices: %s", e)
 
     return [], "Voice list is not supported for this engine"
 
@@ -968,13 +1010,19 @@ def synthesize_text_chunk(
         ps_env["FBC_TTS_VOICE"] = eff_voice
         ps_env["FBC_TTS_OUT"] = str(out_path)
         ps_env["FBC_TTS_TXT"] = str(txt_file)
-        res = run_subproc(
-            [ps_bin, "-NoProfile", "-NonInteractive", "-Command", ps_script],
-            cancel_event=cancel_event,
-            env=ps_env,
-        )
+        try:
+            res = run_subproc(
+                [ps_bin, "-NoProfile", "-NonInteractive", "-Command", ps_script],
+                cancel_event=cancel_event,
+                env=ps_env,
+            )
+        finally:
+            try:
+                txt_file.unlink(missing_ok=True)
+            except OSError:
+                pass
         if res.returncode != 0 or not out_path.is_file():
-            err_txt = (res.stderr or b"").decode("utf-8", errors="replace").strip()
+            err_txt = decode_cli_output(res.stderr).strip()
             raise TtsError(f"Windows System.Speech failed (exit {res.returncode}): {err_txt}")
         return out_path
 

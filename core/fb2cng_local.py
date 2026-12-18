@@ -320,6 +320,8 @@ def inspect_fbc_binary(
         "stderr": subprocess.PIPE,
         "stdin": subprocess.DEVNULL,
         "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
         "timeout": timeout,
     }
     if os.name == "nt":
