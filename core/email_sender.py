@@ -1,6 +1,8 @@
+import contextlib
 import os
 import smtplib
 import threading
+import time
 from email.message import EmailMessage
 
 from core.i18n import tr
@@ -10,10 +12,34 @@ from core.updater import _build_ssl_context
 logger = get_logger("email_sender")
 
 MAX_EMAIL_ATTACHMENTS_BYTES = 20 * 1024 * 1024  # 20 МБ на одно письмо (запас под base64/MIME)
+_SMTP_RETRY_DELAYS = (1.5, 3.0)
 
 
 class EmailCancelledError(Exception):
     """Исключение при отмене отправки писем пользователем."""
+
+
+class EmailPartialDeliveryError(RuntimeError):
+    """Исключение при частичной доставке: часть файлов отправлена, остальные не доставлены."""
+
+    def __init__(self, message, *, sent_files=None, remaining_files=None, original_error=None):
+        super().__init__(message)
+        self.sent_files = list(sent_files or [])
+        self.remaining_files = list(remaining_files or [])
+        self.original_error = original_error
+
+
+def _is_retryable_smtp_error(exc):
+    """Возвращает True для временных сетевых/SMTP-сбоев (4xx, разрыв соединения, таймаут)."""
+    if isinstance(exc, (EmailCancelledError, smtplib.SMTPAuthenticationError)):
+        return False
+    if isinstance(exc, smtplib.SMTPResponseException):
+        try:
+            code = int(exc.smtp_code)
+        except (TypeError, ValueError):
+            return False
+        return 400 <= code < 500
+    return isinstance(exc, (smtplib.SMTPServerDisconnected, TimeoutError, OSError))
 
 
 def _normalize_smtp_security(raw_value):
@@ -185,9 +211,56 @@ def send_converted_files_via_email(
     if progress_callback:
         progress_callback(45, tr("converter.progress_email_connect", host=smtp_host))
 
-    def _send_all(server):
-        if smtp_user:
-            server.login(smtp_user, smtp_password)
+    ssl_ctx = _build_ssl_context() if smtp_sec in ("ssl", "starttls") else None
+    sent_files = []
+    session_stack = None
+    server = None
+
+    def _close_session():
+        nonlocal session_stack, server
+        if session_stack is not None:
+            try:
+                session_stack.close()
+            except Exception:
+                pass
+        session_stack = None
+        server = None
+
+    def _open_session():
+        nonlocal session_stack, server
+        _close_session()
+        stack = contextlib.ExitStack()
+        try:
+            if smtp_sec == "ssl":
+                srv = stack.enter_context(
+                    smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=30, context=ssl_ctx)
+                )
+            else:
+                srv = stack.enter_context(smtplib.SMTP(smtp_host, smtp_port, timeout=30))
+                srv.ehlo()
+                if smtp_sec == "starttls":
+                    srv.starttls(context=ssl_ctx)
+                    srv.ehlo()
+            if smtp_user:
+                srv.login(smtp_user, smtp_password)
+        except Exception:
+            try:
+                stack.close()
+            except Exception:
+                pass
+            raise
+        session_stack = stack
+        server = srv
+        return srv
+
+    def _wait_retry_delay(delay_sec):
+        if cancel_event is not None:
+            if cancel_event.wait(delay_sec):
+                raise EmailCancelledError("Email sending cancelled")
+        else:
+            time.sleep(delay_sec)
+
+    try:
         for idx, batch in enumerate(batches, start=1):
             if cancel_event is not None and cancel_event.is_set():
                 raise EmailCancelledError("Email sending cancelled")
@@ -196,19 +269,43 @@ def send_converted_files_via_email(
             if progress_callback:
                 pct = 50 + int(45 * (idx - 1) / max(1, total_batches))
                 progress_callback(pct, tr("converter.progress_email_send", email=email_to))
-            server.send_message(msg)
 
-    ssl_ctx = _build_ssl_context() if smtp_sec in ("ssl", "starttls") else None
-    if smtp_sec == "ssl":
-        with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=30, context=ssl_ctx) as server:
-            _send_all(server)
-    else:
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=30) as server:
-            server.ehlo()
-            if smtp_sec == "starttls":
-                server.starttls(context=ssl_ctx)
-                server.ehlo()
-            _send_all(server)
+            max_attempts = len(_SMTP_RETRY_DELAYS) + 1
+            for attempt in range(max_attempts):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise EmailCancelledError("Email sending cancelled")
+                try:
+                    if server is None:
+                        _open_session()
+                    server.send_message(msg)
+                    sent_files.extend(batch)
+                    break
+                except EmailCancelledError:
+                    raise
+                except Exception as exc:
+                    _close_session()
+                    if _is_retryable_smtp_error(exc) and attempt < len(_SMTP_RETRY_DELAYS):
+                        delay = _SMTP_RETRY_DELAYS[attempt]
+                        logger.warning(
+                            "Временный сбой SMTP на батче %d/%d (%s), повтор через %.1fs",
+                            idx,
+                            total_batches,
+                            exc,
+                            delay,
+                        )
+                        _wait_retry_delay(delay)
+                        continue
+                    if sent_files:
+                        remaining = [fp for b in batches[idx - 1 :] for fp in b]
+                        raise EmailPartialDeliveryError(
+                            f"Отправлено файлов: {len(sent_files)}, не доставлено: {len(remaining)} ({exc})",
+                            sent_files=sent_files,
+                            remaining_files=remaining,
+                            original_error=exc,
+                        ) from exc
+                    raise
+    finally:
+        _close_session()
 
     if progress_callback:
         progress_callback(100, tr("converter.progress_email_done"))

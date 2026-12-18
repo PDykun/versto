@@ -428,101 +428,116 @@ def _build_comic_pdf(
     offsets: dict[int, int] = {}
     page_obj_ids: list[int] = []
 
-    with open(out_path, "wb") as fh:
-        fh.write(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    out_dir = os.path.dirname(os.path.abspath(out_path)) or "."
+    os.makedirs(out_dir, exist_ok=True)
+    fd_tmp, tmp_path = tempfile.mkstemp(prefix=".versto_pdf_", suffix=".tmp", dir=out_dir)
+    os.close(fd_tmp)
+    try:
+        with open(tmp_path, "wb") as fh:
+            fh.write(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
 
-        for idx, (img_src, mime, _w, _h) in enumerate(pages):
-            jpeg_bytes, w, h, colorspace = _load_page_as_pdf_jpeg(img_src, mime)
-            img_obj_id = 3 + idx * 3
-            content_obj_id = 4 + idx * 3
-            page_obj_id = 5 + idx * 3
-            page_obj_ids.append(page_obj_id)
+            for idx, (img_src, mime, _w, _h) in enumerate(pages):
+                jpeg_bytes, w, h, colorspace = _load_page_as_pdf_jpeg(img_src, mime)
+                img_obj_id = 3 + idx * 3
+                content_obj_id = 4 + idx * 3
+                page_obj_id = 5 + idx * 3
+                page_obj_ids.append(page_obj_id)
 
-            w_pt = max(1.0, float(w) * 72.0 / float(dpi_val))
-            h_pt = max(1.0, float(h) * 72.0 / float(dpi_val))
+                w_pt = max(1.0, float(w) * 72.0 / float(dpi_val))
+                h_pt = max(1.0, float(h) * 72.0 / float(dpi_val))
 
-            offsets[img_obj_id] = fh.tell()
+                offsets[img_obj_id] = fh.tell()
+                fh.write(
+                    (
+                        f"{img_obj_id} 0 obj\n"
+                        f"<< /Type /XObject /Subtype /Image /Width {w} /Height {h} "
+                        f"/ColorSpace {colorspace} /BitsPerComponent 8 /Filter /DCTDecode "
+                        f"/Length {len(jpeg_bytes)} >>\n"
+                        "stream\n"
+                    ).encode("ascii")
+                )
+                fh.write(jpeg_bytes)
+                fh.write(b"\nendstream\nendobj\n")
+
+                content_stream = f"q {w_pt:.2f} 0 0 {h_pt:.2f} 0 0 cm /Im0 Do Q\n".encode("ascii")
+                offsets[content_obj_id] = fh.tell()
+                fh.write(
+                    (
+                        f"{content_obj_id} 0 obj\n"
+                        f"<< /Length {len(content_stream)} >>\n"
+                        "stream\n"
+                    ).encode("ascii")
+                )
+                fh.write(content_stream)
+                fh.write(b"endstream\nendobj\n")
+
+                offsets[page_obj_id] = fh.tell()
+                fh.write(
+                    (
+                        f"{page_obj_id} 0 obj\n"
+                        f"<< /Type /Page /Parent {pages_obj_id} 0 R "
+                        f"/MediaBox [0 0 {w_pt:.2f} {h_pt:.2f}] "
+                        f"/Resources << /XObject << /Im0 {img_obj_id} 0 R >> >> "
+                        f"/Contents {content_obj_id} 0 R >>\n"
+                        "endobj\n"
+                    ).encode("ascii")
+                )
+
+            kids_str = " ".join(f"{pid} 0 R" for pid in page_obj_ids)
+            offsets[pages_obj_id] = fh.tell()
             fh.write(
                 (
-                    f"{img_obj_id} 0 obj\n"
-                    f"<< /Type /XObject /Subtype /Image /Width {w} /Height {h} "
-                    f"/ColorSpace {colorspace} /BitsPerComponent 8 /Filter /DCTDecode "
-                    f"/Length {len(jpeg_bytes)} >>\n"
-                    "stream\n"
-                ).encode("ascii")
-            )
-            fh.write(jpeg_bytes)
-            fh.write(b"\nendstream\nendobj\n")
-
-            content_stream = f"q {w_pt:.2f} 0 0 {h_pt:.2f} 0 0 cm /Im0 Do Q\n".encode("ascii")
-            offsets[content_obj_id] = fh.tell()
-            fh.write(
-                (
-                    f"{content_obj_id} 0 obj\n"
-                    f"<< /Length {len(content_stream)} >>\n"
-                    "stream\n"
-                ).encode("ascii")
-            )
-            fh.write(content_stream)
-            fh.write(b"endstream\nendobj\n")
-
-            offsets[page_obj_id] = fh.tell()
-            fh.write(
-                (
-                    f"{page_obj_id} 0 obj\n"
-                    f"<< /Type /Page /Parent {pages_obj_id} 0 R "
-                    f"/MediaBox [0 0 {w_pt:.2f} {h_pt:.2f}] "
-                    f"/Resources << /XObject << /Im0 {img_obj_id} 0 R >> >> "
-                    f"/Contents {content_obj_id} 0 R >>\n"
+                    f"{pages_obj_id} 0 obj\n"
+                    f"<< /Type /Pages /Kids [{kids_str}] /Count {page_count} >>\n"
                     "endobj\n"
                 ).encode("ascii")
             )
 
-        kids_str = " ".join(f"{pid} 0 R" for pid in page_obj_ids)
-        offsets[pages_obj_id] = fh.tell()
-        fh.write(
-            (
-                f"{pages_obj_id} 0 obj\n"
-                f"<< /Type /Pages /Kids [{kids_str}] /Count {page_count} >>\n"
-                "endobj\n"
-            ).encode("ascii")
-        )
+            offsets[catalog_obj_id] = fh.tell()
+            fh.write(
+                (
+                    f"{catalog_obj_id} 0 obj\n"
+                    f"<< /Type /Catalog /Pages {pages_obj_id} 0 R >>\n"
+                    "endobj\n"
+                ).encode("ascii")
+            )
 
-        offsets[catalog_obj_id] = fh.tell()
-        fh.write(
-            (
-                f"{catalog_obj_id} 0 obj\n"
-                f"<< /Type /Catalog /Pages {pages_obj_id} 0 R >>\n"
-                "endobj\n"
-            ).encode("ascii")
-        )
+            info_parts = [b"/Producer (Versto)"]
+            if title:
+                info_parts.append(b"/Title " + _pdf_utf16be_hex(title))
+            if author:
+                info_parts.append(b"/Author " + _pdf_utf16be_hex(author))
+            offsets[info_obj_id] = fh.tell()
+            fh.write(f"{info_obj_id} 0 obj\n<< ".encode("ascii"))
+            fh.write(b" ".join(info_parts))
+            fh.write(b" >>\nendobj\n")
 
-        info_parts = [b"/Producer (Versto)"]
-        if title:
-            info_parts.append(b"/Title " + _pdf_utf16be_hex(title))
-        if author:
-            info_parts.append(b"/Author " + _pdf_utf16be_hex(author))
-        offsets[info_obj_id] = fh.tell()
-        fh.write(f"{info_obj_id} 0 obj\n<< ".encode("ascii"))
-        fh.write(b" ".join(info_parts))
-        fh.write(b" >>\nendobj\n")
+            xref_offset = fh.tell()
+            total_objs = info_obj_id + 1
+            fh.write(f"xref\n0 {total_objs}\n".encode("ascii"))
+            fh.write(b"0000000000 65535 f \n")
+            for obj_id in range(1, total_objs):
+                fh.write(f"{offsets[obj_id]:010d} 00000 n \n".encode("ascii"))
 
-        xref_offset = fh.tell()
-        total_objs = info_obj_id + 1
-        fh.write(f"xref\n0 {total_objs}\n".encode("ascii"))
-        fh.write(b"0000000000 65535 f \n")
-        for obj_id in range(1, total_objs):
-            fh.write(f"{offsets[obj_id]:010d} 00000 n \n".encode("ascii"))
-
-        fh.write(
-            (
-                "trailer\n"
-                f"<< /Size {total_objs} /Root {catalog_obj_id} 0 R /Info {info_obj_id} 0 R >>\n"
-                "startxref\n"
-                f"{xref_offset}\n"
-                "%%EOF\n"
-            ).encode("ascii")
-        )
+            fh.write(
+                (
+                    "trailer\n"
+                    f"<< /Size {total_objs} /Root {catalog_obj_id} 0 R /Info {info_obj_id} 0 R >>\n"
+                    "startxref\n"
+                    f"{xref_offset}\n"
+                    "%%EOF\n"
+                ).encode("ascii")
+            )
+            fh.flush()
+            os.fsync(fh.fileno())
+        atomic_replace(tmp_path, out_path)
+    except Exception:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        raise
 
 
 def _resolve_comic_target_filename(
