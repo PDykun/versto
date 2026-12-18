@@ -145,11 +145,43 @@ jobs:
                   "LSItemContentTypes": ["org.fictionbook.fb2"],
               },
               {
+                  "CFBundleTypeName": "FictionBook 3 e-book",
+                  "CFBundleTypeRole": "Viewer",
+                  "LSHandlerRank": "Alternate",
+                  "CFBundleTypeExtensions": ["fb3"],
+              },
+              {
+                  "CFBundleTypeName": "EPUB e-book",
+                  "CFBundleTypeRole": "Viewer",
+                  "LSHandlerRank": "Alternate",
+                  "CFBundleTypeExtensions": ["epub"],
+                  "LSItemContentTypes": ["org.idpf.epub-container"],
+              },
+              {
+                  "CFBundleTypeName": "Kindle / Mobipocket e-book",
+                  "CFBundleTypeRole": "Viewer",
+                  "LSHandlerRank": "Alternate",
+                  "CFBundleTypeExtensions": ["mobi", "azw3"],
+              },
+              {
+                  "CFBundleTypeName": "Comic book archive",
+                  "CFBundleTypeRole": "Viewer",
+                  "LSHandlerRank": "Alternate",
+                  "CFBundleTypeExtensions": ["cbz", "cbr"],
+              },
+              {
                   "CFBundleTypeName": "ZIP e-book archive",
                   "CFBundleTypeRole": "Viewer",
                   "LSHandlerRank": "Alternate",
                   "CFBundleTypeExtensions": ["zip"],
                   "LSItemContentTypes": ["public.zip-archive"],
+              },
+              {
+                  "CFBundleTypeName": "PDF document",
+                  "CFBundleTypeRole": "Viewer",
+                  "LSHandlerRank": "Alternate",
+                  "CFBundleTypeExtensions": ["pdf"],
+                  "LSItemContentTypes": ["com.adobe.pdf"],
               },
           ]
           with open(plist_path, "wb") as f:

@@ -47,6 +47,7 @@ class SingleInstanceManager(QObject):
         ".azw3",
         ".cbz",
         ".cbr",
+        ".pdf",
         ".ttf",
         ".otf",
         ".woff",
