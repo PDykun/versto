@@ -42,7 +42,7 @@ The third-party `fb2cng` (`fbc` / `fbc.exe`) converter is not bundled with insta
 2. If not found, offers to download the official GitHub release automatically with **SHA-256 / MD5** checksum verification.
 
 ### User Data Directory
-Application settings and user assets are stored in the `Versto` folder inside your OS application data directory (when upgrading from **FBC GUI v2.x**, settings, presets, CSS styles, fonts, local databases, keychain secrets, and autostart are automatically and non-destructively copied from the legacy `FBC_GUI` folder on first launch) (`settings.json`, `config.yaml`, `ebook_styles.css`, the reading tracker database `user_state.db` which can be relocated to a cloud folder in Settings, the INPX cache `library_cache.sqlite`, `fonts/`, `presets/`, `themes/`, `locales/`, and `fbc_gui.log`).
+Application settings and user assets are stored in the `Versto` folder inside your OS application data directory (when upgrading from **FBC GUI v2.x**, settings, presets, CSS styles, fonts, local databases, keychain secrets, and autostart are automatically and non-destructively copied from the legacy `FBC_GUI` folder on first launch) (`settings.json`, `config.yaml`, `ebook_styles.css`, the reading tracker database `user_state.db` which can be relocated to a cloud folder in Settings, the INPX cache `library_cache.sqlite`, `fonts/`, `presets/`, `themes/`, `locales/`, and `versto.log`).
 
 ## 2. Converter Tab: Queue, Metadata & Covers
 
@@ -94,7 +94,7 @@ Select a book to inspect its cover and dimensions in the right panel:
 - **Replace Cover...** — automatically fits the selected image to `600×900 px` (LANCZOS).
 - **Restore Original** — reverts to the embedded cover.
 - **Fetch Online** — opens the online cover & metadata lookup dialog.
-- **Create Cover... (Cover Studio)** — built-in offline typographic cover generator (also available in the queue context menu for single or batch selection, and inside the **Edit Book** dialog). Features 6 templates (*Classic Binding*, *E Ink Minimal*, *Series Edition*, *Modern Poster*, *Chronicle*, *Art Poster*), 6 primary palettes, custom background/accent hex pickers, **Consistent color for all books in the same series**, bundled/user font selection from `fonts/`, live E Ink display simulation (*Color / Carta / Kaleido 3 / Gallery 3*), optional **AI background illustration generation** from book annotations (via ComfyUI, Automatic1111/Forge, or OpenAI Images with `ai_cache.sqlite` caching and automatic **E Ink Contrast Guard**), and batch modes (**Apply to All** or **Missing Covers Only**) with full Undo/Redo. The last used style is persisted in settings and exported/imported inside user presets (`.fbcpreset.json`).
+- **Create Cover... (Cover Studio)** — built-in offline typographic cover generator (also available in the queue context menu for single or batch selection, and inside the **Edit Book** dialog). Features 6 templates (*Classic Binding*, *E Ink Minimal*, *Series Edition*, *Modern Poster*, *Chronicle*, *Art Poster*), 6 primary palettes, custom background/accent hex pickers, **Consistent color for all books in the same series**, bundled/user font selection from `fonts/`, live E Ink display simulation (*Color / Carta / Kaleido 3 / Gallery 3*), optional **AI background illustration generation** from book annotations (via ComfyUI, Automatic1111/Forge, or OpenAI Images with `ai_cache.sqlite` caching and automatic **E Ink Contrast Guard**), and batch modes (**Apply to All** or **Missing Covers Only**) with full Undo/Redo. The last used style is persisted in settings and exported/imported inside user presets (`.verstopreset.json`).
 
 ### Running Conversion
 - Choose the target format from the toolbar dropdown (`EPUB2`, `EPUB3`, `KEPUB`, `KEPUB3`, `AZW3`, `KFX`, `AZW8`, `PDF`, `TXT`, `MD`). For `.cbz` and `.cbr` comics, built-in conversion outputs Fixed-Layout `EPUB2` / `EPUB3` / `KEPUB` / `KEPUB3` and multi-page `PDF` (with E Ink optimization, margin trimming, and Manga RTL) without requiring `fb2cng`, and `.cbr` archives can be repackaged to `.cbz` directly from the queue context menu.
@@ -170,11 +170,11 @@ The Settings tab is organized into an **8-category sidebar** with an **instant c
 - **Library:** Library tab toggle, metadata policy on export from Library (Library priority / Fill missing / File only), Library output folder, `user_state.db` location, JSON/CSV backup & export, and custom shelf management.
 - **AI & Plugins:** optional intelligent layer — configure local servers (**Ollama** with a configurable `Auto / 2048 / 4096 / 8192` context window for X-Ray, Word Wise, and Cover Studio prompts, **LM Studio**, **ComfyUI / Flux**, **Automatic1111 / Forge**), cloud APIs (**OpenAI**, **OpenRouter**, **Google Gemini**), and 9 **TTS → `.m4b`** audiobook engines (**Qwen3-TTS**, **F5-TTS Russian**, **Chatterbox**, **XTTS v2**, **Kokoro**, **Piper ONNX**, **Silero**, **Edge-TTS**, OS System TTS), built-in **Voices & Servers Manager...** (1-click Piper voice downloader + Docker/MLX wizard), **Reference Voices Manager** for voice cloning, Russian text normalization / `RUAccent`, connection tests, and `ai_cache.sqlite` cache. For step-by-step setup instructions, see **[AI_GUIDE_EN.md](AI_GUIDE_EN.md)**.
 
-For **Linux / Docker / NAS** headless servers, **`fbc_cli.py`** (`requirements-headless.txt`, zero `PyQt6` dependency) provides `convert`, `watch`, `serve` (LAN/OPDS), `ai-check`, `xray`, and `tts` subcommands.
+For **Linux / Docker / NAS** headless servers, **`versto_cli.py`** (`requirements-headless.txt`, zero `PyQt6` dependency) provides `convert`, `watch`, `serve` (LAN/OPDS), `ai-check`, `xray`, and `tts` subcommands.
 
 Irrelevant controls are **hidden automatically** (`AZW3`/`KFX`/`MD` options appear only when that format is selected, Google Books API key and OPDS fields appear only when those providers are checked, the custom output folder appears only in Custom folder mode, and tray / Library sub-options appear only when enabled).
 
-- **User Presets (Settings + CSS):** save complete conversion + CSS bundles as `.fbcpreset.json`, switch with **Apply**, or update with **Save...**. Secondary actions (**Delete**, **Restore Default**, **Export...**, **Import...**) are grouped in a compact **`⋯`** menu button (SMTP credentials and local paths are automatically stripped).
+- **User Presets (Settings + CSS):** save complete conversion + CSS bundles as `.verstopreset.json` (existing `.fbcpreset.json` files are automatically migrated and remain importable), switch with **Apply**, or update with **Save...**. Secondary actions (**Delete**, **Restore Default**, **Export...**, **Import...**) are grouped in a compact **`⋯`** menu button (SMTP credentials and local paths are automatically stripped).
 - **Device Profiles:** 8 built-in e-reader profiles (**Kindle Paperwhite 2024**, **Kindle Scribe 2022/2024/2025/Colorsoft**, **Kobo Libra Colour**, **PocketBook InkPad 4**, **ONYX BOOX Go 10.3**, **reMarkable Paper Pro**) + **PDF A5**.
 - **Visual Template Builders:** drag and drop metadata pills (`Last Name`, `First Name`, `Series`, `Series Abbr`, `Series #`, `Title`, `Format`) and separators for both:
   - **Output filename template** (`output_name_template` — under *Profile & Format*; supports *Default*, *Custom*, and *Keep original* to preserve the source filename);
@@ -303,8 +303,8 @@ Watch Folder rules are stored in the `watch_folders` array inside `settings.json
 | `fallback_cover_series_color` | `bool` | Use deterministic per-series cover colors (`auto_series`). |
 | `write_back_source` | `bool` | Atomically write repairs, enriched metadata, and generated covers back to the source FB2/ZIP (and metadata/cover back to `.fb3`, `.epub`, `.docx`, `.md`, `.cbz`). |
 
-#### Cover Studio JSON Schema (`cover_studio_spec` in `settings.json` & `.fbcpreset.json`)
-Cover Studio preferences are stored under `cover_studio_spec` in `settings.json` and automatically preserved in `settings.cover_studio_spec` inside `.fbcpreset.json` user presets:
+#### Cover Studio JSON Schema (`cover_studio_spec` in `settings.json` & `.verstopreset.json`)
+Cover Studio preferences are stored under `cover_studio_spec` in `settings.json` and automatically preserved in `settings.cover_studio_spec` inside `.verstopreset.json` user presets:
 
 ```json
 {
@@ -409,5 +409,5 @@ The path template controls folder layout and file naming when downloading from o
 ## 10. Troubleshooting & Diagnostics
 
 - **Conversion failure or layout issue:** open **FB2 Inspector...** to check XML/images, then run **Convert with Debug Report** to generate `*_fbc-report.zip`.
-- **Application log & build number:** the **About** tab displays both version and build number (`3.0.0 (build 466)`), and **Open Log** opens `fbc_gui.log` (with a **Debug** toggle next to it for verbose diagnostics).
-- **Report a bug:** open an issue in the `PDykun/versto` repository on GitHub with your Versto version/build and relevant lines from `fbc_gui.log`.
+- **Application log & build number:** the **About** tab displays both version and build number (`3.0.0 (build 471)`), and **Open Log** opens `versto.log` (with a **Debug** toggle next to it for verbose diagnostics).
+- **Report a bug:** open an issue in the `PDykun/versto` repository on GitHub with your Versto version/build and relevant lines from `versto.log`.

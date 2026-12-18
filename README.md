@@ -52,7 +52,7 @@
 
 ---
 
-**Versto** *(formerly **FBC GUI**)* started as a visual studio for [`fb2cng`](https://github.com/rupor-github/fb2cng) and has grown into a fast, native desktop suite (**macOS Apple Silicon & Intel**, **Windows x64 & ARM64**) plus a **Qt-free Linux Headless CLI (`fbc_cli.py`)** for managing e-books, comics, manga, web articles, audiobooks, and e-readers — **without duplicating your library into a proprietary database folder**.
+**Versto** *(formerly **FBC GUI**)* started as a visual studio for [`fb2cng`](https://github.com/rupor-github/fb2cng) and has grown into a fast, native desktop suite (**macOS Apple Silicon & Intel**, **Windows x64 & ARM64**) plus a **Qt-free Linux Headless CLI (`versto_cli.py`)** for managing e-books, comics, manga, web articles, audiobooks, and e-readers — **without duplicating your library into a proprietary database folder**.
 
 - **Zero Library Duplication & Two UI Modes:** Point Versto at your existing folders of `EPUB`, `CBZ`/`CBR`, `PDF`, `AZW3`/`MOBI`, `DOCX`, `Markdown`, `TXT`, or `FB2`/`FB3` files — or connect `OPDS` / `INPX` catalogs. A **3-step First-Run Setup Wizard** gets you started in seconds, with a clean **Basic** mode for everyday reading and a full **Studio** mode for power workflows.
 - **Native Kobo, Kindle MTP, reMarkable & KOReader Hub:** Plug in a reader and the **Reader** tab appears automatically. Native **Kindle MTP** (Windows WPD / macOS `libmtp`, no external `s2k`), **Kobo `KoboReader.sqlite`** series & shelves on the *first* plug-in, **reMarkable** (USB Web / SSH / Cloud), **WebDAV / SFTP**, built-in **Wi-Fi / QR + OPDS 1.2 + KOReader KOSync** server, **Pull Progress & Highlights** two-way sync, and **Obsidian / Markdown** quotes export.
@@ -227,7 +227,7 @@ Most e-reader owners end up stitching together 4–5 separate tools: **Calibre**
 ### 🎙️ Local TTS → `.m4b` Audiobooks & Optional Spoiler-Free AI Layer
 - **Offline TTS Audiobook Export (`.m4b` with chapters & voice cloning):** narrate any text book locally with **9 TTS engines** (`Kokoro-FastAPI/OpenAI`, `Qwen3-TTS`, `F5-TTS Russian`, `Chatterbox Multilingual`, `XTTS v2`, `Piper ONNX`, `Silero`, `Edge-TTS`, OS TTS), chapter selection, **Voice Cloning Profiles**, **Piper ONNX Voice Manager**, **Local TTS Server Wizard** (`docker-compose.yml`), and Cover Studio artwork.
 - **Spoiler-Free X-Ray Glossary & Word Wise:** chapter-by-chapter analysis via local (`Ollama` / `LM Studio`) or cloud LLMs (`OpenAI`, `OpenRouter`, `Google Gemini`) or fast offline mode, cached in `ai_cache.sqlite`, embedded into EPUB/KEPUB/AZW3/KFX/PDF, and exported to native Kindle `XRAY.entities.<ASIN>.asc`.
-- **100% opt-in AI & Qt-free Linux Headless CLI (`fbc_cli.py`):** all AI features are disabled by default with OS Keychain secret storage and SSRF protection (see [AI Guide (EN)](docs/AI_GUIDE_EN.md) / [AI-гид (RU)](docs/AI_GUIDE_RU.md)); `fbc_cli.py` (`convert`, `watch`, `serve`, `ai-check`, `xray`, `tts`) runs on Linux servers, Docker, and NAS.
+- **100% opt-in AI & Qt-free Linux Headless CLI (`versto_cli.py`):** all AI features are disabled by default with OS Keychain secret storage and SSRF protection (see [AI Guide (EN)](docs/AI_GUIDE_EN.md) / [AI-гид (RU)](docs/AI_GUIDE_RU.md)); `versto_cli.py` (`convert`, `watch`, `serve`, `ai-check`, `xray`, `tts`) runs on Linux servers, Docker, and NAS.
 
 ### 📖 Unified Library: Local Folders, OPDS, INPX & Reading Tracker
 - **Local Folder Libraries (Zero Duplication):** connect any folder of books and comics with fast incremental scanning, embedded metadata/cover previews, **Books / Comics / On reader** filters, FTS5 search, in-place organization, **Keep original filename (root folder)** mode, and safe **Delete from Disk** (strictly confined to library root).
@@ -242,7 +242,7 @@ Most e-reader owners end up stitching together 4–5 separate tools: **Calibre**
 ### ⚡ Conversion Engine, Book Cleaner, Device Presets & Watch Folders
 - **10 output formats without Calibre or KindleGen:** `EPUB2`, `EPUB3`, `KEPUB`, `KEPUB3`, native `AZW3` (with `.apnx`), `KFX` / `AZW8` (LZMA), `PDF`, `TXT`, and `Markdown` with parallel batch workers, **Keep original** filename mode, and visual drag-and-drop filename/title template builders.
 - **Book Inspector, Spam Cleaner, OCR Typography & Interactive TOC Editor:** inspect XML/images/footnotes, edit chapter trees non-destructively, strip ads/watermarks with custom ReDoS-safe regex rules, fix OCR line breaks, and undo/redo every edit (`QUndoStack`).
-- **8 built-in device presets & Multi-Folder Watch Mode:** Kindle, Kobo, PocketBook, ONYX BOOX, and reMarkable presets (`.fbcpreset.json`), plus multi-folder Watch Folders with Auto-Clean / Auto-Typography / Auto-Enrich and System Tray / macOS Menu Bar background mode.
+- **8 built-in device presets & Multi-Folder Watch Mode:** Kindle, Kobo, PocketBook, ONYX BOOX, and reMarkable presets (`.verstopreset.json`, with legacy `.fbcpreset.json` migration and import support), plus multi-folder Watch Folders with Auto-Clean / Auto-Typography / Auto-Enrich and System Tray / macOS Menu Bar background mode.
 - **3-Step First-Run Wizard & Basic / Studio UI Modes:** new installs start cleanly in **Basic** mode; switch to full **Studio** mode anytime without losing settings.
 
 ### 🖥️ Native Desktop Experience, Auto-Updates & Security
@@ -337,8 +337,8 @@ flowchart LR
 
 ```text
 versto/
-├── fbc_gui.py              # Thin MainWindow coordinator, menu actions, QFileOpenEvent & app entry point
-├── fbc_cli.py              # Qt-free Headless CLI for Linux / Docker / NAS (convert, watch, serve, ai-check, xray, tts)
+├── versto.py               # Thin MainWindow coordinator, menu actions, QFileOpenEvent & app entry point
+├── versto_cli.py           # Qt-free Headless CLI for Linux / Docker / NAS (convert, watch, serve, ai-check, xray, tts)
 ├── requirements-headless.txt # Minimal runtime dependencies without PyQt6
 ├── pyproject.toml          # Unified ruff lint configuration (E9, F, I, B, UP)
 ├── core/
@@ -367,7 +367,7 @@ versto/
 │   ├── cover_ai.py         # Optional AI cover background generator (ComfyUI WS progress / Flux / A1111 / OpenAI)
 │   ├── image_optimizer.py  # Extensible E Ink image optimization profiles & display simulation
 │   ├── watch_folder.py     # Isolated multi-folder, multi-format Watch Folder with loop protection & book prep
-│   ├── fbc_manager.py      # OS PATH discovery, --version & checksum check, GitHub auto-download
+│   ├── fb2cng_manager.py   # OS PATH discovery, --version & checksum check, GitHub auto-download
 │   ├── metadata_lookup.py  # 9-provider online cover & metadata lookup (books, comics & manga)
 │   ├── user_state.py       # Independent WAL SQLite user_state.db (reading tracker, shelves, quotes, JSON/CSV export)
 │   ├── config.py           # Atomic settings.json/config.yaml sync, device profiles, Keychain/keyring
@@ -441,7 +441,7 @@ cd versto
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python3 fbc_gui.py
+python3 versto.py
 ```
 
 ### Running Unit Tests & Linter

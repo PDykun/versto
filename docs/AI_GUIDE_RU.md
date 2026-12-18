@@ -17,7 +17,7 @@
 5. [Подключение генератора изображений — для фонов в Cover Studio](#5-подключение-генератора-изображений--для-фонов-в-cover-studio)
 6. [Глоссарий X-Ray (без спойлеров) и Word Wise](#6-глоссарий-x-ray-без-спойлеров-и-word-wise)
 7. [Озвучка книг в аудиокниги (TTS → `.m4b`)](#7-озвучка-книг-в-аудиокниги-tts--m4b)
-8. [Проверка работоспособности (GUI и консоль `fbc_cli.py`)](#8-проверка-работоспособности-gui-и-консоль-fbc_clipy)
+8. [Проверка работоспособности (GUI и консоль `versto_cli.py`)](#8-проверка-работоспособности-gui-и-консоль-versto_clipy)
 9. [Частые проблемы и их решения](#9-частые-проблемы-и-их-решения)
 
 ---
@@ -30,7 +30,7 @@
 | **🔎 Глоссарий X-Ray (без спойлеров)** | Читает книгу глава за главой и собирает справочник персонажей, локаций и терминов **строго без спойлеров** к будущим главам. Встраивается в книгу (EPUB/KEPUB/AZW3/KFX/PDF) или сохраняется в `XRAY.entities.<ASIN>.asc` для Kindle. | LLM (Ollama / LM Studio / OpenAI / Gemini / OpenRouter) — **либо работает без AI вообще** (встроенная офлайн-эвристика). | ✅ Да (полностью) |
 | **📖 Word Wise (редкие слова)** | Находит сложные, редкие или иностранные слова в книге и добавляет понятные пояснения/переводы (удобно при чтении книг в оригинале). | LLM (локальная или облачная) — либо встроенная офлайн-эвристика. | ✅ Да (полностью) |
 | **🎧 Аудиокнига (TTS → `.m4b`)** | Превращает выбранные главы книги в аудиокнигу `.m4b` с оглавлением, обложкой (или автообложкой Cover Studio), клонированием голоса, выравниванием громкости и продолжением с последней готовой главы. | `ffmpeg` + один из 10 движков озвучки (**Qwen3-TTS**, **F5-TTS Russian**, **Chatterbox**, **XTTS v2**, **Ollama TTS**, **Kokoro**, **Piper**, **Silero**, **Edge-TTS** или **системный TTS ОС**). | ✅ Да (кроме Edge-TTS) |
-| **🖥️ Консольный режим (`fbc_cli.py`)** | Запускает `ai-check`, `xray`, `tts`, `convert`, `watch` и `serve` на Linux / Docker / NAS без графического интерфейса. | Python 3.11+ и `requirements-headless.txt` (без PyQt6). | ✅ Да |
+| **🖥️ Консольный режим (`versto_cli.py`)** | Запускает `ai-check`, `xray`, `tts`, `convert`, `watch` и `serve` на Linux / Docker / NAS без графического интерфейса. | Python 3.11+ и `requirements-headless.txt` (без PyQt6). | ✅ Да |
 
 > **Главное правило:** вам **не нужно** устанавливать всё сразу. Хотите только X-Ray и подсказки — поставьте только Ollama (или облачный ключ). Нужны только аудиокниги — поставьте `ffmpeg` и выберите движок озвучки.
 
@@ -76,7 +76,7 @@
 
 ### Безопасность ключей доступа
 - В настольном приложении ключи (**API-ключ LLM**, **API-ключ генератора изображений**) **никогда не записываются открытым текстом в `settings.json`** — они сохраняются в системном хранилище ОС (**macOS Keychain** или **Windows Credential Manager**).
-- В консольном режиме (`fbc_cli.py`, Linux / Docker / NAS) ключи можно передавать через переменные окружения `FBC_LLM_API_KEY` и `FBC_IMAGE_API_KEY`.
+- В консольном режиме (`versto_cli.py`, Linux / Docker / NAS) ключи можно передавать через переменные окружения `VERSTO_LLM_API_KEY` и `VERSTO_IMAGE_API_KEY` (прежние `FBC_LLM_API_KEY` / `FBC_IMAGE_API_KEY` также поддерживаются для обратной совместимости).
 
 ---
 
@@ -656,7 +656,7 @@ uvx --from huggingface_hub hf download mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8b
     2. Выполняет таргетированную LLM-режиссуру в формате JSON (без переписывания авторского текста, с защитным валидатором): раскрывает числа, даты и единицы в правильном падеже, расставляет ударения в контекстных омографах (*за́мок / замо́к*, *сто́ит / стои́т*), определяет эмоцию (`calm`, `tense`, `whisper`, `angry`, `sad`, `ironic`, `excited`), темп и естественные паузы между блоками.
     3. Адаптирует разметку под выбранный движок TTS: динамический `instruct` на каждый фрагмент для **Qwen3-TTS**, модуляцию `exaggeration`/`cfg_weight` для **Chatterbox**, ударения `+` для **Silero**, переменные структурные паузы и плавный micro-fade при сборке глав.
     4. **Многоголосая озвучка диалогов и редактор сценария («Сценарий...»):** в окне **«Озвучить в аудиокнигу (.m4b)...»** при включённом Профессиональном режиме активна кнопка **«Сценарий...»** — в ней можно назначить отдельные голоса или клоны из *«Клоны...»* для мужских (`male`) и женских (`female`) реплик диалогов, предварительно проанализировать выбранную главу через LLM и вручную поправить роли, эмоции, темп, паузы или спорные ударения в тексте до начала синтеза аудио.
-  - В окне **«Озвучить в аудиокнигу (.m4b)...»** режим можно включать и выключать чекбоксом **«Профессиональный режим (LLM)»** (или флагом `--pro` в `fbc_cli.py tts`).
+  - В окне **«Озвучить в аудиокнигу (.m4b)...»** режим можно включать и выключать чекбоксом **«Профессиональный режим (LLM)»** (или флагом `--pro` в `versto_cli.py tts`).
 
 - **Стиль чтения (`Qwen3-TTS instruct`)** *(появляется при выборе Qwen3-TTS)*: задаёт интонацию диктора простым текстом. Примеры:
   - `Спокойный повествовательный голос профессионального диктора аудиокниг`
@@ -683,7 +683,7 @@ uvx --from huggingface_hub hf download mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8b
 
 ---
 
-## 8. Проверка работоспособности (GUI и консоль `fbc_cli.py`)
+## 8. Проверка работоспособности (GUI и консоль `versto_cli.py`)
 
 ### В графическом интерфейсе (Versto)
 Откройте **Настройки → AI и плагины** и нажмите кнопки **«Проверить»** в нужных карточках:
@@ -691,25 +691,25 @@ uvx --from huggingface_hub hf download mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8b
 - **Проверка генератора изображений** — убедится, что ComfyUI / Automatic1111 / Forge / OpenAI Images отвечает.
 - **Проверка TTS и ffmpeg** — проверит выбранный движок озвучки и путь к `ffmpeg`.
 
-### В командной строке (`fbc_cli.py`) — удобно для Linux, Docker и NAS
+### В командной строке (`versto_cli.py`) — удобно для Linux, Docker и NAS
 
 Консольный режим не требует графической оболочки и `PyQt6` — достаточно зависимостей из `requirements-headless.txt`.
 
 #### 1. Проверка всех AI-подключений одной командой
 ```bash
 # Проверить сразу LLM, генератор изображений и TTS + ffmpeg:
-python3 fbc_cli.py ai-check --target all
+python3 versto_cli.py ai-check --target all
 
 # Или проверить только конкретный компонент:
-python3 fbc_cli.py ai-check --target llm
-python3 fbc_cli.py ai-check --target image
-python3 fbc_cli.py ai-check --target tts
+python3 versto_cli.py ai-check --target llm
+python3 versto_cli.py ai-check --target image
+python3 versto_cli.py ai-check --target tts
 ```
 
 #### 2. Генерация X-Ray и Word Wise из терминала
 ```bash
 # С использованием настроенной LLM — встроить в FB2 и сохранить .asc для Kindle:
-python3 fbc_cli.py xray book.fb2 \
+python3 versto_cli.py xray book.fb2 \
   --lang ru \
   --wordwise \
   --difficulty medium \
@@ -718,26 +718,26 @@ python3 fbc_cli.py xray book.fb2 \
   --asin B001EXAMPLE
 
 # Полностью офлайн без LLM (только встроенная эвристика):
-python3 fbc_cli.py xray book.fb2 --no-llm --out-fb2 book_with_xray.fb2
+python3 versto_cli.py xray book.fb2 --no-llm --out-fb2 book_with_xray.fb2
 ```
 
 #### 3. Создание аудиокниги `.m4b` из терминала
 ```bash
 # Озвучить первые 3 главы через системный TTS (быстрый тест):
-python3 fbc_cli.py tts book.fb2 \
+python3 versto_cli.py tts book.fb2 \
   --out book.m4b \
   --engine system \
   --chapters 1-3
 
 # Озвучить всю книгу через Piper (локальный ONNX-голос):
-python3 fbc_cli.py tts book.fb2 \
+python3 versto_cli.py tts book.fb2 \
   --out book.m4b \
   --engine piper \
   --model ~/piper-voices/ru_RU-dmitri-medium.onnx \
   --bitrate 64k
 
 # Озвучить выбранные главы через локальный Qwen3-TTS в Профессиональном режиме (LLM + режиссура):
-python3 fbc_cli.py tts book.fb2 \
+python3 versto_cli.py tts book.fb2 \
   --out book.m4b \
   --engine qwen3_tts \
   --voice Ryan \
@@ -745,7 +745,7 @@ python3 fbc_cli.py tts book.fb2 \
   --chapters 1-5
 
 # Озвучить англоязычную книгу через нативный Ollama TTS (phonon / lfm3-audio):
-python3 fbc_cli.py tts book.fb2 \
+python3 versto_cli.py tts book.fb2 \
   --out book.m4b \
   --engine ollama_tts \
   --model phonon \
@@ -753,13 +753,13 @@ python3 fbc_cli.py tts book.fb2 \
   --chapters 1-3
 
 # Озвучить через Chatterbox Multilingual или F5-TTS Russian:
-python3 fbc_cli.py tts book.fb2 \
+python3 versto_cli.py tts book.fb2 \
   --out book.m4b \
   --engine chatterbox \
   --chapters 1,2
 
 # Озвучить выбранные главы через Edge-TTS:
-python3 fbc_cli.py tts book.fb2 \
+python3 versto_cli.py tts book.fb2 \
   --out book.m4b \
   --engine edge_tts \
   --voice ru-RU-DmitryNeural \

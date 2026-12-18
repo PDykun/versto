@@ -17,7 +17,7 @@ This guide walks you through everything step by step — from what to install fi
 5. [Connecting an Image Generator — for Cover Studio Backgrounds](#5-connecting-an-image-generator--for-cover-studio-backgrounds)
 6. [Spoiler-Free X-Ray Glossary & Word Wise](#6-spoiler-free-x-ray-glossary--word-wise)
 7. [Narrating Books into Audiobooks (TTS → `.m4b`)](#7-narrating-books-into-audiobooks-tts--m4b)
-8. [Testing & Verification (GUI & Headless CLI `fbc_cli.py`)](#8-testing--verification-gui--headless-cli-fbc_clipy)
+8. [Testing & Verification (GUI & Headless CLI `versto_cli.py`)](#8-testing--verification-gui--headless-cli-versto_clipy)
 9. [Troubleshooting Common Issues](#9-troubleshooting-common-issues)
 
 ---
@@ -30,7 +30,7 @@ This guide walks you through everything step by step — from what to install fi
 | **🔎 Spoiler-Free X-Ray Glossary** | Reads chapters in order and builds a reference glossary of characters, locations, and terms **strictly without spoilers** from later chapters. Embeds into any format (`EPUB`/`KEPUB`/`AZW3`/`KFX`/`PDF`) or exports `XRAY.entities.<ASIN>.asc` for Kindle. | Any LLM (Ollama / LM Studio / OpenAI / Gemini / OpenRouter) — **or works without AI at all** using built-in offline heuristics. | ✅ Yes (100%) |
 | **📖 Word Wise (Rare Words)** | Finds difficult, rare, or foreign words in a book and creates concise explanations or translations (great for reading in a second language). | Any LLM (local or cloud) — or built-in offline heuristics. | ✅ Yes (100%) |
 | **🎧 Audiobook Narration (TTS → `.m4b`)** | Converts selected chapters into a chaptered `.m4b` audiobook with cover art (or automatic Cover Studio cover), voice cloning, loudness normalization, and resumable chapter caching. | `ffmpeg` + any of the 10 TTS backends (**Qwen3-TTS**, **F5-TTS Russian**, **Chatterbox**, **XTTS v2**, **Ollama TTS**, **Kokoro**, **Piper**, **Silero**, **Edge-TTS**, or **OS System TTS**). | ✅ Yes (except Edge-TTS) |
-| **🖥️ Headless CLI (`fbc_cli.py`)** | Runs `ai-check`, `xray`, `tts`, `convert`, `watch`, and `serve` on Linux / Docker / NAS without a GUI. | Python 3.11+ and `requirements-headless.txt` (no PyQt6). | ✅ Yes |
+| **🖥️ Headless CLI (`versto_cli.py`)** | Runs `ai-check`, `xray`, `tts`, `convert`, `watch`, and `serve` on Linux / Docker / NAS without a GUI. | Python 3.11+ and `requirements-headless.txt` (no PyQt6). | ✅ Yes |
 
 > **Good to know:** you do **not** need to install everything at once. If you only want X-Ray and Word Wise, set up Ollama (or a cloud LLM key). If you only want audiobooks, install `ffmpeg` and pick a TTS engine.
 
@@ -76,7 +76,7 @@ The top card (**INTELLIGENT LAYER (OPTIONAL MODULES)**) controls:
 
 ### Key Security
 - In the desktop app, API keys (**LLM API key**, **Image API key**) are **never written in plaintext to `settings.json`** — they are stored in your OS secret vault (**macOS Keychain** or **Windows Credential Manager** via `keyring`).
-- In Headless CLI / Docker mode (`fbc_cli.py`), keys can be passed via the `FBC_LLM_API_KEY` and `FBC_IMAGE_API_KEY` environment variables.
+- In Headless CLI / Docker mode (`versto_cli.py`), keys can be passed via the `VERSTO_LLM_API_KEY` and `VERSTO_IMAGE_API_KEY` environment variables (legacy `FBC_LLM_API_KEY` / `FBC_IMAGE_API_KEY` are also supported as fallback).
 
 ---
 
@@ -651,7 +651,7 @@ Under **AUDIOBOOK NARRATION (TTS → M4B)** you can tune:
     2. Runs targeted JSON LLM direction (never rewriting the author's prose, guarded by a strict text-preservation validator): spells out numbers/dates/units in grammatical context, disambiguates homographs, and assigns per-block emotion (`calm`, `tense`, `whisper`, `angry`, `sad`, `ironic`, `excited`), pacing, and pauses.
     3. Adapts prosody to your TTS engine: dynamic per-segment `instruct` for **Qwen3-TTS**, `exaggeration`/`cfg_weight` modulation for **Chatterbox**, `+` stress notation for **Silero**, variable structural pauses, and smooth chapter micro-fade.
     4. **Multi-Voice Dialogue Cast & Script Editor (“Script...”):** when Professional mode is enabled in the Audiobook dialog, click **Script...** to assign separate voices or voice clones for male (`male`) and female (`female`) dialogue lines, analyze any chapter via LLM up front, and manually tweak roles, emotions, pacing, pauses, or tricky stress marks before audio synthesis starts.
-  - Toggle per book via **Professional mode (LLM)** in the Audiobook dialog (or pass `--pro` to `fbc_cli.py tts`).
+  - Toggle per book via **Professional mode (LLM)** in the Audiobook dialog (or pass `--pro` to `versto_cli.py tts`).
 
 - **Reading style (`Qwen3-TTS instruct`)** *(shown for Qwen3-TTS)*: natural-language style prompt, e.g. `Calm, steady audiobook narrator voice` or `Warm storytelling tone with gentle pacing`.
 - **Emotion & pace (`Chatterbox`)** *(shown for Chatterbox)*:
@@ -673,7 +673,7 @@ Under **AUDIOBOOK NARRATION (TTS → M4B)** you can tune:
 
 ---
 
-## 8. Testing & Verification (GUI & Headless CLI `fbc_cli.py`)
+## 8. Testing & Verification (GUI & Headless CLI `versto_cli.py`)
 
 ### In the Desktop App (Versto)
 Open **Settings → AI & Plugins** and click **Test** in each card you use:
@@ -681,25 +681,25 @@ Open **Settings → AI & Plugins** and click **Test** in each card you use:
 - **Test image generator** — verifies ComfyUI / Automatic1111 / Forge / OpenAI Images connectivity.
 - **Test TTS & ffmpeg** — verifies both the TTS backend and `ffmpeg`.
 
-### In the Command Line (`fbc_cli.py`) — Linux, Docker & NAS
+### In the Command Line (`versto_cli.py`) — Linux, Docker & NAS
 
 Headless mode requires zero GUI libraries (`requirements-headless.txt`, no `PyQt6`).
 
 #### 1. Check All AI Connections at Once
 ```bash
 # Test LLM, image generator, and TTS + ffmpeg together:
-python3 fbc_cli.py ai-check --target all
+python3 versto_cli.py ai-check --target all
 
 # Or test a single component:
-python3 fbc_cli.py ai-check --target llm
-python3 fbc_cli.py ai-check --target image
-python3 fbc_cli.py ai-check --target tts
+python3 versto_cli.py ai-check --target llm
+python3 versto_cli.py ai-check --target image
+python3 versto_cli.py ai-check --target tts
 ```
 
 #### 2. Generate X-Ray & Word Wise from CLI
 ```bash
 # Using your configured LLM — embed into FB2 and export Kindle .asc:
-python3 fbc_cli.py xray book.fb2 \
+python3 versto_cli.py xray book.fb2 \
   --lang en \
   --wordwise \
   --difficulty medium \
@@ -708,26 +708,26 @@ python3 fbc_cli.py xray book.fb2 \
   --asin B001EXAMPLE
 
 # 100% offline without an LLM (built-in heuristic):
-python3 fbc_cli.py xray book.fb2 --no-llm --out-fb2 book_with_xray.fb2
+python3 versto_cli.py xray book.fb2 --no-llm --out-fb2 book_with_xray.fb2
 ```
 
 #### 3. Export an `.m4b` Audiobook from CLI
 ```bash
 # Quick test of chapters 1-3 using OS System TTS:
-python3 fbc_cli.py tts book.fb2 \
+python3 versto_cli.py tts book.fb2 \
   --out book.m4b \
   --engine system \
   --chapters 1-3
 
 # Narrate the whole book locally with Piper ONNX:
-python3 fbc_cli.py tts book.fb2 \
+python3 versto_cli.py tts book.fb2 \
   --out book.m4b \
   --engine piper \
   --model ~/piper-voices/en_US-lessac-medium.onnx \
   --bitrate 64k
 
 # Narrate chapters 1–5 via local Qwen3-TTS in Professional mode (LLM text prep & prosody):
-python3 fbc_cli.py tts book.fb2 \
+python3 versto_cli.py tts book.fb2 \
   --out book.m4b \
   --engine qwen3_tts \
   --voice Ryan \
@@ -735,7 +735,7 @@ python3 fbc_cli.py tts book.fb2 \
   --chapters 1-5
 
 # Narrate an English book via native Ollama TTS (phonon / lfm3-audio):
-python3 fbc_cli.py tts book.fb2 \
+python3 versto_cli.py tts book.fb2 \
   --out book.m4b \
   --engine ollama_tts \
   --model phonon \
@@ -743,13 +743,13 @@ python3 fbc_cli.py tts book.fb2 \
   --chapters 1-3
 
 # Narrate via Chatterbox Multilingual or F5-TTS Russian:
-python3 fbc_cli.py tts book.fb2 \
+python3 versto_cli.py tts book.fb2 \
   --out book.m4b \
   --engine chatterbox \
   --chapters 1,2
 
 # Narrate specific chapters via Edge-TTS:
-python3 fbc_cli.py tts book.fb2 \
+python3 versto_cli.py tts book.fb2 \
   --out book.m4b \
   --engine edge_tts \
   --voice en-US-AriaNeural \
