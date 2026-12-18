@@ -3,6 +3,7 @@ import os
 import shutil
 import sys
 import tempfile
+import weakref
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QUrl
@@ -81,6 +82,48 @@ class FallbackTextPreviewWidget(QTextEdit):
         self.setHtml(html_text)
 
 
+_PREVIEW_WK_DELEGATE_CLS = None
+
+
+def _get_preview_wk_delegate_class():
+    """Лениво создаёт и кэширует PyObjC-класс WKNavigationDelegate (регистрируется 1 раз за процесс)."""
+    global _PREVIEW_WK_DELEGATE_CLS
+    if _PREVIEW_WK_DELEGATE_CLS is not None:
+        return _PREVIEW_WK_DELEGATE_CLS
+    from Foundation import NSObject
+    from WebKit import WKNavigationActionPolicyAllow, WKNavigationActionPolicyCancel
+
+    class _PreviewWKNavigationDelegate(NSObject):
+        def webView_decidePolicyForNavigationAction_decisionHandler_(self, _wv, nav_action, handler):
+            try:
+                ref = getattr(self, "_widget_ref", None)
+                widget = ref() if ref is not None else None
+                if widget is None:
+                    handler(WKNavigationActionPolicyCancel)
+                    return
+                req = nav_action.request()
+                url = req.URL() if req is not None else None
+                scheme = str(url.scheme() or "").lower() if url is not None else ""
+                abs_str = str(url.absoluteString() or "") if url is not None else ""
+                if abs_str == "about:blank":
+                    handler(WKNavigationActionPolicyAllow)
+                    return
+                if scheme == "file":
+                    target_path = os.path.realpath(str(url.path() or ""))
+                    root_dir = getattr(widget, "_preview_temp_dir", None)
+                    if root_dir:
+                        real_root = os.path.realpath(root_dir)
+                        if target_path == real_root or target_path.startswith(real_root + os.sep):
+                            handler(WKNavigationActionPolicyAllow)
+                            return
+                handler(WKNavigationActionPolicyCancel)
+            except Exception:
+                handler(WKNavigationActionPolicyCancel)
+
+    _PREVIEW_WK_DELEGATE_CLS = _PreviewWKNavigationDelegate
+    return _PREVIEW_WK_DELEGATE_CLS
+
+
 class MacOSWKWebViewWidget(QWidget):
     """Нативный macOS WKWebView (WebKit) через PyObjC, встроенный как Cocoa subview в QWidget."""
 
@@ -144,37 +187,9 @@ class MacOSWKWebViewWidget(QWidget):
     def _install_navigation_delegate(self, objc):
         """Устанавливает WKNavigationDelegate, разрешающий только локальный предпросмотр (about:blank и temp-каталог)."""
         try:
-            from Foundation import NSObject
-            from WebKit import WKNavigationActionPolicyAllow, WKNavigationActionPolicyCancel
-        except Exception:
-            return None
-
-        widget_ref = self
-
-        class _PreviewWKNavigationDelegate(NSObject):
-            def webView_decidePolicyForNavigationAction_decisionHandler_(self, _wv, nav_action, handler):
-                try:
-                    req = nav_action.request()
-                    url = req.URL() if req is not None else None
-                    scheme = str(url.scheme() or "").lower() if url is not None else ""
-                    abs_str = str(url.absoluteString() or "") if url is not None else ""
-                    if abs_str == "about:blank":
-                        handler(WKNavigationActionPolicyAllow)
-                        return
-                    if scheme == "file":
-                        target_path = os.path.realpath(str(url.path() or ""))
-                        root_dir = getattr(widget_ref, "_preview_temp_dir", None)
-                        if root_dir:
-                            real_root = os.path.realpath(root_dir)
-                            if target_path == real_root or target_path.startswith(real_root + os.sep):
-                                handler(WKNavigationActionPolicyAllow)
-                                return
-                    handler(WKNavigationActionPolicyCancel)
-                except Exception:
-                    handler(WKNavigationActionPolicyCancel)
-
-        try:
-            delegate = _PreviewWKNavigationDelegate.alloc().init()
+            delegate_cls = _get_preview_wk_delegate_class()
+            delegate = delegate_cls.alloc().init()
+            delegate._widget_ref = weakref.ref(self)
             self._wk_view.setNavigationDelegate_(delegate)
             return delegate
         except Exception as e:
@@ -188,7 +203,7 @@ class MacOSWKWebViewWidget(QWidget):
         return self._objc.objc_object(c_void_p=wid)
 
     def _attach_to_native_host(self):
-        if getattr(self, "_attached", False):
+        if getattr(self, "_attached", False) or getattr(self, "_wk_view", None) is None:
             return
         try:
             host_view = self._get_host_nsview()
@@ -201,19 +216,31 @@ class MacOSWKWebViewWidget(QWidget):
             logger.warning("Не удалось прикрепить WKWebView к NSView: %s", e)
 
     def _detach_native_view(self, *args):
-        if getattr(self, "_attached", False):
+        wk_view = getattr(self, "_wk_view", None)
+        if wk_view is not None:
             try:
-                self._wk_view.removeFromSuperview()
+                wk_view.stopLoading()
             except Exception as e:
-                logger.debug("Ошибка отсоединения WKWebView от superview: %s", e)
-            self._attached = False
+                logger.debug("Ошибка остановки загрузки WKWebView: %s", e)
+            try:
+                wk_view.setNavigationDelegate_(None)
+            except Exception as e:
+                logger.debug("Ошибка сброса WKNavigationDelegate: %s", e)
+            if getattr(self, "_attached", False):
+                try:
+                    wk_view.removeFromSuperview()
+                except Exception as e:
+                    logger.debug("Ошибка отсоединения WKWebView от superview: %s", e)
+        self._attached = False
+        self._nav_delegate = None
+        self._wk_view = None
         self._render_path = None
         _cleanup_preview_temp_dir(getattr(self, "_preview_temp_dir", None))
         self._preview_temp_dir = None
 
     def showEvent(self, event):
         super().showEvent(event)
-        if not hasattr(self, "_wk_view"):
+        if getattr(self, "_wk_view", None) is None:
             return
         self._attach_to_native_host()
         self._sync_frame()
@@ -231,7 +258,7 @@ class MacOSWKWebViewWidget(QWidget):
         super().closeEvent(event)
 
     def _sync_frame(self):
-        if not getattr(self, "_attached", False) or not hasattr(self, "_wk_view"):
+        if not getattr(self, "_attached", False) or getattr(self, "_wk_view", None) is None:
             return
         try:
             host_view = self._get_host_nsview()
@@ -241,6 +268,8 @@ class MacOSWKWebViewWidget(QWidget):
             logger.debug("Ошибка синхронизации размеров WKWebView: %s", e)
 
     def set_preview_html(self, html_text, base_dir=""):
+        if getattr(self, "_wk_view", None) is None:
+            return
         if not self._attached:
             self._attach_to_native_host()
         if not self._attached:
@@ -550,6 +579,7 @@ class QtWebEnginePreviewWidget(QWidget):
         from PyQt6.QtWebEngineWidgets import QWebEngineView
 
         super().__init__(parent)
+        self._detached = False
         self._render_path = None
         self._preview_temp_dir = None
 
@@ -565,8 +595,8 @@ class QtWebEnginePreviewWidget(QWidget):
                 if not _is_preview_url_allowed(info.requestUrl(), self._allowed_dir):
                     info.block(True)
 
-        # Выделенный off-the-record профиль без хранения cookies/кэша и с перехватом сетевых/файловых запросов
-        self._profile = QWebEngineProfile(self)
+        # Выделенный off-the-record профиль без parent=self, чтобы QWebEnginePage освобождался раньше профиля
+        self._profile = QWebEngineProfile(None)
         self._interceptor = _PreviewUrlRequestInterceptor(self._profile)
         self._profile.setUrlRequestInterceptor(self._interceptor)
 
@@ -586,9 +616,50 @@ class QtWebEnginePreviewWidget(QWidget):
         layout.addWidget(self._view)
 
     def _detach_native_view(self, *args):
+        if getattr(self, "_detached", False):
+            return
+        self._detached = True
         interceptor = getattr(self, "_interceptor", None)
         if interceptor is not None:
-            interceptor.set_allowed_dir(None)
+            try:
+                interceptor.set_allowed_dir(None)
+            except Exception:
+                pass
+        view = getattr(self, "_view", None)
+        page = getattr(self, "_page", None)
+        profile = getattr(self, "_profile", None)
+        if view is not None:
+            try:
+                view.stop()
+            except Exception:
+                pass
+            try:
+                view.setPage(None)
+            except Exception:
+                pass
+        if page is not None:
+            try:
+                page.deleteLater()
+            except Exception:
+                pass
+        if view is not None:
+            try:
+                view.deleteLater()
+            except Exception:
+                pass
+        if profile is not None:
+            try:
+                profile.setUrlRequestInterceptor(None)
+            except Exception:
+                pass
+            try:
+                profile.deleteLater()
+            except Exception:
+                pass
+        self._page = None
+        self._view = None
+        self._interceptor = None
+        self._profile = None
         self._render_path = None
         _cleanup_preview_temp_dir(getattr(self, "_preview_temp_dir", None))
         self._preview_temp_dir = None
@@ -598,18 +669,22 @@ class QtWebEnginePreviewWidget(QWidget):
         super().closeEvent(event)
 
     def set_preview_html(self, html_text, base_dir=""):
+        if getattr(self, "_detached", False) or getattr(self, "_view", None) is None:
+            return
         try:
             if not self._preview_temp_dir or not os.path.isdir(self._preview_temp_dir):
                 self._preview_temp_dir = tempfile.mkdtemp(prefix="fbc_preview_")
                 _register_preview_temp_dir(self._preview_temp_dir)
-            self._interceptor.set_allowed_dir(self._preview_temp_dir)
+            if self._interceptor is not None:
+                self._interceptor.set_allowed_dir(self._preview_temp_dir)
             render_path, _read_root = _stage_isolated_preview(self._preview_temp_dir, html_text, base_dir)
             self._render_path = render_path
             self._view.setUrl(QUrl.fromLocalFile(os.path.abspath(render_path)))
             return
         except Exception as e:
             logger.warning("QtWebEngine isolated preview fallback: %s", e)
-        self._view.setHtml(html_text)
+        if self._view is not None:
+            self._view.setHtml(html_text)
 
 
 def create_preview_widget(parent=None):

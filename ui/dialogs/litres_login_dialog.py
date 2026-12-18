@@ -388,8 +388,9 @@ class _QtWebEngineLitresBrowserWidget(QWidget):
         from PyQt6.QtWebEngineWidgets import QWebEngineView
 
         super().__init__(parent)
+        self._detached = False
         self._cookies: dict[str, str] = {}
-        self._profile = QWebEngineProfile(self)
+        self._profile = QWebEngineProfile(None)
         self._cookie_store = self._profile.cookieStore()
         self._cookie_store.cookieAdded.connect(self._on_cookie_added)
 
@@ -417,6 +418,8 @@ class _QtWebEngineLitresBrowserWidget(QWidget):
         lay.addWidget(self._view)
 
     def _on_cookie_added(self, cookie) -> None:
+        if getattr(self, "_detached", False):
+            return
         try:
             domain = bytes(cookie.domain().encode("utf-8", errors="ignore")).decode("utf-8", errors="ignore")
             if not is_litres_cookie_domain(domain):
@@ -429,22 +432,73 @@ class _QtWebEngineLitresBrowserWidget(QWidget):
             pass
 
     def detach_native_view(self) -> None:
-        try:
-            self._view.stop()
-        except Exception:
-            pass
+        if getattr(self, "_detached", False):
+            return
+        self._detached = True
+        cookie_store = getattr(self, "_cookie_store", None)
+        if cookie_store is not None:
+            try:
+                cookie_store.cookieAdded.disconnect(self._on_cookie_added)
+            except Exception:
+                pass
+        view = getattr(self, "_view", None)
+        page = getattr(self, "_page", None)
+        profile = getattr(self, "_profile", None)
+        if view is not None:
+            try:
+                view.stop()
+            except Exception:
+                pass
+            try:
+                view.setPage(None)
+            except Exception:
+                pass
+        if page is not None:
+            try:
+                page.deleteLater()
+            except Exception:
+                pass
+        if view is not None:
+            try:
+                view.deleteLater()
+            except Exception:
+                pass
+        if profile is not None:
+            try:
+                profile.deleteLater()
+            except Exception:
+                pass
+        self._page = None
+        self._view = None
+        self._cookie_store = None
+        self._profile = None
+
+    def closeEvent(self, event) -> None:
+        self.detach_native_view()
+        super().closeEvent(event)
 
     def load_url(self, url: str) -> None:
+        if getattr(self, "_detached", False) or getattr(self, "_view", None) is None:
+            return
         if not _is_allowed_litres_nav_url(url):
             logger.warning("Заблокирован переход по небезопасному URL в QtWebEngine входа Литрес")
             return
         self._view.setUrl(QUrl(url))
 
     def fetch_litres_cookies(self, callback) -> None:
+        if getattr(self, "_detached", False):
+            callback({})
+            return
         callback(dict(self._cookies))
 
     def fetch_captured_api(self, callback) -> None:
+        if getattr(self, "_detached", False) or getattr(self, "_page", None) is None:
+            callback([])
+            return
+
         def _done(res) -> None:
+            if getattr(self, "_detached", False):
+                return
             parsed: list[dict[str, Any]] = []
             try:
                 if isinstance(res, str) and res.strip():
