@@ -10,6 +10,7 @@ delegating to focused submodules:
 
 from __future__ import annotations
 
+import functools
 import shutil
 import tempfile
 import threading
@@ -66,6 +67,8 @@ from core.ai.tts_text import (
     convert_plus_accents_to_combining,
     normalize_russian_text_for_tts,
     parse_chapter_selection,
+    release_ruaccent_instance,
+    schedule_ruaccent_release,
     split_text_for_tts,
 )
 from core.ai.tts_voices import VoiceProfile, load_voice_profile
@@ -99,12 +102,26 @@ __all__ = [
     "measure_audio_duration_ms",
     "normalize_russian_text_for_tts",
     "parse_chapter_selection",
+    "release_ruaccent_instance",
+    "schedule_ruaccent_release",
     "split_text_for_tts",
     "synthesize_text_chunk",
     "test_tts_connection",
 ]
 
 
+def _with_ruaccent_idle_release(fn: Callable[..., AudiobookResult]) -> Callable[..., AudiobookResult]:
+    @functools.wraps(fn)
+    def _wrapped(*args: Any, **kwargs: Any) -> AudiobookResult:
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            schedule_ruaccent_release(120.0)
+
+    return _wrapped
+
+
+@_with_ruaccent_idle_release
 def export_book_to_m4b(
     xml_bytes: bytes,
     output_path: str | Path,

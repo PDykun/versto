@@ -346,6 +346,9 @@ class MainWindowLifecycleMixin:
         if hasattr(self, "stop_reader_monitor"):
             self.stop_reader_monitor()
         self._stop_background_workers()
+        from core.ai.tts_text import release_ruaccent_instance
+
+        release_ruaccent_instance()
         if hasattr(self, "flush_library_card_note_save"):
             self.flush_library_card_note_save()
         if hasattr(self, "_flush_online_card_note_save"):

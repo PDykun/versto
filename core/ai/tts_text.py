@@ -5,6 +5,7 @@ Pure-Python headless module (zero PyQt6 imports) extracted from ``core/ai/tts.py
 
 from __future__ import annotations
 
+import gc
 import re
 import threading
 from typing import Any
@@ -48,6 +49,37 @@ _RU_PLUS_VOWEL_RE = re.compile(r"\+([АЕИОУЫЭЮЯаеиоуыэюя])")
 _RUACCENT_LOCK = threading.Lock()
 _RUACCENT_INSTANCE: Any = None
 _RUACCENT_CHECKED = False
+_RUACCENT_RELEASE_TIMER: threading.Timer | None = None
+
+
+def release_ruaccent_instance() -> None:
+    """Release the cached RUAccent singleton and free its ONNX/dictionary memory."""
+    global _RUACCENT_INSTANCE, _RUACCENT_CHECKED, _RUACCENT_RELEASE_TIMER
+    with _RUACCENT_LOCK:
+        timer = _RUACCENT_RELEASE_TIMER
+        _RUACCENT_RELEASE_TIMER = None
+        if timer is not None:
+            timer.cancel()
+        had_instance = _RUACCENT_INSTANCE is not None
+        _RUACCENT_INSTANCE = None
+        _RUACCENT_CHECKED = False
+    if had_instance:
+        gc.collect()
+
+
+def schedule_ruaccent_release(delay_sec: float = 120.0) -> None:
+    """Schedule idle release of the cached RUAccent instance after ``delay_sec`` seconds."""
+    global _RUACCENT_RELEASE_TIMER
+    with _RUACCENT_LOCK:
+        if _RUACCENT_RELEASE_TIMER is not None:
+            _RUACCENT_RELEASE_TIMER.cancel()
+            _RUACCENT_RELEASE_TIMER = None
+        if _RUACCENT_INSTANCE is None:
+            return
+        timer = threading.Timer(max(0.01, float(delay_sec)), release_ruaccent_instance)
+        timer.daemon = True
+        _RUACCENT_RELEASE_TIMER = timer
+        timer.start()
 
 
 def convert_plus_accents_to_combining(text: str) -> str:
@@ -74,8 +106,11 @@ def _roman_to_int(roman: str) -> int | None:
 
 
 def _get_ruaccent_instance() -> Any:
-    global _RUACCENT_INSTANCE, _RUACCENT_CHECKED
+    global _RUACCENT_INSTANCE, _RUACCENT_CHECKED, _RUACCENT_RELEASE_TIMER
     with _RUACCENT_LOCK:
+        if _RUACCENT_RELEASE_TIMER is not None:
+            _RUACCENT_RELEASE_TIMER.cancel()
+            _RUACCENT_RELEASE_TIMER = None
         if _RUACCENT_CHECKED:
             return _RUACCENT_INSTANCE
         _RUACCENT_CHECKED = True

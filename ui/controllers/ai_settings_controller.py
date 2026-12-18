@@ -96,6 +96,15 @@ class AiSettingsControllerMixin:
                 res.updated_model_placeholder or tr("settings.ph_ai_tts_model")
             )
 
+        if key == "ai_tts_ruaccent" and str(self.app_settings.get("ai_tts_ruaccent", "false")).strip().lower() not in (
+            "true",
+            "1",
+            "yes",
+        ):
+            from core.ai.tts_text import release_ruaccent_instance
+
+            release_ruaccent_instance()
+
         if res.save_immediately:
             self.save_app_settings()
         else:
