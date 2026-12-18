@@ -11,7 +11,7 @@ from core.config_defaults import DEFAULT_TITLE_META_TEMPLATE, get_default_app_se
 from core.fb2.converter import convert_book_file
 from core.fb2.organizer import plan_organize_fb2_files
 from core.fb2.templates import extract_source_filename_stem, simulate_fbc_target
-from core.fbc_yaml_config import update_fbc_config_file
+from core.fb2cng_yaml_config import update_fbc_config_file
 from core.online_libraries import (
     FILENAME_MODE_ORIGINAL,
     FILENAME_MODE_SETTINGS,
@@ -47,7 +47,7 @@ class TestKeepOriginalFilenameConverter(unittest.TestCase):
             ok = update_fbc_config_file(cfg_path, css_path, settings)
             self.assertTrue(ok)
 
-            from core.fbc_yaml_config import _create_yaml
+            from core.fb2cng_yaml_config import _create_yaml
 
             yaml = _create_yaml()
             with open(cfg_path, encoding="utf-8") as f:

@@ -132,7 +132,7 @@ class TestLocalFbcReleaseChecks(unittest.TestCase):
         import shutil
         from pathlib import Path
 
-        from core.fbc_yaml_config import update_fbc_config_file
+        from core.fb2cng_yaml_config import update_fbc_config_file
         from core.vignettes import VIGNETTE_PACK_CLASSIC, get_pack_slot_mapping
 
         repo_root = Path(__file__).resolve().parent.parent

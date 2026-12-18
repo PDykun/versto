@@ -1,4 +1,4 @@
-"""Модульные тесты для core/fbc_yaml_config.py (миграция, чтение/запись config.yaml, atomic_write_text, очистка temp)."""
+"""Модульные тесты для core/fb2cng_yaml_config.py (миграция, чтение/запись config.yaml, atomic_write_text, очистка temp)."""
 
 import os
 import stat
@@ -8,7 +8,7 @@ import unittest
 
 from ruamel.yaml import YAML
 
-from core.fbc_yaml_config import (
+from core.fb2cng_yaml_config import (
     atomic_write_text,
     cleanup_stale_temp_dirs,
     migrate_fbc_config_192,

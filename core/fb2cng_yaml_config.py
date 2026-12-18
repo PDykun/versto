@@ -1,9 +1,8 @@
-"""Работа с config.yaml (fb2cng), атомарная запись текста и очистка временных каталогов."""
+"""Работа с config.yaml (fb2cng) и очистка временных каталогов."""
 
 import io
 import os
 import shutil
-import stat
 import tempfile
 import textwrap
 import time
@@ -14,7 +13,7 @@ from ruamel.yaml.scalarstring import DoubleQuotedScalarString, LiteralScalarStri
 
 from core.config_defaults import DEFAULT_OUTPUT_NAME_TEMPLATE, DEFAULT_TITLE_META_TEMPLATE
 from core.fb2_processor import build_fbc_output_name_template
-from core.fs_utils import atomic_replace, prepare_windows_io_path
+from core.fs_utils import atomic_write_text as atomic_write_text
 from core.logger import get_logger
 from core.vignettes import (
     VIGNETTE_PACK_NONE,
@@ -94,45 +93,6 @@ def _to_int(val, default=95):
     except (TypeError, ValueError):
         return default
 
-
-def atomic_write_text(filepath, text, encoding="utf-8"):
-    """Атомарно записывает текст в файл через временный файл в той же директории и os.replace()."""
-    abs_path = os.path.abspath(filepath)
-    parent_dir = os.path.dirname(abs_path) or "."
-    io_path = prepare_windows_io_path(abs_path)
-    io_parent = prepare_windows_io_path(parent_dir)
-    os.makedirs(io_parent, exist_ok=True)
-    target_mode = None
-    if os.name != "nt":
-        if os.path.basename(abs_path) == "settings.json":
-            target_mode = 0o600
-        else:
-            try:
-                target_mode = stat.S_IMODE(os.stat(io_path).st_mode)
-            except OSError:
-                target_mode = 0o644
-    fd, tmp_path = tempfile.mkstemp(prefix=".fbc_tmp_", suffix=".tmp", dir=io_parent)
-    try:
-        with os.fdopen(fd, "w", encoding=encoding) as fh:
-            fh.write(text)
-            fh.flush()
-            try:
-                os.fsync(fh.fileno())
-            except OSError:
-                pass
-        if target_mode is not None:
-            try:
-                os.chmod(tmp_path, target_mode)
-            except OSError:
-                pass
-        atomic_replace(tmp_path, io_path)
-    except Exception:
-        try:
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
-        except OSError:
-            pass
-        raise
 
 
 def _normalize_stylesheet_path(cfg_path, css_path):

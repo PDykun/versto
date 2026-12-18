@@ -8,11 +8,11 @@ import shutil
 import subprocess
 import sys
 
-from core.config import atomic_write_text
+from core.fs_utils import atomic_write_text
 from core.logger import get_logger
 from core.updater import parse_version_tuple
 
-logger = get_logger("fbc_manager")
+logger = get_logger("fb2cng_manager")
 
 FBC_MIN_VERSION = "2.1.1"
 FBC_MAX_MAJOR = 2

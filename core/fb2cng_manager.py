@@ -3,9 +3,9 @@ import subprocess
 import threading
 import urllib.request
 
-from core import fbc_github as _fbc_github
-from core import fbc_local as _fbc_local
-from core.fbc_github import (
+from core import fb2cng_github as _fb2cng_github
+from core import fb2cng_local as _fb2cng_local
+from core.fb2cng_github import (
     FBC_GITHUB_REPO,
     FBC_HTTP_USER_AGENT,
     FBC_RELEASES_API,
@@ -16,7 +16,7 @@ from core.fbc_github import (
     parse_checksums_text,
     select_release_asset,
 )
-from core.fbc_local import (
+from core.fb2cng_local import (
     _FBC_VERSION_RE,
     FBC_MAX_MAJOR,
     FBC_MIN_VERSION,
@@ -46,7 +46,7 @@ except ImportError:
     pyqtSignal = None
     HAS_PYQT = False
 
-logger = get_logger("fbc_manager")
+logger = get_logger("fb2cng_manager")
 
 
 def _http_get_bytes(
@@ -60,7 +60,7 @@ def _http_get_bytes(
     eff_hosts = allowed_hosts
     if not allow_untrusted_hosts and eff_hosts is None:
         eff_hosts = DEFAULT_ALLOWED_UPDATE_HOSTS
-    return _fbc_github._http_get_bytes(
+    return _fb2cng_github._http_get_bytes(
         url,
         timeout=timeout,
         headers=headers,
@@ -72,7 +72,7 @@ def _http_get_bytes(
 
 def fetch_github_release(version=FBC_TARGET_VERSION, timeout=10):
     """Загружает метаданные релиза fb2cng из GitHub Releases API."""
-    return _fbc_github.fetch_github_release(
+    return _fb2cng_github.fetch_github_release(
         version=version,
         timeout=timeout,
         allowed_hosts=DEFAULT_ALLOWED_UPDATE_HOSTS,
@@ -81,7 +81,7 @@ def fetch_github_release(version=FBC_TARGET_VERSION, timeout=10):
 
 def fetch_release_checksums(release_data, timeout=10):
     """Собирает контрольные суммы из поля digest GitHub API и файлов checksums/*.md5/*.sha256 в релизе."""
-    return _fbc_github.fetch_release_checksums(
+    return _fb2cng_github.fetch_release_checksums(
         release_data,
         timeout=timeout,
         allowed_hosts=DEFAULT_ALLOWED_UPDATE_HOSTS,
@@ -90,7 +90,7 @@ def fetch_release_checksums(release_data, timeout=10):
 
 def inspect_fbc_binary(filepath, timeout=5, *, user_data_dir=None, require_trusted_hash=True):
     """Идентифицирует локальный файл fbc: проверяет SHA-256 по доверенным хэшам ДО запуска `--version`."""
-    return _fbc_local.inspect_fbc_binary(
+    return _fb2cng_local.inspect_fbc_binary(
         filepath,
         timeout=timeout,
         user_data_dir=user_data_dir,
@@ -101,7 +101,7 @@ def inspect_fbc_binary(filepath, timeout=5, *, user_data_dir=None, require_trust
 
 def verify_binary_against_github(info, user_data_dir=None, check_github=True, timeout=8):
     """Проверяет подлинность найденного fbc по эталонным MD5/SHA256, локальному кэшу и GitHub-релизу."""
-    return _fbc_github.verify_binary_against_github(
+    return _fb2cng_github.verify_binary_against_github(
         info,
         user_data_dir=user_data_dir,
         check_github=check_github,
@@ -120,7 +120,7 @@ def download_and_install_fbc(
     timeout=30,
 ):
     """Скачивает нужную версию fb2cng с GitHub, проверяет хэши и устанавливает в user_data_dir."""
-    return _fbc_github.download_and_install_fbc(
+    return _fb2cng_github.download_and_install_fbc(
         user_data_dir=user_data_dir,
         target_version=target_version,
         progress_callback=progress_callback,

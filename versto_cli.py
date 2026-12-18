@@ -39,7 +39,7 @@ from core.fb2_processor import (
     should_skip_existing_conversion,
     simulate_fbc_target,
 )
-from core.fbc_manager import resolve_local_fbc
+from core.fb2cng_manager import resolve_local_fbc
 from core.fs_utils import atomic_write_bytes
 from core.i18n import LOCALE, init_locale
 from core.logger import get_logger, init_logging

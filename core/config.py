@@ -77,46 +77,44 @@ from core.fb2_processor import (
 from core.fb2_processor import (
     build_fbc_output_name_template as build_fbc_output_name_template,
 )
-from core.fbc_yaml_config import (
+from core.fb2cng_yaml_config import (
     _create_yaml as _create_yaml,
 )
-from core.fbc_yaml_config import (
+from core.fb2cng_yaml_config import (
     _ensure_subblock as _ensure_subblock,
 )
-from core.fbc_yaml_config import (
+from core.fb2cng_yaml_config import (
     _insert_key_after as _insert_key_after,
 )
-from core.fbc_yaml_config import (
+from core.fb2cng_yaml_config import (
     _normalize_stylesheet_path as _normalize_stylesheet_path,
 )
-from core.fbc_yaml_config import (
+from core.fb2cng_yaml_config import (
     _to_bool as _to_bool,
 )
-from core.fbc_yaml_config import (
+from core.fb2cng_yaml_config import (
     _to_int as _to_int,
 )
-from core.fbc_yaml_config import (
+from core.fb2cng_yaml_config import (
     _yaml_val_to_str as _yaml_val_to_str,
 )
-from core.fbc_yaml_config import (
-    atomic_write_text as atomic_write_text,
-)
-from core.fbc_yaml_config import (
+from core.fb2cng_yaml_config import (
     cleanup_stale_temp_dirs as cleanup_stale_temp_dirs,
 )
-from core.fbc_yaml_config import (
+from core.fb2cng_yaml_config import (
     migrate_fbc_config_192 as migrate_fbc_config_192,
 )
-from core.fbc_yaml_config import (
+from core.fb2cng_yaml_config import (
     migrate_fbc_config_211 as migrate_fbc_config_211,
 )
-from core.fbc_yaml_config import (
+from core.fb2cng_yaml_config import (
     sync_settings_from_fbc_config as sync_settings_from_fbc_config,
 )
-from core.fbc_yaml_config import (
+from core.fb2cng_yaml_config import (
     update_fbc_config_file as update_fbc_config_file,
 )
 from core.fs_utils import atomic_replace as atomic_replace
+from core.fs_utils import atomic_write_text as atomic_write_text
 from core.i18n import LOCALE, get_theme_choices
 from core.logger import get_logger
 from core.metadata_lookup import get_default_enabled_providers

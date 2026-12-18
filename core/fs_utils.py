@@ -7,6 +7,7 @@ import ntpath
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import time
@@ -52,7 +53,7 @@ def _cross_device_atomic_replace(
     abs_dst = os.path.abspath(os.fspath(dst))
     dst_dir = os.path.dirname(abs_dst) or "."
     os.makedirs(dst_dir, exist_ok=True)
-    fd, tmp_dst = tempfile.mkstemp(prefix=".fbc_xdev_", suffix=".tmp", dir=dst_dir)
+    fd, tmp_dst = tempfile.mkstemp(prefix=".versto_xdev_", suffix=".tmp", dir=dst_dir)
     try:
         with os.fdopen(fd, "wb") as out_fh, open(abs_src, "rb") as in_fh:
             shutil.copyfileobj(in_fh, out_fh, length=1024 * 1024)
@@ -122,7 +123,7 @@ def atomic_write_bytes(
     filepath: str | PathLike[str],
     data: bytes,
     *,
-    prefix: str = ".fbc_tmp_",
+    prefix: str = ".versto_tmp_",
 ) -> None:
     """Атомарно записывает байты в файл через временный файл в той же папке и atomic_replace()."""
     abs_path = os.path.abspath(os.fspath(filepath))
@@ -146,6 +147,52 @@ def atomic_write_bytes(
                 os.remove(tmp_path)
             except OSError:
                 pass
+        raise
+
+
+def atomic_write_text(
+    filepath: str | PathLike[str],
+    text: str,
+    encoding: str = "utf-8",
+    *,
+    prefix: str = ".versto_tmp_",
+) -> None:
+    """Атомарно записывает текст в файл через временный файл в той же директории и atomic_replace()."""
+    abs_path = os.path.abspath(os.fspath(filepath))
+    parent_dir = os.path.dirname(abs_path) or "."
+    io_path = prepare_windows_io_path(abs_path)
+    io_parent = prepare_windows_io_path(parent_dir)
+    os.makedirs(io_parent, exist_ok=True)
+    target_mode = None
+    if os.name != "nt":
+        if os.path.basename(abs_path) == "settings.json":
+            target_mode = 0o600
+        else:
+            try:
+                target_mode = stat.S_IMODE(os.stat(io_path).st_mode)
+            except OSError:
+                target_mode = 0o644
+    fd, tmp_path = tempfile.mkstemp(prefix=prefix, suffix=".tmp", dir=io_parent)
+    try:
+        with os.fdopen(fd, "w", encoding=encoding) as fh:
+            fh.write(text)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        if target_mode is not None:
+            try:
+                os.chmod(tmp_path, target_mode)
+            except OSError:
+                pass
+        atomic_replace(tmp_path, io_path)
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
         raise
 
 

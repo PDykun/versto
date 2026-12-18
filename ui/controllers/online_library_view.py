@@ -10,7 +10,7 @@ from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QAction, QDesktopServices, QPixmap
 from PyQt6.QtWidgets import QFileDialog, QMenu, QTreeWidgetItem
 
-from core.fbc_yaml_config import atomic_write_text
+from core.fs_utils import atomic_write_text
 from core.i18n import LOCALE, tr
 from core.library_services import build_shelf_membership_list
 from core.online_libraries import (

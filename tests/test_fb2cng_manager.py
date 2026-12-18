@@ -8,7 +8,7 @@ import urllib.error
 import zipfile
 from unittest import mock
 
-from core import fbc_manager
+from core import fb2cng_manager as fbc_manager
 
 
 def _make_fake_fbc_script(path, output_line, exit_code=0):

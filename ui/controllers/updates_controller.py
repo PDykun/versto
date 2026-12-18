@@ -6,7 +6,7 @@ import webbrowser
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication, QDialog
 
-from core.fbc_manager import FBC_TARGET_VERSION, FbcEnsureWorker
+from core.fb2cng_manager import FBC_TARGET_VERSION, FbcEnsureWorker
 from core.i18n import LOCALE, tr
 from core.logger import get_logger
 from core.updater import (

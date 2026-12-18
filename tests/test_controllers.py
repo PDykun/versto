@@ -328,7 +328,7 @@ class TestControllers(unittest.TestCase):
 
         from PyQt6.QtWidgets import QApplication
 
-        import core.fbc_manager as fbc_manager
+        import core.fb2cng_manager as fbc_manager
         import core.metadata_lookup as metadata_lookup
         import core.version as version_mod
         import versto

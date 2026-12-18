@@ -24,7 +24,7 @@ from core.config import (
     UI_MODE_STUDIO,
     normalize_ui_mode,
 )
-from core.fbc_manager import FBC_TARGET_VERSION, FbcEnsureWorker
+from core.fb2cng_manager import FBC_TARGET_VERSION, FbcEnsureWorker
 from core.i18n import tr
 from core.presets import list_presets, load_preset_file
 from core.settings_services import profile_to_device_family, resolve_device_family

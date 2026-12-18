@@ -12,7 +12,7 @@ import sys
 from datetime import UTC, datetime
 
 from core.app_identity import APP_NAME, APP_SLUG, KEYRING_SERVICE, ORG_NAME
-from core.fbc_yaml_config import atomic_write_text
+from core.fs_utils import atomic_write_text
 from core.logger import get_logger
 from core.version import __build__, __version__
 

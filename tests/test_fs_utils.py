@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from core.config import get_default_app_settings, load_app_settings, save_app_settings
-from core.fbc_yaml_config import migrate_fbc_config_211, update_fbc_config_file
+from core.fb2cng_yaml_config import migrate_fbc_config_211, update_fbc_config_file
 from core.fs_utils import _strip_win_extended_prefix, atomic_replace, ensure_within_dir, to_win_extended_path
 from core.migrations import (
     _MIGRATION_REGISTRY,

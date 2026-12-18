@@ -150,8 +150,7 @@ class TestBlock2DataMigrationsAndSearch(unittest.TestCase):
             self.assertNotIn("284_bw_grayscale_luma", state["applied_migrations"])
 
     def test_atomic_writes_apply_prepare_windows_io_path(self):
-        from core.fbc_yaml_config import atomic_write_text
-        from core.fs_utils import atomic_write_bytes
+        from core.fs_utils import atomic_write_bytes, atomic_write_text
 
         with tempfile.TemporaryDirectory() as tmp:
             p_bin = os.path.join(tmp, "a.bin")
@@ -159,7 +158,7 @@ class TestBlock2DataMigrationsAndSearch(unittest.TestCase):
             with mock.patch("core.fs_utils.prepare_windows_io_path", side_effect=lambda p: p) as m1:
                 atomic_write_bytes(p_bin, b"hello")
                 self.assertGreaterEqual(m1.call_count, 2)
-            with mock.patch("core.fbc_yaml_config.prepare_windows_io_path", side_effect=lambda p: p) as m2:
+            with mock.patch("core.fs_utils.prepare_windows_io_path", side_effect=lambda p: p) as m2:
                 atomic_write_text(p_txt, "world")
                 self.assertGreaterEqual(m2.call_count, 2)
 

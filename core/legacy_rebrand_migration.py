@@ -28,7 +28,7 @@ from core.config import (
     _load_secret_secure,
     _save_secret_secure,
 )
-from core.fbc_yaml_config import atomic_write_text
+from core.fs_utils import atomic_write_text
 from core.logger import get_logger
 from core.migration_meta import MIGRATION_META_FILENAME
 

@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from core.fbc_local import (
+from core.fb2cng_local import (
     FBC_TARGET_VERSION,
     KNOWN_FBC_HASHES,
     FbcDownloadCancelledError,
@@ -31,11 +31,11 @@ from core.updater import (
 )
 from core.version import __version__ as _APP_VERSION
 
-logger = get_logger("fbc_manager")
+logger = get_logger("fb2cng_manager")
 
 MAX_HTTP_META_BYTES = 2 * 1024 * 1024
 MAX_ARCHIVE_BIN_BYTES = 256 * 1024 * 1024
-FBC_HTTP_USER_AGENT = f"FBC-GUI/{_APP_VERSION}"
+FBC_HTTP_USER_AGENT = f"Versto/{_APP_VERSION}"
 
 FBC_GITHUB_REPO = "rupor-github/fb2cng"
 FBC_RELEASES_API = f"https://api.github.com/repos/{FBC_GITHUB_REPO}/releases"

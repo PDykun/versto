@@ -7,7 +7,8 @@ import urllib.parse
 import urllib.request
 from unittest import mock
 
-from core import fbc_manager, updater
+from core import fb2cng_manager as fbc_manager
+from core import updater
 
 
 def _u(scheme: str, host: str, path: str) -> str:

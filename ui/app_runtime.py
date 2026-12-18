@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import QApplication
 from core.app_identity import USER_DATA_DIR_NAME
 from core.config import migrate_fbc_config_211
 from core.fb2_processor import sync_bundled_cleaner_rules
-from core.fbc_manager import resolve_local_fbc
+from core.fb2cng_manager import resolve_local_fbc
 from core.legacy_rebrand_migration import migrate_from_legacy_fbc_gui
 from core.migrations import run_startup_migrations
 from core.updater import DEFAULT_RELEASES_URL

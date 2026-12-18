@@ -1,4 +1,4 @@
-"""Регрессионные тесты устойчивости Kobo WAL, MTP, Windows WPD, ReaderMonitor, reMarkable SSH и fbc_github."""
+"""Регрессионные тесты устойчивости Kobo WAL, MTP, Windows WPD, ReaderMonitor, reMarkable SSH и fb2cng_github."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import unittest
 import zipfile
 from unittest.mock import MagicMock, patch
 
-from core import fbc_github, kobo_db, remarkable_driver
+from core import fb2cng_github, kobo_db, remarkable_driver
 from core.mtp.macos_libmtp import _LibMtpBackend
 from core.mtp.models import MtpCancelledError, MtpOperationError
 from core.mtp.windows_wpd import _WpdBackend
@@ -186,7 +186,7 @@ class TestReaderMonitorStopReset(unittest.TestCase):
 
 
 class TestRemarkableAndFbcGithubSecurity(unittest.TestCase):
-    """F-23 и F-38: отмена подпроцесса SSH по cancel_event и запрет ZIP symlink в fbc_github."""
+    """F-23 и F-38: отмена подпроцесса SSH по cancel_event и запрет ZIP symlink в fb2cng_github."""
 
     def test_remarkable_subprocess_cancels_via_cancel_event(self) -> None:
         cancel_ev = threading.Event()
@@ -212,7 +212,7 @@ class TestRemarkableAndFbcGithubSecurity(unittest.TestCase):
                 zi.external_attr = (0o120777 << 16)
                 zf.writestr(zi, "/etc/passwd")
             with self.assertRaises(RuntimeError):
-                fbc_github._extract_fbc_from_archive(zpath, dest, "fbc")
+                fb2cng_github._extract_fbc_from_archive(zpath, dest, "fbc")
 
 
 if __name__ == "__main__":

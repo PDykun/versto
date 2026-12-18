@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from core.fb2_processor import normalize_library_metadata_policy
-from core.fbc_yaml_config import atomic_write_text
+from core.fs_utils import atomic_write_text
 from core.logger import get_logger
 from core.online_libraries.models import (
     AUTH_NONE,
