@@ -300,13 +300,19 @@ def _validate_sftp_user(username: str) -> str:
 
 
 def _quote_sftp_arg(val: str) -> str:
-    escaped = str(val).replace("\\", "\\\\").replace('"', '\\"')
+    s = str(val)
+    if any(ch in s for ch in ("\r", "\n", "\x00")):
+        raise ValueError("Недопустимые управляющие символы в аргументе SFTP.")
+    escaped = s.replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'
 
 
 def _build_sftp_batch_script(local_files: list[str], remote_dir: str) -> str:
     lines: list[str] = []
-    raw_dir = str(remote_dir or "").replace("\\", "/").strip()
+    raw_remote_str = str(remote_dir or "")
+    if any(ch in raw_remote_str for ch in ("\r", "\n", "\x00")):
+        raise ValueError("Недопустимые управляющие символы в пути удалённого каталога SFTP.")
+    raw_dir = raw_remote_str.replace("\\", "/").strip()
     if raw_dir:
         is_abs = raw_dir.startswith("/")
         segs = _clean_remote_segments(raw_dir)
@@ -319,7 +325,10 @@ def _build_sftp_batch_script(local_files: list[str], remote_dir: str) -> str:
     for fp in local_files:
         fname = os.path.basename(fp)
         lines.append(f"put {_quote_sftp_arg(os.path.abspath(fp))} {_quote_sftp_arg(fname)}")
-    return "\n".join(lines) + "\n"
+    script = "\n".join(lines) + "\n"
+    if len(script.splitlines()) != len(lines):
+        raise ValueError("Обнаружен непредвиденный перенос строки в пакетном скрипте SFTP.")
+    return script
 
 
 def sync_books_to_sftp(

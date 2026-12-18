@@ -185,6 +185,25 @@ class TestNetworkDeliveryDrivers(unittest.TestCase):
             self.assertEqual(res["copied"], ["sample.epub"])
             self.assertIn("/ebooks", fake_proc.captured_stdin)
 
+    def test_sftp_rejects_control_chars_and_command_injection(self):
+        from core.network_delivery import _quote_sftp_arg
+        from core.remarkable.ssh_client import download_remarkable_ssh_book
+
+        for bad in ("book.epub\n!id", "book.epub\r!id", "book\x00.epub"):
+            with self.assertRaises(ValueError):
+                _quote_sftp_arg(bad)
+
+        with self.assertRaises(ValueError):
+            _build_sftp_batch_script(["/tmp/a\n!touch /tmp/pwn.epub"], "/books")
+        with self.assertRaises(ValueError):
+            _build_sftp_batch_script(["/tmp/a.epub"], "/books\n!id")
+
+        with mock.patch("core.remarkable.ssh_client.subprocess.Popen") as popen_mock:
+            for bad_dest in ("/tmp/out\n!id.pdf", "/tmp/out\r!id.pdf", "/tmp/out\x00.pdf"):
+                with self.assertRaises(ValueError):
+                    download_remarkable_ssh_book("valid-doc-id", bad_dest)
+            popen_mock.assert_not_called()
+
     def test_koreader_calibre_wireless_protocol_handshake_and_send(self):
         with tempfile.TemporaryDirectory() as tmp:
             book = os.path.join(tmp, "test_book.epub")

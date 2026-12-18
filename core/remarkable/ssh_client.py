@@ -499,6 +499,7 @@ def download_remarkable_ssh_book(
 ) -> str:
     """Скачивает исходный PDF/EPUB документа с reMarkable по SSH/SFTP."""
     clean_id = _validate_xochitl_uuid(doc_id)
+    _quote_sftp_arg(dest_path)
     host, user, port_num, key_path = _resolve_ssh_conn(settings, port=port)
     if cancel_event is not None and cancel_event.is_set():
         raise MtpCancelledError("Операция скачивания отменена.")
