@@ -332,6 +332,23 @@ def _is_bw_settings(settings: dict) -> bool:
     return dev_prof in BW_DEVICE_PROFILES and img_prof in ("", "none", "eink_bw", "eink_bw_16_dither")
 
 
+def _read_settings_json_for_migration(path: str, label: str) -> dict | None:
+    """Читает settings.json для стартовой миграции.
+
+    При UnicodeDecodeError / json.JSONDecodeError логирует предупреждение и возвращает None
+    (пропуск миграции без блокировки last_migrated_build). OSError пробрасывается наверх.
+    """
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            st_data = json.load(fh)
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        logger.warning("Повреждён settings.json при миграции %s (%s): %s", label, path, e)
+        return None
+    return st_data if isinstance(st_data, dict) else None
+
+
 @register_migration("284_bw_grayscale_luma")
 def _migrate_bw_grayscale_luma(ctx: MigrationContext) -> None:
     """
@@ -374,26 +391,20 @@ def _migrate_bw_grayscale_luma(ctx: MigrationContext) -> None:
                     entry.migration_ids.append("284_bw_grayscale_luma")
 
     # 2. settings.json (+ синхронизация config.yaml)
-    if ctx.settings_path and os.path.isfile(ctx.settings_path):
-        try:
-            with open(ctx.settings_path, encoding="utf-8-sig") as fh:
-                st_data = json.load(fh)
-        except json.JSONDecodeError as e:
-            logger.warning("Повреждён settings.json при миграции grayscale (%s): %s", ctx.settings_path, e)
-            st_data = None
-        if isinstance(st_data, dict):
-            if _is_bw_settings(st_data) and str(st_data.get("grayscale") or "none").strip().lower() == "none":
-                ctx.backup_file(ctx.settings_path)
-                st_data["grayscale"] = "luma"
-                atomic_write_text(ctx.settings_path, json.dumps(st_data, ensure_ascii=False, indent=2))
-                entry = ctx.report.get_or_create_entry(ctx.settings_path, "settings.json", "settings")
-                if "grayscale" not in entry.updated_keys:
-                    entry.updated_keys.append("grayscale")
-                if "284_bw_grayscale_luma" not in entry.migration_ids:
-                    entry.migration_ids.append("284_bw_grayscale_luma")
-                if ctx.fbc_config_path and os.path.isfile(ctx.fbc_config_path):
-                    ctx.backup_file(ctx.fbc_config_path)
-                    update_fbc_config_file(ctx.fbc_config_path, ctx.css_path, st_data)
+    st_data = _read_settings_json_for_migration(ctx.settings_path, "grayscale")
+    if isinstance(st_data, dict):
+        if _is_bw_settings(st_data) and str(st_data.get("grayscale") or "none").strip().lower() == "none":
+            ctx.backup_file(ctx.settings_path)
+            st_data["grayscale"] = "luma"
+            atomic_write_text(ctx.settings_path, json.dumps(st_data, ensure_ascii=False, indent=2))
+            entry = ctx.report.get_or_create_entry(ctx.settings_path, "settings.json", "settings")
+            if "grayscale" not in entry.updated_keys:
+                entry.updated_keys.append("grayscale")
+            if "284_bw_grayscale_luma" not in entry.migration_ids:
+                entry.migration_ids.append("284_bw_grayscale_luma")
+            if ctx.fbc_config_path and os.path.isfile(ctx.fbc_config_path):
+                ctx.backup_file(ctx.fbc_config_path)
+                update_fbc_config_file(ctx.fbc_config_path, ctx.css_path, st_data)
 
 
 @register_migration("285_split_ai_service_toggles")
@@ -403,14 +414,7 @@ def _migrate_split_ai_service_toggles(ctx: MigrationContext) -> None:
     автоматически включает раздельные выключатели только для тех AI-сервисов,
     которые были реально настроены (LLM / генерация обложек / TTS).
     """
-    if not ctx.settings_path or not os.path.isfile(ctx.settings_path):
-        return
-    try:
-        with open(ctx.settings_path, encoding="utf-8-sig") as fh:
-            st_data = json.load(fh)
-    except json.JSONDecodeError as e:
-        logger.warning("Повреждён settings.json при миграции AI-переключателей (%s): %s", ctx.settings_path, e)
-        return
+    st_data = _read_settings_json_for_migration(ctx.settings_path, "AI-переключателей")
     if not isinstance(st_data, dict):
         return
 
@@ -470,14 +474,7 @@ def _migrate_online_libraries_default_path_template(ctx: MigrationContext) -> No
     ({author}/{series}/{serno} - {title}) на новый ({author_last} {author_first} {author_middle}/...)
     в settings.json и у ранее добавленных библиотек, не затрагивая пользовательские шаблоны.
     """
-    if not ctx.settings_path or not os.path.isfile(ctx.settings_path):
-        return
-    try:
-        with open(ctx.settings_path, encoding="utf-8-sig") as fh:
-            st_data = json.load(fh)
-    except json.JSONDecodeError as e:
-        logger.warning("Повреждён settings.json при миграции шаблона библиотек (%s): %s", ctx.settings_path, e)
-        return
+    st_data = _read_settings_json_for_migration(ctx.settings_path, "шаблона библиотек")
     if not isinstance(st_data, dict):
         return
 
@@ -518,14 +515,7 @@ def _migrate_existing_user_skip_onboarding(ctx: MigrationContext) -> None:
     проставляет onboarding_completed='true' и ui_mode='studio' без показа мастера.
     Для чистых установок файл settings.json ещё не создан, поэтому мастер запустится.
     """
-    if not ctx.settings_path or not os.path.isfile(ctx.settings_path):
-        return
-    try:
-        with open(ctx.settings_path, encoding="utf-8-sig") as fh:
-            st_data = json.load(fh)
-    except json.JSONDecodeError as e:
-        logger.warning("Повреждён settings.json при миграции онбординга (%s): %s", ctx.settings_path, e)
-        return
+    st_data = _read_settings_json_for_migration(ctx.settings_path, "онбординга")
     if not isinstance(st_data, dict):
         return
 

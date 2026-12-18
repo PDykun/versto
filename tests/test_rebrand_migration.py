@@ -368,5 +368,52 @@ class TestLegacyRebrandMigration(unittest.TestCase):
             self.assertTrue(marker.get("keyring_migrated"))
 
 
+    def test_rewrite_path_macos_case_insensitive_and_windows_escaped_yaml(self):
+        from core import legacy_rebrand_migration as lrm
+
+        with mock.patch.object(lrm.sys, "platform", "darwin"), mock.patch.object(lrm.os, "name", "posix"):
+            rewritten, changed = lrm._rewrite_path_string(
+                "/users/alice/library/application support/fbc_gui/fonts/book.ttf",
+                "/Users/alice/Library/Application Support/FBC_GUI",
+                "/Users/alice/Library/Application Support/Versto",
+            )
+            self.assertTrue(changed)
+            self.assertEqual(rewritten, "/Users/alice/Library/Application Support/Versto/fonts/book.ttf")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target_dir = os.path.join(tmp, "Versto")
+            os.makedirs(target_dir, exist_ok=True)
+            cfg_fp = os.path.join(target_dir, "config.yaml")
+            with open(cfg_fp, "w", encoding="utf-8") as fh:
+                fh.write('stylesheet_path: "C:\\\\Users\\\\Alice\\\\AppData\\\\Roaming\\\\fbc_gui\\\\ebook_styles.css"\n')
+
+            win_legacy = r"C:\Users\Alice\AppData\Roaming\FBC_GUI"
+            win_target = r"C:\Users\Alice\AppData\Roaming\Versto"
+            orig_abspath = os.path.abspath
+
+            def _fake_abspath(p):
+                if p == win_legacy:
+                    return win_legacy
+                if p == target_dir:
+                    return win_target
+                return orig_abspath(p)
+
+            def _fake_write(path, text):
+                with open(path, "w", encoding="utf-8") as fh_out:
+                    fh_out.write(text)
+
+            with (
+                mock.patch.object(lrm.os.path, "abspath", side_effect=_fake_abspath),
+                mock.patch.object(lrm, "atomic_write_text", side_effect=_fake_write),
+            ):
+                count = lrm._rewrite_copied_config_files(target_dir, win_legacy)
+
+            self.assertGreaterEqual(count, 1)
+            with open(cfg_fp, encoding="utf-8") as fh:
+                content = fh.read()
+            self.assertIn(r"C:\\Users\\Alice\\AppData\\Roaming\\Versto\\ebook_styles.css", content)
+            self.assertNotIn("fbc_gui", content.lower())
+
+
 if __name__ == "__main__":
     unittest.main()

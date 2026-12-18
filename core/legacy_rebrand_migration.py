@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import plistlib
+import re
 import shutil
 import sys
 from datetime import UTC, datetime
@@ -107,6 +108,7 @@ def _rewrite_path_string(value: str, legacy_dir: str, target_dir: str) -> tuple[
         return value, False
     legacy_abs = os.path.abspath(legacy_dir)
     target_abs = os.path.abspath(target_dir)
+    case_insensitive = os.name == "nt" or sys.platform == "darwin"
 
     # Проверяем оба варианта разделителей (POSIX '/' и Windows '\')
     candidates = [
@@ -121,11 +123,11 @@ def _rewrite_path_string(value: str, legacy_dir: str, target_dir: str) -> tuple[
         seen.add((old_pref, new_pref))
         old_clean = old_pref.rstrip("/\\")
         new_clean = new_pref.rstrip("/\\")
-        if value == old_clean:
+        if (value.lower() == old_clean.lower()) if case_insensitive else (value == old_clean):
             return new_clean, True
         for sep in ("/", "\\"):
             prefix = old_clean + sep
-            if os.name == "nt":
+            if case_insensitive:
                 if value.lower().startswith(prefix.lower()):
                     return new_clean + sep + value[len(prefix) :], True
             elif value.startswith(prefix):
@@ -183,13 +185,24 @@ def _rewrite_copied_config_files(target_dir: str, legacy_dir: str) -> int:
             updated_yaml = raw_yaml
             legacy_abs = os.path.abspath(legacy_dir).rstrip("/\\")
             target_abs = os.path.abspath(target_dir).rstrip("/\\")
-            for old_pref, new_pref in (
+            flags = re.IGNORECASE if (os.name == "nt" or sys.platform == "darwin") else 0
+            raw_pairs = [
+                (legacy_abs.replace("\\", "\\\\"), target_abs.replace("\\", "\\\\")),
                 (legacy_abs, target_abs),
                 (legacy_abs.replace("\\", "/"), target_abs.replace("\\", "/")),
-            ):
-                if old_pref and old_pref in updated_yaml:
-                    rewritten_total += updated_yaml.count(old_pref)
-                    updated_yaml = updated_yaml.replace(old_pref, new_pref)
+            ]
+            seen_pairs: set[tuple[str, str]] = set()
+            for old_pref, new_pref in raw_pairs:
+                if not old_pref or (old_pref, new_pref) in seen_pairs:
+                    continue
+                seen_pairs.add((old_pref, new_pref))
+                updated_yaml, n_sub = re.subn(
+                    re.escape(old_pref),
+                    lambda _m, repl=new_pref: repl,
+                    updated_yaml,
+                    flags=flags,
+                )
+                rewritten_total += n_sub
             if updated_yaml != raw_yaml:
                 atomic_write_text(cfg_fp, updated_yaml)
         except Exception as exc:

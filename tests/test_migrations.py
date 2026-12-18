@@ -510,5 +510,27 @@ class TestMigrations(unittest.TestCase):
             self.assertNotIn("Kindle_Scribe.fbcpreset.json", state["builtin_preset_baselines"])
 
 
+    def test_cp1251_settings_json_does_not_crash_startup_migrations_or_block_build(self):
+        with tempfile.TemporaryDirectory() as td:
+            bundled = os.path.join(td, "presets_defaults")
+            presets = os.path.join(td, "presets")
+            os.makedirs(bundled, exist_ok=True)
+            os.makedirs(presets, exist_ok=True)
+
+            settings_fp = os.path.join(td, "settings.json")
+            with open(settings_fp, "wb") as fh:
+                fh.write('{"theme": "Тёмная"}'.encode("cp1251"))
+
+            report = run_startup_migrations(
+                td,
+                bundled,
+                presets,
+                settings_path=settings_fp,
+                current_build=500,
+            )
+            self.assertEqual(report.failed_migrations, [])
+            self.assertEqual(load_migration_state(td)["last_migrated_build"], 500)
+
+
 if __name__ == "__main__":
     unittest.main()
