@@ -54,7 +54,7 @@ _SECRET_PATTERNS = (
     (re.compile(r"(?i)(Cookie\s*[:=]\s*)[^\r\n]+"), r"\1[REDACTED]"),
     (_URL_USERINFO_RE, r"\1[REDACTED]\2"),
     (_LAN_TOKEN_PATH_RE, r"\1[REDACTED]"),
-    (re.compile(r"(?i)((?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|session[_-]?id|password|passwd|secret|token|key)\s*[=:]\s*[\"']?)[^\s&;,\"'\}\]\)]+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|session[_-]?id|sid|password|passwd|secret|token|key)\s*[=:]\s*[\"']?)[^\s&;,\"'\}\]\)]+"), r"\1[REDACTED]"),
     (re.compile(r"\b(?:sk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,})"), "[REDACTED]"),
     (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[REDACTED_EMAIL]"),
 )

@@ -120,6 +120,46 @@ _API_OBSERVER_JS = """
 """
 
 
+def _is_allowed_litres_nav_url(raw_url: str) -> bool:
+    """Разрешает навигацию во встроенном браузере входа Литрес только по HTTPS или about:blank."""
+    text = str(raw_url or "").strip()
+    if not text:
+        return False
+    if text.lower() == "about:blank":
+        return True
+    parsed = urllib.parse.urlsplit(text)
+    return parsed.scheme.lower() == "https" and bool(parsed.netloc)
+
+
+_MACOS_NAV_DELEGATE_CLS = None
+
+
+def _get_macos_nav_delegate_class():
+    """Лениво создаёт и кэширует PyObjC WKNavigationDelegate с фильтром URL."""
+    global _MACOS_NAV_DELEGATE_CLS
+    if _MACOS_NAV_DELEGATE_CLS is not None:
+        return _MACOS_NAV_DELEGATE_CLS
+    from Foundation import NSObject
+    from WebKit import WKNavigationActionPolicyAllow, WKNavigationActionPolicyCancel
+
+    class _LitresNavDelegate(NSObject):
+        def webView_decidePolicyForNavigationAction_decisionHandler_(self, webview, nav_action, decision_handler):
+            try:
+                req = nav_action.request() if nav_action is not None else None
+                ns_url = req.URL() if req is not None else None
+                url_str = str(ns_url.absoluteString() or "") if ns_url is not None else ""
+                if _is_allowed_litres_nav_url(url_str):
+                    decision_handler(WKNavigationActionPolicyAllow)
+                else:
+                    logger.warning("Заблокирован переход по небезопасному URL в WKWebView входа Литрес")
+                    decision_handler(WKNavigationActionPolicyCancel)
+            except Exception:
+                decision_handler(WKNavigationActionPolicyCancel)
+
+    _MACOS_NAV_DELEGATE_CLS = _LitresNavDelegate
+    return _MACOS_NAV_DELEGATE_CLS
+
+
 def is_embedded_browser_supported() -> bool:
     """Возвращает True, если в текущей среде доступен встроенный браузер для входа в Литрес."""
     app = QApplication.instance()
@@ -202,6 +242,12 @@ class _MacOSLitresBrowserWidget(QWidget):
             cfg,
         )
         try:
+            self._nav_delegate = _get_macos_nav_delegate_class().alloc().init()
+            self._wk_view.setNavigationDelegate_(self._nav_delegate)
+        except Exception as exc:
+            self._nav_delegate = None
+            logger.debug("Не удалось назначить WKNavigationDelegate для входа Литрес: %s", exc)
+        try:
             self._wk_view.setCustomUserAgent_(_SAFARI_DESKTOP_UA)
         except Exception:
             pass
@@ -239,6 +285,10 @@ class _MacOSLitresBrowserWidget(QWidget):
     def detach_native_view(self) -> None:
         if getattr(self, "_attached", False):
             try:
+                self._wk_view.setNavigationDelegate_(None)
+            except Exception:
+                pass
+            try:
                 self._wk_view.stopLoading()
             except Exception:
                 pass
@@ -266,6 +316,9 @@ class _MacOSLitresBrowserWidget(QWidget):
         super().closeEvent(event)
 
     def load_url(self, url: str) -> None:
+        if not _is_allowed_litres_nav_url(url):
+            logger.warning("Заблокирован переход по небезопасному URL в WKWebView входа Литрес")
+            return
         if not self._attached:
             self._attach_to_native_host()
         if not self._attached:
@@ -347,8 +400,15 @@ class _QtWebEngineLitresBrowserWidget(QWidget):
         script.setRunsOnSubFrames(True)
         self._profile.scripts().insert(script)
 
+        class _RestrictedLitresWebEnginePage(QWebEnginePage):
+            def acceptNavigationRequest(self, url, nav_type, is_main_frame):
+                if not _is_allowed_litres_nav_url(url.toString()):
+                    logger.warning("Заблокирован переход по небезопасному URL в QtWebEngine входа Литрес")
+                    return False
+                return super().acceptNavigationRequest(url, nav_type, is_main_frame)
+
         self._view = QWebEngineView(self)
-        self._page = QWebEnginePage(self._profile, self._view)
+        self._page = _RestrictedLitresWebEnginePage(self._profile, self._view)
         self._view.setPage(self._page)
 
         lay = QVBoxLayout(self)
@@ -375,6 +435,9 @@ class _QtWebEngineLitresBrowserWidget(QWidget):
             pass
 
     def load_url(self, url: str) -> None:
+        if not _is_allowed_litres_nav_url(url):
+            logger.warning("Заблокирован переход по небезопасному URL в QtWebEngine входа Литрес")
+            return
         self._view.setUrl(QUrl(url))
 
     def fetch_litres_cookies(self, callback) -> None:
@@ -510,7 +573,7 @@ class LitresLoginDialog(QDialog):
             sig = f"{item.get('method', 'GET')} {parsed.scheme}://{parsed.netloc}{parsed.path}"
             if sig not in self._seen_api_urls:
                 self._seen_api_urls.add(sig)
-                logger.info("LitRes WebView API: %s (query=%s)", sig, parsed.query[:120])
+                logger.info("LitRes WebView API: %s", sig)
 
     def _poll_session(self, *, force: bool = False) -> None:
         if self._closing:

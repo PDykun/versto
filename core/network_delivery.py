@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import mimetypes
 import os
@@ -66,15 +67,35 @@ def _basic_auth_header(username: str, password: str) -> str:
     return f"Basic {token}"
 
 
+def _is_local_http_auth_host(url: str) -> bool:
+    """Возвращает True для локальных/приватных хостов (localhost, RFC1918, .local, .lan)."""
+    host = (urllib.parse.urlparse(str(url or "")).hostname or "").strip().lower().rstrip(".")
+    if not host:
+        return False
+    if host == "localhost" or host.endswith((".local", ".lan")):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return bool(ip.is_loopback or ip.is_private)
+
+
 def _warn_if_insecure_basic_auth(url: str, service_label: str) -> None:
-    """Логирует предупреждение (без учётных данных) при отправке Basic Auth по незашифрованному HTTP."""
+    """Запрещает отправку Basic Auth по HTTP на публичные хосты; для LAN/localhost логирует предупреждение."""
     scheme = (urllib.parse.urlparse(str(url or "")).scheme or "").strip().lower()
-    if scheme == "http":
-        logger.warning(
-            "Отправка Basic Auth по незашифрованному HTTP (%s): %s",
-            service_label,
-            redact_url_credentials(url),
+    if scheme != "http":
+        return
+    if not _is_local_http_auth_host(url):
+        raise ValueError(
+            f"Отправка Basic Auth по незашифрованному HTTP на публичный хост ({service_label}) "
+            f"запрещена: {redact_url_credentials(url)}. Используйте HTTPS."
         )
+    logger.warning(
+        "Отправка Basic Auth по незашифрованному HTTP (%s): %s",
+        service_label,
+        redact_url_credentials(url),
+    )
 
 
 def _guess_mime(filepath: str) -> str:

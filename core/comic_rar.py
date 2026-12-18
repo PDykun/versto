@@ -51,11 +51,26 @@ class CbrCancelledError(RuntimeError):
     """Операция распаковки/конвертации .cbr отменена пользователем."""
 
 
+def _calc_dir_bytes(root_dir: str) -> int:
+    total = 0
+    for cur_dir, _dirnames, filenames in os.walk(root_dir, followlinks=False):
+        for fname in filenames:
+            try:
+                st = os.lstat(os.path.join(cur_dir, fname))
+                total += max(0, st.st_size)
+            except OSError:
+                pass
+    return total
+
+
 def _run_subprocess_cancellable(
     cmd: list[str],
     *,
     cancel_event=None,
     timeout: int = DEFAULT_EXTRACT_TIMEOUT_SEC,
+    monitor_dir: str | None = None,
+    max_dir_bytes: int | None = None,
+    monitor_interval: float = 0.5,
 ) -> subprocess.CompletedProcess:
     """Запускает подпроцесс с поддержкой cancel_event, таймаута и параллельного слива stdout/stderr."""
     if cancel_event is not None and cancel_event.is_set():
@@ -93,6 +108,8 @@ def _run_subprocess_cancellable(
     t_err.start()
 
     deadline = time.monotonic() + max(1, int(timeout))
+    check_interval = max(0.05, float(monitor_interval))
+    last_size_check = time.monotonic()
     try:
         while True:
             rc = proc.poll()
@@ -109,7 +126,24 @@ def _run_subprocess_cancellable(
                     except Exception:
                         pass
                 raise CbrCancelledError("Распаковка .cbr отменена.")
-            if time.monotonic() >= deadline:
+            now = time.monotonic()
+            if monitor_dir and max_dir_bytes is not None and (now - last_size_check) >= check_interval:
+                last_size_check = now
+                cur_bytes = _calc_dir_bytes(monitor_dir)
+                if cur_bytes > max_dir_bytes:
+                    try:
+                        proc.terminate()
+                        proc.wait(timeout=2.0)
+                    except Exception:
+                        try:
+                            proc.kill()
+                            proc.wait(timeout=2.0)
+                        except Exception:
+                            pass
+                    raise CbrSecurityError(
+                        f"Суммарный размер распаковки .cbr превысил лимит ({cur_bytes} > {max_dir_bytes} байт)."
+                    )
+            if now >= deadline:
                 try:
                     proc.terminate()
                     proc.wait(timeout=2.0)
@@ -305,6 +339,8 @@ def _parse_7z_slt_entries(stdout_text: str) -> list[tuple[str, int, bool]]:
                 # Unix ('l...') или DOS/NTFS ('L' / 'AL') symlink-атрибут в 7z -slt
                 cur_is_symlink = True
         elif k == "symbolic link" and v:
+            cur_is_symlink = True
+        elif k == "hard link" and v:
             cur_is_symlink = True
     _flush()
     return entries
@@ -662,6 +698,8 @@ def extract_cbr_to_dir(
             cmd,
             cancel_event=cancel_event,
             timeout=max(10, int(timeout)),
+            monitor_dir=abs_dest,
+            max_dir_bytes=max_total_bytes,
         )
     except subprocess.TimeoutExpired as exc:
         raise TimeoutError(f"Превышен таймаут распаковки .cbr ({timeout} с).") from exc

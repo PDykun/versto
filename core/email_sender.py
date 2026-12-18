@@ -24,6 +24,13 @@ def _normalize_smtp_security(raw_value):
     raise ValueError(f"Unsupported smtp_security value: {raw_value!r}")
 
 
+def _is_insecure_smtp_auth_allowed(app_settings):
+    raw = app_settings.get("allow_insecure_smtp_auth", False)
+    if isinstance(raw, bool):
+        return raw
+    return str(raw or "").strip().lower() in ("1", "true", "yes")
+
+
 def _has_unsafe_header_chars(value):
     return any(ch in str(value or "") for ch in ("\r", "\n", "\x00"))
 
@@ -148,6 +155,11 @@ def send_converted_files_via_email(
     email_to = app_settings.get("email_to", "").strip()
 
     if smtp_sec == "none" and smtp_user:
+        if not _is_insecure_smtp_auth_allowed(app_settings):
+            raise ValueError(
+                "SMTP-авторизация без шифрования (smtp_security='none') запрещена. "
+                "Включите SSL/STARTTLS или явно разрешите allow_insecure_smtp_auth."
+            )
         logger.warning(
             "SMTP-авторизация для %s:%s выполняется без шифрования (smtp_security='none')",
             smtp_host,
@@ -215,6 +227,11 @@ def send_test_email(app_settings, app_name, app_version):
     email_to = app_settings.get("email_to", "").strip()
 
     if smtp_sec == "none" and smtp_user:
+        if not _is_insecure_smtp_auth_allowed(app_settings):
+            raise ValueError(
+                "SMTP-авторизация без шифрования (smtp_security='none') запрещена. "
+                "Включите SSL/STARTTLS или явно разрешите allow_insecure_smtp_auth."
+            )
         logger.warning(
             "SMTP-авторизация для %s:%s выполняется без шифрования (smtp_security='none')",
             smtp_host,

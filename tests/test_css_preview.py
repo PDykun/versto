@@ -190,7 +190,9 @@ class TestCssPreview(unittest.TestCase):
             for_browser=True, book_preview=injected_data,
         )
         self.assertNotIn('" onerror="alert(1)', html_out)
-        self.assertIn("&quot; onerror=&quot;alert(1)", html_out)
+        self.assertNotIn("onerror", html_out)
+        self.assertNotIn('<img class="book-cover-img"', html_out)
+        self.assertIn("cover-placeholder", html_out)
 
     def test_preview_font_uri_encodes_spaces_and_page_number_is_2(self):
         with tempfile.TemporaryDirectory() as td:

@@ -391,6 +391,10 @@ def _prepare_preview_style_context(
 
 _PREVIEW_ALLOWED_INLINE_TAGS = frozenset({"i", "b", "sup", "sub", "s", "em", "strong", "br"})
 _PREVIEW_FOOTNOTE_SUP_STYLE = "color: #2563eb; font-weight: bold; font-size: 75%;"
+_SAFE_PREVIEW_COVER_DATA_URI_RE = re.compile(
+    r"^data:image/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$",
+    re.IGNORECASE,
+)
 
 
 def _sanitize_preview_inline_html(fragment):
@@ -473,8 +477,8 @@ def _build_book_mode_preview_parts(book_preview, ctx, dropcaps_enable):
     if book_preview.get("series"):
         running_title = f'{book_preview["series"]} — {running_title}' if running_title else book_preview["series"]
 
-    if book_preview.get("cover_data_uri"):
-        raw_uri = book_preview["cover_data_uri"]
+    raw_uri = str(book_preview.get("cover_data_uri") or "").strip()
+    if raw_uri and _SAFE_PREVIEW_COVER_DATA_URI_RE.fullmatch(raw_uri):
         img_style = ctx["gray_css"]
         if ctx.get("image_color_profile", "none") != "none" or ctx.get("simulate_eink") or ctx.get("image_color_profile_custom"):
             processed_uri, was_processed = _process_preview_data_uri(
@@ -483,9 +487,10 @@ def _build_book_mode_preview_parts(book_preview, ctx, dropcaps_enable):
                 simulate_eink=bool(ctx.get("simulate_eink", False)),
                 custom_profile=ctx.get("image_color_profile_custom"),
             )
-            raw_uri = processed_uri
-            if was_processed:
-                img_style = ""
+            if _SAFE_PREVIEW_COVER_DATA_URI_RE.fullmatch(str(processed_uri or "").strip()):
+                raw_uri = processed_uri
+                if was_processed:
+                    img_style = ""
         safe_cover_uri = _html.escape(raw_uri, quote=True)
         cover_html = (
             f'<img class="book-cover-img" src="{safe_cover_uri}" '

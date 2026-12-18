@@ -161,11 +161,22 @@ class TestEmailSender(unittest.TestCase):
             self.assertIn("huge.epub", str(ctx.exception))
             mock_ssl.assert_not_called()
 
+        # По умолчанию smtp_security='none' с авторизацией запрещён (SEC-005)
+        with patch("core.email_sender.smtplib.SMTP") as mock_smtp:
+            with self.assertRaises(ValueError):
+                send_test_email(self._valid_settings(smtp_port="25", smtp_security="none"), "FBC GUI", "2.11")
+        mock_smtp.assert_not_called()
+
+        # При явном allow_insecure_smtp_auth=True разрешается с предупреждением в лог
         mock_srv = MagicMock()
         with patch("core.email_sender.smtplib.SMTP") as mock_smtp, \
              patch("core.email_sender.logger.warning") as warn_mock:
             mock_smtp.return_value.__enter__.return_value = mock_srv
-            send_test_email(self._valid_settings(smtp_port="25", smtp_security="none"), "FBC GUI", "2.11")
+            send_test_email(
+                self._valid_settings(smtp_port="25", smtp_security="none", allow_insecure_smtp_auth=True),
+                "FBC GUI",
+                "2.11",
+            )
         warn_mock.assert_called_once()
 
     def test_crlf_header_injection_rejected_in_config_and_message_builder(self):
