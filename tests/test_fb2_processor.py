@@ -286,7 +286,7 @@ class TestFb2Processor(unittest.TestCase):
                 fh.write(b"hi")
 
             argv = [
-                "fbc_gui.py",
+                "versto.py",
                 "-psn_0_12345",
                 "--debug",
                 fb2,

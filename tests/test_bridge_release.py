@@ -413,12 +413,12 @@ class TestV3IdentityConstants(unittest.TestCase):
         self.assertEqual(notifier.WINDOWS_APP_USER_MODEL_ID, "eu.pashka.versto")
 
     def test_cli_data_dir_uses_versto(self):
-        import fbc_cli
+        import versto_cli
 
         with mock.patch.dict(os.environ, {}, clear=False), \
-                mock.patch("fbc_cli.os.path.isfile", return_value=False):
+                mock.patch("versto_cli.os.path.isfile", return_value=False):
             os.environ.pop("FBC_GUI_DATA_DIR", None)
-            data_dir = fbc_cli.resolve_cli_data_dir()
+            data_dir = versto_cli.resolve_cli_data_dir()
         self.assertTrue(data_dir.endswith(os.path.join("Versto")))
 
 

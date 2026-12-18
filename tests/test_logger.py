@@ -76,17 +76,17 @@ class TestDebugLogging(unittest.TestCase):
         self.assertIn("Active Python Threads Stack Dump", joined)
 
     def test_read_startup_debug_flag(self):
-        import fbc_gui
+        import versto
 
         with tempfile.TemporaryDirectory() as tmp:
             sp = os.path.join(tmp, "settings.json")
-            self.assertFalse(fbc_gui._read_startup_debug_flag(sp))
+            self.assertFalse(versto._read_startup_debug_flag(sp))
             with open(sp, "w", encoding="utf-8") as f:
                 json.dump({"debug_logging": "true"}, f)
-            self.assertTrue(fbc_gui._read_startup_debug_flag(sp))
+            self.assertTrue(versto._read_startup_debug_flag(sp))
             with open(sp, "w", encoding="utf-8") as f:
                 json.dump({"debug_logging": "false"}, f)
-            self.assertFalse(fbc_gui._read_startup_debug_flag(sp))
+            self.assertFalse(versto._read_startup_debug_flag(sp))
 
     def test_faulthandler_uses_dedicated_crash_log_file(self):
         with tempfile.TemporaryDirectory() as tmp:

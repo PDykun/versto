@@ -695,19 +695,19 @@ class TestWebArticleGui(unittest.TestCase):
         from PyQt6.QtCore import QMimeData, QPointF, Qt, QUrl
         from PyQt6.QtGui import QDragEnterEvent
 
-        import fbc_gui
+        import versto
         from core.config import UI_MODE_BASIC, UI_MODE_STUDIO
 
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                patch.object(fbc_gui.MainWindow, "init_tray_and_watch"),
-                patch.object(fbc_gui.MainWindow, "init_reader_monitor"),
-                patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"),
-                patch.object(fbc_gui.MainWindow, "_schedule_startup_update_check"),
-                patch.object(fbc_gui.MainWindow, "save_app_settings"),
-                patch.object(fbc_gui.MainWindow, "update_fbc_config_file"),
+                patch.object(versto.MainWindow, "init_tray_and_watch"),
+                patch.object(versto.MainWindow, "init_reader_monitor"),
+                patch.object(versto.MainWindow, "_ensure_fbc_on_startup"),
+                patch.object(versto.MainWindow, "_schedule_startup_update_check"),
+                patch.object(versto.MainWindow, "save_app_settings"),
+                patch.object(versto.MainWindow, "update_fbc_config_file"),
             ):
-                win = fbc_gui.MainWindow()
+                win = versto.MainWindow()
                 try:
                     # Кнопка «По URL» видима в обоих режимах (Базовый и Студия)
                     win.apply_ui_mode(UI_MODE_BASIC, save=False)

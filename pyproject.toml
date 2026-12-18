@@ -7,7 +7,7 @@ exclude = [".venv", "build", "dist", "__pycache__"]
 select = ["E9", "F", "I", "B", "UP"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["core", "ui", "fbc_gui", "tests"]
+known-first-party = ["core", "ui", "versto", "versto_cli", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

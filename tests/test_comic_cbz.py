@@ -823,9 +823,9 @@ class ComicCbrAndEcosystemStage3Test(unittest.TestCase):
         self.assertTrue(pdf_res[0].endswith(".pdf"))
 
     def test_fbc_cli_comic_convert_and_watch_without_fbc(self):
-        import fbc_cli
+        import versto_cli
 
-        parser = fbc_cli.build_parser()
+        parser = versto_cli.build_parser()
         args_cbz = parser.parse_args(["convert", "issue.cbr", "--to", "cbz"])
         self.assertEqual(args_cbz.to, "cbz")
 
@@ -840,8 +840,8 @@ class ComicCbrAndEcosystemStage3Test(unittest.TestCase):
 
         # .cbr -> .cbz without fbc binary
         args1 = parser.parse_args(["--data-dir", cli_data_dir, "convert", cbr_path, "--to", "cbz", "--out", out_dir])
-        with patch("fbc_cli.resolve_local_fbc", return_value=None):
-            rc = fbc_cli.cmd_convert(args1)
+        with patch("versto_cli.resolve_local_fbc", return_value=None):
+            rc = versto_cli.cmd_convert(args1)
         self.assertEqual(rc, 0)
         self.assertTrue(os.path.isfile(os.path.join(out_dir, "cli_comic.cbz")))
 
@@ -849,8 +849,8 @@ class ComicCbrAndEcosystemStage3Test(unittest.TestCase):
         cbz_path = os.path.join(out_dir, "cli_comic.cbz")
         out_epub_dir = os.path.join(self.tmp_dir, "cli_epub")
         args2 = parser.parse_args(["--data-dir", cli_data_dir, "convert", cbz_path, "--to", "epub3", "--out", out_epub_dir])
-        with patch("fbc_cli.resolve_local_fbc", return_value=None):
-            rc2 = fbc_cli.cmd_convert(args2)
+        with patch("versto_cli.resolve_local_fbc", return_value=None):
+            rc2 = versto_cli.cmd_convert(args2)
         self.assertEqual(rc2, 0)
         epubs = [f for f in os.listdir(out_epub_dir) if f.endswith(".epub")]
         self.assertEqual(len(epubs), 1)
@@ -861,8 +861,8 @@ class ComicCbrAndEcosystemStage3Test(unittest.TestCase):
         os.makedirs(watch_in, exist_ok=True)
         os.makedirs(watch_out, exist_ok=True)
         _create_cbz(os.path.join(watch_in, "watch_issue.cbz"))
-        with patch("fbc_cli.resolve_local_fbc", return_value=None):
-            rt = fbc_cli.load_cli_runtime(data_dir=cli_data_dir)
+        with patch("versto_cli.resolve_local_fbc", return_value=None):
+            rt = versto_cli.load_cli_runtime(data_dir=cli_data_dir)
         rt["app_settings"]["output_format"] = "epub3"
         rt["app_settings"]["watch_folders"] = [
             {
@@ -877,7 +877,7 @@ class ComicCbrAndEcosystemStage3Test(unittest.TestCase):
             }
         ]
         store = WatchStateStore(os.path.join(self.tmp_dir, "watch_state.json"))
-        res = fbc_cli.run_watch_pass_headless(rt, store)
+        res = versto_cli.run_watch_pass_headless(rt, store)
         self.assertEqual(res["converted"], 1)
         self.assertEqual(res["errors"], 0)
         self.assertEqual(len([f for f in os.listdir(watch_out) if f.endswith(".epub")]), 1)

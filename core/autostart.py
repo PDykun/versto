@@ -49,7 +49,7 @@ def get_autostart_program_arguments(
         return [os.path.abspath(exe), *extra]
 
     entry = script_path or os.path.abspath(
-        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fbc_gui.py")
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "versto.py")
     )
     if plat.startswith("win") and exe.lower().endswith("python.exe"):
         pythonw = exe[:-10] + "pythonw.exe"

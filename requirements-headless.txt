@@ -1,4 +1,4 @@
-# Minimal runtime dependencies for Linux / Docker / NAS Headless CLI (fbc_cli.py)
+# Minimal runtime dependencies for Linux / Docker / NAS Headless CLI (versto_cli.py)
 # Does not include PyQt6, pyobjc, or PyInstaller.
 certifi==2026.11.20
 packaging==26.3

@@ -9,7 +9,7 @@ from unittest.mock import patch
 from PyQt6.QtCore import QEvent, QObject, pyqtSignal
 from PyQt6.QtWidgets import QApplication
 
-import fbc_gui
+import versto
 from core.config import (
     UI_MODE_BASIC,
     UI_MODE_STUDIO,
@@ -155,14 +155,14 @@ class TestUiModeAndWizardGui(unittest.TestCase):
 
     def _create_main_window(self):
         with (
-            patch.object(fbc_gui.MainWindow, "init_tray_and_watch"),
-            patch.object(fbc_gui.MainWindow, "init_reader_monitor"),
-            patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"),
-            patch.object(fbc_gui.MainWindow, "_schedule_startup_update_check"),
-            patch.object(fbc_gui.MainWindow, "save_app_settings"),
-            patch.object(fbc_gui.MainWindow, "update_fbc_config_file"),
+            patch.object(versto.MainWindow, "init_tray_and_watch"),
+            patch.object(versto.MainWindow, "init_reader_monitor"),
+            patch.object(versto.MainWindow, "_ensure_fbc_on_startup"),
+            patch.object(versto.MainWindow, "_schedule_startup_update_check"),
+            patch.object(versto.MainWindow, "save_app_settings"),
+            patch.object(versto.MainWindow, "update_fbc_config_file"),
         ):
-            return fbc_gui.MainWindow()
+            return versto.MainWindow()
 
     def test_switch_studio_to_basic_and_back_hides_and_restores_controls(self):
         td = tempfile.TemporaryDirectory()

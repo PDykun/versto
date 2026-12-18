@@ -61,8 +61,8 @@ logger = get_logger("app")
 
 
 def _resolve_show_themed_message():
-    """Возвращает show_themed_message с учётом возможного monkeypatch на модуле fbc_gui."""
-    facade = sys.modules.get("fbc_gui")
+    """Возвращает show_themed_message с учётом возможного monkeypatch на модуле versto."""
+    facade = sys.modules.get("versto")
     if facade is not None:
         fn = getattr(facade, "show_themed_message", None)
         if callable(fn):

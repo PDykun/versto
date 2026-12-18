@@ -318,14 +318,14 @@ class TestUiDialogsSmoke(unittest.TestCase):
         from PyQt6.QtGui import QKeyEvent
         from PyQt6.QtWidgets import QSizePolicy
 
-        import fbc_gui
+        import versto
 
-        with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-            fbc_gui.MainWindow, "init_reader_monitor"
-        ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            fbc_gui.MainWindow, "_schedule_startup_update_check"
+        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+            versto.MainWindow, "init_reader_monitor"
+        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+            versto.MainWindow, "_schedule_startup_update_check"
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
         try:
             self.assertTrue(
                 win.table_empty_overlay.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -461,16 +461,16 @@ class TestUiDialogsSmoke(unittest.TestCase):
     def test_font_preview_delegates_wired_in_css_and_cover_studio(self):
         from unittest.mock import patch
 
-        import fbc_gui
+        import versto
         from ui.dialogs.cover_studio import CoverStudioDialog
         from ui.widgets import FontPreviewDelegate
 
-        with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-            fbc_gui.MainWindow, "init_reader_monitor"
-        ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            fbc_gui.MainWindow, "_schedule_startup_update_check"
+        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+            versto.MainWindow, "init_reader_monitor"
+        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+            versto.MainWindow, "_schedule_startup_update_check"
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
         try:
             for attr in ("font_para_cb", "font_drop_cb", "font_title_cb", "font_author_cb"):
                 cb = getattr(win, attr)
@@ -518,17 +518,17 @@ class TestUiDialogsSmoke(unittest.TestCase):
     def test_settings_page_categories_search_and_contextual_visibility(self):
         from unittest.mock import patch
 
-        import fbc_gui
+        import versto
         from ui.pages.settings import SETTINGS_CATEGORIES
 
-        with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-            fbc_gui.MainWindow, "init_reader_monitor"
-        ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            fbc_gui.MainWindow, "_schedule_startup_update_check"
-        ), patch.object(fbc_gui.MainWindow, "save_app_settings"), patch.object(
-            fbc_gui.MainWindow, "update_fbc_config_file"
+        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+            versto.MainWindow, "init_reader_monitor"
+        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+            versto.MainWindow, "_schedule_startup_update_check"
+        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
+            versto.MainWindow, "update_fbc_config_file"
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 # 1. Все 7 категорий представлены в боковом меню
                 expected_cats = [k for k, _ in SETTINGS_CATEGORIES]
@@ -734,7 +734,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
         from PyQt6.QtCore import QEvent, Qt
         from PyQt6.QtGui import QKeyEvent
 
-        import fbc_gui
+        import versto
         from ui.pages import (
             PAGE_ABOUT_INDEX,
             PAGE_CONVERTER_INDEX,
@@ -744,14 +744,14 @@ class TestUiDialogsSmoke(unittest.TestCase):
         )
         from ui.widgets import AboutIconButton
 
-        with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-            fbc_gui.MainWindow, "init_reader_monitor"
-        ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            fbc_gui.MainWindow, "_schedule_startup_update_check"
-        ), patch.object(fbc_gui.MainWindow, "save_app_settings"), patch.object(
-            fbc_gui.MainWindow, "update_fbc_config_file"
+        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+            versto.MainWindow, "init_reader_monitor"
+        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+            versto.MainWindow, "_schedule_startup_update_check"
+        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
+            versto.MainWindow, "update_fbc_config_file"
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 # 1. Кнопка «О программе» вынесена из NavContainer в компактный AboutIconButton
                 self.assertIsInstance(win.btn_about_icon, AboutIconButton)
@@ -836,18 +836,18 @@ class TestUiDialogsSmoke(unittest.TestCase):
         from PyQt6.QtCore import QMimeData, QPoint, Qt, QUrl
         from PyQt6.QtGui import QDragEnterEvent, QDragLeaveEvent
 
-        import fbc_gui
+        import versto
         from core.reader_monitor import ReaderConnectionInfo
         from ui.controllers.reader_controller import PAGE_READER_INDEX
 
-        with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-            fbc_gui.MainWindow, "init_reader_monitor"
-        ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            fbc_gui.MainWindow, "_schedule_startup_update_check"
-        ), patch.object(fbc_gui.MainWindow, "save_app_settings"), patch.object(
-            fbc_gui.MainWindow, "update_fbc_config_file"
+        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+            versto.MainWindow, "init_reader_monitor"
+        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+            versto.MainWindow, "_schedule_startup_update_check"
+        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
+            versto.MainWindow, "update_fbc_config_file"
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 win.show()
                 self._app.processEvents()
@@ -1005,17 +1005,17 @@ class TestUiDialogsSmoke(unittest.TestCase):
     def test_stage3_styles_preview_switcher_and_settings_search_badges(self):
         from unittest.mock import patch
 
-        import fbc_gui
+        import versto
         from ui.widgets import NavTabButton
 
-        with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-            fbc_gui.MainWindow, "init_reader_monitor"
-        ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            fbc_gui.MainWindow, "_schedule_startup_update_check"
-        ), patch.object(fbc_gui.MainWindow, "save_app_settings"), patch.object(
-            fbc_gui.MainWindow, "update_fbc_config_file"
+        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+            versto.MainWindow, "init_reader_monitor"
+        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+            versto.MainWindow, "_schedule_startup_update_check"
+        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
+            versto.MainWindow, "update_fbc_config_file"
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 win.show()
                 self._app.processEvents()
@@ -1123,7 +1123,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
         from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPalette, QPixmap
         from PyQt6.QtWidgets import QStyle, QStyleOptionViewItem
 
-        import fbc_gui
+        import versto
         from ui.controllers.library_controller import PAGE_LIBRARY_INDEX
         from ui.dialogs.common import ItemViewCheckboxProxyStyle
 
@@ -1173,14 +1173,14 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 def get_meta(self):
                     return {"collection_name": "TestLib", "total_books": 2, "version": "1"}
 
-            with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-                fbc_gui.MainWindow, "init_reader_monitor"
-            ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-                fbc_gui.MainWindow, "_schedule_startup_update_check"
-            ), patch.object(fbc_gui.MainWindow, "save_app_settings"), patch.object(
-                fbc_gui.MainWindow, "update_fbc_config_file"
+            with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+                versto.MainWindow, "init_reader_monitor"
+            ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+                versto.MainWindow, "_schedule_startup_update_check"
+            ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
+                versto.MainWindow, "update_fbc_config_file"
             ):
-                win = fbc_gui.MainWindow()
+                win = versto.MainWindow()
                 try:
                     win.app_settings["library_enabled"] = "true"
                     win.app_settings["library_inpx_path"] = fake_inpx
@@ -1217,7 +1217,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
         from PyQt6.QtCore import QEvent, Qt
         from PyQt6.QtGui import QKeyEvent
 
-        import fbc_gui
+        import versto
         from core.mtp.models import MtpBookItem, MtpEntry
         from core.reader_monitor import ReaderConnectionInfo
         from ui.controllers.library_controller import PAGE_LIBRARY_INDEX
@@ -1270,14 +1270,14 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self._app.processEvents()
 
         # 2. Библиотека и Ридер в MainWindow
-        with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-            fbc_gui.MainWindow, "init_reader_monitor"
-        ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            fbc_gui.MainWindow, "_schedule_startup_update_check"
-        ), patch.object(fbc_gui.MainWindow, "save_app_settings"), patch.object(
-            fbc_gui.MainWindow, "update_fbc_config_file"
+        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+            versto.MainWindow, "init_reader_monitor"
+        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+            versto.MainWindow, "_schedule_startup_update_check"
+        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
+            versto.MainWindow, "update_fbc_config_file"
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 win.show()
                 self._app.processEvents()
@@ -1430,17 +1430,17 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
             from PyQt6.QtCore import QEvent
 
-            import fbc_gui
+            import versto
             from ui.pages import PAGE_CONVERTER_INDEX, PAGE_STYLES_INDEX
 
-            with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-                fbc_gui.MainWindow, "init_reader_monitor"
-            ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-                fbc_gui.MainWindow, "_schedule_startup_update_check"
-            ), patch.object(fbc_gui.MainWindow, "save_app_settings"), patch.object(
-                fbc_gui.MainWindow, "update_fbc_config_file"
+            with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+                versto.MainWindow, "init_reader_monitor"
+            ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+                versto.MainWindow, "_schedule_startup_update_check"
+            ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
+                versto.MainWindow, "update_fbc_config_file"
             ):
-                win = fbc_gui.MainWindow()
+                win = versto.MainWindow()
                 try:
                     win.show()
                     self._app.processEvents()
@@ -1475,7 +1475,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
         from PyQt6.QtGui import QColor, QFont, QPalette
 
-        import fbc_gui
+        import versto
         from ui.dialogs import ConversionProgressDialog, ImportProgressDialog
         from ui.svg_icons import (
             EMOJI_TO_ICON_NAME,
@@ -1584,14 +1584,14 @@ class TestUiDialogsSmoke(unittest.TestCase):
             imp_dlg.deleteLater()
             self._app.processEvents()
 
-        with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-            fbc_gui.MainWindow, "init_reader_monitor"
-        ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            fbc_gui.MainWindow, "_schedule_startup_update_check"
-        ), patch.object(fbc_gui.MainWindow, "save_app_settings"), patch.object(
-            fbc_gui.MainWindow, "update_fbc_config_file"
+        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+            versto.MainWindow, "init_reader_monitor"
+        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+            versto.MainWindow, "_schedule_startup_update_check"
+        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
+            versto.MainWindow, "update_fbc_config_file"
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 self.assertIsInstance(win.btn_undo, SvgIconButton)
                 self.assertEqual(win.btn_undo.icon_name, "undo")
@@ -1615,7 +1615,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
         from PyQt6.QtCore import Qt
 
-        import fbc_gui
+        import versto
         from core.i18n import LOCALE
         from core.reader_monitor import ReaderConnectionInfo
         from ui.pages import settings as settings_pkg
@@ -1626,14 +1626,14 @@ class TestUiDialogsSmoke(unittest.TestCase):
         self.assertTrue(bool(settings_pkg.SETTINGS_CATEGORIES))
 
         prev_lang = LOCALE.lang_code
-        with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-            fbc_gui.MainWindow, "init_reader_monitor"
-        ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            fbc_gui.MainWindow, "_schedule_startup_update_check"
-        ), patch.object(fbc_gui.MainWindow, "save_app_settings"), patch.object(
-            fbc_gui.MainWindow, "update_fbc_config_file"
+        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+            versto.MainWindow, "init_reader_monitor"
+        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+            versto.MainWindow, "_schedule_startup_update_check"
+        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
+            versto.MainWindow, "update_fbc_config_file"
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 # 2. Явные Qt-сигналы queue_changed, settings_changed, reader_connected
                 q_events, s_events, r_events = [], [], []
@@ -1699,18 +1699,18 @@ class TestUiDialogsSmoke(unittest.TestCase):
         from PyQt6.QtGui import QKeyEvent
         from PyQt6.QtWidgets import QSplitter
 
-        import fbc_gui
+        import versto
         from core.i18n import LOCALE
 
         prev_lang = LOCALE.lang_code
-        with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-            fbc_gui.MainWindow, "init_reader_monitor"
-        ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            fbc_gui.MainWindow, "_schedule_startup_update_check"
-        ), patch.object(fbc_gui.MainWindow, "save_app_settings"), patch.object(
-            fbc_gui.MainWindow, "update_fbc_config_file"
+        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+            versto.MainWindow, "init_reader_monitor"
+        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+            versto.MainWindow, "_schedule_startup_update_check"
+        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
+            versto.MainWindow, "update_fbc_config_file"
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 win.show()
                 self._app.processEvents()
@@ -1859,19 +1859,19 @@ class TestUiDialogsSmoke(unittest.TestCase):
         from PyQt6.QtCore import QEvent, Qt
         from PyQt6.QtGui import QKeyEvent
 
-        import fbc_gui
+        import versto
         from core.i18n import LOCALE
         from ui.widgets import CheckableHeaderView
 
         prev_lang = LOCALE.lang_code
-        with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-            fbc_gui.MainWindow, "init_reader_monitor"
-        ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            fbc_gui.MainWindow, "_schedule_startup_update_check"
-        ), patch.object(fbc_gui.MainWindow, "save_app_settings"), patch.object(
-            fbc_gui.MainWindow, "update_fbc_config_file"
+        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+            versto.MainWindow, "init_reader_monitor"
+        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+            versto.MainWindow, "_schedule_startup_update_check"
+        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
+            versto.MainWindow, "update_fbc_config_file"
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 win.show()
                 self._app.processEvents()
@@ -1999,18 +1999,18 @@ class TestUiDialogsSmoke(unittest.TestCase):
         import tempfile
         from unittest.mock import patch
 
-        import fbc_gui
+        import versto
 
         with (
             tempfile.TemporaryDirectory() as td,
-            patch.object(fbc_gui.MainWindow, "init_tray_and_watch"),
-            patch.object(fbc_gui.MainWindow, "init_reader_monitor"),
-            patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"),
-            patch.object(fbc_gui.MainWindow, "_schedule_startup_update_check"),
-            patch.object(fbc_gui.MainWindow, "update_fbc_config_file", lambda self: None),
-            patch.object(fbc_gui.MainWindow, "save_app_settings", lambda self: None),
+            patch.object(versto.MainWindow, "init_tray_and_watch"),
+            patch.object(versto.MainWindow, "init_reader_monitor"),
+            patch.object(versto.MainWindow, "_ensure_fbc_on_startup"),
+            patch.object(versto.MainWindow, "_schedule_startup_update_check"),
+            patch.object(versto.MainWindow, "update_fbc_config_file", lambda self: None),
+            patch.object(versto.MainWindow, "save_app_settings", lambda self: None),
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             win.css_path = os.path.join(td, "ebook_styles.css")
             try:
                 self.assertTrue(hasattr(win, "vignettes_enabled_cb"))

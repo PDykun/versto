@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Headless CLI для FBC GUI (Linux / macOS / Windows, без зависимости от PyQt6).
+"""Headless CLI для Versto (Linux / macOS / Windows, без зависимости от PyQt6).
 
 Поддерживает пакетную конвертацию книг, автономный запуск Watch Folder,
 встроенный LAN/OPDS-сервер и проверку подключений AI-провайдеров.
@@ -68,7 +68,7 @@ def resolve_cli_data_dir(explicit_dir: str = "") -> str:
 
     if explicit_dir:
         return os.path.abspath(os.path.expanduser(explicit_dir))
-    env_dir = os.environ.get("FBC_GUI_DATA_DIR", "").strip()
+    env_dir = (os.environ.get("VERSTO_DATA_DIR") or os.environ.get("FBC_GUI_DATA_DIR") or "").strip()
     if env_dir:
         return os.path.abspath(os.path.expanduser(env_dir))
     script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -205,7 +205,7 @@ def cmd_convert(args: argparse.Namespace) -> int:
     err_count = 0
     skipped_count = 0
 
-    with tempfile.TemporaryDirectory(prefix="fbc_cli_env_") as env_dir:
+    with tempfile.TemporaryDirectory(prefix="versto_cli_env_") as env_dir:
         merged, tmp_cfg, _tmp_css, title_style = build_isolated_conversion_env(
             env_dir,
             rt["fbc_config"],
@@ -449,7 +449,7 @@ def run_watch_pass_headless(
         if not pending:
             continue
 
-        with tempfile.TemporaryDirectory(prefix="fbc_cli_watch_") as env_dir:
+        with tempfile.TemporaryDirectory(prefix="versto_cli_watch_") as env_dir:
             merged, tmp_cfg, _tmp_css, title_style = build_isolated_conversion_env(
                 env_dir,
                 rt["fbc_config"],
@@ -688,7 +688,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         actual_port = srv.start(bind_host=args.bind, port=port, fallback_random_port=False)
         ips = get_lan_ipv4_addresses()
         host_ip = ips[0] if ips else "127.0.0.1"
-        _safe_print(f"FBC Headless Server listening on {args.bind}:{actual_port}")
+        _safe_print(f"{__app_name__} Headless Server listening on {args.bind}:{actual_port}")
         _safe_print(f"Web Shelf: {srv.build_base_url(host_ip)}")
         if srv.opds_enabled:
             _safe_print(f"OPDS 1.2 : {srv.build_opds_url(host_ip)}")
@@ -876,11 +876,11 @@ def cmd_xray(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="fbc-cli",
+        prog="versto-cli",
         description=f"{__app_name__} Headless CLI v{__version__} (build {__build__})",
     )
     parser.add_argument("-V", "--version", action="version", version=f"{__app_name__} {__version__} (build {__build__})")
-    parser.add_argument("--data-dir", default="", help="Override FBC_GUI data/config directory")
+    parser.add_argument("--data-dir", default="", help="Override Versto data/config directory")
     parser.add_argument("--fbc", default="", help="Explicit path to fb2cng (fbc) binary")
 
     sub = parser.add_subparsers(dest="command", required=True)

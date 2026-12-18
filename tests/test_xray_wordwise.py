@@ -22,7 +22,7 @@ from core.ai.xray import (
     generate_xray_glossary,
     inject_xray_and_wordwise_into_fb2,
 )
-from fbc_cli import main as cli_main
+from versto_cli import main as cli_main
 
 SAMPLE_FB2_RU = """<?xml version="1.0" encoding="utf-8"?>
 <FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">

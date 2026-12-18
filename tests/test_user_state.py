@@ -271,17 +271,17 @@ class TestUserState(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtWidgets import QApplication
 
-        import fbc_gui
+        import versto
 
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as td:
             custom_state_db = os.path.join(td, "user_state.db")
             with (
-                patch.object(fbc_gui.MainWindow, "load_app_settings", lambda self: None),
-                patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
-                patch.object(fbc_gui.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+                patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
+                patch.object(versto.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+                patch.object(versto.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
             ):
-                win = fbc_gui.MainWindow()
+                win = versto.MainWindow()
                 try:
                     win.app_settings["user_state_db_path"] = custom_state_db
                     sample_books = [

@@ -1,4 +1,4 @@
-"""Тесты Headless CLI (fbc_cli.py) и отсутствия жёсткой зависимости headless-ядра от PyQt6."""
+"""Тесты Headless CLI (versto_cli.py) и отсутствия жёсткой зависимости headless-ядра от PyQt6."""
 
 import ast
 import io
@@ -10,7 +10,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-import fbc_cli
+import versto_cli
 from core.version import __version__
 
 # Модули core/, которые по дизайну являются Qt-обёртками (воркеры/трей/undo/монитор)
@@ -30,7 +30,7 @@ _QT_ONLY_CORE_MODULES = {
 class TestCoreHeadlessDecoupling(unittest.TestCase):
     def test_no_unguarded_top_level_pyqt6_imports_in_headless_core_and_cli(self):
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        files_to_check = [os.path.join(repo_root, "fbc_cli.py")]
+        files_to_check = [os.path.join(repo_root, "versto_cli.py")]
         core_dir = os.path.join(repo_root, "core")
         for cur_dir, _subdirs, fnames in os.walk(core_dir):
             for fn in sorted(fnames):
@@ -61,8 +61,8 @@ class TestCoreHeadlessDecoupling(unittest.TestCase):
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         code = (
             "import sys; sys.modules['PyQt6'] = None; sys.modules['PyQt6.QtCore'] = None; "
-            "import fbc_cli, core.ai, core.i18n, core.watch_folder, core.lan_server; "
-            "print(fbc_cli.__version__)"
+            "import versto_cli, core.ai, core.i18n, core.watch_folder, core.lan_server; "
+            "print(versto_cli.__version__)"
         )
         proc = subprocess.run(
             [sys.executable, "-c", code],
@@ -77,7 +77,7 @@ class TestCoreHeadlessDecoupling(unittest.TestCase):
 
 class TestFbcCliCommands(unittest.TestCase):
     def test_version_flag(self):
-        parser = fbc_cli.build_parser()
+        parser = versto_cli.build_parser()
         buf = io.StringIO()
         with redirect_stdout(buf), self.assertRaises(SystemExit) as ctx:
             parser.parse_args(["--version"])
@@ -87,12 +87,12 @@ class TestFbcCliCommands(unittest.TestCase):
     def test_ai_check_subcommand(self):
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                patch("fbc_cli.test_llm_connection", return_value=(True, "Ollama OK (1 model)")),
-                patch("fbc_cli.test_image_connection", return_value=(True, "ComfyUI OK")),
+                patch("versto_cli.test_llm_connection", return_value=(True, "Ollama OK (1 model)")),
+                patch("versto_cli.test_image_connection", return_value=(True, "ComfyUI OK")),
             ):
                 buf = io.StringIO()
                 with redirect_stdout(buf):
-                    rc = fbc_cli.main(["--data-dir", tmp, "ai-check", "--target", "all"])
+                    rc = versto_cli.main(["--data-dir", tmp, "ai-check", "--target", "all"])
         self.assertEqual(rc, 0)
         out = buf.getvalue()
         self.assertIn("[OK] LLM: Ollama OK", out)
@@ -115,10 +115,10 @@ class TestFbcCliCommands(unittest.TestCase):
             out_dir = os.path.join(tmp, "out")
             expected_out = os.path.join(out_dir, "CLI Test.epub")
 
-            with patch("fbc_cli.convert_book_file", return_value=[expected_out]) as mock_conv:
+            with patch("versto_cli.convert_book_file", return_value=[expected_out]) as mock_conv:
                 buf = io.StringIO()
                 with redirect_stdout(buf):
-                    rc = fbc_cli.main([
+                    rc = versto_cli.main([
                         "--data-dir", tmp,
                         "--fbc", fake_fbc,
                         "convert", fb2_path,
@@ -136,13 +136,13 @@ class TestFbcCliCommands(unittest.TestCase):
                 fh.write(b"fake")
             buf = io.StringIO()
             with redirect_stdout(buf):
-                rc = fbc_cli.main(["--data-dir", tmp, "--fbc", fake_fbc, "watch", "--once"])
+                rc = versto_cli.main(["--data-dir", tmp, "--fbc", fake_fbc, "watch", "--once"])
             self.assertEqual(rc, 0)
             self.assertIn("Watch pass: rules=0", buf.getvalue())
 
     def test_load_cli_runtime_copies_config_yaml_to_base_dir(self):
         with tempfile.TemporaryDirectory() as tmp:
-            rt = fbc_cli.load_cli_runtime(data_dir=tmp)
+            rt = versto_cli.load_cli_runtime(data_dir=tmp)
             expected_cfg = os.path.join(os.path.abspath(tmp), "config.yaml")
             self.assertEqual(rt["fbc_config"], expected_cfg)
             self.assertTrue(os.path.isfile(expected_cfg))
@@ -150,12 +150,12 @@ class TestFbcCliCommands(unittest.TestCase):
     def test_ai_check_all_skips_unconfigured_tts(self):
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                patch("fbc_cli.test_llm_connection", return_value=(True, "Ollama OK")),
-                patch("fbc_cli.test_image_connection", return_value=(True, "ComfyUI OK")),
+                patch("versto_cli.test_llm_connection", return_value=(True, "Ollama OK")),
+                patch("versto_cli.test_image_connection", return_value=(True, "ComfyUI OK")),
             ):
                 buf = io.StringIO()
                 with redirect_stdout(buf):
-                    rc = fbc_cli.main(["--data-dir", tmp, "ai-check", "--target", "all"])
+                    rc = versto_cli.main(["--data-dir", tmp, "ai-check", "--target", "all"])
             self.assertEqual(rc, 0)
             self.assertIn("[SKIP] TTS:", buf.getvalue())
 
@@ -196,11 +196,11 @@ class TestFbcCliCommands(unittest.TestCase):
             with (
                 patch("core.lan_server.LanDeliveryServer", side_effect=_make_server),
                 patch("core.lan_server.get_lan_ipv4_addresses", return_value=["192.168.1.50"]),
-                patch("fbc_cli._install_signal_handlers", side_effect=_immediate_cancel),
+                patch("versto_cli._install_signal_handlers", side_effect=_immediate_cancel),
             ):
                 buf = io.StringIO()
                 with redirect_stdout(buf):
-                    rc = fbc_cli.main([
+                    rc = versto_cli.main([
                         "--data-dir", tmp,
                         "serve",
                         "--bind", "127.0.0.1",
@@ -241,7 +241,7 @@ class TestFbcCliCommands(unittest.TestCase):
             with patch("core.ai.tts.export_book_to_m4b", return_value=fake_res) as mock_export:
                 buf = io.StringIO()
                 with redirect_stdout(buf):
-                    rc = fbc_cli.main([
+                    rc = versto_cli.main([
                         "--data-dir", tmp,
                         "tts", fb2_path,
                         "--out", out_m4b,
@@ -280,7 +280,7 @@ class TestFbcCliCommands(unittest.TestCase):
             ):
                 buf = io.StringIO()
                 with redirect_stdout(buf):
-                    rc = fbc_cli.main([
+                    rc = versto_cli.main([
                         "--data-dir", tmp,
                         "xray", fb2_path,
                         "--no-llm",

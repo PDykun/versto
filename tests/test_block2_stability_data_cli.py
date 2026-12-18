@@ -278,7 +278,7 @@ class TestBlock2PrivacyAndCli(unittest.TestCase):
         self.assertNotIn("myopdspass", str(octx.exception))
 
     def test_cli_cbr_to_cbz_overwrites_stale_when_skip_existing(self):
-        import fbc_cli
+        import versto_cli
 
         with tempfile.TemporaryDirectory() as tmp:
             cbr_path = os.path.join(tmp, "comic.cbr")
@@ -302,14 +302,14 @@ class TestBlock2PrivacyAndCli(unittest.TestCase):
                 skip_existing=True,
                 debug=False,
             )
-            with mock.patch("fbc_cli.convert_cbr_to_cbz", return_value=cbz_path) as conv_mock:
-                rc = fbc_cli.cmd_convert(args)
+            with mock.patch("versto_cli.convert_cbr_to_cbz", return_value=cbz_path) as conv_mock:
+                rc = versto_cli.cmd_convert(args)
             self.assertEqual(rc, 0)
             conv_mock.assert_called_once()
             self.assertTrue(conv_mock.call_args.kwargs.get("overwrite"))
 
     def test_cli_xray_handles_generation_error_cleanly(self):
-        import fbc_cli
+        import versto_cli
 
         with tempfile.TemporaryDirectory() as tmp:
             fb2 = os.path.join(tmp, "book.fb2")
@@ -327,7 +327,7 @@ class TestBlock2PrivacyAndCli(unittest.TestCase):
                 no_llm=True,
             )
             with mock.patch("core.ai.xray.generate_xray_glossary", side_effect=RuntimeError("boom")):
-                rc = fbc_cli.cmd_xray(args)
+                rc = versto_cli.cmd_xray(args)
             self.assertEqual(rc, 1)
 
 

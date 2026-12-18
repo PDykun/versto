@@ -108,12 +108,12 @@ class TestLocaleManager(unittest.TestCase):
                     self.assertTrue(genres.get(code, "").strip(), f"Missing genre {code} in {fname}")
 
     def test_user_guide_url_resolution_and_https_safety(self):
-        import fbc_gui
+        import versto
         from core.updater import is_safe_http_url
 
-        ru_url = fbc_gui.get_user_guide_url("ru")
-        en_url = fbc_gui.get_user_guide_url("en")
-        fallback_url = fbc_gui.get_user_guide_url("de")
+        ru_url = versto.get_user_guide_url("ru")
+        en_url = versto.get_user_guide_url("en")
+        fallback_url = versto.get_user_guide_url("de")
 
         self.assertTrue(ru_url.endswith("/blob/main/docs/USER_GUIDE_RU.md"))
         self.assertTrue(en_url.endswith("/blob/main/docs/USER_GUIDE_EN.md"))

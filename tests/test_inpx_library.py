@@ -259,7 +259,7 @@ class TestInpxLibrary(unittest.TestCase):
         from PyQt6.QtCore import Qt
         from PyQt6.QtWidgets import QApplication
 
-        import fbc_gui
+        import versto
         from core.workers import FileImportWorker
         from ui.controllers.library_controller import PAGE_LIBRARY_INDEX
 
@@ -287,11 +287,11 @@ class TestInpxLibrary(unittest.TestCase):
             self.assertEqual(items[0]["meta"]["last"], "Петров")
 
         with (
-            patch.object(fbc_gui.MainWindow, "load_app_settings", lambda self: None),
-            patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
-            patch.object(fbc_gui.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+            patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
+            patch.object(versto.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+            patch.object(versto.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 with patch.object(win, "save_app_settings", lambda: None):
                     # По умолчанию вкладка скрыта

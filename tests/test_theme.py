@@ -454,8 +454,8 @@ class TestThemeRegistry(unittest.TestCase):
         from PyQt6.QtCore import QEvent
         from PyQt6.QtWidgets import QApplication, QFrame
 
-        from fbc_gui import MainWindow
         from ui.theme import build_theme_qss
+        from versto import MainWindow
 
         for family in ("Modern", "Golden"):
             qss = build_theme_qss(family, family, "light")
@@ -524,18 +524,18 @@ class TestThemeRegistry(unittest.TestCase):
 
         from PyQt6.QtWidgets import QApplication
 
-        import fbc_gui
+        import versto
         from ui.pages import PAGE_LIBRARY_INDEX
 
         app = QApplication.instance() or QApplication([])
-        with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-            fbc_gui.MainWindow, "init_reader_monitor"
-        ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            fbc_gui.MainWindow, "_schedule_startup_update_check"
-        ), patch.object(fbc_gui.MainWindow, "save_app_settings"), patch.object(
-            fbc_gui.MainWindow, "update_fbc_config_file"
+        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+            versto.MainWindow, "init_reader_monitor"
+        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+            versto.MainWindow, "_schedule_startup_update_check"
+        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
+            versto.MainWindow, "update_fbc_config_file"
         ), patch("ui.theme.detect_system_dark_mode", return_value=False):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 win.app_settings["library_enabled"] = "true"
                 win.app_settings["theme_mode"] = "auto"
@@ -576,17 +576,17 @@ class TestThemeRegistry(unittest.TestCase):
         from PyQt6.QtGui import QFontMetrics
         from PyQt6.QtWidgets import QApplication, QStyle, QStyleOptionComboBox
 
-        import fbc_gui
+        import versto
 
         app = QApplication.instance() or QApplication([])
-        with patch.object(fbc_gui.MainWindow, "init_tray_and_watch"), patch.object(
-            fbc_gui.MainWindow, "init_reader_monitor"
-        ), patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            fbc_gui.MainWindow, "_schedule_startup_update_check"
-        ), patch.object(fbc_gui.MainWindow, "save_app_settings"), patch.object(
-            fbc_gui.MainWindow, "update_fbc_config_file"
+        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+            versto.MainWindow, "init_reader_monitor"
+        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
+            versto.MainWindow, "_schedule_startup_update_check"
+        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
+            versto.MainWindow, "update_fbc_config_file"
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 win.app_settings["theme_mode"] = "light"
                 win.apply_theme("Modern", save=False)

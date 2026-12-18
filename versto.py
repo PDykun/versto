@@ -1,4 +1,4 @@
-"""Точка входа FBC GUI — тонкий координатор MainWindow и запуск приложения."""
+"""Точка входа Versto — тонкий координатор MainWindow и запуск приложения."""
 
 import os
 import sys
@@ -135,7 +135,7 @@ class MainWindow(
     UpdatesController,
     QMainWindow,
 ):
-    """Главное окно FBC GUI — тонкий координатор страниц, тем, жизненного цикла и контроллеров."""
+    """Главное окно Versto — тонкий координатор страниц, тем, жизненного цикла и контроллеров."""
 
     queue_changed = pyqtSignal(int)
     settings_changed = pyqtSignal(str, object)
@@ -283,7 +283,7 @@ def main():
 
     single_instance = SingleInstanceManager(parent=app)
     if single_instance.try_send_to_running(startup_paths):
-        logger.info("Передано файлов в активный экземпляр FBC GUI: %d", len(startup_paths))
+        logger.info("Передано файлов в активный экземпляр Versto: %d", len(startup_paths))
         sys.exit(0)
     single_instance.start_server()
     app.aboutToQuit.connect(single_instance.close)

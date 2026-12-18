@@ -647,7 +647,7 @@ class TestCiWorkflowHardening(unittest.TestCase):
     def test_tests_yml_lints_fbc_cli_and_release_yml_verifies_version(self):
         with open(os.path.join(_REPO_ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8") as fh:
             tests_yml = fh.read()
-        self.assertIn("fbc_cli.py", tests_yml)
+        self.assertIn("versto_cli.py", tests_yml)
 
         with open(os.path.join(_REPO_ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as fh:
             release_yml = fh.read()

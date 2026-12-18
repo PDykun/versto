@@ -276,20 +276,20 @@ class TestMtpBrowser(unittest.TestCase):
 
         from PyQt6.QtWidgets import QApplication
 
-        import fbc_gui
+        import versto
         from core.reader_monitor import ReaderConnectionInfo
         from ui.controllers.reader_controller import PAGE_READER_INDEX
 
         app = QApplication.instance() or QApplication([])
         with (
-            patch.object(fbc_gui.MainWindow, "init_tray_and_watch"),
-            patch.object(fbc_gui.MainWindow, "init_reader_monitor"),
-            patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup"),
-            patch.object(fbc_gui.MainWindow, "_schedule_startup_update_check"),
-            patch.object(fbc_gui.MainWindow, "save_app_settings"),
-            patch.object(fbc_gui.MainWindow, "update_fbc_config_file"),
+            patch.object(versto.MainWindow, "init_tray_and_watch"),
+            patch.object(versto.MainWindow, "init_reader_monitor"),
+            patch.object(versto.MainWindow, "_ensure_fbc_on_startup"),
+            patch.object(versto.MainWindow, "_schedule_startup_update_check"),
+            patch.object(versto.MainWindow, "save_app_settings"),
+            patch.object(versto.MainWindow, "update_fbc_config_file"),
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 # По умолчанию без подключённого ридера вкладка «Ридер» скрыта
                 win._on_connected_readers_changed([])
@@ -427,7 +427,7 @@ class TestMtpBrowser(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
 
         import core.reader_monitor as rm
-        import fbc_gui
+        import versto
 
         app = QApplication.instance() or QApplication([])
         monitor = rm.ReaderDeviceMonitor(detector=lambda: [])
@@ -440,7 +440,7 @@ class TestMtpBrowser(unittest.TestCase):
         self.assertFalse(monitor._win_poll_timer.isActive())
 
         # MainWindow не должен переопределять QMainWindow.nativeEvent (избегает 0xC000041D в QtCore.pyd на Windows ARM64)
-        self.assertNotIn("nativeEvent", fbc_gui.MainWindow.__dict__)
+        self.assertNotIn("nativeEvent", versto.MainWindow.__dict__)
         app.processEvents()
 
     def test_reader_highlight_matches_transliterated_filenames_and_collision_suffixes(self):

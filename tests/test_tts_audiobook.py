@@ -20,7 +20,7 @@ from core.ai.tts import (
     synthesize_text_chunk,
     test_tts_connection,
 )
-from fbc_cli import main as cli_main
+from versto_cli import main as cli_main
 
 SAMPLE_FB2_AUDIO = """<?xml version="1.0" encoding="utf-8"?>
 <FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">

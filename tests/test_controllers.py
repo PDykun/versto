@@ -85,8 +85,8 @@ class TestControllers(unittest.TestCase):
         self.assertEqual(host.scheduled, [True])
 
     def test_main_window_inherits_all_controllers_and_facades(self):
-        import fbc_gui
         import ui.dialogs as dialogs
+        import versto
         from core import fb2_processor
 
         for ctrl in (
@@ -97,7 +97,7 @@ class TestControllers(unittest.TestCase):
             ConversionController,
             UpdatesController,
         ):
-            self.assertTrue(issubclass(fbc_gui.MainWindow, ctrl))
+            self.assertTrue(issubclass(versto.MainWindow, ctrl))
 
         # Проверка ключевых реэкспортов фасадов после декомпозиции
         for sym in (
@@ -129,15 +129,15 @@ class TestControllers(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtWidgets import QApplication
 
-        import fbc_gui
+        import versto
 
         app = QApplication.instance() or QApplication([])
         with (
-            patch.object(fbc_gui.MainWindow, "load_app_settings", lambda self: None),
-            patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
-            patch.object(fbc_gui.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+            patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
+            patch.object(versto.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+            patch.object(versto.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 from ui.pages import (
                     PAGE_ABOUT_INDEX,
@@ -149,8 +149,8 @@ class TestControllers(unittest.TestCase):
                 self.assertEqual(win.pages.count(), 6)
                 self.assertFalse(hasattr(win, "_page_preview_legacy_slot"))
                 self.assertTrue(win.nav_buttons[PAGE_LIBRARY_INDEX].isHidden())
-                self.assertIn(fbc_gui.APP_VERSION, win.lbl_app_version.text())
-                self.assertIn(str(fbc_gui.BUILD_NUMBER), win.lbl_app_version.text())
+                self.assertIn(versto.APP_VERSION, win.lbl_app_version.text())
+                self.assertIn(str(versto.BUILD_NUMBER), win.lbl_app_version.text())
                 for idx in (PAGE_CONVERTER_INDEX, PAGE_STYLES_INDEX, PAGE_SETTINGS_INDEX, PAGE_ABOUT_INDEX):
                     win.switch_page(idx)
                     self.assertEqual(win.pages.currentIndex(), idx)
@@ -331,11 +331,11 @@ class TestControllers(unittest.TestCase):
         import core.fbc_manager as fbc_manager
         import core.metadata_lookup as metadata_lookup
         import core.version as version_mod
-        import fbc_gui
+        import versto
 
         # 1. Единый источник версии core/version.py
-        self.assertEqual(fbc_gui.__version__, version_mod.__version__)
-        self.assertEqual(fbc_gui.__build__, version_mod.__build__)
+        self.assertEqual(versto.__version__, version_mod.__version__)
+        self.assertEqual(versto.__build__, version_mod.__build__)
         self.assertIn(version_mod.__version__, fbc_manager.FBC_HTTP_USER_AGENT)
         self.assertIn(version_mod.__version__, metadata_lookup.LOOKUP_USER_AGENT)
 
@@ -343,10 +343,10 @@ class TestControllers(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         app = QApplication.instance() or QApplication([])
         with (
-            patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
-            patch.object(fbc_gui.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+            patch.object(versto.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+            patch.object(versto.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 from ui.pages import PAGE_SETTINGS_INDEX
 
@@ -1024,13 +1024,13 @@ class TestControllers(unittest.TestCase):
 
         from PyQt6.QtWidgets import QApplication
 
-        import fbc_gui
+        import versto
 
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         app = QApplication.instance() or QApplication([])
 
-        with patch.object(fbc_gui.MainWindow, "load_app_settings", lambda self: None):
-            win = fbc_gui.MainWindow()
+        with patch.object(versto.MainWindow, "load_app_settings", lambda self: None):
+            win = versto.MainWindow()
             win.app_settings["last_update_check"] = 0
             self.assertTrue(win._startup_fbc_timer.isActive())
             self.assertTrue(win._startup_update_timer.isActive())
@@ -1528,17 +1528,17 @@ class TestControllers(unittest.TestCase):
         from PyQt6.QtCore import QCoreApplication, QEvent
         from PyQt6.QtWidgets import QApplication, QDialog
 
-        import fbc_gui
+        import versto
         from ui.dialogs.common import SegmentedTabBar
         from ui.dialogs.inspector import BookInspectorDialog
 
         app = QApplication.instance() or QApplication([])
         with (
-            patch.object(fbc_gui.MainWindow, "load_app_settings", lambda self: None),
-            patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
-            patch.object(fbc_gui.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+            patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
+            patch.object(versto.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+            patch.object(versto.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
         ):
-            win = fbc_gui.MainWindow()
+            win = versto.MainWindow()
             try:
                 # 1. Разумный минимальный размер главного окна
                 self.assertGreaterEqual(win.minimumWidth(), 900)
@@ -1744,7 +1744,7 @@ class TestControllers(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtWidgets import QApplication
 
-        import fbc_gui
+        import versto
         from core.fb2_processor import DEFAULT_OUTPUT_FORMAT
         from core.mtp.models import MtpBookItem, MtpEntry
         from core.reader_monitor import ReaderConnectionInfo
@@ -1862,15 +1862,15 @@ class TestControllers(unittest.TestCase):
 
             # 5. MainWindow._has_blocking_workers включает _reader_scan_worker и _reader_op_worker и блокирует apply_language
             with (
-                patch.object(fbc_gui.MainWindow, "load_app_settings", lambda self: None),
-                patch.object(fbc_gui.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
-                patch.object(fbc_gui.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+                patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
+                patch.object(versto.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+                patch.object(versto.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
             ):
-                win = fbc_gui.MainWindow()
+                win = versto.MainWindow()
                 try:
                     win._reader_scan_worker = _RunningStub()
                     self.assertTrue(win._has_blocking_workers())
-                    with patch("fbc_gui.show_themed_message") as mock_warn:
+                    with patch("versto.show_themed_message") as mock_warn:
                         win.apply_language("en", save=False)
                         mock_warn.assert_called_once()
                     win._reader_scan_worker = None

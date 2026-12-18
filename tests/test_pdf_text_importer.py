@@ -26,8 +26,8 @@ from core.pdf_text_importer import (
     resolve_pdf_import_mode,
 )
 from core.workers.import_workers import FileImportWorker
-from fbc_cli import build_parser
 from ui.controllers.queue_controller import QueueController
+from versto_cli import build_parser
 
 
 def _pdf_escape(text: str) -> str:
