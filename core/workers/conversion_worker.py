@@ -13,6 +13,7 @@ from core.comic_converter import convert_comic_file as _default_convert_comic_fi
 from core.comic_importer import is_comic_book_data
 from core.email_sender import EmailCancelledError
 from core.email_sender import send_converted_files_via_email as _default_send_email_attachments
+from core.fb2.converter import prepare_batch_resources
 from core.fb2_processor import (
     ConversionCancelledError,
     should_skip_existing_conversion,
@@ -174,23 +175,52 @@ class ConversionWorker(QThread):
                 )
             else:
                 convert_fn = _resolve_convert_book_file()
-                created = convert_fn(
-                    self.fbc_cmd,
-                    self.fbc_config,
-                    self.base_dir,
-                    data,
-                    dest_dir,
-                    self.selected_format,
-                    self.title_style_params,
-                    compression=self.compression,
-                    cancel_event=self._cancel_event,
-                    debug=self.debug,
-                    no_cover=self.no_cover,
-                    claimed_outputs=self._claimed_outputs,
-                    image_color_profile=self.app_settings.get("image_color_profile", "none"),
-                    jpeg_quality=jpeg_q,
-                    image_color_profile_custom=self.app_settings.get("image_color_profile_custom"),
-                )
+                convert_kwargs = {
+                    "compression": self.compression,
+                    "cancel_event": self._cancel_event,
+                    "debug": self.debug,
+                    "no_cover": self.no_cover,
+                    "claimed_outputs": self._claimed_outputs,
+                    "image_color_profile": self.app_settings.get("image_color_profile", "none"),
+                    "jpeg_quality": jpeg_q,
+                    "image_color_profile_custom": self.app_settings.get("image_color_profile_custom"),
+                }
+                batch_res = getattr(self, "_batch_resources", None)
+                if batch_res is not None:
+                    try:
+                        created = convert_fn(
+                            self.fbc_cmd,
+                            self.fbc_config,
+                            self.base_dir,
+                            data,
+                            dest_dir,
+                            self.selected_format,
+                            self.title_style_params,
+                            batch_resources=batch_res,
+                            **convert_kwargs,
+                        )
+                    except TypeError:
+                        created = convert_fn(
+                            self.fbc_cmd,
+                            self.fbc_config,
+                            self.base_dir,
+                            data,
+                            dest_dir,
+                            self.selected_format,
+                            self.title_style_params,
+                            **convert_kwargs,
+                        )
+                else:
+                    created = convert_fn(
+                        self.fbc_cmd,
+                        self.fbc_config,
+                        self.base_dir,
+                        data,
+                        dest_dir,
+                        self.selected_format,
+                        self.title_style_params,
+                        **convert_kwargs,
+                    )
             elapsed = time.monotonic() - t0
             logger.info(
                 "Конвертация ОК [%.2fs]: %s -> %s",
@@ -254,6 +284,10 @@ class ConversionWorker(QThread):
             tr("converter.progress_convert_file", cur=1, total=total, name=first_display),
         )
 
+        has_fbc_items = any(not is_comic_book_data(it) for it in self.items)
+        self._batch_resources = (
+            prepare_batch_resources(self.base_dir, self.fbc_config) if has_fbc_items else None
+        )
         executor = ThreadPoolExecutor(max_workers=workers)
         try:
             pending = set()
@@ -302,6 +336,9 @@ class ConversionWorker(QThread):
                 executor.shutdown(wait=False, cancel_futures=True)
             else:
                 executor.shutdown(wait=True)
+            if self._batch_resources is not None:
+                self._batch_resources.cleanup()
+                self._batch_resources = None
 
         converted_files = []
         for idx in sorted(results_by_idx.keys()):

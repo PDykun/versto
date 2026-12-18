@@ -112,41 +112,58 @@ def patch_epub_title_classes(epub_path, style_params, meta=None):
         f"text-align: {h1_al} !important; margin-top: 0.8em !important; margin-bottom: 0.5em !important;"
     )
 
-    epub_dir = os.path.dirname(os.path.abspath(epub_path)) or "."
-    fd_tmp, temp_epub = tempfile.mkstemp(prefix=".fbc_epub_", suffix=".tmp", dir=epub_dir)
-    os.close(fd_tmp)
+    temp_epub = None
     try:
-        with zipfile.ZipFile(epub_path, 'r') as zin, zipfile.ZipFile(temp_epub, 'w') as zout:
+        with zipfile.ZipFile(epub_path, 'r') as zin:
             infos = validate_zip_entries_count(zin)
-            budget = ZipReadBudget(
+            scan_budget = ZipReadBudget(
                 max_total_bytes=MAX_FB2_ARCHIVE_TOTAL_BYTES,
                 max_entry_bytes=MAX_FB2_XML_BYTES,
             )
-            mimetype_info = next((item for item in infos if item.filename == "mimetype"), None)
-            if mimetype_info is not None:
-                zout.writestr(
-                    "mimetype",
-                    _read_zip_entry_limited(zin, mimetype_info, max_bytes=4096, budget=budget),
-                    compress_type=zipfile.ZIP_STORED,
-                )
+            patched_entries: dict[str, bytes] = {}
             for item in infos:
-                if item.filename == "mimetype":
+                if not item.filename.lower().endswith(('.xhtml', '.html', '.htm')):
                     continue
-                content = _read_zip_entry_limited(zin, item, budget=budget)
-                if item.filename.lower().endswith(('.xhtml', '.html', '.htm')):
-                    try:
-                        text = content.decode('utf-8')
-                        if 'body-title-header' in text or 'body-title' in text:
-                            patched = patch_html_title_elements(text, author_css, title_css, meta)
-                            if patched != text:
-                                content = patched.encode('utf-8')
-                    except Exception as e:
-                        logger.debug("Пропущен патч HTML-заголовков для %s: %s", item.filename, e)
-                zout.writestr(item, content, compress_type=zipfile.ZIP_DEFLATED)
+                content = _read_zip_entry_limited(zin, item, budget=scan_budget)
+                try:
+                    text = content.decode('utf-8')
+                    if 'body-title-header' in text or 'body-title' in text:
+                        patched = patch_html_title_elements(text, author_css, title_css, meta)
+                        if patched != text:
+                            patched_entries[item.filename] = patched.encode('utf-8')
+                except Exception as e:
+                    logger.debug("Пропущен патч HTML-заголовков для %s: %s", item.filename, e)
+
+            if not patched_entries:
+                return True
+
+            epub_dir = os.path.dirname(os.path.abspath(epub_path)) or "."
+            fd_tmp, temp_epub = tempfile.mkstemp(prefix=".fbc_epub_", suffix=".tmp", dir=epub_dir)
+            os.close(fd_tmp)
+            repack_budget = ZipReadBudget(
+                max_total_bytes=MAX_FB2_ARCHIVE_TOTAL_BYTES,
+                max_entry_bytes=MAX_FB2_XML_BYTES,
+            )
+            with zipfile.ZipFile(temp_epub, 'w') as zout:
+                mimetype_info = next((item for item in infos if item.filename == "mimetype"), None)
+                if mimetype_info is not None:
+                    zout.writestr(
+                        "mimetype",
+                        _read_zip_entry_limited(zin, mimetype_info, max_bytes=4096, budget=repack_budget),
+                        compress_type=zipfile.ZIP_STORED,
+                    )
+                for item in infos:
+                    if item.filename == "mimetype":
+                        continue
+                    if item.filename in patched_entries:
+                        content = patched_entries[item.filename]
+                    else:
+                        content = _read_zip_entry_limited(zin, item, budget=repack_budget)
+                    zout.writestr(item, content, compress_type=item.compress_type)
         atomic_replace(temp_epub, epub_path)
         return True
     except Exception:
-        if os.path.exists(temp_epub):
+        if temp_epub and os.path.exists(temp_epub):
             try:
                 os.remove(temp_epub)
             except OSError:
@@ -368,6 +385,74 @@ def _attach_stylesheet_file(base_dir, fbc_config, tmp_work_dir):
     return dst_css
 
 
+class BatchResourceContext:
+    """Единый контекст общих ресурсов (шрифты, виньетки, CSS) на весь пакет конвертации."""
+
+    def __init__(self, tmp_root: str, fonts_src_dir: str | None, vignettes_dir: str | None, css_path: str | None):
+        self.tmp_root = tmp_root
+        self.fonts_src_dir = fonts_src_dir
+        self.vignettes_dir = vignettes_dir
+        self.css_path = css_path
+
+    def attach_to_work_dir(self, tmp_work_dir: str) -> list[str]:
+        """Подключает подготовленные ресурсы в изолированную рабочую папку одной книги."""
+        linked_paths: list[str] = []
+        if self.fonts_src_dir and os.path.isdir(self.fonts_src_dir):
+            dst_fonts = os.path.join(tmp_work_dir, "fonts")
+            try:
+                os.symlink(self.fonts_src_dir, dst_fonts, target_is_directory=True)
+                linked_paths.append(dst_fonts)
+            except (OSError, NotImplementedError):
+                shutil.copytree(self.fonts_src_dir, dst_fonts)
+        if self.vignettes_dir and os.path.isdir(self.vignettes_dir):
+            from core.vignettes import VIGNETTES_DIR_NAME
+
+            dst_vig = os.path.join(tmp_work_dir, VIGNETTES_DIR_NAME)
+            try:
+                os.symlink(self.vignettes_dir, dst_vig, target_is_directory=True)
+                linked_paths.append(dst_vig)
+            except (OSError, NotImplementedError):
+                shutil.copytree(self.vignettes_dir, dst_vig)
+        if self.css_path and os.path.isfile(self.css_path):
+            dst_css = os.path.join(tmp_work_dir, "ebook_styles.css")
+            try:
+                os.symlink(self.css_path, dst_css)
+                linked_paths.append(dst_css)
+            except (OSError, NotImplementedError):
+                shutil.copy2(self.css_path, dst_css)
+        return linked_paths
+
+    def cleanup(self) -> None:
+        if self.tmp_root and os.path.isdir(self.tmp_root):
+            shutil.rmtree(self.tmp_root, ignore_errors=True)
+
+    def __enter__(self) -> "BatchResourceContext":
+        return self
+
+    def __exit__(self, _exc_type, _exc, _tb) -> None:
+        self.cleanup()
+
+
+def prepare_batch_resources(base_dir: str, fbc_config: str) -> BatchResourceContext:
+    """Подготавливает виньетки, CSS и путь к шрифтам один раз на весь пакет конвертации."""
+    tmp_root = tempfile.mkdtemp(prefix="fbc_batch_res_")
+    try:
+        font_candidates = []
+        if base_dir:
+            font_candidates.append(os.path.join(base_dir, "fonts"))
+        if fbc_config:
+            cfg_fonts = os.path.join(os.path.dirname(os.path.abspath(fbc_config)), "fonts")
+            if cfg_fonts not in font_candidates:
+                font_candidates.append(cfg_fonts)
+        fonts_src_dir = next((p for p in font_candidates if os.path.isdir(p)), None)
+        vignettes_dir = _attach_vignettes_dir(base_dir, fbc_config, tmp_root)
+        css_path = _attach_stylesheet_file(base_dir, fbc_config, tmp_root)
+        return BatchResourceContext(tmp_root, fonts_src_dir, vignettes_dir, css_path)
+    except Exception:
+        shutil.rmtree(tmp_root, ignore_errors=True)
+        raise
+
+
 def _split_output_name(filename):
     low = filename.lower()
     if low.endswith(".kepub.epub"):
@@ -391,6 +476,7 @@ def convert_book_file(
     image_color_profile="none",
     jpeg_quality=95,
     image_color_profile_custom=None,
+    batch_resources=None,
 ):
     """Конвертирует одну книгу через fbc в изолированной временной папке и при необходимости патчит заголовки EPUB."""
     if cancel_event is not None and cancel_event.is_set():
@@ -493,9 +579,13 @@ def convert_book_file(
             tmp_out_dir = os.path.join(tmp_root_real, "out")
             os.makedirs(tmp_work_dir, exist_ok=True)
             os.makedirs(tmp_out_dir, exist_ok=True)
-            linked_fonts = _attach_fonts_dir(base_dir, fbc_config, tmp_work_dir)
-            _attach_vignettes_dir(base_dir, fbc_config, tmp_work_dir)
-            linked_css = _attach_stylesheet_file(base_dir, fbc_config, tmp_work_dir)
+            if batch_resources is not None:
+                linked_paths = batch_resources.attach_to_work_dir(tmp_work_dir)
+            else:
+                linked_fonts = _attach_fonts_dir(base_dir, fbc_config, tmp_work_dir)
+                _attach_vignettes_dir(base_dir, fbc_config, tmp_work_dir)
+                linked_css = _attach_stylesheet_file(base_dir, fbc_config, tmp_work_dir)
+                linked_paths = [p for p in (linked_fonts, linked_css) if p]
 
             try:
                 cmd = [fbc_cmd]
@@ -615,7 +705,7 @@ def convert_book_file(
 
                 return created_final
             finally:
-                for linked_path in (linked_fonts, linked_css):
+                for linked_path in linked_paths:
                     if linked_path and os.path.islink(linked_path):
                         try:
                             os.unlink(linked_path)
