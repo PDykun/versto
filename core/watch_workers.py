@@ -69,7 +69,7 @@ class WatchJobWorker(QThread):
         presets_dir,
         base_dir,
         base_app_settings,
-        app_name="FBC GUI",
+        app_name="Versto",
         app_version="",
         on_output_path=None,
         parent=None,
