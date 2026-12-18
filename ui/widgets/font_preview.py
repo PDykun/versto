@@ -3,13 +3,51 @@
 from __future__ import annotations
 
 import os
+from collections import OrderedDict
+from collections.abc import Iterable
 
 from PyQt6.QtCore import QEvent, QRect, QSize, Qt
 from PyQt6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QPainter, QPalette, QRawFont
 from PyQt6.QtWidgets import QApplication, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip
 
-_FONT_PREVIEW_FILE_CACHE: dict[tuple[str, int, int], dict] = {}
+MAX_CACHED_FONTS = 128
+MAX_DELEGATE_FONT_CACHE = 256
+
+_FONT_PREVIEW_FILE_CACHE: OrderedDict[tuple[str, int, int], dict] = OrderedDict()
+_PINNED_FONT_PATHS: set[str] = set()
 _NONE_FONT_KEYS = frozenset({"", "__none__", "Нет", "None"})
+
+
+def set_pinned_font_paths(paths: Iterable[str] | None) -> None:
+    """Задаёт набор путей к шрифтам, которые не должны выгружаться из QFontDatabase при вытеснении LRU."""
+    _PINNED_FONT_PATHS.clear()
+    if not paths:
+        return
+    for p in paths:
+        if p:
+            _PINNED_FONT_PATHS.add(os.path.abspath(str(p)))
+
+
+def _remove_application_font_if_unpinned(abs_path: str, font_id: int) -> None:
+    if font_id == -1 or abs_path in _PINNED_FONT_PATHS:
+        return
+    if any(entry.get("font_id") == font_id for entry in _FONT_PREVIEW_FILE_CACHE.values()):
+        return
+    QFontDatabase.removeApplicationFont(font_id)
+
+
+def _evict_font_preview_cache() -> None:
+    while len(_FONT_PREVIEW_FILE_CACHE) > MAX_CACHED_FONTS:
+        evict_key = None
+        for k in _FONT_PREVIEW_FILE_CACHE:
+            if k[0] not in _PINNED_FONT_PATHS:
+                evict_key = k
+                break
+        if evict_key is None:
+            break
+        old_info = _FONT_PREVIEW_FILE_CACHE.pop(evict_key, None)
+        if isinstance(old_info, dict):
+            _remove_application_font_if_unpinned(evict_key[0], int(old_info.get("font_id", -1)))
 
 
 def load_font_preview_info(font_path: str) -> dict | None:
@@ -27,7 +65,14 @@ def load_font_preview_info(font_path: str) -> dict | None:
     cache_key = (abs_path, st.st_mtime_ns, st.st_size)
     cached = _FONT_PREVIEW_FILE_CACHE.get(cache_key)
     if cached is not None:
+        _FONT_PREVIEW_FILE_CACHE.move_to_end(cache_key)
         return cached
+
+    stale_keys = [k for k in _FONT_PREVIEW_FILE_CACHE if k[0] == abs_path and k != cache_key]
+    for old_key in stale_keys:
+        old_info = _FONT_PREVIEW_FILE_CACHE.pop(old_key, None)
+        if isinstance(old_info, dict):
+            _remove_application_font_if_unpinned(abs_path, int(old_info.get("font_id", -1)))
 
     font_id = QFontDatabase.addApplicationFont(abs_path)
     qt_families = QFontDatabase.applicationFontFamilies(font_id) if font_id != -1 else []
@@ -67,6 +112,8 @@ def load_font_preview_info(font_path: str) -> dict | None:
         "sample": sample,
     }
     _FONT_PREVIEW_FILE_CACHE[cache_key] = info
+    _FONT_PREVIEW_FILE_CACHE.move_to_end(cache_key)
+    _evict_font_preview_cache()
     return info
 
 
@@ -100,7 +147,8 @@ class FontPreviewDelegate(QStyledItemDelegate):
         super().__init__(parent)
         self._resolver = resolver
         self._row_height = max(24, int(row_height))
-        self._font_cache: dict[tuple[str, int], tuple[QFont | None, dict | None]] = {}
+        self._font_cache: OrderedDict[tuple[str, int], tuple[QFont | None, dict | None]] = OrderedDict()
+        self.destroyed.connect(self._font_cache.clear)
 
     def clear_cache(self) -> None:
         self._font_cache.clear()
@@ -116,11 +164,15 @@ class FontPreviewDelegate(QStyledItemDelegate):
         pt = max(9, int(base_pt or 13))
         cache_key = (key, pt)
         if cache_key in self._font_cache:
+            self._font_cache.move_to_end(cache_key)
             return self._font_cache[cache_key]
         info = self._resolver(key, text) if callable(self._resolver) else None
         qfont = build_preview_qfont(info, pt) if isinstance(info, dict) else None
         entry = (qfont, info if isinstance(info, dict) else None)
         self._font_cache[cache_key] = entry
+        self._font_cache.move_to_end(cache_key)
+        while len(self._font_cache) > MAX_DELEGATE_FONT_CACHE:
+            self._font_cache.popitem(last=False)
         return entry
 
     def sizeHint(self, option, index) -> QSize:
