@@ -213,11 +213,27 @@ class TestBlock3UiLocalesAndCicd(unittest.TestCase):
         validate_run = "\n".join(str(s.get("run", "")) for s in verify_steps)
         self.assertNotIn("version.json is missing", validate_run)
         self.assertIn("build {__build__}", validate_run)
-        # CICD-05: cache-dependency-path in macOS & Windows
-        for job_name in ("build-macos", "build-windows"):
+        # CICD-05 + BLK4-03: hashed platform lockfiles in macOS & Windows
+        expected_lock = {
+            "build-macos": "requirements-lock-macos.txt",
+            "build-windows": "requirements-lock-win.txt",
+        }
+        for job_name, lock_file in expected_lock.items():
             py_steps = [s for s in jobs[job_name]["steps"] if "setup-python" in str(s.get("uses", ""))]
             self.assertEqual(len(py_steps), 1)
-            self.assertEqual(py_steps[0]["with"].get("cache-dependency-path"), "requirements-build.txt")
+            self.assertEqual(py_steps[0]["with"].get("cache-dependency-path"), lock_file)
+            install_step = next(s["run"] for s in jobs[job_name]["steps"] if s.get("name") == "Install dependencies")
+            self.assertIn(f"pip install --require-hashes -r {lock_file}", install_step)
+        # BLK4-03: exact ruff pin in release.yml and tests.yml + headless-linux job
+        self.assertIn("pip install ruff==0.17.8", validate_run)
+        tests_doc = yaml.load((REPO_ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8"))
+        tests_jobs = tests_doc["jobs"]
+        self.assertIn("headless-linux", tests_jobs)
+        test_run = "\n".join(str(s.get("run", "")) for s in tests_jobs["test"]["steps"])
+        self.assertIn("pip install ruff==0.17.8", test_run)
+        headless_run = "\n".join(str(s.get("run", "")) for s in tests_jobs["headless-linux"]["steps"])
+        self.assertIn("requirements-headless.txt", headless_run)
+        self.assertIn("tests/test_headless_cli.py", headless_run)
         # CICD-02 & CICD-03 & CICD-07 in build-windows
         win_steps = jobs["build-windows"]["steps"]
         install_run = next(s["run"] for s in win_steps if s.get("name") == "Install dependencies")
