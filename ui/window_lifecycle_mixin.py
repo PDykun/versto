@@ -249,6 +249,7 @@ class MainWindowLifecycleMixin:
             "_inpx_dlg_timer",
             "_bg_progress_timer",
             "_lib_search_timer",
+            "_online_search_debounce_timer",
             "_lib_preview_timer",
             "_lib_note_timer",
         ):

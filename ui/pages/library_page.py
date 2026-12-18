@@ -174,7 +174,7 @@ def _build_online_library_view(win):
     win.online_lib_search_edit = QLineEdit()
     win.online_lib_search_edit.setPlaceholderText(tr("online_lib.ph_search"))
     win.online_lib_search_edit.setClearButtonEnabled(True)
-    win.online_lib_search_edit.textChanged.connect(lambda _t: win._refresh_online_books_view())
+    win.online_lib_search_edit.textChanged.connect(lambda _t: win._schedule_online_books_search_refresh())
     if isinstance(win, QObject):
         win.online_lib_search_edit.installEventFilter(win)
     flt_row.addWidget(win.online_lib_search_edit, 1)

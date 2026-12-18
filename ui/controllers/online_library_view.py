@@ -6,7 +6,7 @@ import os
 import re
 from dataclasses import replace as dataclass_replace
 
-from PyQt6.QtCore import Qt, QUrl
+from PyQt6.QtCore import QObject, Qt, QTimer, QUrl
 from PyQt6.QtGui import QAction, QDesktopServices, QPixmap
 from PyQt6.QtWidgets import QFileDialog, QMenu, QTreeWidgetItem
 
@@ -431,8 +431,25 @@ class OnlineLibraryViewMixin:
             return
         self._render_online_book_details(book, details=details)
 
+    def _schedule_online_books_search_refresh(self, delay_ms: int = 220) -> None:
+        if getattr(self, "_closing", False):
+            return
+        timer = getattr(self, "_online_search_debounce_timer", None)
+        if timer is None:
+            parent = self if isinstance(self, QObject) else None
+            timer = QTimer(parent)
+            timer.setSingleShot(True)
+            timer.timeout.connect(self._refresh_online_books_view)
+            self._online_search_debounce_timer = timer
+        timer.start(int(delay_ms))
+
+    def _invalidate_online_undownloaded_cache(self) -> None:
+        self._cached_undownloaded_visible_count = None
+        self._cached_undownloaded_cache_key = None
+
     def _refresh_online_books_view(self, *, select_remote_id: str | None = None) -> None:
         self._ensure_online_library_state()
+        self._invalidate_online_undownloaded_cache()
         src = self._get_online_source_by_id(self._active_library_source_id)
         if src is None:
             self._clear_online_book_details()
@@ -654,6 +671,10 @@ class OnlineLibraryViewMixin:
             tree.setUpdatesEnabled(True)
             tree.blockSignals(False)
         self._refresh_online_library_reader_highlights(_from_view=True)
+        self._cached_undownloaded_visible_count = len(
+            filter_undownloaded_books(list(self._online_books_by_rid.values()), allow_comics=allow_comics)
+        )
+        self._cached_undownloaded_cache_key = (source_id, bool(allow_comics), len(self._online_books_by_rid))
 
         count_lbl = getattr(self, "online_lib_count_lbl", None)
         if count_lbl is not None:
@@ -881,13 +902,19 @@ class OnlineLibraryViewMixin:
         )
         to_dl = len(selection.downloadable)
         downloaded_sel = len(selection.downloaded)
-        undownloaded_visible = filter_undownloaded_books(
-            list(self._online_books_by_rid.values()), allow_comics=allow_comics
-        )
-        undownloaded_target = (
-            filter_undownloaded_books(selected_books, allow_comics=allow_comics)
+        cache_key = (self._active_library_source_id, bool(allow_comics), len(self._online_books_by_rid))
+        cached_cnt = getattr(self, "_cached_undownloaded_visible_count", None)
+        if cached_cnt is None or getattr(self, "_cached_undownloaded_cache_key", None) != cache_key:
+            cached_cnt = len(
+                filter_undownloaded_books(list(self._online_books_by_rid.values()), allow_comics=allow_comics)
+            )
+            self._cached_undownloaded_visible_count = cached_cnt
+            self._cached_undownloaded_cache_key = cache_key
+        has_undownloaded_visible = cached_cnt > 0
+        has_undownloaded_target = (
+            bool(filter_undownloaded_books(selected_books, allow_comics=allow_comics))
             if selected_books
-            else undownloaded_visible
+            else has_undownloaded_visible
         )
 
         checked_cnt = len(self._online_checked_rids)
@@ -900,11 +927,11 @@ class OnlineLibraryViewMixin:
 
         sel_undl_btn = getattr(self, "online_lib_select_undownloaded_btn", None)
         if sel_undl_btn is not None:
-            sel_undl_btn.setEnabled(bool(undownloaded_visible))
+            sel_undl_btn.setEnabled(has_undownloaded_visible)
 
         export_html_btn = getattr(self, "online_lib_export_html_btn", None)
         if export_html_btn is not None:
-            export_html_btn.setEnabled(bool(undownloaded_target))
+            export_html_btn.setEnabled(has_undownloaded_target)
 
         dl_sel_btn = getattr(self, "online_lib_download_sel_btn", None)
         if dl_sel_btn is not None:

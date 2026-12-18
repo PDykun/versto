@@ -378,6 +378,8 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
             logger.warning("Не удалось очистить кэш удалённого источника: %s", exc)
 
         self._online_books_by_rid.clear()
+        if hasattr(self, "_invalidate_online_undownloaded_cache"):
+            self._invalidate_online_undownloaded_cache()
         self._online_checked_rids.clear()
         cur_book = getattr(self, "_online_current_book", None)
         if cur_book is not None and cur_book.source_id == src.source_id:

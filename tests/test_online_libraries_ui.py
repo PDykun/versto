@@ -167,9 +167,16 @@ class TestOnlineLibrariesUI(unittest.TestCase):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             self._app.processEvents()
+            debounce_timer = getattr(win, "_online_search_debounce_timer", None)
+            debounce_active = bool(debounce_timer is not None and debounce_timer.isActive())
             q_workers = getattr(win, "_online_lib_query_workers", None)
             v_workers = getattr(win, "_online_lib_verify_workers", None)
-            if not q_workers and getattr(win, "_online_lib_query_worker", None) is None and not v_workers:
+            if (
+                not debounce_active
+                and not q_workers
+                and getattr(win, "_online_lib_query_worker", None) is None
+                and not v_workers
+            ):
                 break
             time.sleep(0.005)
         self._app.processEvents()
