@@ -2,6 +2,7 @@
 
 import copy
 import threading
+import time
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
@@ -86,6 +87,28 @@ def stop_qthread_safely(worker, timeout_ms=2500, label=""):
     return False
 
 
+def wait_orphaned_threads(timeout_ms=3000):
+    """Ожидает завершения отсоединённых QThread перед финализацией Python (aboutToQuit)."""
+    orphans = list(_ORPHANED_THREADS)
+    if not orphans:
+        return True
+    deadline = time.monotonic() + max(0.0, float(timeout_ms) / 1000.0)
+    all_done = True
+    for worker in orphans:
+        try:
+            if not worker.isRunning():
+                _ORPHANED_THREADS.discard(worker)
+                continue
+            rem_ms = max(1, int((deadline - time.monotonic()) * 1000))
+            if worker.wait(rem_ms):
+                _ORPHANED_THREADS.discard(worker)
+            else:
+                all_done = False
+        except RuntimeError:
+            _ORPHANED_THREADS.discard(worker)
+    return all_done
+
+
 class TestEmailWorker(QThread):
     """Фоновый поток для отправки тестового письма SMTP без блокировки интерфейса."""
 
@@ -96,10 +119,20 @@ class TestEmailWorker(QThread):
         self.app_settings = copy.deepcopy(app_settings or {})
         self.app_name = app_name
         self.app_version = app_version
+        self._cancel_event = threading.Event()
+
+    def cancel(self):
+        self._cancel_event.set()
+        self.requestInterruption()
 
     def run(self):
         try:
-            dispatch_test_email(self.app_settings, self.app_name, self.app_version)
+            dispatch_test_email(
+                self.app_settings,
+                self.app_name,
+                self.app_version,
+                cancel_event=self._cancel_event,
+            )
             self.finished_test.emit(True, "")
         except Exception as e:
             self.finished_test.emit(False, str(e))
@@ -287,4 +320,5 @@ __all__ = [
     "logger",
     "send_email_attachments",
     "stop_qthread_safely",
+    "wait_orphaned_threads",
 ]

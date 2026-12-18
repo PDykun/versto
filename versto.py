@@ -24,7 +24,7 @@ from core.version import (
     __url__,
     __version__,
 )
-from core.workers import SingleInstanceManager
+from core.workers import SingleInstanceManager, wait_orphaned_threads
 from ui.app_runtime import (
     THIRD_PARTY_NAME,
     THIRD_PARTY_URL,
@@ -290,6 +290,7 @@ def main():
         sys.exit(0)
     single_instance.start_server()
     app.aboutToQuit.connect(single_instance.close)
+    app.aboutToQuit.connect(lambda: wait_orphaned_threads(3000))
 
     app.setStyle("Fusion")
     apply_base_app_font(app)

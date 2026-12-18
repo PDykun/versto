@@ -25,7 +25,7 @@ from core.ai.client import (
 )
 from core.ai.http import AiCancelledError, AiHttpError, ai_http_bytes, allow_local_endpoints
 from core.ai.tts_voices import VoiceProfile, encode_profile_wav_base64, load_voice_profile
-from core.fs_utils import safe_which
+from core.fs_utils import atomic_replace, safe_which
 from core.logger import get_logger
 
 logger = get_logger("ai_tts")
@@ -889,7 +889,59 @@ def synthesize_text_chunk(
         except ImportError as e:
             raise TtsError("edge-tts is not installed (run: pip install edge-tts)") from e
         comm = edge_tts.Communicate(text, voice=use_voice, rate=rate_str)
-        asyncio.run(comm.save(str(out_path)))
+        tmp_path = out_dir / f".{chunk_stem}.tmp.mp3"
+        edge_timeout = _float_setting(cfg, "ai_tts_edge_timeout_sec", 120.0, 5.0, 600.0)
+
+        async def _save_with_cancel() -> None:
+            save_task = asyncio.create_task(comm.save(str(tmp_path)))
+            if cancel_event is None:
+                await asyncio.wait_for(save_task, timeout=edge_timeout)
+                return
+
+            async def _watch_cancel() -> None:
+                while not save_task.done():
+                    if cancel_event.is_set():
+                        save_task.cancel()
+                        return
+                    await asyncio.sleep(0.1)
+
+            watcher = asyncio.create_task(_watch_cancel())
+            try:
+                await asyncio.wait_for(save_task, timeout=edge_timeout)
+            finally:
+                watcher.cancel()
+                try:
+                    await watcher
+                except asyncio.CancelledError:
+                    pass
+
+        try:
+            asyncio.run(_save_with_cancel())
+        except asyncio.CancelledError:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise AiCancelledError("TTS synthesis cancelled") from None
+        except TimeoutError:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise TtsError(f"edge-tts timed out after {int(edge_timeout)}s") from None
+        except Exception:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+        if cancel_event is not None and cancel_event.is_set():
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise AiCancelledError("TTS synthesis cancelled")
+        atomic_replace(str(tmp_path), str(out_path))
         return out_path
 
     # Built-in OS System TTS

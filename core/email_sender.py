@@ -1,5 +1,6 @@
 import os
 import smtplib
+import threading
 from email.message import EmailMessage
 
 from core.i18n import tr
@@ -213,8 +214,10 @@ def send_converted_files_via_email(
         progress_callback(100, tr("converter.progress_email_done"))
 
 
-def send_test_email(app_settings, app_name, app_version):
+def send_test_email(app_settings, app_name, app_version, *, cancel_event=None, timeout=10):
     """Отправляет короткое тестовое письмо для проверки параметров SMTP."""
+    if cancel_event is not None and cancel_event.is_set():
+        raise EmailCancelledError("Email test cancelled")
     if not is_smtp_configured(app_settings):
         raise ValueError(tr("settings.email_test_incomplete"))
 
@@ -253,18 +256,54 @@ def send_test_email(app_settings, app_name, app_version):
     )
 
     def _dispatch(server):
+        if cancel_event is not None and cancel_event.is_set():
+            raise EmailCancelledError("Email test cancelled")
         if smtp_user:
             server.login(smtp_user, smtp_password)
+        if cancel_event is not None and cancel_event.is_set():
+            raise EmailCancelledError("Email test cancelled")
         server.send_message(msg)
 
+    def _run_with_cancel_watcher(server, fn):
+        if cancel_event is None:
+            return fn(server)
+        done_ev = threading.Event()
+
+        def _watch():
+            while not done_ev.is_set():
+                if cancel_event.wait(0.05):
+                    sock = getattr(server, "sock", None)
+                    if sock is not None:
+                        try:
+                            sock.close()
+                        except OSError:
+                            pass
+                    return
+
+        watcher = threading.Thread(target=_watch, name="SmtpCancelWatcher", daemon=True)
+        watcher.start()
+        try:
+            return fn(server)
+        except OSError:
+            if cancel_event.is_set():
+                raise EmailCancelledError("Email test cancelled") from None
+            raise
+        finally:
+            done_ev.set()
+            watcher.join(timeout=0.5)
+
+    eff_timeout = max(1, int(timeout or 10))
     ssl_ctx = _build_ssl_context() if smtp_sec in ("ssl", "starttls") else None
     if smtp_sec == "ssl":
-        with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=20, context=ssl_ctx) as server:
-            _dispatch(server)
+        with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=eff_timeout, context=ssl_ctx) as server:
+            _run_with_cancel_watcher(server, _dispatch)
     else:
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=20) as server:
-            server.ehlo()
-            if smtp_sec == "starttls":
-                server.starttls(context=ssl_ctx)
-                server.ehlo()
-            _dispatch(server)
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=eff_timeout) as server:
+            def _plain_dispatch(srv):
+                srv.ehlo()
+                if smtp_sec == "starttls":
+                    srv.starttls(context=ssl_ctx)
+                    srv.ehlo()
+                _dispatch(srv)
+
+            _run_with_cancel_watcher(server, _plain_dispatch)

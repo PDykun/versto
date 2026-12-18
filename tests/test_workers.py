@@ -167,7 +167,12 @@ class TestWorkers(unittest.TestCase):
         w_ok.finished_test.connect(lambda ok, err: out_ok.append((ok, err)))
         with mock.patch.object(workers, "dispatch_test_email") as mock_send:
             w_ok.run()
-        mock_send.assert_called_once_with({"smtp_host": "localhost"}, "FBC GUI", "2.8.3")
+        mock_send.assert_called_once_with(
+            {"smtp_host": "localhost"},
+            "FBC GUI",
+            "2.8.3",
+            cancel_event=w_ok._cancel_event,
+        )
         self.assertEqual(out_ok, [(True, "")])
 
         w_err = workers.TestEmailWorker({"smtp_host": "localhost"}, app_name="FBC GUI", app_version="2.8.3")

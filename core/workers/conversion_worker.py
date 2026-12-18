@@ -254,7 +254,8 @@ class ConversionWorker(QThread):
             tr("converter.progress_convert_file", cur=1, total=total, name=first_display),
         )
 
-        with ThreadPoolExecutor(max_workers=workers) as executor:
+        executor = ThreadPoolExecutor(max_workers=workers)
+        try:
             pending = set()
             next_idx = 0
 
@@ -288,7 +289,7 @@ class ConversionWorker(QThread):
                     cancelled = True
                     for fut in list(pending):
                         fut.cancel()
-                    continue
+                    break
 
                 while next_idx < total and len(pending) < workers:
                     if self.isInterruptionRequested() or self._cancel_event.is_set():
@@ -296,6 +297,11 @@ class ConversionWorker(QThread):
                         break
                     pending.add(executor.submit(self._convert_single_item, next_idx, self.items[next_idx]))
                     next_idx += 1
+        finally:
+            if cancelled or self.isInterruptionRequested() or self._cancel_event.is_set():
+                executor.shutdown(wait=False, cancel_futures=True)
+            else:
+                executor.shutdown(wait=True)
 
         converted_files = []
         for idx in sorted(results_by_idx.keys()):
