@@ -5,11 +5,13 @@ Pure-Python headless module (zero PyQt6 imports) extracted from ``core/ai/tts.py
 
 from __future__ import annotations
 
+import array
 import hashlib
 import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -146,6 +148,69 @@ def _build_atempo_filter(speed: float) -> str:
     return f"atempo={eff:.3f}"
 
 
+def _apply_wav_micro_fade_in_memory(
+    chunk_path: Path,
+    out_path: Path,
+    *,
+    fade_in_ms: float = 15.0,
+    fade_out_ms: float = 12.0,
+) -> Path | None:
+    """Apply linear PCM fade-in/fade-out to a 16-bit WAV in memory without spawning ffmpeg."""
+    try:
+        with wave.open(str(chunk_path), "rb") as wf:
+            nchannels = wf.getnchannels()
+            sampwidth = wf.getsampwidth()
+            framerate = wf.getframerate()
+            comptype = wf.getcomptype()
+            nframes = wf.getnframes()
+            if sampwidth != 2 or comptype != "NONE" or nchannels < 1 or framerate <= 0:
+                return None
+            raw = wf.readframes(nframes)
+    except (wave.Error, OSError):
+        return None
+
+    if not raw:
+        return None
+
+    samples = array.array("h")
+    samples.frombytes(raw)
+    if sys.byteorder == "big":
+        samples.byteswap()
+
+    total_frames = len(samples) // nchannels
+    if total_frames <= 0:
+        return None
+
+    fade_in_frames = min(total_frames, int(round(framerate * (fade_in_ms / 1000.0))))
+    if fade_in_frames > 0:
+        for f_idx in range(fade_in_frames):
+            gain = f_idx / fade_in_frames
+            base = f_idx * nchannels
+            for ch_i in range(nchannels):
+                samples[base + ch_i] = int(round(samples[base + ch_i] * gain))
+
+    if (total_frames / framerate) >= 0.06:
+        fade_out_frames = min(total_frames, int(round(framerate * (fade_out_ms / 1000.0))))
+        if fade_out_frames > 0:
+            start_frame = total_frames - fade_out_frames
+            denom = max(1, fade_out_frames - 1)
+            for i in range(fade_out_frames):
+                gain = (fade_out_frames - 1 - i) / denom if fade_out_frames > 1 else 0.0
+                base = (start_frame + i) * nchannels
+                for ch_i in range(nchannels):
+                    samples[base + ch_i] = int(round(samples[base + ch_i] * gain))
+
+    if sys.byteorder == "big":
+        samples.byteswap()
+
+    with wave.open(str(out_path), "wb") as wf_out:
+        wf_out.setnchannels(nchannels)
+        wf_out.setsampwidth(2)
+        wf_out.setframerate(framerate)
+        wf_out.writeframes(samples.tobytes())
+    return out_path
+
+
 def _postprocess_chunk_audio(
     chunk_path: Path,
     out_path: Path,
@@ -156,9 +221,14 @@ def _postprocess_chunk_audio(
     apply_micro_fade: bool = False,
     cancel_event: threading.Event | None = None,
 ) -> Path:
-    """Apply per-chunk ffmpeg ``atempo`` and/or gentle 12-15ms micro-fades to eliminate clicks."""
-    af_parts: list[str] = []
+    """Apply per-chunk ``atempo`` and/or 12-15ms micro-fades (in-memory for 16-bit WAV when no atempo)."""
     atempo = _build_atempo_filter(atempo_speed)
+    if not atempo and apply_micro_fade and chunk_path.suffix.lower() == ".wav":
+        in_mem = _apply_wav_micro_fade_in_memory(chunk_path, out_path)
+        if in_mem is not None:
+            return in_mem
+
+    af_parts: list[str] = []
     if atempo:
         af_parts.append(atempo)
     if apply_micro_fade:

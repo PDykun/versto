@@ -357,17 +357,6 @@ class PiperSession:
         speed: float | None = None,
         cancel_event: threading.Event | None = None,
     ) -> Path:
-        if cancel_event is not None and cancel_event.is_set():
-            self.close()
-            raise AiCancelledError("TTS operation cancelled")
-        if self._proc is None or self._proc.poll() is not None:
-            self._start()
-        proc = self._proc
-        assert proc is not None
-        if proc.stdin is None:
-            self.close()
-            raise TtsError("Piper session stdin is unavailable")
-
         payload: dict[str, Any] = {
             "text": text,
             "output_file": str(out_path),
@@ -377,45 +366,81 @@ class PiperSession:
             if abs(eff_speed - self._speed) > 0.02:
                 payload["length_scale"] = round(1.0 / eff_speed, 2)
         line_bytes = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
-        try:
-            proc.stdin.write(line_bytes)
-            proc.stdin.flush()
-        except (BrokenPipeError, OSError) as exc:
-            err_txt = decode_cli_output(b"".join(self._stderr_chunks)).strip()
-            self.close()
-            raise TtsError(f"Piper session write failed: {err_txt or exc}") from exc
 
-        deadline = time.monotonic() + self._timeout
-        while True:
+        last_err: TtsError | None = None
+        for attempt in range(2):
             if cancel_event is not None and cancel_event.is_set():
                 self.close()
                 raise AiCancelledError("TTS operation cancelled")
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            if self._proc is None or self._proc.poll() is not None:
+                self._start()
+            proc = self._proc
+            assert proc is not None
+            if proc.stdin is None:
                 self.close()
-                raise TtsError(f"Piper session timed out after {int(self._timeout)}s")
+                raise TtsError("Piper session stdin is unavailable")
+
             try:
-                item = self._stdout_queue.get(timeout=min(0.15, remaining))
-            except queue.Empty:
-                if proc.poll() is not None:
+                proc.stdin.write(line_bytes)
+                proc.stdin.flush()
+            except (BrokenPipeError, OSError) as exc:
+                err_txt = decode_cli_output(b"".join(self._stderr_chunks)).strip()
+                self.close()
+                last_err = TtsError(f"Piper session write failed: {err_txt or exc}")
+                if attempt == 0:
+                    logger.warning("Piper session write failed (%s); restarting session once", err_txt or exc)
+                    continue
+                raise last_err from exc
+
+            deadline = time.monotonic() + self._timeout
+            restarted = False
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    self.close()
+                    raise AiCancelledError("TTS operation cancelled")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self.close()
+                    raise TtsError(f"Piper session timed out after {int(self._timeout)}s")
+                try:
+                    item = self._stdout_queue.get(timeout=min(0.15, remaining))
+                except queue.Empty:
+                    if proc.poll() is not None:
+                        if out_path.is_file():
+                            self.close()
+                            return out_path
+                        err_txt = decode_cli_output(b"".join(self._stderr_chunks)).strip()
+                        rc = proc.returncode
+                        self.close()
+                        last_err = TtsError(f"Piper session exited unexpectedly (exit {rc}): {err_txt}")
+                        if attempt == 0:
+                            logger.warning(
+                                "Piper session exited unexpectedly (exit %s); restarting session once", rc
+                            )
+                            restarted = True
+                            break
+                        raise last_err from None
+                    continue
+                if item is None:
                     if out_path.is_file():
                         self.close()
                         return out_path
                     err_txt = decode_cli_output(b"".join(self._stderr_chunks)).strip()
-                    rc = proc.returncode
+                    rc = proc.poll()
                     self.close()
-                    raise TtsError(f"Piper session exited unexpectedly (exit {rc}): {err_txt}") from None
-                continue
-            if item is None:
+                    last_err = TtsError(f"Piper session closed before producing audio (exit {rc}): {err_txt}")
+                    if attempt == 0:
+                        logger.warning(
+                            "Piper session closed before producing audio (exit %s); restarting session once", rc
+                        )
+                        restarted = True
+                        break
+                    raise last_err
                 if out_path.is_file():
-                    self.close()
                     return out_path
-                err_txt = decode_cli_output(b"".join(self._stderr_chunks)).strip()
-                rc = proc.poll()
-                self.close()
-                raise TtsError(f"Piper session closed before producing audio (exit {rc}): {err_txt}")
-            if out_path.is_file():
-                return out_path
+            if restarted:
+                continue
+        raise last_err or TtsError("Piper session failed")
 
     def close(self) -> None:
         proc = self._proc

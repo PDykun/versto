@@ -10,6 +10,7 @@ delegating to focused submodules:
 
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import functools
 import shutil
@@ -156,6 +157,7 @@ def export_book_to_m4b(
     cache_path: str | Path | None = None,
     resume_dir: str | Path | None = None,
     resume: bool | None = None,
+    tts_workers: int | None = None,
     progress_callback: Callable[[int, int, str], None] | None = None,
     detail_progress_callback: Callable[[AudiobookProgress], None] | None = None,
     cancel_event: threading.Event | None = None,
@@ -406,37 +408,105 @@ def export_book_to_m4b(
             return loaded_profiles_cache[clean_slug] or eff_profile
 
         chapter_wavs: list[tuple[ChapterChunk, Path, int]] = []
+        http_concurrent_engines = frozenset({"openai_tts", "kokoro", "edge_tts"})
+        if eff_engine in http_concurrent_engines:
+            raw_workers = tts_workers if tts_workers is not None else cfg.get("ai_tts_workers", 2)
+            try:
+                eff_workers = max(1, min(4, int(raw_workers)))
+            except (TypeError, ValueError):
+                eff_workers = 2
+        else:
+            eff_workers = 1
 
-        for idx, (ch, cached_ch_wav, segments, is_cached) in enumerate(planned, start=1):
-            if cancel_event is not None and cancel_event.is_set():
-                raise AiCancelledError("Audiobook export cancelled")
-            if progress_callback is not None:
-                progress_callback(idx, total_ch, ch.title)
+        with contextlib.ExitStack() as book_stack:
+            piper_sessions: dict[tuple[str, float], PiperSession] = {}
 
-            if is_cached and cached_ch_wav is not None:
-                dur_ms = measure_audio_duration_ms(cached_ch_wav, ffprobe_bin=ffprobe_bin)
-                chapter_wavs.append((ch, cached_ch_wav, dur_ms))
-                resumed_chapters += 1
-                _emit_detail("cached", idx, ch.title, 0, 0)
-                continue
+            def _get_book_piper_session() -> PiperSession | None:
+                if eff_engine != "piper":
+                    return None
+                eff_piper_model = (model or str(cfg.get("ai_tts_model") or "")).strip()
+                if not eff_piper_model or not Path(eff_piper_model).is_file():
+                    return None
+                key = (str(Path(eff_piper_model).resolve()), round(eff_speed, 2))
+                sess = piper_sessions.get(key)
+                if sess is not None:
+                    return sess
+                piper_bin = _find_binary("piper")
+                if not piper_bin:
+                    return None
+                sess = book_stack.enter_context(
+                    PiperSession(eff_piper_model, speed=eff_speed, piper_bin=piper_bin)
+                )
+                piper_sessions[key] = sess
+                return sess
 
-            if not segments:
-                continue
+            def _synth_one_chunk(
+                ch_num: int,
+                c_idx: int,
+                chunk_txt: str,
+                synth_kwargs: dict[str, Any],
+                seg_speed: float,
+                pause_after_ms: int,
+                orig_text_len: int,
+            ) -> tuple[int, Path, Path, float, int, int]:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise AiCancelledError("Audiobook export cancelled")
+                t0 = time.monotonic()
+                local_kwargs = dict(synth_kwargs)
+                try:
+                    cf_raw = synthesize_text_chunk(
+                        chunk_txt,
+                        tmp_dir,
+                        f"ch{ch_num:04d}_part{c_idx:04d}",
+                        **local_kwargs,
+                    )
+                except TypeError:
+                    if "piper_session" not in local_kwargs:
+                        raise
+                    local_kwargs.pop("piper_session", None)
+                    cf_raw = synthesize_text_chunk(
+                        chunk_txt,
+                        tmp_dir,
+                        f"ch{ch_num:04d}_part{c_idx:04d}",
+                        **local_kwargs,
+                    )
+                elapsed_s = max(0.0, time.monotonic() - t0)
+                cf = cf_raw
+                if eff_mode == "professional":
+                    chunk_atempo = (
+                        seg_speed if (eff_engine == "ollama_tts" and abs(seg_speed - 1.0) > 0.01) else 1.0
+                    )
+                    cf = _postprocess_chunk_audio(
+                        cf_raw,
+                        tmp_dir / f"ch{ch_num:04d}_part{c_idx:04d}_pp.wav",
+                        ffmpeg_bin=ffmpeg_bin,
+                        ffprobe_bin=ffprobe_bin,
+                        atempo_speed=chunk_atempo,
+                        apply_micro_fade=True,
+                        cancel_event=cancel_event,
+                    )
+                return c_idx, cf_raw, cf, elapsed_s, pause_after_ms, orig_text_len
 
-            _emit_detail("synthesizing", idx, ch.title, 0, len(segments))
+            for idx, (ch, cached_ch_wav, segments, is_cached) in enumerate(planned, start=1):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise AiCancelledError("Audiobook export cancelled")
+                if progress_callback is not None:
+                    progress_callback(idx, total_ch, ch.title)
 
-            chunk_entries: list[tuple[Path, int]] = []
-            chapter_chunk_files: list[Path] = []
-            with contextlib.ExitStack() as ch_stack:
-                piper_sess: PiperSession | None = None
-                if eff_engine == "piper":
-                    eff_piper_model = (model or str(cfg.get("ai_tts_model") or "")).strip()
-                    if eff_piper_model and Path(eff_piper_model).is_file():
-                        piper_bin = _find_binary("piper")
-                        if piper_bin:
-                            piper_sess = ch_stack.enter_context(
-                                PiperSession(eff_piper_model, speed=eff_speed, piper_bin=piper_bin)
-                            )
+                if is_cached and cached_ch_wav is not None:
+                    dur_ms = measure_audio_duration_ms(cached_ch_wav, ffprobe_bin=ffprobe_bin)
+                    chapter_wavs.append((ch, cached_ch_wav, dur_ms))
+                    resumed_chapters += 1
+                    _emit_detail("cached", idx, ch.title, 0, 0)
+                    continue
+
+                if not segments:
+                    continue
+
+                _emit_detail("synthesizing", idx, ch.title, 0, len(segments))
+
+                piper_sess = _get_book_piper_session()
+                prepared_tasks: list[tuple[int, str, dict[str, Any], float, int, int]] = []
                 for c_idx, seg in enumerate(segments, start=1):
                     if cancel_event is not None and cancel_event.is_set():
                         raise AiCancelledError("Audiobook export cancelled")
@@ -462,13 +532,14 @@ def export_book_to_m4b(
                         if (eff_mode == "professional" and seg.cfg_weight is not None)
                         else cfg_weight
                     )
-                    seg_voice = seg.voice_override if (eff_mode == "professional" and seg.voice_override) else voice
+                    seg_voice = (
+                        seg.voice_override if (eff_mode == "professional" and seg.voice_override) else voice
+                    )
                     seg_profile = (
                         _resolve_seg_profile(seg.profile_slug)
                         if (eff_mode == "professional" and seg.profile_slug)
                         else eff_profile
                     )
-                    t0 = time.monotonic()
                     synth_kwargs: dict[str, Any] = {
                         "engine": eff_engine,
                         "app_settings": cfg,
@@ -486,86 +557,113 @@ def export_book_to_m4b(
                     }
                     if piper_sess is not None:
                         synth_kwargs["piper_session"] = piper_sess
+                    prepared_tasks.append(
+                        (c_idx, chunk_txt, synth_kwargs, seg_speed, seg.pause_after_ms, len(seg.text))
+                    )
+
+                chunk_entries: list[tuple[Path, int]] = []
+                chapter_chunk_files: list[Path] = []
+                if eff_workers > 1 and len(prepared_tasks) > 1:
+                    ordered_results: dict[int, tuple[Path, Path, int]] = {}
+                    completed_count = 0
+                    executor = concurrent.futures.ThreadPoolExecutor(max_workers=eff_workers)
                     try:
-                        cf_raw = synthesize_text_chunk(
-                            chunk_txt,
-                            tmp_dir,
-                            f"ch{idx:04d}_part{c_idx:04d}",
-                            **synth_kwargs,
-                        )
-                    except TypeError:
-                        if "piper_session" not in synth_kwargs:
-                            raise
-                        synth_kwargs.pop("piper_session", None)
-                        cf_raw = synthesize_text_chunk(
-                            chunk_txt,
-                            tmp_dir,
-                            f"ch{idx:04d}_part{c_idx:04d}",
-                            **synth_kwargs,
-                        )
-                    chapter_chunk_files.append(cf_raw)
-                    cf = cf_raw
-                    synth_time_sec += max(0.0, time.monotonic() - t0)
-                    if eff_mode == "professional":
-                        chunk_atempo = seg_speed if (eff_engine == "ollama_tts" and abs(seg_speed - 1.0) > 0.01) else 1.0
-                        cf = _postprocess_chunk_audio(
-                            cf_raw,
-                            tmp_dir / f"ch{idx:04d}_part{c_idx:04d}_pp.wav",
-                            ffmpeg_bin=ffmpeg_bin,
-                            ffprobe_bin=ffprobe_bin,
-                            atempo_speed=chunk_atempo,
-                            apply_micro_fade=True,
-                            cancel_event=cancel_event,
-                        )
+                        futures = [
+                            executor.submit(
+                                _synth_one_chunk,
+                                idx,
+                                c_idx,
+                                chunk_txt,
+                                synth_kwargs,
+                                seg_speed,
+                                pause_ms,
+                                orig_len,
+                            )
+                            for c_idx, chunk_txt, synth_kwargs, seg_speed, pause_ms, orig_len in prepared_tasks
+                        ]
+                        for fut in concurrent.futures.as_completed(futures):
+                            if cancel_event is not None and cancel_event.is_set():
+                                raise AiCancelledError("Audiobook export cancelled")
+                            c_idx, cf_raw, cf, elapsed_s, pause_ms, orig_len = fut.result()
+                            ordered_results[c_idx] = (cf_raw, cf, pause_ms)
+                            synth_time_sec += elapsed_s
+                            done_chunks += 1
+                            done_synth_chars += orig_len
+                            completed_count += 1
+                            _emit_detail("synthesizing", idx, ch.title, completed_count, len(segments))
+                    except Exception:
+                        executor.shutdown(wait=True, cancel_futures=True)
+                        raise
+                    else:
+                        executor.shutdown(wait=True)
+                    for c_idx in range(1, len(prepared_tasks) + 1):
+                        cf_raw, cf, pause_ms = ordered_results[c_idx]
+                        chapter_chunk_files.append(cf_raw)
                         if cf != cf_raw:
                             chapter_chunk_files.append(cf)
-                    chunk_entries.append((cf, seg.pause_after_ms))
-                    done_chunks += 1
-                    done_synth_chars += len(seg.text)
-                    _emit_detail("synthesizing", idx, ch.title, c_idx, len(segments))
+                        chunk_entries.append((cf, pause_ms))
+                else:
+                    for c_idx, chunk_txt, synth_kwargs, seg_speed, pause_ms, orig_len in prepared_tasks:
+                        _, cf_raw, cf, elapsed_s, p_ms, o_len = _synth_one_chunk(
+                            idx,
+                            c_idx,
+                            chunk_txt,
+                            synth_kwargs,
+                            seg_speed,
+                            pause_ms,
+                            orig_len,
+                        )
+                        chapter_chunk_files.append(cf_raw)
+                        if cf != cf_raw:
+                            chapter_chunk_files.append(cf)
+                        chunk_entries.append((cf, p_ms))
+                        synth_time_sec += elapsed_s
+                        done_chunks += 1
+                        done_synth_chars += o_len
+                        _emit_detail("synthesizing", idx, ch.title, c_idx, len(segments))
 
-            target_ch_wav = tmp_dir / f"chapter_{idx:04d}.wav"
-            ch_wav = _merge_chapter_wav(
-                chunk_entries,
-                target_ch_wav,
-                tmp_dir=tmp_dir,
-                idx=idx,
-                ffmpeg_bin=ffmpeg_bin,
-                eff_engine=eff_engine,
-                eff_mode=eff_mode,
-                eff_speed=eff_speed,
-                get_silence_wav=_get_silence_wav,
-                cancel_event=cancel_event,
-            )
-            if ch_wav.resolve() != target_ch_wav.resolve():
-                atomic_replace(ch_wav, target_ch_wav)
-                ch_wav = target_ch_wav
+                target_ch_wav = tmp_dir / f"chapter_{idx:04d}.wav"
+                ch_wav = _merge_chapter_wav(
+                    chunk_entries,
+                    target_ch_wav,
+                    tmp_dir=tmp_dir,
+                    idx=idx,
+                    ffmpeg_bin=ffmpeg_bin,
+                    eff_engine=eff_engine,
+                    eff_mode=eff_mode,
+                    eff_speed=eff_speed,
+                    get_silence_wav=_get_silence_wav,
+                    cancel_event=cancel_event,
+                )
+                if ch_wav.resolve() != target_ch_wav.resolve():
+                    atomic_replace(ch_wav, target_ch_wav)
+                    ch_wav = target_ch_wav
 
-            keep_resolved = ch_wav.resolve()
-            for tmp_part in (
-                *chapter_chunk_files,
-                *tmp_dir.glob(f"ch{idx:04d}_part*"),
-                tmp_dir / f"chapter_{idx:04d}_concat.txt",
-            ):
-                try:
-                    if tmp_part.exists() and tmp_part.resolve() != keep_resolved:
-                        tmp_part.unlink()
-                except OSError:
-                    pass
+                keep_resolved = ch_wav.resolve()
+                for tmp_part in (
+                    *chapter_chunk_files,
+                    *tmp_dir.glob(f"ch{idx:04d}_part*"),
+                    tmp_dir / f"chapter_{idx:04d}_concat.txt",
+                ):
+                    try:
+                        if tmp_part.exists() and tmp_part.resolve() != keep_resolved:
+                            tmp_part.unlink()
+                    except OSError:
+                        pass
 
-            if cached_ch_wav is not None:
-                tmp_cache = cached_ch_wav.with_suffix(".tmp.wav")
-                shutil.copy2(ch_wav, tmp_cache)
-                atomic_replace(tmp_cache, cached_ch_wav)
-                try:
-                    if ch_wav.exists() and ch_wav.resolve() != cached_ch_wav.resolve():
-                        ch_wav.unlink()
-                except OSError:
-                    pass
-                ch_wav = cached_ch_wav
+                if cached_ch_wav is not None:
+                    tmp_cache = cached_ch_wav.with_suffix(".tmp.wav")
+                    shutil.copy2(ch_wav, tmp_cache)
+                    atomic_replace(tmp_cache, cached_ch_wav)
+                    try:
+                        if ch_wav.exists() and ch_wav.resolve() != cached_ch_wav.resolve():
+                            ch_wav.unlink()
+                    except OSError:
+                        pass
+                    ch_wav = cached_ch_wav
 
-            dur_ms = measure_audio_duration_ms(ch_wav, ffprobe_bin=ffprobe_bin)
-            chapter_wavs.append((ch, ch_wav, dur_ms))
+                dur_ms = measure_audio_duration_ms(ch_wav, ffprobe_bin=ffprobe_bin)
+                chapter_wavs.append((ch, ch_wav, dur_ms))
 
         if not chapter_wavs:
             raise TtsError("No audio segments were produced")
