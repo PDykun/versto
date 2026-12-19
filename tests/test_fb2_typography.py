@@ -201,6 +201,12 @@ class TestFb2Typography(unittest.TestCase):
         try:
             self.assertEqual(dlg.tabs.count(), 5)
             dlg.tabs.setCurrentIndex(4)
+            import time
+
+            deadline = time.monotonic() + 3.0
+            while dlg._typo_worker is not None and time.monotonic() < deadline:
+                app.processEvents()
+                time.sleep(0.01)
             app.processEvents()
 
             self.assertIsNotNone(dlg._typo_preview_result)

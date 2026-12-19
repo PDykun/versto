@@ -35,7 +35,7 @@ from core.ai.tts_voices import list_voice_profiles
 from core.ai.xray import ChapterChunk
 from core.fb2_processor import parse_metadata
 from core.i18n import tr
-from core.workers import stop_qthread_safely
+from core.workers import BackgroundTaskWorker, stop_qthread_safely
 from ui.dialogs.common import apply_themed_dialog_style, show_themed_message
 from ui.theme import FormatComboBox
 
@@ -120,24 +120,24 @@ class TtsScriptDialog(QDialog):
         existing_scripts: dict[int, list[DirectedSegment]] | None = None,
         role_voices: dict[str, str] | None = None,
         role_profiles: dict[str, str] | None = None,
+        meta: dict[str, Any] | None = None,
+        fb2_blocks: dict[int, list[Any]] | None = None,
+        known_characters: list[str] | None = None,
     ):
         super().__init__(parent)
         self._xml_bytes = xml_bytes
         self._chapters = list(chapters)
         self._chapter_by_index = {c.index: c for c in self._chapters}
-        self._fb2_blocks = extract_fb2_chapter_blocks(xml_bytes)
+        self._meta = dict(meta) if isinstance(meta, dict) else None
+        self._fb2_blocks = dict(fb2_blocks) if fb2_blocks is not None else {}
         self._engine = (engine or "kokoro").strip().lower()
         self._lang = (lang or "ru").strip().lower()
         self._is_ru = self._lang.startswith("ru")
         self._app_settings = dict(app_settings or {})
         self._voices_dir = voices_dir
         self._cache_path = cache_path
-        book_title = str((parse_metadata(xml_bytes) or {}).get("title") or "").strip()
-        self._known_characters = load_cached_xray_characters(
-            cache_path,
-            xml_bytes=xml_bytes,
-            book_title=book_title,
-        )
+        self._known_characters: list[str] = list(known_characters) if known_characters is not None else []
+        self._context_loading = bool(xml_bytes) and (fb2_blocks is None or known_characters is None)
         self._scripts: dict[int, list[DirectedSegment]] = {
             int(k): list(v) for k, v in (existing_scripts or {}).items()
         }
@@ -151,6 +151,7 @@ class TtsScriptDialog(QDialog):
         }
         self._current_chapter_idx: int = self._chapters[0].index if self._chapters else 0
         self._worker: _ScriptAnalyzeWorker | None = None
+        self._init_worker: BackgroundTaskWorker | None = None
         self._closing = False
 
         self.setWindowTitle(tr("tts_script.title"))
@@ -162,6 +163,8 @@ class TtsScriptDialog(QDialog):
         self._build_ui()
         if self._current_chapter_idx in self._scripts:
             self._populate_table(self._scripts[self._current_chapter_idx])
+        if self._context_loading:
+            self._start_context_load(need_blocks=fb2_blocks is None, need_chars=known_characters is None)
 
     def edited_scripts(self) -> dict[int, list[DirectedSegment]]:
         return {k: list(v) for k, v in self._scripts.items() if v}
@@ -310,13 +313,52 @@ class TtsScriptDialog(QDialog):
         btn_cancel.clicked.connect(self.reject)
         footer.addWidget(btn_cancel)
 
-        btn_apply = QPushButton(tr("tts_script.btn_apply"))
-        btn_apply.setObjectName("AccentButton")
-        btn_apply.setProperty("variant", "primary")
-        btn_apply.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_apply.clicked.connect(self._on_apply)
-        footer.addWidget(btn_apply)
+        self.btn_apply = QPushButton(tr("tts_script.btn_apply"))
+        self.btn_apply.setObjectName("AccentButton")
+        self.btn_apply.setProperty("variant", "primary")
+        self.btn_apply.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_apply.clicked.connect(self._on_apply)
+        if self._context_loading:
+            self.btn_analyze.setEnabled(False)
+            if not self._scripts:
+                self.btn_apply.setEnabled(False)
+        footer.addWidget(self.btn_apply)
         root.addLayout(footer)
+
+    def _start_context_load(self, *, need_blocks: bool, need_chars: bool) -> None:
+        xml_bytes = self._xml_bytes
+        cache_path = self._cache_path
+        preset_meta = self._meta
+
+        def _load():
+            blocks = extract_fb2_chapter_blocks(xml_bytes) if need_blocks else None
+            chars = None
+            if need_chars:
+                book_title = str((preset_meta or parse_metadata(xml_bytes) or {}).get("title") or "").strip()
+                chars = load_cached_xray_characters(cache_path, xml_bytes=xml_bytes, book_title=book_title)
+            return blocks, chars
+
+        worker = BackgroundTaskWorker(_load, parent=self)
+        self._init_worker = worker
+
+        def _on_done(res, err, w=worker):
+            if self._init_worker is w:
+                self._init_worker = None
+            self._context_loading = False
+            if self._closing:
+                return
+            if err is None and res is not None:
+                blocks, chars = res
+                if blocks is not None:
+                    self._fb2_blocks = blocks
+                if chars is not None:
+                    self._known_characters = list(chars)
+            self.btn_analyze.setEnabled(True)
+            self.btn_apply.setEnabled(True)
+
+        worker.finished_task.connect(_on_done)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
 
     def _role_label(self, role: str) -> str:
         return tr(f"tts_script.role_{role}")
@@ -511,16 +553,20 @@ class TtsScriptDialog(QDialog):
 
     def _stop_worker(self) -> None:
         self._closing = True
-        worker = self._worker
-        self._worker = None
-        if worker is not None:
-            stopped = stop_qthread_safely(worker, timeout_ms=1000, label="_ScriptAnalyzeWorker")
-            if stopped:
-                try:
-                    worker.setParent(None)
-                    worker.deleteLater()
-                except RuntimeError:
-                    pass
+        for attr, lbl, timeout_ms in (
+            ("_worker", "_ScriptAnalyzeWorker", 1000),
+            ("_init_worker", "_ScriptInitWorker", 250),
+        ):
+            worker = getattr(self, attr, None)
+            setattr(self, attr, None)
+            if worker is not None:
+                stopped = stop_qthread_safely(worker, timeout_ms=timeout_ms, label=lbl)
+                if stopped:
+                    try:
+                        worker.setParent(None)
+                        worker.deleteLater()
+                    except RuntimeError:
+                        pass
 
     def done(self, result: int) -> None:
         self._stop_worker()

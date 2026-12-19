@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -21,6 +21,7 @@ from core.fb2.cleaner import scan_fb2_for_spam
 from core.fb2.cleaner_rules import load_cleaner_rules
 from core.fb2.typography import TypographyOptions, preview_fb2_typography
 from core.i18n import LOCALE, tr
+from core.workers import BackgroundTaskWorker, stop_qthread_safely
 from ui.dialogs.batch_cleaner import (
     _cleaner_confidence_label,
     _cleaner_position_label,
@@ -221,16 +222,8 @@ class InspectorCleanerTypoMixin:
 
         return tab_typo
 
-    def _rescan_cleaner_from_toc(self):
-        src_xml = (
-            self._structure_session.to_xml_bytes()
-            if self._structure_session is not None
-            else self._base_xml_bytes
-        )
-        if not src_xml:
-            return
-        ui_lang = getattr(LOCALE, "lang_code", "ru") or "ru"
-        self._spam_matches = list(scan_fb2_for_spam(src_xml, rules=self._cleaner_rules, lang=ui_lang))
+    def _apply_cleaner_scan_result(self, matches):
+        self._spam_matches = list(matches or [])
         self._match_by_id = {m.match_id: m for m in self._spam_matches}
         self._checked_match_ids = {m.match_id for m in self._spam_matches if m.confidence == "high"}
         self._cleaner_dirty_after_toc = False
@@ -242,6 +235,48 @@ class InspectorCleanerTypoMixin:
         self.chk_remove_orphan_binaries.setEnabled(has_spam)
         self.tabs.setTabText(3, tr("inspector.tab_cleaner", count=len(self._spam_matches)))
         self._populate_cleaner_list()
+
+    def _rescan_cleaner_from_toc(self):
+        if getattr(self, "_closing", False):
+            return
+        src_xml = (
+            self._structure_session.to_xml_bytes()
+            if self._structure_session is not None
+            else self._base_xml_bytes
+        )
+        if not src_xml:
+            return
+        ui_lang = getattr(LOCALE, "lang_code", "ru") or "ru"
+        rules = self._cleaner_rules
+        gen = getattr(self, "_cleaner_gen", 0) + 1
+        self._cleaner_gen = gen
+        self._cleaner_dirty_after_toc = False
+        self.cleaner_filter_combo.setEnabled(False)
+        self.btn_apply_clean.setEnabled(False)
+
+        prev_worker = getattr(self, "_cleaner_worker", None)
+        if prev_worker is not None and prev_worker.isRunning():
+            prev_worker.requestInterruption()
+
+        worker = BackgroundTaskWorker(
+            lambda: list(scan_fb2_for_spam(src_xml, rules=rules, lang=ui_lang)),
+            parent=self,
+        )
+        self._cleaner_worker = worker
+
+        def _on_done(res, err, w=worker, g=gen):
+            if getattr(self, "_cleaner_worker", None) is w:
+                self._cleaner_worker = None
+            if getattr(self, "_closing", False) or g != getattr(self, "_cleaner_gen", 0):
+                return
+            if err is not None:
+                self._update_cleaner_actions_state()
+                return
+            self._apply_cleaner_scan_result(res)
+
+        worker.finished_task.connect(_on_done)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
 
     def _on_open_cleaner_rules(self):
         if not self._user_rules_path:
@@ -385,37 +420,27 @@ class InspectorCleanerTypoMixin:
         }
         return mapping.get(category, category)
 
+    def _ensure_typo_debounce_timer(self):
+        timer = getattr(self, "_typo_debounce_timer", None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(200)
+            timer.timeout.connect(self._run_typography_preview)
+            self._typo_debounce_timer = timer
+        return timer
+
     def _on_typo_option_toggled(self, _checked=False):
         self._typo_dirty = True
         if self.tabs.currentIndex() == 4 and self._base_xml_bytes:
-            self._run_typography_preview()
+            self._ensure_typo_debounce_timer().start(200)
         else:
             self._update_cleaner_actions_state()
 
-    def _run_typography_preview(self):
-        if not self._base_xml_bytes:
-            return
-        opts = self._get_typography_options()
-        if not opts.any_enabled():
-            self._typo_preview_result = None
-            self._typo_dirty = False
-            self.typo_samples_list.clear()
-            self.typo_diff_preview.setPlainText("")
-            self.lbl_typo_summary.setText(tr("inspector.typo_summary_none_selected"))
-            self._typo_splitter.setVisible(False)
-            self._lbl_typo_empty.setText(tr("inspector.typo_summary_none_selected"))
-            self._lbl_typo_empty.setVisible(True)
-            self._update_cleaner_actions_state()
-            return
-
-        src_xml = (
-            self._structure_session.to_xml_bytes()
-            if (self._structure_session is not None and self._structure_session.is_modified)
-            else self._base_xml_bytes
-        )
-        res = preview_fb2_typography(src_xml, options=opts, max_samples=60)
+    def _apply_typography_preview_result(self, res):
         self._typo_preview_result = res
         self._typo_dirty = False
+        self.btn_typo_preview.setEnabled(bool(self._base_xml_bytes))
 
         self.typo_samples_list.clear()
         self.typo_diff_preview.setPlainText("")
@@ -445,6 +470,76 @@ class InspectorCleanerTypoMixin:
             self._lbl_typo_empty.setText(tr("inspector.typo_empty"))
             self._lbl_typo_empty.setVisible(True)
         self._update_cleaner_actions_state()
+
+    def _run_typography_preview(self):
+        if getattr(self, "_closing", False) or not self._base_xml_bytes:
+            return
+        timer = getattr(self, "_typo_debounce_timer", None)
+        if timer is not None and timer.isActive():
+            timer.stop()
+        opts = self._get_typography_options()
+        gen = getattr(self, "_typo_gen", 0) + 1
+        self._typo_gen = gen
+        if not opts.any_enabled():
+            self._typo_preview_result = None
+            self._typo_dirty = False
+            self.typo_samples_list.clear()
+            self.typo_diff_preview.setPlainText("")
+            self.lbl_typo_summary.setText(tr("inspector.typo_summary_none_selected"))
+            self._typo_splitter.setVisible(False)
+            self._lbl_typo_empty.setText(tr("inspector.typo_summary_none_selected"))
+            self._lbl_typo_empty.setVisible(True)
+            self._update_cleaner_actions_state()
+            return
+
+        src_xml = (
+            self._structure_session.to_xml_bytes()
+            if (self._structure_session is not None and self._structure_session.is_modified)
+            else self._base_xml_bytes
+        )
+        prev_worker = getattr(self, "_typo_worker", None)
+        if prev_worker is not None and prev_worker.isRunning():
+            prev_worker.requestInterruption()
+
+        self.btn_typo_preview.setEnabled(False)
+        self.btn_apply_clean.setEnabled(False)
+        worker = BackgroundTaskWorker(
+            lambda: preview_fb2_typography(src_xml, options=opts, max_samples=60),
+            parent=self,
+        )
+        self._typo_worker = worker
+
+        def _on_done(res, err, w=worker, g=gen):
+            if getattr(self, "_typo_worker", None) is w:
+                self._typo_worker = None
+            if getattr(self, "_closing", False) or g != getattr(self, "_typo_gen", 0):
+                return
+            self.btn_typo_preview.setEnabled(bool(self._base_xml_bytes))
+            if err is not None or res is None:
+                self._update_cleaner_actions_state()
+                return
+            self._apply_typography_preview_result(res)
+
+        worker.finished_task.connect(_on_done)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _stop_cleaner_typo_workers(self):
+        self._closing = True
+        timer = getattr(self, "_typo_debounce_timer", None)
+        if timer is not None:
+            timer.stop()
+        for attr, lbl in (("_typo_worker", "_InspectorTypoWorker"), ("_cleaner_worker", "_InspectorCleanerWorker")):
+            worker = getattr(self, attr, None)
+            setattr(self, attr, None)
+            if worker is not None:
+                stopped = stop_qthread_safely(worker, timeout_ms=250, label=lbl)
+                if stopped:
+                    try:
+                        worker.setParent(None)
+                        worker.deleteLater()
+                    except RuntimeError:
+                        pass
 
     def _on_typo_sample_selected(self, row):
         res = self._typo_preview_result

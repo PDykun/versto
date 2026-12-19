@@ -99,6 +99,12 @@ class BookInspectorDialog(InspectorTocMixin, InspectorCleanerTypoMixin, QDialog)
         self._base_xml_bytes = bytes(xml_bytes) if xml_bytes else None
         self._typo_preview_result = None
         self._typo_dirty = True
+        self._typo_gen = 0
+        self._cleaner_gen = 0
+        self._typo_worker = None
+        self._cleaner_worker = None
+        self._typo_debounce_timer = None
+        self._closing = False
 
         self._structure_session = None
         if xml_bytes:
@@ -410,3 +416,11 @@ class BookInspectorDialog(InspectorTocMixin, InspectorCleanerTypoMixin, QDialog)
     def _on_debug_clicked(self):
         self.debug_requested = True
         self.accept()
+
+    def done(self, result):
+        self._stop_cleaner_typo_workers()
+        super().done(result)
+
+    def closeEvent(self, event):
+        self._stop_cleaner_typo_workers()
+        super().closeEvent(event)

@@ -247,6 +247,13 @@ class TestAudiobookDialogProModeUiSmoke(unittest.TestCase):
         cfg["ai_llm_model"] = "qwen2.5:7b"
         dlg_ok = AudiobookDialog(None, "Test", _SAMPLE_FB2, app_settings=cfg)
         try:
+            import time
+
+            deadline = time.monotonic() + 3.0
+            while dlg_ok._chapters_worker is not None and time.monotonic() < deadline:
+                self._app.processEvents()
+                time.sleep(0.01)
+            self._app.processEvents()
             self.assertTrue(dlg_ok.chk_pro_mode.isEnabled())
             self.assertTrue(dlg_ok.chk_pro_mode.isChecked())
             self.assertTrue(dlg_ok.btn_edit_script.isEnabled())

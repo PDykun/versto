@@ -153,6 +153,9 @@ class AudiobookDialog(QDialog):
         app_settings: dict | None = None,
         fonts_dir: str | None = None,
         base_dir: str | None = None,
+        meta: dict | None = None,
+        chapters: list[ChapterChunk] | None = None,
+        book_lang: str | None = None,
     ):
         super().__init__(parent)
         self._book_label = book_label or ""
@@ -161,9 +164,11 @@ class AudiobookDialog(QDialog):
         self._app_settings = dict(app_settings or {})
         self._fonts_dir = fonts_dir
         self._base_dir = base_dir or ""
+        self._meta = dict(meta) if isinstance(meta, dict) else None
         self._closing = False
         self._worker: _AudiobookWorker | None = None
         self._voices_worker: BackgroundTaskWorker | None = None
+        self._chapters_worker: BackgroundTaskWorker | None = None
         self._result: AudiobookResult | None = None
         self._export_started_at: float = 0.0
         self._last_eta_sec: float | None = None
@@ -182,12 +187,15 @@ class AudiobookDialog(QDialog):
             "male": str(self._app_settings.get("ai_tts_role_male_profile") or "").strip(),
             "female": str(self._app_settings.get("ai_tts_role_female_profile") or "").strip(),
         }
-        try:
-            _title, book_lang, self._chapters = extract_fb2_chapters(xml_bytes)
-            self._book_lang = book_lang or "ru"
-        except Exception:
-            self._chapters: list[ChapterChunk] = []
-            self._book_lang = "ru"
+        self._ffmpeg_path = find_ffmpeg_binary()
+        if chapters is not None:
+            self._chapters: list[ChapterChunk] = list(chapters)
+            self._book_lang = (book_lang or (self._meta or {}).get("lang") or "ru") or "ru"
+            self._chapters_loading = False
+        else:
+            self._chapters = []
+            self._book_lang = (book_lang or (self._meta or {}).get("lang") or "ru") or "ru"
+            self._chapters_loading = bool(xml_bytes)
 
         self.setWindowTitle(tr("audiobook.title"))
         apply_themed_dialog_style(self, parent)
@@ -196,6 +204,8 @@ class AudiobookDialog(QDialog):
         self.setMinimumSize(640, 480)
 
         self._build_ui(default_output_path)
+        if self._chapters_loading:
+            self._start_chapters_load()
 
     def _build_ui(self, default_output_path: str) -> None:
         root = QVBoxLayout(self)
@@ -343,28 +353,22 @@ class AudiobookDialog(QDialog):
 
         # Список глав с чекбоксами
         ch_hdr = QHBoxLayout()
-        lbl_ch = QLabel(tr("audiobook.lbl_chapters", count=len(self._chapters)))
-        lbl_ch.setObjectName("SectionHeader")
+        self._lbl_chapters = QLabel(tr("audiobook.lbl_chapters", count=len(self._chapters)))
+        self._lbl_chapters.setObjectName("SectionHeader")
         btn_all = QPushButton(tr("audiobook.btn_select_all"))
         btn_all.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_all.clicked.connect(lambda: self._set_all_chapters_checked(True))
         btn_none = QPushButton(tr("audiobook.btn_select_none"))
         btn_none.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_none.clicked.connect(lambda: self._set_all_chapters_checked(False))
-        ch_hdr.addWidget(lbl_ch)
+        ch_hdr.addWidget(self._lbl_chapters)
         ch_hdr.addStretch(1)
         ch_hdr.addWidget(btn_all)
         ch_hdr.addWidget(btn_none)
         root.addLayout(ch_hdr)
 
         self.chapters_list = QListWidget()
-        for ch in self._chapters:
-            chars = len(ch.text)
-            item = QListWidgetItem(f"{ch.index}. {ch.title} ({chars} симв.)")
-            item.setData(Qt.ItemDataRole.UserRole, ch.index)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked)
-            self.chapters_list.addItem(item)
+        self._populate_chapters_list()
         root.addWidget(self.chapters_list, 1)
 
         # Прогресс и статус
@@ -377,7 +381,7 @@ class AudiobookDialog(QDialog):
 
         status_row = QHBoxLayout()
         status_row.setSpacing(12)
-        ffmpeg_path = find_ffmpeg_binary()
+        ffmpeg_path = self._ffmpeg_path
         status_init = (
             tr("audiobook.status_ready", ffmpeg=ffmpeg_path)
             if ffmpeg_path
@@ -404,10 +408,49 @@ class AudiobookDialog(QDialog):
         self.btn_start.setObjectName("AccentButton")
         self.btn_start.setProperty("variant", "primary")
         self.btn_start.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_start.setEnabled(bool(ffmpeg_path) and bool(self._chapters))
+        self.btn_start.setEnabled(bool(ffmpeg_path) and bool(self._chapters) and not self._chapters_loading)
         self.btn_start.clicked.connect(self._on_toggle_export)
         footer.addWidget(self.btn_start)
         root.addLayout(footer)
+
+    def _populate_chapters_list(self) -> None:
+        self.chapters_list.clear()
+        for ch in self._chapters:
+            chars = len(ch.text)
+            item = QListWidgetItem(f"{ch.index}. {ch.title} ({chars} симв.)")
+            item.setData(Qt.ItemDataRole.UserRole, ch.index)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked)
+            self.chapters_list.addItem(item)
+        if hasattr(self, "_lbl_chapters"):
+            self._lbl_chapters.setText(tr("audiobook.lbl_chapters", count=len(self._chapters)))
+
+    def _start_chapters_load(self) -> None:
+        xml_bytes = self._xml_bytes
+        worker = BackgroundTaskWorker(lambda: extract_fb2_chapters(xml_bytes), parent=self)
+        self._chapters_worker = worker
+
+        def _on_done(res, err, w=worker):
+            if self._chapters_worker is w:
+                self._chapters_worker = None
+            self._chapters_loading = False
+            if self._closing:
+                return
+            if err is None and res is not None:
+                _title, book_lang, chapters = res
+                self._chapters = list(chapters or [])
+                if book_lang:
+                    self._book_lang = book_lang
+            else:
+                self._chapters = []
+            self._populate_chapters_list()
+            has_ch = bool(self._chapters)
+            self.btn_edit_script.setEnabled(self.chk_pro_mode.isEnabled() and self.chk_pro_mode.isChecked() and has_ch)
+            self.btn_start.setEnabled(bool(self._ffmpeg_path) and has_ch)
+
+        worker.finished_task.connect(_on_done)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
 
     def _update_clone_badge(self) -> None:
         eng = str(self.combo_engine.currentData() or "kokoro").strip().lower()
@@ -794,7 +837,11 @@ class AudiobookDialog(QDialog):
     def _stop_worker(self) -> None:
         self._closing = True
         self._elapsed_timer.stop()
-        for attr, lbl in (("_worker", "_AudiobookWorker"), ("_voices_worker", "_AudiobookVoicesWorker")):
+        for attr, lbl in (
+            ("_worker", "_AudiobookWorker"),
+            ("_voices_worker", "_AudiobookVoicesWorker"),
+            ("_chapters_worker", "_AudiobookChaptersWorker"),
+        ):
             worker = getattr(self, attr, None)
             setattr(self, attr, None)
             if worker is not None:
