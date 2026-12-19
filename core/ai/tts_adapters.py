@@ -29,11 +29,30 @@ from core.ai.tts_adapters_base import (
     _local_url,
     _tts_hook,
 )
-from core.ai.tts_local_adapters import EdgeTtsAdapter, PiperTtsAdapter, SystemTtsAdapter
+from core.ai.tts_local_adapters import (
+    EdgeTtsAdapter,
+    PiperTtsAdapter,
+    SystemTtsAdapter,
+    _chunk_part_path,
+    _unlink_quiet,
+)
 from core.ai.tts_voices import encode_profile_wav_base64
+from core.fs_utils import atomic_replace
 from core.logger import get_logger
 
 logger = get_logger("ai_tts")
+
+
+def _atomic_write_audio_bytes(out_path: Path, body: bytes) -> Path:
+    if not body:
+        raise _eng().TtsError("TTS server returned empty audio payload")
+    part_path = _chunk_part_path(out_path)
+    try:
+        part_path.write_bytes(body)
+        atomic_replace(str(part_path), str(out_path))
+        return out_path
+    finally:
+        _unlink_quiet(part_path)
 
 
 class OpenAiCompatTtsAdapter(TtsEngineAdapter):
@@ -238,8 +257,7 @@ class OpenAiCompatTtsAdapter(TtsEngineAdapter):
         ctype = str(resp_hdrs.get("content-type") or "").lower()
         ext = ".mp3" if "mpeg" in ctype else ".wav"
         out_path = req.out_dir / f"{req.chunk_stem}{ext}"
-        out_path.write_bytes(body)
-        return out_path
+        return _atomic_write_audio_bytes(out_path, body)
 
 
 class OllamaTtsAdapter(TtsEngineAdapter):
@@ -325,8 +343,7 @@ class OllamaTtsAdapter(TtsEngineAdapter):
             cancel_event=req.cancel_event,
         )
         out_path = req.out_dir / f"{req.chunk_stem}.wav"
-        out_path.write_bytes(body)
-        return out_path
+        return _atomic_write_audio_bytes(out_path, body)
 
 
 class SileroTtsAdapter(TtsEngineAdapter):
@@ -399,8 +416,7 @@ class SileroTtsAdapter(TtsEngineAdapter):
             cancel_event=req.cancel_event,
         )
         out_path = req.out_dir / f"{req.chunk_stem}.wav"
-        out_path.write_bytes(body)
-        return out_path
+        return _atomic_write_audio_bytes(out_path, body)
 
 
 _STD_VOICE_PROBES = ("/v1/audio/voices", "/v1/voices", "/voices", "/get_predefined_voices", "/v1/models")
