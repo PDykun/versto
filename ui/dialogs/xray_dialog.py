@@ -35,6 +35,7 @@ from core.ai.xray import (
     generate_wordwise_hints,
     generate_xray_glossary,
 )
+from core.error_messages import format_user_error
 from core.i18n import LOCALE, tr
 from ui.dialogs.common import (
     apply_themed_dialog_style,
@@ -754,7 +755,7 @@ class XRayDialog(QDialog):
             saved = export_kindle_xray_sqlite(self._glossary, dest)
             show_themed_message(self, tr("common.success"), tr("xray.msg_export_ok", path=str(saved)), "info")
         except Exception as e:
-            show_themed_message(self, tr("common.error"), tr("xray.status_error", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("xray.status_error", e=format_user_error(e)), "error")
 
     def _stop_workers(self) -> None:
         from core.workers import stop_qthread_safely

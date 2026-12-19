@@ -8,6 +8,7 @@ from PyQt6.QtCore import QObject, QTimer, QUrl
 from PyQt6.QtGui import QAction, QDesktopServices
 from PyQt6.QtWidgets import QFileDialog, QMenu, QWidget
 
+from core.error_messages import format_user_error
 from core.i18n import tr
 from core.library_services import build_shelf_membership_list
 from core.logger import get_logger
@@ -480,7 +481,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
             return
         self._set_online_busy_ui(False)
         self._refresh_online_books_view()
-        show_themed_message(self, tr("common.error"), tr("online_lib.err_sync", error=err), "error")
+        show_themed_message(self, tr("common.error"), tr("online_lib.err_sync", error=format_user_error(err)), "error")
 
     def _download_selected_online_books(self) -> None:
         self._ensure_online_library_state()
@@ -577,7 +578,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
             return
         self._set_online_busy_ui(False)
         self._refresh_online_books_view()
-        show_themed_message(self, tr("common.error"), tr("online_lib.err_download", error=err), "error")
+        show_themed_message(self, tr("common.error"), tr("online_lib.err_download", error=format_user_error(err)), "error")
 
     def _cancel_online_library_task(self) -> None:
         self._get_online_library_task_runner().cancel_active()
@@ -726,7 +727,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
                     return
                 self._set_online_busy_ui(False)
                 self._refresh_online_books_view()
-                show_themed_message(self, tr("common.error"), tr("online_lib.err_edit_meta", error=err), "error")
+                show_themed_message(self, tr("common.error"), tr("online_lib.err_edit_meta", error=format_user_error(err)), "error")
 
             self._set_online_busy_ui(True)
             self._get_online_library_task_runner().start_bg_task(
@@ -739,7 +740,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
             if getattr(self, "_closing", False):
                 return
             self._set_online_busy_ui(False)
-            show_themed_message(self, tr("common.error"), tr("online_lib.err_edit_meta", error=err), "error")
+            show_themed_message(self, tr("common.error"), tr("online_lib.err_edit_meta", error=format_user_error(err)), "error")
 
         self._set_online_busy_ui(True)
         self._get_online_library_task_runner().start_bg_task(
@@ -784,7 +785,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
                 return
             self._set_online_busy_ui(False)
             self._refresh_online_books_view()
-            show_themed_message(self, tr("common.error"), tr("online_lib.err_cbr_to_cbz", error=err), "error")
+            show_themed_message(self, tr("common.error"), tr("online_lib.err_cbr_to_cbz", error=format_user_error(err)), "error")
 
         self._set_online_busy_ui(True)
         self._get_online_library_task_runner().start_bg_task(
@@ -882,7 +883,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
                 return
             self._set_online_busy_ui(False)
             self._refresh_online_books_view()
-            show_themed_message(self, tr("common.error"), tr("online_lib.err_organize", error=err), "error")
+            show_themed_message(self, tr("common.error"), tr("online_lib.err_organize", error=format_user_error(err)), "error")
 
         self._set_online_busy_ui(True, tr("online_lib.status_organizing", count=len(target_books)))
         self._get_online_library_task_runner().start_bg_task(
@@ -971,7 +972,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
                 return
             self._set_online_busy_ui(False)
             self._refresh_online_books_view()
-            show_themed_message(self, tr("common.error"), tr("online_lib.err_delete_books", error=err), "error")
+            show_themed_message(self, tr("common.error"), tr("online_lib.err_delete_books", error=format_user_error(err)), "error")
 
         self._set_online_busy_ui(True, tr("online_lib.status_deleting_books", count=len(target_books)))
         self._get_online_library_task_runner().start_bg_task(
@@ -1137,7 +1138,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
         try:
             count = export_libraries_config(path, self.app_settings)
         except OSError as exc:
-            show_themed_message(self, tr("common.error"), tr("online_lib.err_export_libs", error=str(exc)), "error")
+            show_themed_message(self, tr("common.error"), tr("online_lib.err_export_libs", error=format_user_error(exc)), "error")
             return
         self._notify_online_toast(
             tr("online_lib.toast_libs_exported", count=count, path=os.path.basename(path)),
@@ -1160,7 +1161,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
         try:
             preview = parse_libraries_import_file(path)
         except (OSError, ValueError) as exc:
-            show_themed_message(self, tr("common.error"), tr("online_lib.err_import_libs", error=str(exc)), "error")
+            show_themed_message(self, tr("common.error"), tr("online_lib.err_import_libs", error=format_user_error(exc)), "error")
             return
 
         if not preview.sources:

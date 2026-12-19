@@ -20,6 +20,7 @@ from core.cover_studio import (
     render_cover_preview_pair,
     render_template_thumbnail,
 )
+from core.error_messages import format_user_error
 from core.i18n import LOCALE, tr
 from core.logger import get_logger
 from core.undo_commands import UpdateBooksCommand, snapshot_book_state
@@ -422,7 +423,7 @@ def apply_cover_studio_to_books(
             return
         if error is not None:
             if parent_w is not None:
-                show_themed_message(parent_w, tr("common.error"), tr("converter.err_update_cover", e=error), "error")
+                show_themed_message(parent_w, tr("common.error"), tr("converter.err_update_cover", e=format_user_error(error)), "error")
             if on_finished is not None:
                 on_finished(0, False)
             return

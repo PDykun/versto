@@ -33,6 +33,7 @@ from core.ai.tts_voices import (
     save_voice_profile,
     update_voice_profile_meta,
 )
+from core.error_messages import format_user_error
 from core.i18n import tr
 from core.workers import BackgroundTaskWorker, stop_qthread_safely
 from ui.dialogs.common import apply_themed_dialog_style, show_themed_confirm, show_themed_message
@@ -255,7 +256,7 @@ class VoiceProfilesDialog(QDialog):
             self._reload_list(select_slug=prof.slug)
             self.lbl_status.setText(tr("voice_profiles.msg_added", name=prof.name))
         except Exception as e:
-            show_themed_message(self, tr("common.error"), str(e), "error")
+            show_themed_message(self, tr("common.error"), format_user_error(e), "error")
 
     def _on_save_meta_clicked(self) -> None:
         p = self._current_profile()
@@ -271,7 +272,7 @@ class VoiceProfilesDialog(QDialog):
             self._reload_list(select_slug=updated.slug)
             self.lbl_status.setText(tr("voice_profiles.msg_saved", name=updated.name))
         except Exception as e:
-            show_themed_message(self, tr("common.error"), str(e), "error")
+            show_themed_message(self, tr("common.error"), format_user_error(e), "error")
 
     def _on_delete_clicked(self) -> None:
         p = self._current_profile()

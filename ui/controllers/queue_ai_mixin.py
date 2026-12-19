@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import QDialog
 
 from core.comic_importer import is_comic_book_data
 from core.cover_studio import CoverSpec
+from core.error_messages import format_user_error
 from core.fb2_processor import copy_meta_dict, get_book_xml, write_session_cleaned_fb2
 from core.i18n import LOCALE, tr
 from core.logger import get_logger
@@ -116,10 +117,10 @@ class QueueAiControllerMixin:
         def _on_xml_loaded(xml_bytes, err):
             if err is not None:
                 logger.error("Ошибка чтения FB2 для X-Ray (%s): %s", snap.get("display_name") or snap.get("path"), err)
-                show_themed_message(self, tr("common.error"), str(err), "error")
+                show_themed_message(self, tr("common.error"), format_user_error(err), "error")
                 return
             if not xml_bytes:
-                show_themed_message(self, tr("common.error"), tr("xray.status_error", e="empty FB2"), "error")
+                show_themed_message(self, tr("common.error"), tr("xray.status_error", e=tr("errors.empty_fb2")), "error")
                 return
             live = self.files_data.get(item_id)
             if live is None:
@@ -169,7 +170,7 @@ class QueueAiControllerMixin:
             def _on_inject_done(ovl_path, inject_err):
                 if inject_err is not None:
                     logger.error("Ошибка встраивания X-Ray/Word Wise в FB2: %s", inject_err)
-                    show_themed_message(self, tr("common.error"), tr("xray.status_error", e=inject_err), "error")
+                    show_themed_message(self, tr("common.error"), tr("xray.status_error", e=format_user_error(inject_err)), "error")
                     return
                 target_data = self.files_data.get(item_id)
                 if target_data is None:
@@ -216,10 +217,10 @@ class QueueAiControllerMixin:
         def _on_xml_loaded(xml_bytes, err):
             if err is not None:
                 logger.error("Ошибка чтения FB2 для TTS (%s): %s", snap.get("display_name") or snap.get("path"), err)
-                show_themed_message(self, tr("common.error"), str(err), "error")
+                show_themed_message(self, tr("common.error"), format_user_error(err), "error")
                 return
             if not xml_bytes:
-                show_themed_message(self, tr("common.error"), tr("audiobook.status_error", e="empty FB2"), "error")
+                show_themed_message(self, tr("common.error"), tr("audiobook.status_error", e=tr("errors.empty_fb2")), "error")
                 return
             live = self.files_data.get(item_id)
             if live is None:

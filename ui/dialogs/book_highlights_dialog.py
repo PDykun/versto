@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from core.error_messages import format_user_error
 from core.i18n import tr
 from core.library_ports import UserStatePort
 from core.reader_sync.markdown_export import (
@@ -269,7 +270,7 @@ class BookHighlightsDialog(QDialog):
                 options=MarkdownExportOptions(style="obsidian"),
             )
         except Exception as exc:
-            show_themed_message(self, tr("common.error"), tr("library.err_export_highlights_md", e=exc), "error")
+            show_themed_message(self, tr("common.error"), tr("library.err_export_highlights_md", e=format_user_error(exc)), "error")
             return
         if parent is not None and hasattr(parent, "show_toast"):
             parent.show_toast(tr("library.msg_highlights_exported", path=path), kind="success")

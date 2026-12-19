@@ -12,6 +12,7 @@ from PyQt6.QtCore import QObject, QTimer
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import QFileDialog
 
+from core.error_messages import format_user_error
 from core.fb2_genres import get_genre_label
 from core.fb2_processor import DEFAULT_LIBRARY_METADATA_POLICY, normalize_library_metadata_policy
 from core.flibrary_7z import (
@@ -443,7 +444,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
             return
         if not ok:
             self._set_library_status(tr("library.status_error", e=payload))
-            show_themed_message(self, tr("common.error"), tr("library.err_index", e=payload), "error")
+            show_themed_message(self, tr("common.error"), tr("library.err_index", e=format_user_error(payload)), "error")
             return
 
         inpx_path = self._get_active_inpx_path()

@@ -10,6 +10,7 @@ from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QDialog, QFileDialog, QTableWidgetItem
 
 from core.config import DEFAULT_OUTPUT_FORMAT
+from core.error_messages import format_user_error
 from core.fb2_processor import (
     DEFAULT_LIBRARY_METADATA_POLICY,
     apply_batch_spam_cleanup,  # noqa: F401 (patch-compat facade)
@@ -152,7 +153,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
         def _done(res, err):
             if err is not None:
-                show_themed_message(self, tr("common.error"), tr("converter.err_update_cover", e=err), "error")
+                show_themed_message(self, tr("common.error"), tr("converter.err_update_cover", e=format_user_error(err)), "error")
                 return
             live_data = self.files_data.get(item_id)
             if live_data is None or not res:
@@ -294,7 +295,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             def _comic_done(res, err):
                 if err is not None:
                     logger.error("Ошибка объединения комиксов в омнибус: %s", err)
-                    show_themed_message(self, tr("common.error"), tr("converter.err_merge_omnibus", e=err), "error")
+                    show_themed_message(self, tr("common.error"), tr("converter.err_merge_omnibus", e=format_user_error(err)), "error")
                     return
                 if res.get("format") == "cbz":
                     self.process_files([res["path"]])
@@ -325,7 +326,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         def _done(res, err):
             if err is not None:
                 logger.error("Ошибка объединения книг в омнибус: %s", err)
-                show_themed_message(self, tr("common.error"), tr("converter.err_merge_omnibus", e=err), "error")
+                show_themed_message(self, tr("common.error"), tr("converter.err_merge_omnibus", e=format_user_error(err)), "error")
                 return
             self.process_files([res["path"]])
             self._notify_success(
@@ -367,7 +368,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         def _done(res, cancelled, err):
             if err is not None:
                 logger.error("Ошибка организации FB2: %s", err)
-                show_themed_message(self, tr("common.error"), tr("converter.organize_err", e=err), "error")
+                show_themed_message(self, tr("common.error"), tr("converter.organize_err", e=format_user_error(err)), "error")
                 return
             count, errors, path_map = res or (0, [], {})
             if not copy_mode and path_map:
@@ -382,7 +383,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                     self._updating_table_items = False
             if errors:
                 err_txt = "\n".join(f"{name}: {msg}" for name, msg in errors)
-                show_themed_message(self, tr("common.error"), tr("converter.organize_err", e=err_txt), "error")
+                show_themed_message(self, tr("common.error"), tr("converter.organize_err", e=format_user_error(err_txt)), "error")
             elif not cancelled and count > 0:
                 self._notify_success(tr("common.success"), tr("converter.organize_msg_ok", count=count))
 
@@ -419,7 +420,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
         def _done(res, err):
             if err is not None:
-                show_themed_message(self, tr("common.error"), tr("converter.err_save_source", e=err), "error")
+                show_themed_message(self, tr("common.error"), tr("converter.err_save_source", e=format_user_error(err)), "error")
                 return
             saved_updates, errors = res
             updated_ids = [iid for iid, updates in saved_updates if self._apply_bg_book_updates(iid, updates) is not None]
@@ -427,7 +428,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             self.apply_table_filter()
             self.on_table_selection_changed()
             if errors:
-                show_themed_message(self, tr("common.error"), tr("converter.err_save_source", e="\n".join(errors)), "error")
+                show_themed_message(self, tr("common.error"), tr("converter.err_save_source", e=format_user_error("\n".join(errors))), "error")
             elif saved_updates:
                 self._notify_success(tr("common.success"), tr("converter.msg_save_source_ok", count=len(saved_updates)))
 
@@ -465,7 +466,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
         def _done(res, err):
             if err is not None:
-                show_themed_message(self, tr("common.error"), tr("converter.err_cbr_to_cbz", e=err), "error")
+                show_themed_message(self, tr("common.error"), tr("converter.err_cbr_to_cbz", e=format_user_error(err)), "error")
                 return
             converted, errors = res or ([], [])
             updated_ids = []
@@ -498,7 +499,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                 self._sync_lan_server_if_running()
             if errors:
                 show_themed_message(
-                    self, tr("common.error"), tr("converter.err_cbr_to_cbz", e="\n".join(errors)), "error"
+                    self, tr("common.error"), tr("converter.err_cbr_to_cbz", e=format_user_error("\n".join(errors))), "error"
                 )
             elif updated_ids:
                 self._notify_success(
@@ -593,7 +594,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
         def _done(res, err):
             if err is not None:
-                show_themed_message(self, tr("common.error"), tr("converter.err_pdf_reimport", e=err), "error")
+                show_themed_message(self, tr("common.error"), tr("converter.err_pdf_reimport", e=format_user_error(err)), "error")
                 return
             reimported, errors = res or ([], [])
             updated_ids = []
@@ -639,7 +640,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                 self._sync_lan_server_if_running()
             if errors:
                 show_themed_message(
-                    self, tr("common.error"), tr("converter.err_pdf_reimport", e="\n".join(errors)), "error"
+                    self, tr("common.error"), tr("converter.err_pdf_reimport", e=format_user_error("\n".join(errors))), "error"
                 )
             elif updated_ids:
                 msg_key = "converter.msg_pdf_reimport_text_ok" if mode == "text" else "converter.msg_pdf_reimport_comic_ok"
@@ -689,7 +690,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
             def _save_done(updates, err):
                 if err is not None:
-                    show_themed_message(self, tr("common.error"), tr("converter.err_save_source", e=err), "error")
+                    show_themed_message(self, tr("common.error"), tr("converter.err_save_source", e=format_user_error(err)), "error")
                 else:
                     self._apply_bg_book_updates(item_id, updates)
                     self._refresh_row_status_cells([item_id])
@@ -917,7 +918,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                 fb2_path = save_web_article_to_library(article, fb2_bytes, library_dir)
         except Exception as e:
             logger.exception("Ошибка сохранения веб-статьи / дайджеста: %s", e)
-            show_themed_message(self, tr("common.error"), tr("web_article.err_save", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("web_article.err_save", e=format_user_error(e)), "error")
             return
 
         if created:

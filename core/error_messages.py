@@ -11,7 +11,7 @@ import ssl
 import urllib.error
 
 from core.i18n import tr
-from core.logger import redact_url_credentials
+from core.logger import redact_sensitive_text
 
 _MAX_DETAIL_LEN = 400
 
@@ -116,7 +116,7 @@ def _classify_text(text: str) -> str | None:
 
 
 def _sanitize_detail(raw: str) -> str:
-    clean = redact_url_credentials(str(raw or "")).strip()
+    clean = redact_sensitive_text(str(raw or "")).strip()
     if len(clean) > _MAX_DETAIL_LEN:
         clean = clean[: _MAX_DETAIL_LEN - 1].rstrip() + "…"
     return clean
@@ -125,7 +125,7 @@ def _sanitize_detail(raw: str) -> str:
 def format_user_error(exc: BaseException | str, *, context: str = "") -> str:
     """Преобразует исключение или строку ошибки в понятное локализованное сообщение.
 
-    Технические детали всегда пропускаются через redact_url_credentials().
+    Технические детали всегда пропускаются через redact_sensitive_text().
     """
     if isinstance(exc, BaseException):
         raw_detail = str(exc) or type(exc).__name__

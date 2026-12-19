@@ -37,6 +37,7 @@ from core.ai.tts_installer import (
     generate_tts_server_bundle,
     list_installed_piper_voices,
 )
+from core.error_messages import format_user_error
 from core.i18n import LOCALE, tr
 from core.workers import ProgressTaskWorker, stop_qthread_safely
 from ui.dialogs.common import apply_themed_dialog_style, show_themed_confirm, show_themed_message
@@ -490,7 +491,7 @@ class TtsSetupDialog(QDialog):
             )
             self.accept()
         except Exception as e:
-            show_themed_message(self, tr("common.error"), str(e), "error")
+            show_themed_message(self, tr("common.error"), format_user_error(e), "error")
 
     def applied_settings(self) -> dict[str, str]:
         """Возвращает словарь настроек TTS для применения в SettingsController."""

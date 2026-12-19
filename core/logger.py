@@ -49,9 +49,15 @@ def _get_home_path_variants():
 _URL_USERINFO_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^:/@\s]+:)[^@\s]+(@)")
 _LAN_TOKEN_PATH_RE = re.compile(r"(/s/)[A-Za-z0-9_-]{4,}(?=/|\s|$|[?&#'\"])")
 
+_GENERIC_HOME_PATH_PATTERNS = (
+    (re.compile(r"(?<![A-Za-z0-9_])(?:/Users|/home)/[^/\s'\"\\]+"), "~"),
+    (re.compile(r"(?i)(?<![A-Za-z0-9_])[A-Z]:\\Users\\[^\\\s'\"/]+"), "~"),
+)
+
 _SECRET_PATTERNS = (
     (re.compile(r"(?i)(Authorization\s*[:=]\s*(?:Bearer|Basic)\s+)[^\s,;\"']+"), r"\1[REDACTED]"),
     (re.compile(r"(?i)(Proxy-Authorization\s*[:=]\s*(?:Bearer|Basic)\s+)[^\s,;\"']+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)(\bBearer\s+)[^\s,;\"']+"), r"\1[REDACTED]"),
     (re.compile(r"(?i)(Cookie\s*[:=]\s*)[^\r\n]+"), r"\1[REDACTED]"),
     (_URL_USERINFO_RE, r"\1[REDACTED]\2"),
     (_LAN_TOKEN_PATH_RE, r"\1[REDACTED]"),
@@ -78,25 +84,29 @@ def _restrict_file_permissions(path):
         pass
 
 
-def _redact_sensitive_text(text, home_variants=None):
+def redact_sensitive_text(text, home_variants=None):
+    """Маскирует пути домашних каталогов, API-ключи, токены, куки, URL-креды и email."""
     if not text:
         return text
-    masked = _mask_home_paths(text, home_variants=home_variants)
+    masked = _mask_home_paths(str(text), home_variants=home_variants)
     for pattern, repl in _SECRET_PATTERNS:
         masked = pattern.sub(repl, masked)
     return masked
+
+
+_redact_sensitive_text = redact_sensitive_text
 
 
 def _mask_home_paths(text, home_variants=None):
     if not text:
         return text
     variants = _get_home_path_variants() if home_variants is None else home_variants
-    if not variants:
-        return text
     masked = text
     for hv in variants:
         if hv in masked:
             masked = masked.replace(hv, "~")
+    for pattern, repl in _GENERIC_HOME_PATH_PATTERNS:
+        masked = pattern.sub(repl, masked)
     return masked
 
 

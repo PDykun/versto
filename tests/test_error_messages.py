@@ -116,6 +116,52 @@ class TestErrorMessages(unittest.TestCase):
         self.assertIn("errors.port_in_use", ru_keys)
         self.assertIn("errors.smtp_auth", ru_keys)
         self.assertIn("errors.ssl_verify", ru_keys)
+        self.assertIn("errors.empty_fb2", ru_keys)
+
+    def test_format_user_error_masks_api_key_bearer_and_user_path(self):
+        exc = RuntimeError("Bearer sk-1234567890abcdef /Users/alice/book.fb2")
+        msg = format_user_error(exc)
+        self.assertNotIn("sk-1234567890abcdef", msg)
+        self.assertNotIn("alice", msg)
+        self.assertIn("[REDACTED]", msg)
+        self.assertIn("~/book.fb2", msg)
+
+    def test_no_raw_str_error_in_ui_show_themed_message(self):
+        import ast
+
+        offenders: list[str] = []
+        ui_root = os.path.join(REPO_ROOT, "ui")
+        for root, dirs, files in os.walk(ui_root):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for fname in sorted(files):
+                if not fname.endswith(".py"):
+                    continue
+                path = os.path.join(root, fname)
+                with open(path, encoding="utf-8") as fh:
+                    src = fh.read()
+                tree = ast.parse(src, path)
+                for node in ast.walk(tree):
+                    if not isinstance(node, ast.Call):
+                        continue
+                    fn_name = ""
+                    if isinstance(node.func, ast.Name):
+                        fn_name = node.func.id
+                    elif isinstance(node.func, ast.Attribute):
+                        fn_name = node.func.attr
+                    if fn_name != "show_themed_message":
+                        continue
+                    seg = ast.get_source_segment(src, node) or ""
+                    if '"error"' not in seg and "'error'" not in seg:
+                        continue
+                    for sub in ast.walk(node):
+                        if (
+                            isinstance(sub, ast.Call)
+                            and isinstance(sub.func, ast.Name)
+                            and sub.func.id == "str"
+                        ):
+                            offenders.append(f"{os.path.relpath(path, REPO_ROOT)}:{node.lineno}")
+                            break
+        self.assertEqual(offenders, [], f"Raw str() in error show_themed_message: {offenders}")
 
 
 if __name__ == "__main__":

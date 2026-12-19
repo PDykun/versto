@@ -2710,6 +2710,7 @@
     "connection_failed": "Could not connect to the server. Make sure the server is running, the address is correct, and your firewall allows the connection.",
     "disk_full": "Not enough free disk space. Free up some space and try again.",
     "generic": "An unexpected error occurred. Details have been written to the application log.",
+    "empty_fb2": "The FB2 file is empty or contains no readable text.",
     "details_label": "Technical details"
   }
 }

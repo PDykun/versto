@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from core.error_messages import format_user_error
 from core.fb2.cleaner_rules import (
     export_user_cleaner_rules,
     import_user_cleaner_rules,
@@ -552,7 +553,7 @@ class CleanerRulesDialog(QDialog):
                 builtin_ids=set(self._builtin_defaults.keys()),
             )
         except Exception as e:
-            show_themed_message(self, tr("common.error"), tr("cleaner_rules.err_save", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("cleaner_rules.err_save", e=format_user_error(e)), "error")
             return
         self.rules_saved = True
         self.accept()
@@ -575,7 +576,7 @@ class CleanerRulesDialog(QDialog):
                 bundled_path=self._bundled_rules_path,
             )
         except Exception as e:
-            show_themed_message(self, tr("common.error"), tr("cleaner_rules.err_import", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("cleaner_rules.err_import", e=format_user_error(e)), "error")
             return
         self._reload_from_disk()
         self.rules_saved = True
@@ -619,7 +620,7 @@ class CleanerRulesDialog(QDialog):
             )
             export_user_cleaner_rules(self._user_rules_path, dest_path)
         except Exception as e:
-            show_themed_message(self, tr("common.error"), tr("cleaner_rules.err_export", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("cleaner_rules.err_export", e=format_user_error(e)), "error")
             return
         show_themed_message(
             self,

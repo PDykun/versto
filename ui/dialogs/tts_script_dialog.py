@@ -34,6 +34,7 @@ from core.ai.tts_director import (
 )
 from core.ai.tts_voices import list_voice_profiles
 from core.ai.xray import ChapterChunk
+from core.error_messages import format_user_error
 from core.fb2_processor import parse_metadata
 from core.i18n import tr
 from core.workers import BackgroundTaskWorker, stop_qthread_safely
@@ -551,7 +552,7 @@ class TtsScriptDialog(QDialog):
             return
         if error or segs is None:
             self.lbl_status.setText(tr("tts_script.status_error", e=error or "unknown"))
-            show_themed_message(self, tr("common.error"), tr("tts_script.status_error", e=error or "unknown"), "error")
+            show_themed_message(self, tr("common.error"), tr("tts_script.status_error", e=format_user_error(error or "unknown")), "error")
             return
         self._scripts[ch_idx] = list(segs)
         if ch_idx == self._current_chapter_idx:

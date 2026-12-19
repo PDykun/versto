@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
 
 from core.comic_importer import is_comic_book_data
 from core.cover_studio import CoverSpec
+from core.error_messages import format_user_error
 from core.fb2_genres import (
     COMMON_LANG_CODES,
     FB2_GENRE_GROUPS,
@@ -531,7 +532,7 @@ class BookEditDialog(QDialog):
                 self.btn_reset_cover.setEnabled(True)
                 self._render_cover()
             except Exception as e:
-                show_themed_message(self, tr("common.error"), tr("converter.err_update_cover", e=e), "error")
+                show_themed_message(self, tr("common.error"), tr("converter.err_update_cover", e=format_user_error(e)), "error")
 
     def _reset_cover(self):
         self._cover_bytes = self._orig_cover_bytes

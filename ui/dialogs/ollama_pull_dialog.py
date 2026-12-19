@@ -22,6 +22,7 @@ from core.ai.client import (
     pull_ollama_model,
 )
 from core.ai.http import AiCancelledError
+from core.error_messages import format_user_error
 from core.i18n import tr
 from core.workers import stop_qthread_safely
 from ui.dialogs.common import _format_bytes_human, apply_themed_dialog_style, show_themed_message
@@ -228,11 +229,11 @@ class OllamaPullDialog(QDialog):
             return
         if not ok:
             self.progress_bar.setVisible(False)
-            self.lbl_status.setText(tr("settings.dlg_ollama_pull_err", e=message or "unknown"))
+            self.lbl_status.setText(tr("settings.dlg_ollama_pull_err", e=format_user_error(message or "unknown")))
             show_themed_message(
                 self,
                 tr("common.error"),
-                tr("settings.dlg_ollama_pull_err", e=message or "unknown"),
+                tr("settings.dlg_ollama_pull_err", e=format_user_error(message or "unknown")),
                 "error",
             )
             return

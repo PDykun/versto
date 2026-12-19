@@ -37,6 +37,7 @@ from core.ai.tts import (
 )
 from core.ai.tts_voices import get_voice_profiles_dir
 from core.ai.xray import ChapterChunk, extract_fb2_chapters
+from core.error_messages import format_user_error
 from core.i18n import tr
 from core.workers import BackgroundTaskWorker, stop_qthread_safely
 from ui.dialogs.common import (
@@ -796,8 +797,8 @@ class AudiobookDialog(QDialog):
             self.lbl_status.setText(tr("audiobook.status_cancelled"))
             return
         if error or res is None:
-            self.lbl_status.setText(tr("audiobook.status_error", e=error or "unknown"))
-            show_themed_message(self, tr("common.error"), tr("audiobook.status_error", e=error or "unknown"), "error")
+            self.lbl_status.setText(tr("audiobook.status_error", e=format_user_error(error or "unknown")))
+            show_themed_message(self, tr("common.error"), tr("audiobook.status_error", e=format_user_error(error or "unknown")), "error")
             return
         self._result = res
         self.progress_bar.setValue(self.progress_bar.maximum())

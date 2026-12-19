@@ -20,6 +20,7 @@ from core.css_preview import (
 from core.css_preview import (
     generate_css_content as build_css_content,
 )
+from core.error_messages import format_user_error
 from core.fb2_processor import extract_book_preview_data, get_book_xml
 from core.i18n import (
     LEGACY_ALIGN_MAP,
@@ -616,7 +617,7 @@ class PreviewController:
             if err is not None:
                 logger.warning("Ошибка асинхронной загрузки превью книги: %s", err)
                 if pending_browser:
-                    show_themed_message(self, tr("common.error"), tr("preview.err_browser", e=err), "error")
+                    show_themed_message(self, tr("common.error"), tr("preview.err_browser", e=format_user_error(err)), "error")
                 return
             self._book_preview_cache = (key, book_preview)
             self.refresh_preview()
@@ -716,7 +717,7 @@ class PreviewController:
             atomic_write_text(preview_html_path, html)
             QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath(preview_html_path)))
         except Exception as e:
-            show_themed_message(self, tr("common.error"), tr("preview.err_browser", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("preview.err_browser", e=format_user_error(e)), "error")
 
     def open_in_browser(self):
         self.save_visual_css(show_alert=False)
@@ -965,7 +966,7 @@ class PreviewController:
             return True
         except Exception as e:
             logger.exception("Ошибка сброса CSS: %s", e)
-            show_themed_message(self, tr("common.error"), tr("styles.err_reset", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("styles.err_reset", e=format_user_error(e)), "error")
             return False
 
     def save_visual_css(self, show_alert=False):
@@ -996,7 +997,7 @@ class PreviewController:
                 self._notify_preview_info(tr("common.success"), tr("styles.msg_saved", path=self.css_path))
             return True
         except Exception as e:
-            show_themed_message(self, tr("common.error"), tr("styles.err_save", e=e), "error")
+            show_themed_message(self, tr("common.error"), tr("styles.err_save", e=format_user_error(e)), "error")
             return False
 
     def _get_title_style_params(self):

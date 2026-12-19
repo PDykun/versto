@@ -10,6 +10,7 @@ from PyQt6.QtCore import QObject, Qt, QTimer, QUrl
 from PyQt6.QtGui import QAction, QDesktopServices, QPixmap
 from PyQt6.QtWidgets import QFileDialog, QMenu, QTreeWidgetItem
 
+from core.error_messages import format_user_error
 from core.fs_utils import atomic_write_text
 from core.i18n import LOCALE, tr
 from core.library_services import build_shelf_membership_list
@@ -862,7 +863,7 @@ class OnlineLibraryViewMixin:
         try:
             atomic_write_text(chosen_path, html_doc)
         except OSError as exc:
-            show_themed_message(self, tr("common.error"), tr("online_lib.err_export_html", error=str(exc)), "error")
+            show_themed_message(self, tr("common.error"), tr("online_lib.err_export_html", error=format_user_error(exc)), "error")
             return ""
 
         self._notify_online_toast(
