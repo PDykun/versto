@@ -34,6 +34,7 @@ from ui.app_runtime import (
     FbcApplication,
     _read_startup_debug_flag,
     get_user_guide_url,
+    resolve_runtime_dirs,
 )
 from ui.app_runtime import (
     setup_app_environment as _setup_app_environment,
@@ -89,6 +90,9 @@ def init_app_runtime() -> AppRuntimePaths:
     global THEMES_DIR, BUNDLED_THEMES_DIR, PRESETS_DIR, BUNDLED_PRESETS_DIR, LOG_PATH
     if _RUNTIME_INITIALIZED and RUNTIME_PATHS is not None:
         return RUNTIME_PATHS
+    early_user_dir, _early_bundle_dir = resolve_runtime_dirs(root_dir=os.path.dirname(os.path.abspath(__file__)))
+    early_debug = _read_startup_debug_flag(early_user_dir)
+    LOG_PATH = init_logging(early_user_dir, debug=early_debug)
     env_paths = setup_app_environment()
     (
         BASE_DIR,
@@ -107,8 +111,9 @@ def init_app_runtime() -> AppRuntimePaths:
         PRESETS_DIR,
         BUNDLED_PRESETS_DIR,
     ) = env_paths
-    startup_debug = _read_startup_debug_flag(SETTINGS_PATH)
-    LOG_PATH = init_logging(BASE_DIR, debug=startup_debug)
+    startup_debug = early_debug or _read_startup_debug_flag(SETTINGS_PATH)
+    if os.path.normcase(os.path.abspath(BASE_DIR)) != os.path.normcase(os.path.abspath(early_user_dir)):
+        LOG_PATH = init_logging(BASE_DIR, debug=startup_debug)
     if startup_debug:
         set_debug_logging(
             True,

@@ -236,11 +236,8 @@ def _copy_bundle_asset_writable(src_path: str, dst_path: str) -> None:
         pass
 
 
-def setup_app_environment(root_dir: str | None = None, *, build_number: int = __build__):
-    """Настраивает пути к ресурсам, рабочей папке пользователя и ищет локальный fb2cng.
-
-    Возвращает кортеж ``(env_paths_tuple, migration_report)``.
-    """
+def resolve_runtime_dirs(root_dir: str | None = None) -> tuple[str, str]:
+    """Вычисляет ``(user_data_dir, bundle_dir)`` без создания файлов и каталогов."""
     if getattr(sys, "frozen", False):
         bundle_dir = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
         if sys.platform == "darwin":
@@ -252,6 +249,15 @@ def setup_app_environment(root_dir: str | None = None, *, build_number: int = __
     else:
         bundle_dir = root_dir or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         user_data_dir = bundle_dir
+    return user_data_dir, bundle_dir
+
+
+def setup_app_environment(root_dir: str | None = None, *, build_number: int = __build__):
+    """Настраивает пути к ресурсам, рабочей папке пользователя и ищет локальный fb2cng.
+
+    Возвращает кортеж ``(env_paths_tuple, migration_report)``.
+    """
+    user_data_dir, bundle_dir = resolve_runtime_dirs(root_dir)
 
     if getattr(sys, "frozen", False) and bundle_dir != user_data_dir:
         migrate_from_legacy_fbc_gui(user_data_dir)
@@ -355,8 +361,15 @@ def setup_app_environment(root_dir: str | None = None, *, build_number: int = __
     return env_paths, migration_report
 
 
-def _read_startup_debug_flag(settings_path: str) -> bool:
-    if not settings_path or not os.path.isfile(settings_path):
+def _read_startup_debug_flag(settings_path_or_dir: str) -> bool:
+    if not settings_path_or_dir:
+        return False
+    settings_path = (
+        os.path.join(settings_path_or_dir, "settings.json")
+        if os.path.isdir(settings_path_or_dir)
+        else settings_path_or_dir
+    )
+    if not os.path.isfile(settings_path):
         return False
     try:
         with open(settings_path, encoding="utf-8-sig") as f:

@@ -414,6 +414,71 @@ class TestLegacyRebrandMigration(unittest.TestCase):
             self.assertIn(r"C:\\Users\\Alice\\AppData\\Roaming\\Versto\\ebook_styles.css", content)
             self.assertNotIn("fbc_gui", content.lower())
 
+    def test_init_logging_before_rebrand_migration_logs_migration_info(self):
+        import logging
+
+        with tempfile.TemporaryDirectory() as tmp:
+            legacy_dir = os.path.join(tmp, "FBC_GUI")
+            target_dir = os.path.join(tmp, "Versto")
+            os.makedirs(legacy_dir, exist_ok=True)
+            with open(os.path.join(legacy_dir, "settings.json"), "w", encoding="utf-8") as fh:
+                json.dump({"language": "ru", "theme": "Modern"}, fh)
+
+            root_log = logging.getLogger("fbc_gui")
+            prev_handlers = list(root_log.handlers)
+            prev_log_path = logger._LOG_FILE_PATH
+            try:
+                with mock.patch.dict(
+                    os.environ,
+                    {"FBC_GUI_DISABLE_FILE_LOG": "", "VERSTO_DISABLE_FILE_LOG": ""},
+                    clear=False,
+                ):
+                    log_path = logger.init_logging(target_dir, debug=False)
+                    self.assertTrue(os.path.isfile(log_path))
+
+                    report = migrate_from_legacy_fbc_gui(
+                        target_dir,
+                        legacy_dir=legacy_dir,
+                        migrate_keyring=False,
+                        migrate_autostart=False,
+                    )
+
+                    for h in root_log.handlers:
+                        h.flush()
+
+                self.assertTrue(report["migrated"])
+                self.assertTrue(os.path.isfile(os.path.join(target_dir, "settings.json")))
+                with open(log_path, encoding="utf-8") as fh:
+                    log_text = fh.read()
+                self.assertIn("INFO", log_text)
+                self.assertIn("автомиграция", log_text.lower())
+            finally:
+                for h in list(root_log.handlers):
+                    if h not in prev_handlers:
+                        root_log.removeHandler(h)
+                        try:
+                            h.close()
+                        except Exception:
+                            pass
+                logger._LOG_FILE_PATH = prev_log_path
+
+    def test_resolve_runtime_dirs_and_debug_flag_accepts_dir(self):
+        from ui.app_runtime import _read_startup_debug_flag, resolve_runtime_dirs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            non_existent = os.path.join(tmp, "future_dir")
+            user_dir, bundle_dir = resolve_runtime_dirs(root_dir=non_existent)
+            self.assertEqual(user_dir, non_existent)
+            self.assertEqual(bundle_dir, non_existent)
+            self.assertFalse(os.path.exists(non_existent))
+
+            self.assertFalse(_read_startup_debug_flag(tmp))
+            settings_fp = os.path.join(tmp, "settings.json")
+            with open(settings_fp, "w", encoding="utf-8") as fh:
+                json.dump({"debug_logging": "true"}, fh)
+            self.assertTrue(_read_startup_debug_flag(tmp))
+            self.assertTrue(_read_startup_debug_flag(settings_fp))
+
 
 if __name__ == "__main__":
     unittest.main()

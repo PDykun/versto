@@ -37,6 +37,7 @@ logger = get_logger("rebrand_migration")
 
 REBRAND_MIGRATION_MARKER = ".migrated_from_fbc_gui.json"
 REBRAND_MIGRATION_SCHEMA_VERSION = 1
+_IGNORED_LOG_FILES = frozenset({"versto.log", "versto_crash.log"})
 
 _STANDARD_FILES = (
     "settings.json",
@@ -226,7 +227,7 @@ def _read_legacy_meta(legacy_dir: str) -> dict:
 
 def _copy_if_missing(src: str, dst: str) -> bool:
     """Копирует файл или директорию из src в dst, только если src существует и dst ещё отсутствует."""
-    if not src or not os.path.exists(src) or os.path.exists(dst):
+    if not src or os.path.basename(dst) in _IGNORED_LOG_FILES or not os.path.exists(src) or os.path.exists(dst):
         return False
     if os.path.isdir(src):
         shutil.copytree(src, dst, dirs_exist_ok=False)
