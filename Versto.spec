@@ -66,10 +66,46 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=[
+        'tkinter',
+        'unittest',
+        'pydoc',
+        'doctest',
+        'PyQt6.QtPdf',
+        'PyQt6.QtPdfWidgets',
+        'PyQt6.QtQml',
+        'PyQt6.QtQuick',
+        'PyQt6.Qt3DCore',
+        'PyQt6.QtMultimedia',
+        'PyQt6.QtSql',
+        'PyQt6.QtDBus',
+    ],
     noarchive=False,
     optimize=0,
 )
+
+
+# Drop unused QtPdf / QPdf binaries (pypdfium2 handles PDF rendering)
+def _keep_binary(entry):
+    dest = str(entry[0]).replace('\\', '/').lower()
+    src = str(entry[1]).replace('\\', '/').lower()
+    for blocked in ('libqpdf', 'qpdf.dll', 'qtpdf'):
+        if blocked in dest or blocked in src:
+            return False
+    return True
+
+
+# Keep only Russian and English Qt translations to trim bundle size
+def _keep_data(entry):
+    dest = str(entry[0]).replace('\\', '/').lower()
+    if 'pyqt6/qt6/translations/' in dest and dest.endswith('.qm'):
+        return dest.endswith('_ru.qm') or dest.endswith('_en.qm')
+    return True
+
+
+a.binaries = [b for b in a.binaries if _keep_binary(b)]
+a.datas = [d for d in a.datas if _keep_data(d)]
+
 pyz = PYZ(a.pure)
 
 if is_windows:
@@ -93,7 +129,7 @@ if is_windows:
         debug=False,
         bootloader_ignore_signals=False,
         strip=False,
-        upx=True,
+        upx=False,
         upx_exclude=[],
         runtime_tmpdir=None,
         console=False,
@@ -106,6 +142,20 @@ if is_windows:
         icon=_win_icon,
     )
 else:
+    _macos_codesign_identity = (
+        os.environ.get('MACOS_CODESIGN_IDENTITY') or None
+        if is_macos
+        else None
+    )
+    _macos_entitlements_file = (
+        os.environ.get('MACOS_ENTITLEMENTS_FILE') or None
+        if is_macos
+        else None
+    )
+    if _macos_entitlements_file and not os.path.isfile(_macos_entitlements_file):
+        raise RuntimeError(
+            f"MACOS_ENTITLEMENTS_FILE does not exist: {_macos_entitlements_file}"
+        )
     exe = EXE(
         pyz,
         a.scripts,
@@ -115,13 +165,13 @@ else:
         debug=False,
         bootloader_ignore_signals=False,
         strip=False,
-        upx=True,
+        upx=False,
         console=False,
         disable_windowed_traceback=False,
         argv_emulation=False,
         target_arch=None,
-        codesign_identity=None,
-        entitlements_file=None,
+        codesign_identity=_macos_codesign_identity,
+        entitlements_file=_macos_entitlements_file,
         icon=['icon.icns'] if is_macos else None,
     )
     coll = COLLECT(
@@ -129,7 +179,7 @@ else:
         a.binaries,
         a.datas,
         strip=False,
-        upx=True,
+        upx=False,
         upx_exclude=[],
         name='Versto',
     )
