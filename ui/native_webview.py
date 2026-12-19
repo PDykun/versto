@@ -267,7 +267,20 @@ class MacOSWKWebViewWidget(QWidget):
         except Exception as e:
             logger.debug("Ошибка синхронизации размеров WKWebView: %s", e)
 
+    def _activate_fallback(self):
+        self._detach_native_view()
+        if getattr(self, "_fallback_view", None) is None:
+            layout = self.layout() or QVBoxLayout(self)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(0)
+            self._fallback_view = FallbackTextPreviewWidget(self)
+            layout.addWidget(self._fallback_view)
+        self.using_fallback = True
+
     def set_preview_html(self, html_text, base_dir=""):
+        if getattr(self, "using_fallback", False) and getattr(self, "_fallback_view", None) is not None:
+            self._fallback_view.set_preview_html(html_text, base_dir)
+            return
         if getattr(self, "_wk_view", None) is None:
             return
         if not self._attached:
@@ -287,9 +300,9 @@ class MacOSWKWebViewWidget(QWidget):
             self._wk_view.loadFileURL_allowingReadAccessToURL_(file_url, dir_url)
             return
         except Exception as e:
-            logger.warning("WKWebView loadFileURL fallback: %s", e)
-
-        self._wk_view.loadHTMLString_baseURL_(html_text, None)
+            logger.warning("WKWebView staging failed; switching to safe fallback (QTextEdit): %s", e)
+            self._activate_fallback()
+            self._fallback_view.set_preview_html(html_text, base_dir)
 
 
 class WindowsWebView2Widget(QWidget):
@@ -557,14 +570,14 @@ class WindowsWebView2Widget(QWidget):
                 self._wv.navigate(file_url)
                 return
         except Exception as e:
-            logger.warning("WebView2 file load fallback: %s", e)
+            logger.warning("WebView2 staging failed; switching to safe fallback (QTextEdit): %s", e)
+            self._activate_fallback()
+            self._fallback_view.set_preview_html(html_text, base_dir)
+            return
 
-        if hasattr(self._wv, "setHtml"):
-            self._wv.setHtml(html_text)
-        elif hasattr(self._wv, "load_html"):
-            self._wv.load_html(html_text)
-        elif hasattr(self._wv, "navigate_to_string"):
-            self._wv.navigate_to_string(html_text)
+        logger.warning("WebView2 has no supported file-navigation API; switching to safe fallback (QTextEdit)")
+        self._activate_fallback()
+        self._fallback_view.set_preview_html(html_text, base_dir)
 
 
 def _is_preview_url_allowed(url_obj, allowed_dir):
@@ -695,7 +708,20 @@ class QtWebEnginePreviewWidget(QWidget):
         self._detach_native_view()
         super().closeEvent(event)
 
+    def _activate_fallback(self):
+        self._detach_native_view()
+        if getattr(self, "_fallback_view", None) is None:
+            layout = self.layout() or QVBoxLayout(self)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(0)
+            self._fallback_view = FallbackTextPreviewWidget(self)
+            layout.addWidget(self._fallback_view)
+        self.using_fallback = True
+
     def set_preview_html(self, html_text, base_dir=""):
+        if getattr(self, "using_fallback", False) and getattr(self, "_fallback_view", None) is not None:
+            self._fallback_view.set_preview_html(html_text, base_dir)
+            return
         if getattr(self, "_detached", False) or getattr(self, "_view", None) is None:
             return
         try:
@@ -709,9 +735,9 @@ class QtWebEnginePreviewWidget(QWidget):
             self._view.setUrl(QUrl.fromLocalFile(os.path.abspath(render_path)))
             return
         except Exception as e:
-            logger.warning("QtWebEngine isolated preview fallback: %s", e)
-        if self._view is not None:
-            self._view.setHtml(html_text)
+            logger.warning("QtWebEngine staging failed; switching to safe fallback (QTextEdit): %s", e)
+            self._activate_fallback()
+            self._fallback_view.set_preview_html(html_text, base_dir)
 
 
 def create_preview_widget(parent=None):

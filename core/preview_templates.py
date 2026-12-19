@@ -251,9 +251,19 @@ _PREVIEW_RICH_CSS_TEMPLATE = """    __FONT_FACES__
     }"""
 
 
+_CLOSE_STYLE_TAG_RE = re.compile(r"<\s*/\s*style", re.IGNORECASE)
+
+
+def _sanitize_inline_style_block(css_text: str) -> str:
+    """Нейтрализует попытки закрыть тег </style> внутри пользовательского CSS (defense-in-depth)."""
+    if not css_text:
+        return ""
+    return _CLOSE_STYLE_TAG_RE.sub(r"<\/style", str(css_text))
+
+
 def _build_preview_stylesheet(ctx):
     """Формирует CSS-стили двухстраничного предпросмотра из шаблона и контекста."""
-    custom_css = (ctx.get("custom_css") or "").strip()
+    custom_css = _sanitize_inline_style_block((ctx.get("custom_css") or "").strip())
     custom_block = f"\n    /* === CUSTOM CSS === */\n{custom_css}" if custom_css else ""
     return (
         _PREVIEW_RICH_CSS_TEMPLATE
@@ -327,7 +337,7 @@ def _render_preview_fallback_html(
         font-weight: normal;
     }}
     .divider {{ border: none; border-top: 1px dashed #d5cfc2; margin: 14px 0; }}
-    {ctx.get("custom_css", "")}
+    {_sanitize_inline_style_block(ctx.get("custom_css", ""))}
 </style>
 </head>
 <body>
@@ -382,7 +392,7 @@ def _render_preview_rich_html(
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src file: data:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:;">
 <title>{tr("preview.html_title", app=app_name)}</title>
 <style>
 {stylesheet}

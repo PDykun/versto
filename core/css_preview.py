@@ -123,8 +123,29 @@ def _build_preview_font_faces(fonts_dir, para_file, title_file, author_file, dro
 
     ff_lines = []
 
+    _PREVIEW_FONT_MIME = {
+        ".ttf": "font/ttf",
+        ".otf": "font/otf",
+        ".woff": "font/woff",
+        ".woff2": "font/woff2",
+    }
+    _MAX_EMBED_FONT_BYTES = 2 * 1024 * 1024
+
     def _font_uri(fname):
-        return Path(os.path.join(fonts_dir, fname)).resolve().as_uri()
+        fp = os.path.join(fonts_dir, fname)
+        if os.path.isfile(fp):
+            try:
+                if os.path.getsize(fp) <= _MAX_EMBED_FONT_BYTES:
+                    with open(fp, "rb") as fh:
+                        raw = fh.read(_MAX_EMBED_FONT_BYTES + 1)
+                    if raw and len(raw) <= _MAX_EMBED_FONT_BYTES:
+                        ext = os.path.splitext(fname)[1].lower()
+                        mime = _PREVIEW_FONT_MIME.get(ext, "application/octet-stream")
+                        b64 = base64.b64encode(raw).decode("ascii")
+                        return f"data:{mime};base64,{b64}"
+            except OSError:
+                pass
+        return Path(fp).resolve().as_uri()
 
     def _add_face(fam, fname, weight="normal", style="normal"):
         ff_lines.append(
