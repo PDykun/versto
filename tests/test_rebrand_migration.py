@@ -424,10 +424,15 @@ class TestLegacyRebrandMigration(unittest.TestCase):
             with open(os.path.join(legacy_dir, "settings.json"), "w", encoding="utf-8") as fh:
                 json.dump({"language": "ru", "theme": "Modern"}, fh)
 
-            root_log = logging.getLogger("fbc_gui")
+            root_log = logging.getLogger("versto")
             prev_handlers = list(root_log.handlers)
+            prev_filters = list(root_log.filters)
             prev_log_path = logger._LOG_FILE_PATH
+            prev_initialized = logger._LOGGING_INITIALIZED
+            prev_file_handler = logger._FILE_HANDLER
             try:
+                logger._LOGGING_INITIALIZED = False
+                logger._FILE_HANDLER = None
                 with mock.patch.dict(
                     os.environ,
                     {"FBC_GUI_DISABLE_FILE_LOG": "", "VERSTO_DISABLE_FILE_LOG": ""},
@@ -460,7 +465,12 @@ class TestLegacyRebrandMigration(unittest.TestCase):
                             h.close()
                         except Exception:
                             pass
+                for f in list(root_log.filters):
+                    if f not in prev_filters:
+                        root_log.removeFilter(f)
                 logger._LOG_FILE_PATH = prev_log_path
+                logger._LOGGING_INITIALIZED = prev_initialized
+                logger._FILE_HANDLER = prev_file_handler
 
     def test_resolve_runtime_dirs_and_debug_flag_accepts_dir(self):
         from ui.app_runtime import _read_startup_debug_flag, resolve_runtime_dirs
