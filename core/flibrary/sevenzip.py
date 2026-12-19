@@ -167,9 +167,15 @@ def _validate_7z_entry_name(entry_name: str) -> str:
     if clean.startswith("/") or _WINDOWS_DRIVE_RE.match(clean):
         raise ValueError(f"Запрещённый абсолютный путь записи 7z: {entry_name!r}")
     parts = [p for p in clean.split("/") if p]
-    if any(p in (".", "..") for p in parts):
+    if not parts or any(p in (".", "..") for p in parts):
         raise ValueError(f"Обнаружен Path Slip в имени записи 7z: {entry_name!r}")
-    return "/".join(parts)
+    norm = "/".join(parts)
+    if norm.startswith(("@", "-")):
+        raise ValueError(f"Запрещённый префикс имени записи 7z: {entry_name!r}")
+    for part in parts:
+        if "*" in part or "?" in part or any(ord(ch) < 32 or ord(ch) == 127 for ch in part):
+            raise ValueError(f"Недопустимые символы в имени записи 7z: {entry_name!r}")
+    return norm
 
 
 def extract_entry_from_7z(
