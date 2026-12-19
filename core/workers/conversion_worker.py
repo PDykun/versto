@@ -141,11 +141,20 @@ class ConversionWorker(QThread):
         use_temp_dir = bool(self.library_temp_dir and (self.temp_for_all or is_lib_book))
         fn_translit = str(self.app_settings.get("file_name_transliterate", "false")).strip().lower() == "true"
 
+        dir_cache = getattr(self, "_dir_entries_cache", None)
+        dir_lock = getattr(self, "_dir_cache_lock", None)
         if (
             self.skip_existing
             and not self.debug
             and not use_temp_dir
-            and should_skip_existing_conversion(data, dest_dir, display_name, transliterate=fn_translit)
+            and should_skip_existing_conversion(
+                data,
+                dest_dir,
+                display_name,
+                transliterate=fn_translit,
+                dir_entries_cache=dir_cache,
+                cache_lock=dir_lock,
+            )
         ):
             logger.info("Конвертация ПРОПУЩЕНА (актуальный файл уже существует): %s", source_label)
             if self._cancel_event.is_set():
@@ -227,6 +236,28 @@ class ConversionWorker(QThread):
                         self.title_style_params,
                         **convert_kwargs,
                     )
+            if created and dir_cache is not None:
+                if dir_lock is not None:
+                    with dir_lock:
+                        for out_fp in created:
+                            norm_dir = os.path.normcase(os.path.abspath(os.path.dirname(out_fp)))
+                            cached = dir_cache.get(norm_dir)
+                            if cached is not None:
+                                exact_map, entries_list = cached
+                                fname = os.path.basename(out_fp)
+                                if fname not in exact_map:
+                                    entries_list.append((fname, out_fp))
+                                exact_map[fname] = out_fp
+                else:
+                    for out_fp in created:
+                        norm_dir = os.path.normcase(os.path.abspath(os.path.dirname(out_fp)))
+                        cached = dir_cache.get(norm_dir)
+                        if cached is not None:
+                            exact_map, entries_list = cached
+                            fname = os.path.basename(out_fp)
+                            if fname not in exact_map:
+                                entries_list.append((fname, out_fp))
+                            exact_map[fname] = out_fp
             elapsed = time.monotonic() - t0
             logger.info(
                 "Конвертация ОК [%.2fs]: %s -> %s",
@@ -272,6 +303,8 @@ class ConversionWorker(QThread):
         )
 
         self._claimed_outputs = set()
+        self._dir_entries_cache = {}
+        self._dir_cache_lock = threading.Lock()
         results_by_idx = {}
         errors_by_idx = {}
         completed = 0

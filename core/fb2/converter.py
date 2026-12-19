@@ -773,40 +773,55 @@ def find_duplicate_item_ids(files_data):
     return dup_ids
 
 
-def _scan_dir_files_cached(dest_dir, dir_entries_cache):
+def _scan_dir_files_cached(dest_dir, dir_entries_cache, *, cache_lock=None):
     """Сканирует dest_dir один раз через os.scandir и кэширует (exact_map, sorted_entries)."""
     norm_dir = os.path.normcase(os.path.abspath(dest_dir))
-    cached = dir_entries_cache.get(norm_dir)
-    if cached is not None:
-        return cached
-    exact_map: dict[str, str] = {}
-    entries_list: list[tuple[str, str]] = []
-    try:
-        with os.scandir(dest_dir) as it:
-            for de in it:
-                try:
-                    if not de.is_file():
+
+    def _scan_or_get():
+        cached = dir_entries_cache.get(norm_dir)
+        if cached is not None:
+            return cached
+        exact_map: dict[str, str] = {}
+        entries_list: list[tuple[str, str]] = []
+        try:
+            with os.scandir(dest_dir) as it:
+                for de in it:
+                    try:
+                        if not de.is_file():
+                            continue
+                    except OSError:
                         continue
-                except OSError:
-                    continue
-                exact_map[de.name] = de.path
-                entries_list.append((de.name, de.path))
-    except OSError:
-        result = ({}, [])
+                    exact_map[de.name] = de.path
+                    entries_list.append((de.name, de.path))
+        except OSError:
+            result = ({}, [])
+            dir_entries_cache[norm_dir] = result
+            return result
+        entries_list.sort(key=lambda item: item[0])
+        result = (exact_map, entries_list)
         dir_entries_cache[norm_dir] = result
         return result
-    entries_list.sort(key=lambda item: item[0])
-    result = (exact_map, entries_list)
-    dir_entries_cache[norm_dir] = result
-    return result
+
+    if cache_lock is not None:
+        with cache_lock:
+            exact_map, entries_list = _scan_or_get()
+            return dict(exact_map), list(entries_list)
+    return _scan_or_get()
 
 
-def find_existing_conversion_output(dest_dir, target_filename, *, transliterate=False, dir_entries_cache=None):
+def find_existing_conversion_output(
+    dest_dir,
+    target_filename,
+    *,
+    transliterate=False,
+    dir_entries_cache=None,
+    cache_lock=None,
+):
     """Ищет существующий сконвертированный файл с учётом опциональной транслитерации имени."""
     if not dest_dir or not target_filename:
         return None
     if dir_entries_cache is not None:
-        exact_map, entries_list = _scan_dir_files_cached(dest_dir, dir_entries_cache)
+        exact_map, entries_list = _scan_dir_files_cached(dest_dir, dir_entries_cache, cache_lock=cache_lock)
         exact_hit = exact_map.get(target_filename)
         if exact_hit:
             return exact_hit
@@ -853,7 +868,15 @@ def find_existing_conversion_output(dest_dir, target_filename, *, transliterate=
     return None
 
 
-def should_skip_existing_conversion(data, dest_dir, target_filename, *, transliterate=False):
+def should_skip_existing_conversion(
+    data,
+    dest_dir,
+    target_filename,
+    *,
+    transliterate=False,
+    dir_entries_cache=None,
+    cache_lock=None,
+):
     """Определяет, можно ли пропустить конвертацию: выходной файл существует, не старше исходника и книга не правилась."""
     if not isinstance(data, dict) or not dest_dir or not target_filename:
         return False
@@ -865,7 +888,13 @@ def should_skip_existing_conversion(data, dest_dir, target_filename, *, translit
     src_path = data.get("path")
     if not src_path or not os.path.isfile(src_path):
         return False
-    target_path = find_existing_conversion_output(dest_dir, target_filename, transliterate=transliterate)
+    target_path = find_existing_conversion_output(
+        dest_dir,
+        target_filename,
+        transliterate=transliterate,
+        dir_entries_cache=dir_entries_cache,
+        cache_lock=cache_lock,
+    )
     if not target_path:
         return False
     try:
