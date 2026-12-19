@@ -168,7 +168,7 @@ def atomic_write_text(
     os.makedirs(io_parent, exist_ok=True)
     target_mode = None
     if os.name != "nt":
-        if os.path.basename(abs_path) == "settings.json":
+        if os.path.basename(abs_path) in ("settings.json", "fbc_verified.json"):
             target_mode = 0o600
         else:
             try:

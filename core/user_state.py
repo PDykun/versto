@@ -204,11 +204,25 @@ class UserStateStore(UserStateHighlightsMixin):
         parent = os.path.dirname(self.db_path)
         if parent:
             os.makedirs(parent, exist_ok=True)
+        if os.name == "posix" and not os.path.exists(self.db_path):
+            try:
+                fd = os.open(self.db_path, os.O_CREAT | os.O_RDWR, 0o600)
+                os.close(fd)
+            except OSError:
+                pass
         conn = sqlite3.connect(self.db_path, timeout=5.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA busy_timeout=5000")
+        if os.name == "posix":
+            for suffix in ("", "-wal", "-shm"):
+                p = f"{self.db_path}{suffix}"
+                if os.path.exists(p):
+                    try:
+                        os.chmod(p, 0o600)
+                    except OSError:
+                        pass
         return conn
 
     def _migrate(self, conn: sqlite3.Connection) -> None:

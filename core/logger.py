@@ -382,6 +382,27 @@ def _rotate_crash_log_if_needed(path, max_bytes=_CRASH_LOG_MAX_BYTES):
         return False
 
 
+def _open_private_0600(path, flags):
+    return os.open(path, flags, 0o600)
+
+
+class _PrivateRotatingFileHandler(RotatingFileHandler):
+    """RotatingFileHandler, создающий и ротирующий лог-файлы с правами 0o600 на POSIX."""
+
+    def _open(self):
+        if os.name == "posix":
+            stream = open(
+                self.baseFilename,
+                self.mode,
+                encoding=self.encoding,
+                errors=self.errors,
+                opener=_open_private_0600,
+            )
+            _restrict_file_permissions(self.baseFilename)
+            return stream
+        return super()._open()
+
+
 def _enable_faulthandler():
     global _FAULTHANDLER_FILE
     crash_log_path = get_crash_log_file_path()
@@ -391,7 +412,16 @@ def _enable_faulthandler():
         return
     try:
         _rotate_crash_log_if_needed(crash_log_path)
-        fh = open(crash_log_path, "a", encoding="utf-8", buffering=1)
+        if os.name == "posix":
+            fh = open(
+                crash_log_path,
+                "a",
+                encoding="utf-8",
+                buffering=1,
+                opener=_open_private_0600,
+            )
+        else:
+            fh = open(crash_log_path, "a", encoding="utf-8", buffering=1)
         _restrict_file_permissions(crash_log_path)
         faulthandler.enable(file=fh, all_threads=True)
         _FAULTHANDLER_FILE = fh
@@ -543,7 +573,7 @@ def init_logging(base_dir, log_filename="versto.log", max_bytes=_STD_MAX_BYTES, 
 
     if not _is_file_log_disabled():
         try:
-            file_handler = RotatingFileHandler(
+            file_handler = _PrivateRotatingFileHandler(
                 log_path,
                 maxBytes=_DEBUG_MAX_BYTES if debug else max_bytes,
                 backupCount=_DEBUG_BACKUP_COUNT if debug else backup_count,

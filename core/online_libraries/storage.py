@@ -123,9 +123,27 @@ class OnlineLibraryCatalogIndex(CatalogLocalSyncMixin, CatalogSearchMixin):
         self._has_fts5: bool | None = None
         self._ensure_schema()
 
+    @staticmethod
+    def _restrict_db_permissions(db_path: str) -> None:
+        if os.name != "posix" or not db_path:
+            return
+        for suffix in ("", "-wal", "-shm"):
+            p = f"{db_path}{suffix}"
+            if os.path.exists(p):
+                try:
+                    os.chmod(p, 0o600)
+                except OSError:
+                    pass
+
     @contextmanager
     def _connect(self):
         os.makedirs(os.path.dirname(self.db_path) or ".", exist_ok=True)
+        if os.name == "posix" and not os.path.exists(self.db_path):
+            try:
+                fd = os.open(self.db_path, os.O_CREAT | os.O_RDWR, 0o600)
+                os.close(fd)
+            except OSError:
+                pass
         conn = sqlite3.connect(self.db_path, timeout=10)
         conn.row_factory = sqlite3.Row
         try:
@@ -133,6 +151,7 @@ class OnlineLibraryCatalogIndex(CatalogLocalSyncMixin, CatalogSearchMixin):
             yield conn
         finally:
             conn.close()
+            self._restrict_db_permissions(self.db_path)
 
     def _ensure_schema(self) -> None:
         with self._connect() as conn:

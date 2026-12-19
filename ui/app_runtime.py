@@ -248,7 +248,12 @@ def setup_app_environment(root_dir: str | None = None, *, build_number: int = __
     except Exception:
         pass
 
-    os.makedirs(user_data_dir, exist_ok=True)
+    os.makedirs(user_data_dir, mode=0o700, exist_ok=True)
+    if os.name == "posix" and bundle_dir != user_data_dir:
+        try:
+            os.chmod(user_data_dir, 0o700)
+        except OSError:
+            pass
     presets_dir = os.path.join(user_data_dir, "presets")
     bundled_presets_dir = os.path.join(bundle_dir, "presets_defaults")
     os.makedirs(presets_dir, exist_ok=True)
