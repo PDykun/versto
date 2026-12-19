@@ -226,13 +226,13 @@ class TestWatchFolderAndTray(unittest.TestCase):
 
     def test_autostart_macos_and_windows_backends(self):
         with tempfile.TemporaryDirectory() as tmp:
-            plist_path = os.path.join(tmp, "eu.pashka.fbc-gui.plist")
+            plist_path = os.path.join(tmp, "eu.pashka.versto.plist")
             self.assertFalse(is_autostart_enabled(platform="darwin", macos_plist_path=plist_path))
             ok, err = set_autostart_enabled(
                 True,
                 platform="darwin",
                 macos_plist_path=plist_path,
-                program_args=["/Applications/FBC GUI.app/Contents/MacOS/FBC GUI", "--minimized"],
+                program_args=["/Applications/Versto.app/Contents/MacOS/Versto", "--minimized"],
             )
             self.assertTrue(ok, err)
             self.assertTrue(is_autostart_enabled(platform="darwin", macos_plist_path=plist_path))
@@ -251,17 +251,17 @@ class TestWatchFolderAndTray(unittest.TestCase):
             True,
             platform="win32",
             winreg_module=fake_wr,
-            program_args=[r"C:\Program Files\FBC GUI\FBC_GUI.exe", "--minimized"],
+            program_args=[r"C:\Program Files\Versto\Versto.exe", "--minimized"],
         )
         self.assertTrue(ok, err)
         self.assertTrue(is_autostart_enabled(platform="win32", winreg_module=fake_wr))
         self.assertIn("--minimized", fake_wr.values[WINDOWS_RUN_VALUE_NAME])
-        self.assertIn('"C:\\Program Files\\FBC GUI\\FBC_GUI.exe"', fake_wr.values[WINDOWS_RUN_VALUE_NAME])
+        self.assertIn('"C:\\Program Files\\Versto\\Versto.exe"', fake_wr.values[WINDOWS_RUN_VALUE_NAME])
         ok, err = set_autostart_enabled(False, platform="win32", winreg_module=fake_wr)
         self.assertTrue(ok, err)
         self.assertFalse(is_autostart_enabled(platform="win32", winreg_module=fake_wr))
 
-        cmd_str = format_windows_run_command(get_autostart_program_arguments(platform="win32", frozen=True, executable=r"C:\App Dir\FBC_GUI.exe"))
+        cmd_str = format_windows_run_command(get_autostart_program_arguments(platform="win32", frozen=True, executable=r"C:\App Dir\Versto.exe"))
         self.assertIn("--minimized", cmd_str)
 
     def test_notifier_sanitization_and_tray_fallback(self):
@@ -274,7 +274,7 @@ class TestWatchFolderAndTray(unittest.TestCase):
         mock_tray.isVisible.return_value = True
         mock_tray.supportsMessages.return_value = True
         with patch("core.notifier.sys.platform", "win32"):
-            sent = send_system_notification("FBC GUI", "Done: 2 books", tray_icon=mock_tray)
+            sent = send_system_notification("Versto", "Done: 2 books", tray_icon=mock_tray)
         self.assertTrue(sent)
         mock_tray.showMessage.assert_called_once()
 
@@ -379,7 +379,7 @@ class TestWatchFolderAndTray(unittest.TestCase):
         fake_proc = MagicMock()
         with patch("core.notifier.subprocess.Popen", return_value=fake_proc) as popen_mock, \
              patch("core.notifier._reap_process_async") as reap_mock:
-            ok = _send_macos_osascript_notification("FBC GUI", "Done")
+            ok = _send_macos_osascript_notification("Versto", "Done")
         self.assertTrue(ok)
         popen_mock.assert_called_once()
         reap_mock.assert_called_once_with(fake_proc)

@@ -1017,7 +1017,7 @@ class TestOnlineLibrariesUI(unittest.TestCase):
             self.assertIsNotNone(cfg_fb3)
             self.assertEqual(cfg_fb3.format_priority, build_format_priority("fb3"))
 
-            # Выбор PRC ставит prc на первое место с фолбэком по остальным форматам FBC GUI
+            # Выбор PRC ставит prc на первое место с фолбэком по остальным форматам Versto
             idx_prc = dlg.format_priority_combo.findData("prc")
             self.assertGreaterEqual(idx_prc, 0)
             dlg.format_priority_combo.setCurrentIndex(idx_prc)

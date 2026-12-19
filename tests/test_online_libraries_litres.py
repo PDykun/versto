@@ -988,7 +988,7 @@ class TestLitresCatalogAndDownload(unittest.TestCase):
         self.assertNotIn("download_allowed", e9607)
         self.assertEqual(describe_book_status(by_id["9607"]), ("online_lib.status_cloud", {}))
 
-    def test_all_fbc_gui_formats_normalization_priority_and_legacy_migration(self):
+    def test_all_versto_formats_normalization_priority_and_legacy_migration(self):
         from core.online_libraries import (
             DEFAULT_FORMAT_PRIORITY,
             FBC_SUPPORTED_ONLINE_FORMATS,
@@ -996,7 +996,7 @@ class TestLitresCatalogAndDownload(unittest.TestCase):
         )
         from core.online_libraries.litres_utils import _normalize_litres_format
 
-        # Все поддерживаемые FBC GUI форматы идут раньше неподдерживаемых (pdf/rtf)
+        # Все поддерживаемые Versto форматы идут раньше неподдерживаемых (pdf/rtf)
         self.assertIn("fb3", FBC_SUPPORTED_ONLINE_FORMATS)
         self.assertLess(DEFAULT_FORMAT_PRIORITY.index("fb2.zip"), DEFAULT_FORMAT_PRIORITY.index("fb3"))
         self.assertLess(DEFAULT_FORMAT_PRIORITY.index("fb3"), DEFAULT_FORMAT_PRIORITY.index("epub"))

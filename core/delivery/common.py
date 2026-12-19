@@ -114,7 +114,7 @@ def _guess_mime(filepath: str) -> str:
 
 
 def _build_multipart_envelope(field_name: str, filename: str, content_type: str) -> tuple[bytes, bytes, str]:
-    boundary = f"----FBCGuiUpload{uuid.uuid4().hex}"
+    boundary = f"----VerstoUpload{uuid.uuid4().hex}"
     safe_fname = filename.replace('"', "'").replace("\r", "").replace("\n", "")
     head = (
         f"--{boundary}\r\n"

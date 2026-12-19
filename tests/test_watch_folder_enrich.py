@@ -301,7 +301,7 @@ class TestWatchFolderRuleDialogPrepTab(unittest.TestCase):
 
         class _DummyHost(TrayWatchController):
             def __init__(self):
-                self.app_name = "FBC GUI"
+                self.app_name = "Versto"
                 self.app_settings = {"watch_notifications_enabled": True}
                 self._tray_icon = None
 

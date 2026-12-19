@@ -62,9 +62,9 @@
 ## 3. Где находятся настройки AI и как хранятся ключи
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-settings-categories-v218-dark-ru.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-settings-categories-v218-light-ru.webp">
-  <img alt="Versto — Настройки → AI и плагины (модульные переключатели)" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-settings-categories-v218-dark-ru.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-settings-categories-v218-dark-ru.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-settings-categories-v218-light-ru.webp">
+  <img alt="Versto — Настройки → AI и плагины (модульные переключатели)" src="https://versto.pashka.eu/assets/images/crops/crop-settings-categories-v218-dark-ru.webp" width="850">
 </picture>
 
 Все параметры собраны в одном месте: **Настройки → AI и плагины** (8-я категория в левом меню).
@@ -217,9 +217,9 @@ Versto поддерживает **4 локальных** и **1 облачный
 ### Как создать AI-обложку в Cover Studio
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-cover-studio-v218-dark-ru.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-cover-studio-v218-light-ru.webp">
-  <img alt="Versto — Студия обложек с AI-фоном и E Ink Contrast Guard" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-cover-studio-v218-dark-ru.webp" width="820">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-dark-ru.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-light-ru.webp">
+  <img alt="Versto — Студия обложек с AI-фоном и E Ink Contrast Guard" src="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-dark-ru.webp" width="820">
 </picture>
 
 1. Выберите книгу в очереди **Конвертера** и нажмите **«Создать обложку...»** на правой панели (или правый клик → **«Создать обложку в Cover Studio...»**).
@@ -237,9 +237,9 @@ Versto поддерживает **4 локальных** и **1 облачный
 ## 6. Глоссарий X-Ray (без спойлеров) и Word Wise
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-xray-wordwise-v218-dark-ru.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-xray-wordwise-v218-light-ru.webp">
-  <img alt="Versto — Глоссарий X-Ray без спойлеров и Word Wise" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-xray-wordwise-v218-dark-ru.webp" width="820">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-xray-wordwise-v218-dark-ru.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-xray-wordwise-v218-light-ru.webp">
+  <img alt="Versto — Глоссарий X-Ray без спойлеров и Word Wise" src="https://versto.pashka.eu/assets/images/crops/crop-xray-wordwise-v218-dark-ru.webp" width="820">
 </picture>
 
 Эта функция особенно полезна для длинных серий фэнтези, научной фантастики, классики с десятками персонажей и книг на иностранном языке.
@@ -263,9 +263,9 @@ Versto поддерживает **4 локальных** и **1 облачный
 ## 7. Озвучка книг в аудиокниги (TTS → `.m4b`)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-audiobook-tts-v218-dark-ru.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-audiobook-tts-v218-light-ru.webp">
-  <img alt="Versto — Создание аудиокниги (.m4b)" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-audiobook-tts-v218-dark-ru.webp" width="820">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-audiobook-tts-v218-dark-ru.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-audiobook-tts-v218-light-ru.webp">
+  <img alt="Versto — Создание аудиокниги (.m4b)" src="https://versto.pashka.eu/assets/images/crops/crop-audiobook-tts-v218-dark-ru.webp" width="820">
 </picture>
 
 Versto умеет собирать настоящие аудиокниги **`.m4b`** — с навигацией по главам (как в Apple Books, BookPlayer, Smart AudioBook Player, Voice, VLC), встроенной обложкой (или автообложкой Cover Studio), клонированием голоса диктора, выравниванием громкости и возможностью остановить и продолжить озвучку с последней готовой главы.
@@ -782,7 +782,7 @@ python3 versto_cli.py tts book.fb2 \
 | **Голос Piper скачан, но озвучка не запускается** | Не установлен бинарник `piper` или рядом с `.onnx` нет файла `.onnx.json`. | Установите `pip install piper-tts` и скачайте голос через **«Менеджер голосов и серверов...»** (он загрузит оба файла и сам пропишет путь). |
 | **Клонированный голос в F5-TTS / Qwen3-TTS звучит с артефактами** | Неточный `ref_text`, слишком длинный или шумный образец. | Запишите чистые **6–12 сек** без музыки и эха, откройте **«Клоны...»**, проверьте дословный текст `ref_text` и протестируйте кнопкой **«Проба TTS (1 фраза)»**. |
 | **В Qwen3-TTS клонирование не срабатывает (говорит стандартный голос `Ryan`)** | В поле *Модель TTS* указана модель `CustomVoice`, а не `Base`. | Для клонирования голоса переключите *Модель TTS* на **`mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit`** (MLX) или **`Qwen/Qwen3-TTS-12Hz-1.7B-Base`** (CUDA Docker). |
-| **Ошибка `Reference audio file not found` в `mlx_audio.server`** | Старая сборка FBC GUI отправляла `ref_audio` в base64 вместо локального пути. | Обновите приложение до **Versto 3.0+** (исправлено начиная с FBC GUI **v2.18 build 304+**) — FBC GUI автоматически передаёт локальный WAV-путь для MLX `Base` и игнорирует профили клонов на `CustomVoice`. |
+| **Ошибка `Reference audio file not found` в `mlx_audio.server`** | Старая сборка FBC GUI отправляла `ref_audio` в base64 вместо локального пути. | Обновите приложение до **Versto 3.0+** (исправлено начиная с FBC GUI **v2.18 build 304+**) — Versto автоматически передаёт локальный WAV-путь для MLX `Base` и игнорирует профили клонов на `CustomVoice`. |
 | **Неверные ударения в русских словах** | Нейромодель ошибается на редких словах или омографах. | Установите `pip install ruaccent` и включите **«Ударения RUAccent (если установлен)»** в настройках TTS. |
 | **Озвучка длинной книги прервалась посередине** | Отмена пользователем или перезапуск TTS-сервера. | Просто запустите озвучку снова с включённой опцией **«Продолжать с последней готовой главы (кэш глав)»** — готовые главы не будут пересчитываться. |
 | **Cover Studio продолжает показывать старый фон** | Сработал кэш `ai_cache.sqlite` для того же промпта и стиля. | Измените текст описания/стиль или нажмите **«Очистить кэш»** в **Настройки → AI и плагины**. |

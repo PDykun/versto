@@ -73,7 +73,7 @@ class TestEmailSender(unittest.TestCase):
                 send_converted_files_via_email(
                     self._valid_settings(),
                     [f1, f2],
-                    "FBC GUI",
+                    "Versto",
                     "2.5",
                     progress_callback=lambda pct, txt: progress_events.append((pct, txt)),
                 )
@@ -84,13 +84,13 @@ class TestEmailSender(unittest.TestCase):
 
     def test_send_test_email_validation_and_starttls(self):
         with self.assertRaises(ValueError):
-            send_test_email({}, "FBC GUI", "2.5")
+            send_test_email({}, "Versto", "2.5")
 
         mock_srv = MagicMock()
         st = self._valid_settings(smtp_port="587", smtp_security="starttls")
         with patch("core.email_sender.smtplib.SMTP") as mock_smtp:
             mock_smtp.return_value.__enter__.return_value = mock_srv
-            send_test_email(st, "FBC GUI", "2.5")
+            send_test_email(st, "Versto", "2.5")
 
         mock_srv.starttls.assert_called_once()
         self.assertIn("context", mock_srv.starttls.call_args.kwargs)
@@ -104,13 +104,13 @@ class TestEmailSender(unittest.TestCase):
         from core.email_sender import EmailCancelledError
 
         with self.assertRaises(ValueError):
-            send_test_email(self._valid_settings(smtp_security="bogus"), "FBC GUI", "2.9.1")
+            send_test_email(self._valid_settings(smtp_security="bogus"), "Versto", "2.9.1")
 
         # 'tls' нормализуется в starttls
         mock_srv = MagicMock()
         with patch("core.email_sender.smtplib.SMTP") as mock_smtp:
             mock_smtp.return_value.__enter__.return_value = mock_srv
-            send_test_email(self._valid_settings(smtp_port="587", smtp_security="tls"), "FBC GUI", "2.9.1")
+            send_test_email(self._valid_settings(smtp_port="587", smtp_security="tls"), "Versto", "2.9.1")
         mock_srv.starttls.assert_called_once()
 
         # Отмена между пакетами отправки
@@ -139,7 +139,7 @@ class TestEmailSender(unittest.TestCase):
                     send_converted_files_via_email(
                         self._valid_settings(),
                         [f1, f2],
-                        "FBC GUI",
+                        "Versto",
                         "2.9.1",
                         cancel_event=cancel_ev,
                     )
@@ -157,14 +157,14 @@ class TestEmailSender(unittest.TestCase):
             with patch("core.email_sender.MAX_EMAIL_ATTACHMENTS_BYTES", 1024), \
                  patch("core.email_sender.smtplib.SMTP_SSL") as mock_ssl:
                 with self.assertRaises(ValueError) as ctx:
-                    send_converted_files_via_email(self._valid_settings(), [big_fp], "FBC GUI", "2.11")
+                    send_converted_files_via_email(self._valid_settings(), [big_fp], "Versto", "2.11")
             self.assertIn("huge.epub", str(ctx.exception))
             mock_ssl.assert_not_called()
 
         # По умолчанию smtp_security='none' с авторизацией запрещён (SEC-005)
         with patch("core.email_sender.smtplib.SMTP") as mock_smtp:
             with self.assertRaises(ValueError):
-                send_test_email(self._valid_settings(smtp_port="25", smtp_security="none"), "FBC GUI", "2.11")
+                send_test_email(self._valid_settings(smtp_port="25", smtp_security="none"), "Versto", "2.11")
         mock_smtp.assert_not_called()
 
         # При явном allow_insecure_smtp_auth=True разрешается с предупреждением в лог
@@ -174,7 +174,7 @@ class TestEmailSender(unittest.TestCase):
             mock_smtp.return_value.__enter__.return_value = mock_srv
             send_test_email(
                 self._valid_settings(smtp_port="25", smtp_security="none", allow_insecure_smtp_auth=True),
-                "FBC GUI",
+                "Versto",
                 "2.11",
             )
         warn_mock.assert_called_once()
@@ -185,7 +185,7 @@ class TestEmailSender(unittest.TestCase):
         self.assertFalse(is_smtp_configured(self._valid_settings(email_to="a@b.com\r\nBcc: evil@x.com")))
         self.assertFalse(is_smtp_configured(self._valid_settings(smtp_host="smtp.example.com\n")))
         with self.assertRaises(ValueError):
-            _build_email_message("a@b.com", "c@d.com\r\nBcc: evil@x.com", "Subj", [], "FBC GUI", "2.12")
+            _build_email_message("a@b.com", "c@d.com\r\nBcc: evil@x.com", "Subj", [], "Versto", "2.12")
 
 
 if __name__ == "__main__":

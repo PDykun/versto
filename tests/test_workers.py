@@ -162,20 +162,20 @@ class TestWorkers(unittest.TestCase):
         self.assertEqual(emitted, [(0, [], [], "", False, [])])
 
     def test_email_worker_emits_success_and_error(self):
-        w_ok = workers.TestEmailWorker({"smtp_host": "localhost"}, app_name="FBC GUI", app_version="2.8.3")
+        w_ok = workers.TestEmailWorker({"smtp_host": "localhost"}, app_name="Versto", app_version="2.8.3")
         out_ok = []
         w_ok.finished_test.connect(lambda ok, err: out_ok.append((ok, err)))
         with mock.patch.object(workers, "dispatch_test_email") as mock_send:
             w_ok.run()
         mock_send.assert_called_once_with(
             {"smtp_host": "localhost"},
-            "FBC GUI",
+            "Versto",
             "2.8.3",
             cancel_event=w_ok._cancel_event,
         )
         self.assertEqual(out_ok, [(True, "")])
 
-        w_err = workers.TestEmailWorker({"smtp_host": "localhost"}, app_name="FBC GUI", app_version="2.8.3")
+        w_err = workers.TestEmailWorker({"smtp_host": "localhost"}, app_name="Versto", app_version="2.8.3")
         out_err = []
         w_err.finished_test.connect(lambda ok, err: out_err.append((ok, err)))
         with mock.patch.object(workers, "dispatch_test_email", side_effect=RuntimeError("smtp down")):

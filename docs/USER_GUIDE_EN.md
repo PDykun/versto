@@ -47,9 +47,9 @@ Application settings and user assets are stored in the `Versto` folder inside yo
 ## 2. Converter Tab: Queue, Metadata & Covers
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-converter-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-converter-light-en.webp">
-  <img alt="Versto — Converter Tab" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-converter-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-converter-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-converter-light-en.webp">
+  <img alt="Versto — Converter Tab" src="https://versto.pashka.eu/assets/images/themes/modern-converter-dark-en.webp" width="850">
 </picture>
 
 ### Adding Books
@@ -86,9 +86,9 @@ Every metadata edit, online lookup, batch update, cover replacement, row reorder
 ### Covers & Cover Studio
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-cover-studio-v218-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-cover-studio-v218-light-en.webp">
-  <img alt="Versto — Cover Studio" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-cover-studio-v218-dark-en.webp" width="820">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-light-en.webp">
+  <img alt="Versto — Cover Studio" src="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-dark-en.webp" width="820">
 </picture>
 Select a book to inspect its cover and dimensions in the right panel:
 - **Replace Cover...** — automatically fits the selected image to `600×900 px` (LANCZOS).
@@ -104,9 +104,9 @@ Select a book to inspect its cover and dimensions in the right panel:
 ## 3. FB2 Structure Inspector & `--debug` Reports
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-inspector-cleaner-v218-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-inspector-cleaner-v218-light-en.webp">
-  <img alt="Versto — Book Inspector & Cleaner" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-inspector-cleaner-v218-dark-en.webp" width="820">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-inspector-cleaner-v218-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-inspector-cleaner-v218-light-en.webp">
+  <img alt="Versto — Book Inspector & Cleaner" src="https://versto.pashka.eu/assets/images/crops/crop-inspector-cleaner-v218-dark-en.webp" width="820">
 </picture>
 
 During import, each book runs a lightweight pre-flight check: XML defects, missing covers, or empty title/author are flagged with **`⚠ N`** in the Status column.
@@ -123,9 +123,9 @@ Right-click any book and select **FB2 Inspector...** for a full audit:
 ## 4. Styles Tab: Visual CSS & Font Manager
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-styles-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-styles-light-en.webp">
-  <img alt="Versto — Styles Tab (Split View with Live Preview)" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-styles-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-styles-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-styles-light-en.webp">
+  <img alt="Versto — Styles Tab (Split View with Live Preview)" src="https://versto.pashka.eu/assets/images/themes/modern-styles-dark-en.webp" width="850">
 </picture>
 
 Every setting auto-saves to `ebook_styles.css` and updates the live preview immediately:
@@ -141,9 +141,9 @@ Every setting auto-saves to `ebook_styles.css` and updates the live preview imme
 ## 5. Preview Tab: Live Book Spread
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-preview-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-preview-light-en.webp">
-  <img alt="Versto — Fullscreen Two-Page Book-Spread Preview" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-preview-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-preview-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-preview-light-en.webp">
+  <img alt="Versto — Fullscreen Two-Page Book-Spread Preview" src="https://versto.pashka.eu/assets/images/themes/modern-preview-dark-en.webp" width="850">
 </picture>
 
 Preview renders either your **currently selected book** (full-bleed cover with spine shadow on the left page, title/annotation/epigraph/opening chapter on the right) or a **comprehensive style sample**.
@@ -155,9 +155,9 @@ Preview renders either your **currently selected book** (full-bleed cover with s
 ## 6. Settings Tab: Device Profiles, Presets & Template Builders
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-settings-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-settings-light-en.webp">
-  <img alt="Versto — Settings Tab (8 Categories & AI & Plugins)" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-settings-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-settings-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-settings-light-en.webp">
+  <img alt="Versto — Settings Tab (8 Categories & AI & Plugins)" src="https://versto.pashka.eu/assets/images/themes/modern-settings-dark-en.webp" width="850">
 </picture>
 
 The Settings tab is organized into an **8-category sidebar** with an **instant cross-category search bar** matching titles, descriptions, and section headers (during search, sidebar categories display counter chips with the number of matching settings):
@@ -210,15 +210,15 @@ Passwords are stored in your OS secret vault (**macOS Keychain** or **Windows Cr
 ### Direct & Network Device Delivery (MTP / USB / Kobo DB / reMarkable / WebDAV / SFTP / KOReader)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-reader-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-reader-light-en.webp">
-  <img alt="Versto — Dynamic Reader Tab (Kindle Scribe MTP)" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-reader-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-reader-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-reader-light-en.webp">
+  <img alt="Versto — Dynamic Reader Tab (Kindle Scribe MTP)" src="https://versto.pashka.eu/assets/images/themes/modern-reader-dark-en.webp" width="850">
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-wifi-opds-v218-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-wifi-opds-v218-light-en.webp">
-  <img alt="Versto — Built-in Wi-Fi / QR & Mini-OPDS 1.2 Server" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-wifi-opds-v218-dark-en.webp" width="780">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-wifi-opds-v218-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-wifi-opds-v218-light-en.webp">
+  <img alt="Versto — Built-in Wi-Fi / QR & Mini-OPDS 1.2 Server" src="https://versto.pashka.eu/assets/images/crops/crop-wifi-opds-v218-dark-en.webp" width="780">
 </picture>
 In **Settings → Delivery → Device Delivery** (as well as via **Send to Reader** in Converter/Library and **Watch Folder** rules):
 - **MTP (Kindle)** uses Versto's built-in MTP engine (**Windows Portable Devices (WPD)** on Windows and system **`libmtp`** on macOS — no external delivery binaries required) for modern Kindles (Scribe, Paperwhite 12, Colorsoft), and **USB (Kindle)** for legacy USB mass-storage Kindles.
@@ -234,9 +234,9 @@ In **Settings → Delivery → Device Delivery** (as well as via **Send to Reade
 ### Watch Folder Mode & System Tray / macOS Menu Bar
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-watch-folder-v218-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-watch-folder-v218-light-en.webp">
-  <img alt="Versto — Watch Folder Rule (Book Preparation)" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-watch-folder-v218-dark-en.webp" width="760">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-watch-folder-v218-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-watch-folder-v218-light-en.webp">
+  <img alt="Versto — Watch Folder Rule (Book Preparation)" src="https://versto.pashka.eu/assets/images/crops/crop-watch-folder-v218-dark-en.webp" width="760">
 </picture>
 In **Settings → Auto-Convert & Lookup → Auto-Conversion (Watch Folders) & Tray**:
 - Add **multiple watched folders simultaneously** (e.g., `ToKindle` and `ToKobo`), linking each on the **General** tab to its own conversion preset, delivery method (**Folder**, **Email**, or **Reader**), and source post-action (**Move to Processed folder**, **Keep in place**, or **Move to Trash**).
@@ -330,9 +330,9 @@ Cover Studio preferences are stored under `cover_studio_spec` in `settings.json`
 ## 8. Library Tab (INPX), Reading Tracker & Custom Shelves
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-library-dark-en.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-library-light-en.webp">
-  <img alt="Versto — Local INPX Library, Reading Tracker & Custom Shelves" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-library-dark-en.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-library-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-library-light-en.webp">
+  <img alt="Versto — Local INPX Library, Reading Tracker & Custom Shelves" src="https://versto.pashka.eu/assets/images/themes/modern-library-dark-en.webp" width="850">
 </picture>
 
 ### Connecting Local INPX & Compressed FLibrary 7z Libraries

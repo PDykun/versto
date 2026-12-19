@@ -870,7 +870,7 @@ class TestLanServerDialogUI(unittest.TestCase):
 
         class _DummyHost(LanServerController, TrayWatchController):
             def __init__(self):
-                self.app_name = "FBC GUI"
+                self.app_name = "Versto"
                 self.app_version = "2.17"
                 self.base_dir = tempfile.gettempdir()
                 self.app_settings = get_default_app_settings()

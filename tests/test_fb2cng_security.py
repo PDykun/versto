@@ -108,7 +108,7 @@ class TestFbcAndHostPinningSecurity(unittest.TestCase):
 
         with self.assertRaises(ValueError) as ctx:
             updater.download_and_verify_update(
-                download_url=_u("https", "other.example", "/FBC_GUI.dmg"),
+                download_url=_u("https", "other.example", "/Versto.dmg"),
                 expected_sha256="a" * 64,
             )
         self.assertIn("Untrusted", str(ctx.exception))
@@ -117,7 +117,7 @@ class TestFbcAndHostPinningSecurity(unittest.TestCase):
             require_https=True,
             allowed_hosts=updater.DEFAULT_ALLOWED_UPDATE_HOSTS,
         )
-        req = urllib.request.Request(_u("https", "github.com", "/PDykun/fbc-gui/releases/latest"))
+        req = urllib.request.Request(_u("https", "github.com", "/PDykun/versto/releases/latest"))
         with self.assertRaises(ValueError):
             handler.redirect_request(
                 req,
@@ -125,7 +125,7 @@ class TestFbcAndHostPinningSecurity(unittest.TestCase):
                 302,
                 "Found",
                 {},
-                _u("https", "other.example", "/FBC_GUI.dmg"),
+                _u("https", "other.example", "/Versto.dmg"),
             )
 
 

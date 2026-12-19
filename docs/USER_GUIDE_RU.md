@@ -47,9 +47,9 @@
 ## 2. Вкладка «Конвертер»: очередь, метаданные и обложки
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-converter-dark-ru.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-converter-light-ru.webp">
-  <img alt="Versto — Вкладка «Конвертер»" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-converter-dark-ru.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-converter-dark-ru.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-converter-light-ru.webp">
+  <img alt="Versto — Вкладка «Конвертер»" src="https://versto.pashka.eu/assets/images/themes/modern-converter-dark-ru.webp" width="850">
 </picture>
 
 ### Добавление книг
@@ -86,9 +86,9 @@
 ### Обложки и Cover Studio
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-cover-studio-v218-dark-ru.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-cover-studio-v218-light-ru.webp">
-  <img alt="Versto — Студия обложек (Cover Studio)" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-cover-studio-v218-dark-ru.webp" width="820">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-dark-ru.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-light-ru.webp">
+  <img alt="Versto — Студия обложек (Cover Studio)" src="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-dark-ru.webp" width="820">
 </picture>
 Выберите книгу в таблице, чтобы увидеть обложку и её разрешение на правой панели:
 - **«Заменить обложку...»** — подгоняет выбранное изображение под книжные пропорции `600×900 px` (LANCZOS).
@@ -104,9 +104,9 @@
 ## 3. Инспектор структуры FB2 и отладка (`--debug`)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-inspector-cleaner-v218-dark-ru.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-inspector-cleaner-v218-light-ru.webp">
-  <img alt="Versto — Инспектор книги и Чистильщик" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-inspector-cleaner-v218-dark-ru.webp" width="820">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-inspector-cleaner-v218-dark-ru.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-inspector-cleaner-v218-light-ru.webp">
+  <img alt="Versto — Инспектор книги и Чистильщик" src="https://versto.pashka.eu/assets/images/crops/crop-inspector-cleaner-v218-dark-ru.webp" width="820">
 </picture>
 
 При импорте каждая книга проходит быструю предпроверку: при обнаружении битого XML, отсутствующей обложки, пустого названия или автора в колонке статуса появляется индикатор **`⚠ N`**.
@@ -123,9 +123,9 @@
 ## 4. Вкладка «Стили»: визуальный CSS и менеджер шрифтов
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-styles-dark-ru.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-styles-light-ru.webp">
-  <img alt="Versto — Вкладка «Стили» (Split View с живым превью)" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-styles-dark-ru.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-styles-dark-ru.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-styles-light-ru.webp">
+  <img alt="Versto — Вкладка «Стили» (Split View с живым превью)" src="https://versto.pashka.eu/assets/images/themes/modern-styles-dark-ru.webp" width="850">
 </picture>
 
 Все параметры автоматически сохраняются в `ebook_styles.css` и сразу отражаются в предпросмотре:
@@ -141,9 +141,9 @@
 ## 5. Вкладка «Превью»: живой книжный разворот
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-preview-dark-ru.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-preview-light-ru.webp">
-  <img alt="Versto — Полноэкранный двухстраничный книжный разворот" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-preview-dark-ru.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-preview-dark-ru.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-preview-light-ru.webp">
+  <img alt="Versto — Полноэкранный двухстраничный книжный разворот" src="https://versto.pashka.eu/assets/images/themes/modern-preview-dark-ru.webp" width="850">
 </picture>
 
 Предпросмотр отображает либо **выбранную книгу из очереди** (левая страница — обложка во всю страницу с тенью корешка, правая — титул, аннотация, эпиграф и начало первой главы), либо **образец всех элементов стилей**.
@@ -155,9 +155,9 @@
 ## 6. Вкладка «Настройки»: профили ридеров, пресеты и конструкторы шаблонов
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-settings-dark-ru.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-settings-light-ru.webp">
-  <img alt="Versto — Вкладка «Настройки» (8 категорий и «AI и плагины»)" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-settings-dark-ru.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-settings-dark-ru.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-settings-light-ru.webp">
+  <img alt="Versto — Вкладка «Настройки» (8 категорий и «AI и плагины»)" src="https://versto.pashka.eu/assets/images/themes/modern-settings-dark-ru.webp" width="850">
 </picture>
 
 Вкладка «Настройки» организована в виде **боковой панели из 8 категорий** и **строки мгновенного поиска** по названиям, описаниям и заголовкам карточек (во время поиска на кнопках категорий отображаются чип-бейджи с количеством совпадений):
@@ -210,15 +210,15 @@
 ### Прямая и сетевая доставка на ридер (MTP / USB / Kobo DB / reMarkable / WebDAV / SFTP / KOReader)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-reader-dark-ru.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-reader-light-ru.webp">
-  <img alt="Versto — Динамическая вкладка «Ридер» (Kindle Scribe MTP)" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-reader-dark-ru.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-reader-dark-ru.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-reader-light-ru.webp">
+  <img alt="Versto — Динамическая вкладка «Ридер» (Kindle Scribe MTP)" src="https://versto.pashka.eu/assets/images/themes/modern-reader-dark-ru.webp" width="850">
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-wifi-opds-v218-dark-ru.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-wifi-opds-v218-light-ru.webp">
-  <img alt="Versto — Встроенный Wi-Fi / QR и мини-OPDS 1.2 сервер" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-wifi-opds-v218-dark-ru.webp" width="780">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-wifi-opds-v218-dark-ru.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-wifi-opds-v218-light-ru.webp">
+  <img alt="Versto — Встроенный Wi-Fi / QR и мини-OPDS 1.2 сервер" src="https://versto.pashka.eu/assets/images/crops/crop-wifi-opds-v218-dark-ru.webp" width="780">
 </picture>
 В **Настройки → Доставка → Доставка на ридер** (а также кнопкой **«На ридер»** на панели конвертера, в Библиотеке и в правилах **Watch Folder**):
 - **MTP (Kindle)** — встроенная доставка для современных Kindle (Scribe, Paperwhite 12, Colorsoft) напрямую через системный MTP-движок (**Windows Portable Devices (WPD)** на Windows и системную библиотеку **`libmtp`** на macOS — без загрузки сторонних утилит) и **USB (Kindle)** — для классических моделей с USB-накопителем.
@@ -234,9 +234,9 @@
 ### Режим Watch Folder (папки автоконвертации) и трей / macOS Menu Bar
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-watch-folder-v218-dark-ru.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/crops/crop-watch-folder-v218-light-ru.webp">
-  <img alt="Versto — Правило Watch Folder (Подготовка книг)" src="https://pashka.eu/fbc_gui/assets/images/crops/crop-watch-folder-v218-dark-ru.webp" width="760">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-watch-folder-v218-dark-ru.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-watch-folder-v218-light-ru.webp">
+  <img alt="Versto — Правило Watch Folder (Подготовка книг)" src="https://versto.pashka.eu/assets/images/crops/crop-watch-folder-v218-dark-ru.webp" width="760">
 </picture>
 В **Настройки → Автоконвертация и поиск → Автоконвертация (папки наблюдения) и трей**:
 - Можно добавить **несколько папок одновременно** (например, `ToKindle` и `ToKobo`), указав для каждой на вкладке **«Основные»** свой пресет, способ доставки (**В папку**, **По эл. почте** или **На ридер**) и действие с исходником (**Переместить в папку Processed**, **Оставить на месте** или **Переместить в Корзину**).
@@ -330,9 +330,9 @@
 ## 8. Вкладка «Библиотека» (INPX), трекер прочитанного и пользовательские полки
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-library-dark-ru.webp">
-  <source media="(prefers-color-scheme: light)" srcset="https://pashka.eu/fbc_gui/assets/images/themes/modern-library-light-ru.webp">
-  <img alt="Versto — Локальная библиотека INPX, трекер прочитанного и полки" src="https://pashka.eu/fbc_gui/assets/images/themes/modern-library-dark-ru.webp" width="850">
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-library-dark-ru.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-library-light-ru.webp">
+  <img alt="Versto — Локальная библиотека INPX, трекер прочитанного и полки" src="https://versto.pashka.eu/assets/images/themes/modern-library-dark-ru.webp" width="850">
 </picture>
 
 ### Подключение локальных библиотек INPX и сжатых коллекций FLibrary 7z

@@ -194,7 +194,7 @@ class TestImageOptimizer(unittest.TestCase):
             {"para": "Georgia", "title": "Georgia", "author": "Georgia", "drop": "Georgia"},
             "vector",
             os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fonts"),
-            "FBC GUI",
+            "Versto",
             "2.11",
             "justify",
             "center",

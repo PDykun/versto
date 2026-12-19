@@ -17,8 +17,8 @@ class TestWave2UtilsAndSecurity(unittest.TestCase):
     """F-44 и F-47: NFC-нормализация, экранирование Windows Run и защита CSV от формульных инъекций."""
 
     def test_format_windows_run_command_escapes_backslashes_and_quotes(self) -> None:
-        cmd = format_windows_run_command([r'C:\Program Files\FBC GUI\fbc.exe', r'arg "quoted"\tail\\', "--minimized"])
-        self.assertIn(r'"C:\Program Files\FBC GUI\fbc.exe"', cmd)
+        cmd = format_windows_run_command([r'C:\Program Files\Versto\fbc.exe', r'arg "quoted"\tail\\', "--minimized"])
+        self.assertIn(r'"C:\Program Files\Versto\fbc.exe"', cmd)
         self.assertIn(r'"arg \"quoted\"\tail\\\\"', cmd)
         self.assertTrue(cmd.endswith("--minimized"))
 

@@ -105,7 +105,7 @@ class TestCssPreview(unittest.TestCase):
         fams = {"para": "PT Astra Serif", "title": "PT Astra Serif", "author": "PT Astra Serif", "drop": "Pomorsky Unicode"}
 
         sample_html = build_full_preview_html(
-            st, fams, "SVG", FONTS_DIR, "FBC GUI", "2.6", "По ширине", "По центру",
+            st, fams, "SVG", FONTS_DIR, "Versto", "2.6", "По ширине", "По центру",
             for_browser=True, grayscale=True
         )
         self.assertIn("<!DOCTYPE html>", sample_html)
@@ -126,7 +126,7 @@ class TestCssPreview(unittest.TestCase):
             "footnote_paras": ["Текст сноски."],
         }
         book_html = build_full_preview_html(
-            st, fams, "SVG", FONTS_DIR, "FBC GUI", "2.8.3", "По ширине", "По центру",
+            st, fams, "SVG", FONTS_DIR, "Versto", "2.8.3", "По ширине", "По центру",
             for_browser=False, grayscale=True, book_preview=book_data, dropcaps_enable=True,
             use_web_engine=True,
         )
@@ -160,7 +160,7 @@ class TestCssPreview(unittest.TestCase):
             "drop": "Lombardina Initial One",
         }
         html_out = build_full_preview_html(
-            st, fams, "SVG", FONTS_DIR, "FBC GUI", "2.8.3", "По ширине", "По центру",
+            st, fams, "SVG", FONTS_DIR, "Versto", "2.8.3", "По ширине", "По центру",
             for_browser=False, use_web_engine=True,
         )
 
@@ -196,7 +196,7 @@ class TestCssPreview(unittest.TestCase):
         fams = {"para": "PT Astra Serif", "title": "PT Astra Serif", "author": "PT Astra Serif", "drop": "Pomorsky Unicode"}
         injected_data = dict(preview_data, cover_data_uri='data:image/jpeg;base64,AAA" onerror="alert(1)')
         html_out = build_full_preview_html(
-            st, fams, "SVG", FONTS_DIR, "FBC GUI", "2.9", "По ширине", "По центру",
+            st, fams, "SVG", FONTS_DIR, "Versto", "2.9", "По ширине", "По центру",
             for_browser=True, book_preview=injected_data,
         )
         self.assertNotIn('" onerror="alert(1)', html_out)
@@ -233,7 +233,7 @@ class TestCssPreview(unittest.TestCase):
                 "footnote_paras": [],
             }
             html_out = build_full_preview_html(
-                st, fams, "SVG", spaced_dir, "FBC GUI", "2.9.1", "По ширине", "По центру",
+                st, fams, "SVG", spaced_dir, "Versto", "2.9.1", "По ширине", "По центру",
                 for_browser=False, book_preview=book_data, use_web_engine=True,
             )
             # Существующий шрифт встраивается как data: URI для совместимости с CSP font-src data:
@@ -249,7 +249,7 @@ class TestCssPreview(unittest.TestCase):
                 font_drop="__none__",
             )
             html_fallback = build_full_preview_html(
-                st_missing, fams, "SVG", spaced_dir, "FBC GUI", "2.9.1", "По ширине", "По центру",
+                st_missing, fams, "SVG", spaced_dir, "Versto", "2.9.1", "По ширине", "По центру",
                 for_browser=False, book_preview=book_data, use_web_engine=True,
             )
             self.assertIn("My%20Fonts%20%231/Missing%20Font.ttf", html_fallback)
@@ -308,7 +308,7 @@ class TestCssPreview(unittest.TestCase):
                 {"para": "Georgia", "title": "Georgia", "author": "Georgia", "drop": "Georgia"},
                 "SVG",
                 td,
-                "FBC GUI",
+                "Versto",
                 "2.10",
                 "justify",
                 "center",
@@ -456,14 +456,14 @@ class TestCssPreview(unittest.TestCase):
         # 1. В режиме образца выбранный размер попадает в CSS превью (rich и fallback) и в сводную таблицу
         st_16 = _sample_state(base_font_size="16pt")
         rich_html = build_full_preview_html(
-            st_16, fams, "SVG", FONTS_DIR, "FBC GUI", "2.12.1", "По ширине", "По центру",
+            st_16, fams, "SVG", FONTS_DIR, "Versto", "2.12.1", "По ширине", "По центру",
             for_browser=True,
         )
         self.assertIn("font-size: 16pt;", rich_html)
         self.assertIn("16pt", rich_html)
 
         fallback_html = build_full_preview_html(
-            st_16, fams, "SVG", FONTS_DIR, "FBC GUI", "2.12.1", "По ширине", "По центру",
+            st_16, fams, "SVG", FONTS_DIR, "Versto", "2.12.1", "По ширине", "По центру",
             for_browser=False, use_web_engine=False,
         )
         self.assertIn("font-size: 16pt;", fallback_html)
@@ -485,11 +485,11 @@ class TestCssPreview(unittest.TestCase):
             "footnote_paras": [],
         }
         html_small = build_full_preview_html(
-            _sample_state(base_font_size="10pt"), fams, "SVG", FONTS_DIR, "FBC GUI", "2.12.1",
+            _sample_state(base_font_size="10pt"), fams, "SVG", FONTS_DIR, "Versto", "2.12.1",
             "По ширине", "По центру", for_browser=True, book_preview=book_data,
         )
         html_large = build_full_preview_html(
-            _sample_state(base_font_size="22pt"), fams, "SVG", FONTS_DIR, "FBC GUI", "2.12.1",
+            _sample_state(base_font_size="22pt"), fams, "SVG", FONTS_DIR, "Versto", "2.12.1",
             "По ширине", "По центру", for_browser=True, book_preview=book_data,
         )
         p2_small = html_small.split('<div class="title-page-body">', 1)[1].split('<div class="page-num">2</div>', 1)[0]
@@ -727,7 +727,7 @@ class TestCssPreview(unittest.TestCase):
 
         fams = {"para": "PT Astra Serif", "title": "PT Astra Serif", "author": "PT Astra Serif", "drop": "Pomorsky Unicode"}
         html_out = build_full_preview_html(
-            st, fams, "SVG", FONTS_DIR, "FBC GUI", "2.20", "По ширине", "По центру", for_browser=True
+            st, fams, "SVG", FONTS_DIR, "Versto", "2.20", "По ширине", "По центру", for_browser=True
         )
         self.assertIn("margin: -10pt -15pt -10pt -15pt;", html_out)
         self.assertIn("p.special { margin-left: -12pt; margin-right: -12pt; }", html_out)
@@ -752,7 +752,7 @@ class TestCssPreview(unittest.TestCase):
             fams,
             "SVG",
             FONTS_DIR,
-            "FBC GUI",
+            "Versto",
             "2.20",
             "По ширине",
             "По центру",

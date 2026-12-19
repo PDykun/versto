@@ -309,7 +309,7 @@ class _FakeDeviceSyncWorker:
 class _FakeDeliverySettingsHost(QWidget, DeliverySettingsControllerMixin):
     def __init__(self) -> None:
         super().__init__()
-        self.app_name = "FBC GUI"
+        self.app_name = "Versto"
         self.app_version = "2.19"
         self._closing = False
         self.files_data: dict[str, dict] = {}

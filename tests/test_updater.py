@@ -87,44 +87,44 @@ class TestUpdater(unittest.TestCase):
             "release_base_url": "https://example.invalid/releases/download/v2.9",
             "assets": {
                 "macos-arm64": {
-                    "filename": "FBC_GUI_v2.9_macos_arm64.dmg",
+                    "filename": "Versto_v2.9_macos_arm64.dmg",
                     "sha256": sha_mac_arm,
                     "kind": "dmg",
                 },
                 "macos-x64": {
-                    "filename": "FBC_GUI_v2.9_macos_x64.dmg",
+                    "filename": "Versto_v2.9_macos_x64.dmg",
                     "sha256": sha_mac_x64,
                     "kind": "dmg",
                 },
                 "windows-x64": {
-                    "filename": "FBC_GUI_Setup_v2.9_win_x64.exe",
+                    "filename": "Versto_Setup_v2.9_win_x64.exe",
                     "sha256": sha_win_x64,
                     "kind": "installer",
                 },
                 "windows-arm64": {
-                    "filename": "FBC_GUI_Setup_v2.9_win_arm64.exe",
+                    "filename": "Versto_Setup_v2.9_win_arm64.exe",
                     "sha256": sha_win_arm,
                     "kind": "installer",
                 },
             },
         }
         arm_asset = select_update_asset(manifest, sys_platform="darwin", machine="arm64")
-        self.assertEqual(arm_asset["filename"], "FBC_GUI_v2.9_macos_arm64.dmg")
+        self.assertEqual(arm_asset["filename"], "Versto_v2.9_macos_arm64.dmg")
         self.assertEqual(arm_asset["sha256"], sha_mac_arm)
         self.assertEqual(arm_asset["kind"], "dmg")
-        self.assertTrue(arm_asset["url"].endswith("/FBC_GUI_v2.9_macos_arm64.dmg"))
+        self.assertTrue(arm_asset["url"].endswith("/Versto_v2.9_macos_arm64.dmg"))
 
         x64_asset = select_update_asset(manifest, sys_platform="darwin", machine="x86_64")
-        self.assertEqual(x64_asset["filename"], "FBC_GUI_v2.9_macos_x64.dmg")
+        self.assertEqual(x64_asset["filename"], "Versto_v2.9_macos_x64.dmg")
         self.assertEqual(x64_asset["sha256"], sha_mac_x64)
 
         win_x64 = select_update_asset(manifest, sys_platform="win32", machine="AMD64")
-        self.assertEqual(win_x64["filename"], "FBC_GUI_Setup_v2.9_win_x64.exe")
+        self.assertEqual(win_x64["filename"], "Versto_Setup_v2.9_win_x64.exe")
         self.assertEqual(win_x64["sha256"], sha_win_x64)
         self.assertEqual(win_x64["kind"], "installer")
 
         win_arm = select_update_asset(manifest, sys_platform="win32", machine="ARM64")
-        self.assertEqual(win_arm["filename"], "FBC_GUI_Setup_v2.9_win_arm64.exe")
+        self.assertEqual(win_arm["filename"], "Versto_Setup_v2.9_win_arm64.exe")
         self.assertEqual(win_arm["sha256"], sha_win_arm)
         self.assertEqual(win_arm["kind"], "installer")
 
@@ -169,16 +169,16 @@ class TestUpdater(unittest.TestCase):
             download_and_verify_update("http://example.invalid/app.exe", "a" * 64)
 
     def test_sha256_verification_and_download_flow(self):
-        payload = b"FBC GUI installer test payload 2.9"
+        payload = b"Versto installer test payload 2.9"
         good_sha = hashlib.sha256(payload).hexdigest()
         bad_sha = "0" * 64
-        dl_url = "https://example.invalid/releases/download/v2.9/FBC_GUI_v2.9_mac.dmg"
+        dl_url = "https://example.invalid/releases/download/v2.9/Versto_v2.9_mac.dmg"
         manifest = {
             "version": "2.9",
             "build": 68,
             "assets": {
                 "macos-arm64": {
-                    "filename": "FBC_GUI_v2.9_mac.dmg",
+                    "filename": "Versto_v2.9_mac.dmg",
                     "url": dl_url,
                     "sha256": good_sha,
                     "kind": "dmg",
@@ -252,8 +252,8 @@ class TestUpdater(unittest.TestCase):
 
     def test_apply_downloaded_update_windows_installer_and_portable(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            setup_exe = os.path.join(tmpdir, "FBC_GUI_Setup_v2.9.exe")
-            portable_exe = os.path.join(tmpdir, "FBC_GUI.exe")
+            setup_exe = os.path.join(tmpdir, "Versto_Setup_v2.9.exe")
+            portable_exe = os.path.join(tmpdir, "Versto.exe")
             open(setup_exe, "wb").close()
             open(portable_exe, "wb").close()
 
@@ -273,7 +273,7 @@ class TestUpdater(unittest.TestCase):
                     portable_exe,
                     kind="portable",
                     sys_platform="win32",
-                    current_exe=os.path.join(tmpdir, "Current_FBC_GUI.exe"),
+                    current_exe=os.path.join(tmpdir, "Current_Versto.exe"),
                     current_pid=4321,
                 )
                 self.assertEqual(res_port["action"], "portable_script_launched")
@@ -288,7 +288,7 @@ class TestUpdater(unittest.TestCase):
 
     def test_apply_downloaded_update_macos_dmg_mounts_and_opens(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            dmg_path = os.path.join(tmpdir, "FBC_GUI_v2.9_mac.dmg")
+            dmg_path = os.path.join(tmpdir, "Versto_v2.9_mac.dmg")
             open(dmg_path, "wb").close()
             fake_mount = os.path.join(tmpdir, "VolMount")
             os.makedirs(fake_mount, exist_ok=True)
@@ -439,8 +439,8 @@ class TestUpdater(unittest.TestCase):
             "build": 115,
             "assets": {
                 "macos-arm64": {
-                    "filename": "FBC_GUI_v2.11_macos_arm64.dmg",
-                    "url": "https://example.invalid/releases/download/v2.11/FBC_GUI_v2.11_macos_arm64.dmg",
+                    "filename": "Versto_v2.11_macos_arm64.dmg",
+                    "url": "https://example.invalid/releases/download/v2.11/Versto_v2.11_macos_arm64.dmg",
                     "sha256": "b" * 64,
                     "kind": "dmg",
                 }

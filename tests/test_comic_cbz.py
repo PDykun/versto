@@ -297,7 +297,7 @@ class ComicCbzDeliveryAndIntegrationTest(unittest.TestCase):
             cover_mime=None,
             book_snapshot={},
         )
-        html_bytes = render_queue_html([qbook], app_name="FBC GUI", prefix="", can_convert=True, opds_enabled=True)
+        html_bytes = render_queue_html([qbook], app_name="Versto", prefix="", can_convert=True, opds_enabled=True)
         html_text = html_bytes.decode("utf-8")
         self.assertNotIn("mode=convert", html_text)
         self.assertIn("mode=source", html_text)
