@@ -457,12 +457,39 @@ class WindowsWebView2Widget(QWidget):
 
     def _detach_native_view(self, *args):
         wv = getattr(self, "_wv", None)
+        self._wv = None
+        self._nav_guard_installed = False
         if wv is not None:
+            for sig_name in ("navigationStarting", "navigation_starting"):
+                sig = getattr(wv, sig_name, None)
+                if sig is not None and callable(getattr(sig, "disconnect", None)):
+                    try:
+                        sig.disconnect(self._handle_navigation_event)
+                    except (TypeError, RuntimeError):
+                        pass
             try:
-                if hasattr(wv, "close"):
-                    wv.close()
+                layout = getattr(self, "_layout", None)
+                if layout is not None:
+                    layout.removeWidget(wv)
+            except Exception:
+                pass
+            for method_name in ("hide", "close"):
+                fn = getattr(wv, method_name, None)
+                if callable(fn):
+                    try:
+                        fn()
+                    except Exception as e:
+                        logger.debug("Ошибка %s встроенного webview: %s", method_name, e)
+            try:
+                if callable(getattr(wv, "setParent", None)):
+                    wv.setParent(None)
             except Exception as e:
-                logger.debug("Ошибка закрытия встроенного webview: %s", e)
+                logger.debug("Ошибка отсоединения parent встроенного webview: %s", e)
+            try:
+                if callable(getattr(wv, "deleteLater", None)):
+                    wv.deleteLater()
+            except Exception as e:
+                logger.debug("Ошибка deleteLater встроенного webview: %s", e)
         self._render_path = None
         _cleanup_preview_temp_dir(getattr(self, "_preview_temp_dir", None))
         self._preview_temp_dir = None

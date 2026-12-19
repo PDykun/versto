@@ -260,7 +260,7 @@ class _MacOSLitresBrowserWidget(QWidget):
         return self._objc.objc_object(c_void_p=wid)
 
     def _attach_to_native_host(self) -> None:
-        if self._attached:
+        if self._attached or getattr(self, "_wk_view", None) is None:
             return
         try:
             host_view = self._get_host_nsview()
@@ -273,7 +273,7 @@ class _MacOSLitresBrowserWidget(QWidget):
             logger.warning("Не удалось прикрепить WKWebView входа к NSView: %s", exc)
 
     def _sync_frame(self) -> None:
-        if not self._attached or not hasattr(self, "_wk_view"):
+        if not self._attached or getattr(self, "_wk_view", None) is None:
             return
         try:
             host_view = self._get_host_nsview()
@@ -283,23 +283,36 @@ class _MacOSLitresBrowserWidget(QWidget):
             pass
 
     def detach_native_view(self) -> None:
-        if getattr(self, "_attached", False):
+        wk_view = getattr(self, "_wk_view", None)
+        if wk_view is not None:
             try:
-                self._wk_view.setNavigationDelegate_(None)
+                wk_view.stopLoading()
             except Exception:
                 pass
             try:
-                self._wk_view.stopLoading()
+                wk_view.setNavigationDelegate_(None)
             except Exception:
                 pass
             try:
-                self._wk_view.removeFromSuperview()
+                cfg = wk_view.configuration()
+                ucc = cfg.userContentController() if cfg is not None else None
+                if ucc is not None and hasattr(ucc, "removeAllUserScripts"):
+                    ucc.removeAllUserScripts()
             except Exception:
                 pass
-            self._attached = False
+            try:
+                wk_view.removeFromSuperview()
+            except Exception:
+                pass
+        self._attached = False
+        self._wk_view = None
+        self._nav_delegate = None
+        self._data_store = None
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        if getattr(self, "_wk_view", None) is None:
+            return
         self._attach_to_native_host()
         self._sync_frame()
         if self._pending_url:
@@ -316,6 +329,8 @@ class _MacOSLitresBrowserWidget(QWidget):
         super().closeEvent(event)
 
     def load_url(self, url: str) -> None:
+        if getattr(self, "_wk_view", None) is None:
+            return
         if not _is_allowed_litres_nav_url(url):
             logger.warning("Заблокирован переход по небезопасному URL в WKWebView входа Литрес")
             return
@@ -331,8 +346,12 @@ class _MacOSLitresBrowserWidget(QWidget):
 
     def fetch_litres_cookies(self, callback) -> None:
         """Асинхронно считывает cookie строго для доменов *.litres.ru (включая HttpOnly)."""
+        data_store = getattr(self, "_data_store", None)
+        if data_store is None:
+            callback({})
+            return
         try:
-            store = self._data_store.httpCookieStore()
+            store = data_store.httpCookieStore()
         except Exception:
             callback({})
             return
@@ -356,7 +375,8 @@ class _MacOSLitresBrowserWidget(QWidget):
 
     def fetch_captured_api(self, callback) -> None:
         """Считывает список перехваченных URL/заголовков запросов к api.litres.ru."""
-        if not self._attached:
+        wk_view = getattr(self, "_wk_view", None)
+        if not self._attached or wk_view is None:
             callback([])
             return
 
@@ -372,7 +392,7 @@ class _MacOSLitresBrowserWidget(QWidget):
             callback(parsed)
 
         try:
-            self._wk_view.evaluateJavaScript_completionHandler_(
+            wk_view.evaluateJavaScript_completionHandler_(
                 "JSON.stringify(window.__fbcCapturedApi || [])",
                 _done,
             )
