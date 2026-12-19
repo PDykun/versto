@@ -360,8 +360,8 @@ class WindowsWebView2Widget(QWidget):
                 if callable(fn):
                     try:
                         fn(profile_dir)
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug("Не удалось задать userDataFolder WebView2 через %s: %s", setter, e)
                     break
             return wv
         finally:
@@ -398,8 +398,8 @@ class WindowsWebView2Widget(QWidget):
             if hasattr(event, "cancel"):
                 try:
                     event.cancel = True
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("Не удалось отменить навигацию WebView2: %s", e)
             elif callable(getattr(event, "setCancel", None)):
                 event.setCancel(True)
             elif callable(getattr(event, "reject", None)):
@@ -449,8 +449,8 @@ class WindowsWebView2Widget(QWidget):
         if wv is not None:
             try:
                 self._layout.removeWidget(wv)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Ошибка удаления WebView2 из layout при fallback: %s", e)
             try:
                 if hasattr(wv, "hide"):
                     wv.hide()
@@ -484,8 +484,8 @@ class WindowsWebView2Widget(QWidget):
                 layout = getattr(self, "_layout", None)
                 if layout is not None:
                     layout.removeWidget(wv)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Ошибка удаления WebView2 из layout при detach: %s", e)
             for method_name in ("hide", "close"):
                 fn = getattr(wv, method_name, None)
                 if callable(fn):
@@ -663,39 +663,39 @@ class QtWebEnginePreviewWidget(QWidget):
         if interceptor is not None:
             try:
                 interceptor.set_allowed_dir(None)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Ошибка сброса allowed_dir интерцептора QtWebEngine: %s", e)
         view = getattr(self, "_view", None)
         page = getattr(self, "_page", None)
         profile = getattr(self, "_profile", None)
         if view is not None:
             try:
                 view.stop()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Ошибка остановки QtWebEngineView: %s", e)
             try:
                 view.setPage(None)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Ошибка сброса страницы QtWebEngineView: %s", e)
         if page is not None:
             try:
                 page.deleteLater()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Ошибка deleteLater QWebEnginePage: %s", e)
         if view is not None:
             try:
                 view.deleteLater()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Ошибка deleteLater QWebEngineView: %s", e)
         if profile is not None:
             try:
                 profile.setUrlRequestInterceptor(None)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Ошибка сброса интерцептора QWebEngineProfile: %s", e)
             try:
                 profile.deleteLater()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Ошибка deleteLater QWebEngineProfile: %s", e)
         self._page = None
         self._view = None
         self._interceptor = None

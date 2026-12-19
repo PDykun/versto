@@ -12,8 +12,14 @@ from PyQt6.QtWidgets import QApplication, QMainWindow
 
 from core.config import cleanup_stale_temp_dirs, get_default_app_settings
 from core.fb2_processor import collect_startup_paths
-from core.i18n import LOCALE, init_locale
-from core.logger import get_logger, init_logging, set_debug_logging, set_qt_event_loop_active
+from core.i18n import LOCALE, init_locale, tr
+from core.logger import (
+    get_logger,
+    init_logging,
+    register_unhandled_ui_callback,
+    set_debug_logging,
+    set_qt_event_loop_active,
+)
 from core.migration_meta import write_migration_meta
 from core.notifier import set_windows_app_user_model_id
 from core.version import (
@@ -442,6 +448,18 @@ def main():
     app.setStyle("Fusion")
     apply_base_app_font(app)
     window = MainWindow(runtime=runtime)
+    if os.environ.get("QT_QPA_PLATFORM", "").strip().lower() != "offscreen":
+        def _notify_unhandled_error(_exc_type, _exc_value, _exc_tb):
+            if getattr(window, "_closing", False):
+                return
+            QTimer.singleShot(
+                0,
+                lambda: window.show_toast(tr("errors.unhandled_toast"), kind="error", timeout_ms=6000)
+                if not getattr(window, "_closing", False)
+                else None,
+            )
+
+        register_unhandled_ui_callback(_notify_unhandled_error, min_interval_sec=5.0)
     app.files_opened.connect(window.activate_and_import)
     single_instance.activation_requested.connect(window.activate_and_import)
     if start_minimized and window.is_tray_active() and not startup_paths:
@@ -456,6 +474,7 @@ def main():
     try:
         exit_code = app.exec()
     finally:
+        register_unhandled_ui_callback(None)
         set_qt_event_loop_active(False)
     sys.exit(exit_code)
 

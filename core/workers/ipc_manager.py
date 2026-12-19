@@ -92,12 +92,12 @@ class SingleInstanceManager(QObject):
         finally:
             try:
                 sock.close()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Ошибка закрытия IPC-сокета: %s", e)
             try:
                 sock.deleteLater()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Ошибка deleteLater IPC-сокета: %s", e)
 
     def start_server(self):
         """Запускает локальный сервер для приёма файлов от повторных запусков."""
@@ -116,8 +116,8 @@ class SingleInstanceManager(QObject):
             )
             try:
                 self._server.deleteLater()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Ошибка deleteLater QLocalServer: %s", e)
             self._server = None
             return False
         return True
@@ -125,12 +125,12 @@ class SingleInstanceManager(QObject):
     def _finalize_ipc_payload(self, conn, raw):
         try:
             conn.disconnectFromServer()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("Ошибка disconnectFromServer IPC-соединения: %s", e)
         try:
             conn.deleteLater()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("Ошибка deleteLater IPC-соединения: %s", e)
         paths = []
         if len(raw) > self.MAX_IPC_PAYLOAD_BYTES:
             logger.warning(
@@ -211,10 +211,10 @@ class SingleInstanceManager(QObject):
             self._server = None
             try:
                 srv.close()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Ошибка закрытия QLocalServer: %s", e)
             try:
                 srv.deleteLater()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Ошибка deleteLater QLocalServer при закрытии: %s", e)
             QLocalServer.removeServer(self.server_name)

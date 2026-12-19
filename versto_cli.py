@@ -395,6 +395,7 @@ def cmd_convert(args: argparse.Namespace) -> int:
                 return 130
             except Exception as e:
                 err_count += 1
+                logger.exception("CLI convert failed for %s", src_path)
                 _safe_print(f"[ERR] {src_path}: {e}", file=sys.stderr)
 
     _safe_print(f"Done: converted={ok_count}, skipped={skipped_count}, errors={err_count}")
@@ -773,6 +774,7 @@ def cmd_tts(args: argparse.Namespace) -> int:
                 xml_bytes = chunk_xml
                 break
     except Exception as e:
+        logger.exception("CLI TTS failed to load book %s", args.book)
         _safe_print(f"Error: failed to load book '{args.book}': {e}", file=sys.stderr)
         return 1
     if not xml_bytes:
@@ -807,6 +809,7 @@ def cmd_tts(args: argparse.Namespace) -> int:
             cancel_event=cancel_event,
         )
     except Exception as e:
+        logger.exception("CLI TTS export failed for %s", args.book)
         _safe_print(f"Error: TTS export failed: {e}", file=sys.stderr)
         return 1
 
@@ -833,6 +836,7 @@ def cmd_xray(args: argparse.Namespace) -> int:
                 xml_bytes = chunk_xml
                 break
     except Exception as e:
+        logger.exception("CLI X-Ray failed to load book %s", args.book)
         _safe_print(f"Error: failed to load book '{args.book}': {e}", file=sys.stderr)
         return 1
     if not xml_bytes:
@@ -878,6 +882,7 @@ def cmd_xray(args: argparse.Namespace) -> int:
             atomic_write_bytes(out_path, out_xml)
             _safe_print(f"FB2 with glossary saved: {out_path}")
     except Exception as e:
+        logger.exception("CLI X-Ray failed for %s", args.book)
         _safe_print(f"Error: X-Ray failed: {e}", file=sys.stderr)
         return 1
 

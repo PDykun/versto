@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import tempfile
 import threading
+import time
 import traceback
 from logging.handlers import RotatingFileHandler
 
@@ -24,6 +25,9 @@ _QT_HANDLER_INSTALLED = False
 _PREV_QT_MSG_HANDLER = None
 _IN_EXCEPTHOOK = False
 _QT_EVENT_LOOP_ACTIVE = False
+_UNHANDLED_UI_CALLBACK = None
+_UNHANDLED_UI_MIN_INTERVAL_SEC = 5.0
+_UNHANDLED_UI_LAST_NOTIFIED_AT = 0.0
 
 _STD_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 _STD_DATEFMT = "%Y-%m-%d %H:%M:%S"
@@ -207,8 +211,19 @@ def set_qt_event_loop_active(active: bool) -> None:
     _QT_EVENT_LOOP_ACTIVE = bool(active)
 
 
+def register_unhandled_ui_callback(fn, min_interval_sec: float = 5.0) -> None:
+    """Регистрирует UI-колбэк уведомления об необработанном исключении с rate-limit."""
+    global _UNHANDLED_UI_CALLBACK, _UNHANDLED_UI_MIN_INTERVAL_SEC, _UNHANDLED_UI_LAST_NOTIFIED_AT
+    _UNHANDLED_UI_CALLBACK = fn if callable(fn) else None
+    try:
+        _UNHANDLED_UI_MIN_INTERVAL_SEC = max(0.0, float(min_interval_sec))
+    except (TypeError, ValueError):
+        _UNHANDLED_UI_MIN_INTERVAL_SEC = 5.0
+    _UNHANDLED_UI_LAST_NOTIFIED_AT = 0.0
+
+
 def _debug_sys_excepthook(exc_type, exc_value, exc_tb):
-    global _IN_EXCEPTHOOK
+    global _IN_EXCEPTHOOK, _UNHANDLED_UI_LAST_NOTIFIED_AT
     if _IN_EXCEPTHOOK:
         return
     _IN_EXCEPTHOOK = True
@@ -224,6 +239,18 @@ def _debug_sys_excepthook(exc_type, exc_value, exc_tb):
         except Exception:
             pass
         if _QT_EVENT_LOOP_ACTIVE and not issubclass(exc_type, (KeyboardInterrupt, SystemExit)):
+            cb = _UNHANDLED_UI_CALLBACK
+            if cb is not None:
+                now = time.monotonic()
+                if (
+                    _UNHANDLED_UI_LAST_NOTIFIED_AT <= 0.0
+                    or (now - _UNHANDLED_UI_LAST_NOTIFIED_AT) >= _UNHANDLED_UI_MIN_INTERVAL_SEC
+                ):
+                    _UNHANDLED_UI_LAST_NOTIFIED_AT = now
+                    try:
+                        cb(exc_type, exc_value, exc_tb)
+                    except Exception:
+                        pass
             return
         if _ORIG_SYS_EXCEPTHOOK is not None:
             _ORIG_SYS_EXCEPTHOOK(exc_type, exc_value, exc_tb)

@@ -249,8 +249,8 @@ class _MacOSLitresBrowserWidget(QWidget):
             logger.debug("Не удалось назначить WKNavigationDelegate для входа Литрес: %s", exc)
         try:
             self._wk_view.setCustomUserAgent_(_SAFARI_DESKTOP_UA)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Не удалось установить User-Agent в WKWebView Литрес: %s", exc)
         self._wk_view.setAutoresizingMask_(NSViewWidthSizable | NSViewHeightSizable)
 
     def _get_host_nsview(self):
@@ -279,31 +279,31 @@ class _MacOSLitresBrowserWidget(QWidget):
             host_view = self._get_host_nsview()
             if host_view is not None:
                 self._wk_view.setFrame_(host_view.bounds())
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Не удалось синхронизировать frame WKWebView Литрес: %s", exc)
 
     def detach_native_view(self) -> None:
         wk_view = getattr(self, "_wk_view", None)
         if wk_view is not None:
             try:
                 wk_view.stopLoading()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Не удалось остановить загрузку WKWebView Литрес: %s", exc)
             try:
                 wk_view.setNavigationDelegate_(None)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Не удалось сбросить WKNavigationDelegate Литрес: %s", exc)
             try:
                 cfg = wk_view.configuration()
                 ucc = cfg.userContentController() if cfg is not None else None
                 if ucc is not None and hasattr(ucc, "removeAllUserScripts"):
                     ucc.removeAllUserScripts()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Не удалось очистить user scripts WKWebView Литрес: %s", exc)
             try:
                 wk_view.removeFromSuperview()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Не удалось отсоединить WKWebView Литрес от superview: %s", exc)
         self._attached = False
         self._wk_view = None
         self._nav_delegate = None
@@ -387,8 +387,8 @@ class _MacOSLitresBrowserWidget(QWidget):
                     data = json.loads(res)
                     if isinstance(data, list):
                         parsed = [x for x in data if isinstance(x, dict)]
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Не удалось разобрать перехваченные API-запросы WKWebView: %s", exc)
             callback(parsed)
 
         try:
@@ -448,8 +448,8 @@ class _QtWebEngineLitresBrowserWidget(QWidget):
             val = bytes(cookie.value()).decode("utf-8", errors="ignore").strip()
             if name and val:
                 self._cookies[name] = val
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Ошибка обработки cookie QtWebEngine Литрес: %s", exc)
 
     def detach_native_view(self) -> None:
         if getattr(self, "_detached", False):
@@ -459,35 +459,35 @@ class _QtWebEngineLitresBrowserWidget(QWidget):
         if cookie_store is not None:
             try:
                 cookie_store.cookieAdded.disconnect(self._on_cookie_added)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Ошибка отключения cookieAdded QtWebEngine: %s", exc)
         view = getattr(self, "_view", None)
         page = getattr(self, "_page", None)
         profile = getattr(self, "_profile", None)
         if view is not None:
             try:
                 view.stop()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Ошибка остановки QtWebEngineView Литрес: %s", exc)
             try:
                 view.setPage(None)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Ошибка сброса страницы QtWebEngineView Литрес: %s", exc)
         if page is not None:
             try:
                 page.deleteLater()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Ошибка deleteLater QWebEnginePage Литрес: %s", exc)
         if view is not None:
             try:
                 view.deleteLater()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Ошибка deleteLater QWebEngineView Литрес: %s", exc)
         if profile is not None:
             try:
                 profile.deleteLater()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Ошибка deleteLater QWebEngineProfile Литрес: %s", exc)
         self._page = None
         self._view = None
         self._cookie_store = None
@@ -525,8 +525,8 @@ class _QtWebEngineLitresBrowserWidget(QWidget):
                     data = json.loads(res)
                     if isinstance(data, list):
                         parsed = [x for x in data if isinstance(x, dict)]
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Не удалось разобрать перехваченные API-запросы QtWebEngine: %s", exc)
             callback(parsed)
 
         try:

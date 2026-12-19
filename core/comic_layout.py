@@ -9,6 +9,9 @@ from typing import Any
 
 from core.fb2.common import HAS_PIL, ConversionCancelledError, Image, ImageOps
 from core.image_optimizer import MAX_OPTIMIZE_IMAGE_PIXELS, optimize_image_bytes
+from core.logger import get_logger
+
+logger = get_logger("comic_layout")
 
 try:
     from PIL import ImageChops
@@ -315,18 +318,18 @@ def merge_portrait_pages(img_a, img_b, *, rtl: bool = False):
         if tmp is not orig and tmp is not left_im and tmp is not right_im:
             try:
                 tmp.close()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Failed to close temporary comic image: %s", e)
     if a_fit is not img_a and a_fit is not a:
         try:
             a_fit.close()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("Failed to close fitted comic image A: %s", e)
     if b_fit is not img_b and b_fit is not b:
         try:
             b_fit.close()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("Failed to close fitted comic image B: %s", e)
     return merged
 
 
@@ -436,8 +439,8 @@ def _finalize_single_pil_page(img, config: ComicTransformConfig) -> tuple[bytes,
         if nxt is not cur and cur is not img:
             try:
                 cur.close()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Failed to close intermediate comic page image: %s", e)
         return nxt
 
     try:
@@ -453,8 +456,8 @@ def _finalize_single_pil_page(img, config: ComicTransformConfig) -> tuple[bytes,
         if work is not img:
             try:
                 work.close()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Failed to close finalized comic page image: %s", e)
 
     rr = str(config.reduce_rainbow or "off").strip().lower()
     has_opt = bool(
@@ -487,8 +490,8 @@ def _prepare_pil_page(raw_bytes: bytes):
             if transposed is not img:
                 img.close()
                 img = transposed
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("EXIF transpose skipped for comic page: %s", e)
     norm = normalize_comic_image_mode(img)
     if norm is not img:
         img.close()
@@ -541,12 +544,12 @@ def transform_comic_page(
             if piece is not img:
                 try:
                     piece.close()
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("Failed to close derived comic page piece: %s", e)
         try:
             img.close()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("Failed to close source comic page image: %s", e)
 
 
 def transform_comic_pages_sequence(
@@ -574,8 +577,8 @@ def transform_comic_pages_sequence(
         finally:
             try:
                 p_img.close()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Failed to close pending comic page image: %s", e)
 
     try:
         for src_idx, raw_bytes in indexed_raw_pages:
@@ -615,15 +618,15 @@ def transform_comic_pages_sequence(
                             for p in pieces:
                                 try:
                                     p.close()
-                                except Exception:
-                                    pass
+                                except Exception as e:
+                                    logger.debug("Failed to close sliced webtoon piece: %s", e)
                     else:
                         yield (src_idx,), [_finalize_single_pil_page(img, config)]
                 finally:
                     try:
                         img.close()
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug("Failed to close non-merge comic page image: %s", e)
                 continue
 
             if pending is None:
@@ -641,13 +644,13 @@ def transform_comic_pages_sequence(
                     if merged is not None:
                         try:
                             merged.close()
-                        except Exception:
-                            pass
+                        except Exception as e:
+                            logger.debug("Failed to close merged comic spread image: %s", e)
                     for im in (prev_img, img):
                         try:
                             im.close()
-                        except Exception:
-                            pass
+                        except Exception as e:
+                            logger.debug("Failed to close source portrait image: %s", e)
             else:
                 flushed = _flush_pending()
                 if flushed is not None:
@@ -661,8 +664,8 @@ def transform_comic_pages_sequence(
         if pending is not None:
             try:
                 pending[1].close()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Failed to close leftover pending comic image: %s", e)
             pending = None
 
 

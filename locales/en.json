@@ -2711,6 +2711,7 @@
     "disk_full": "Not enough free disk space. Free up some space and try again.",
     "generic": "An unexpected error occurred. Details have been written to the application log.",
     "empty_fb2": "The FB2 file is empty or contains no readable text.",
+    "unhandled_toast": "An unexpected error occurred — see versto.log for details",
     "details_label": "Technical details"
   }
 }
