@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -293,7 +294,7 @@ class PiperSession:
         self._timeout = max(5.0, float(timeout))
         self._proc: subprocess.Popen[bytes] | None = None
         self._stdout_queue: queue.Queue[str | None] = queue.Queue()
-        self._stderr_chunks: list[bytes] = []
+        self._stderr_chunks: deque[bytes] = deque(maxlen=64)
         self._out_thread: threading.Thread | None = None
         self._err_thread: threading.Thread | None = None
 
@@ -307,7 +308,7 @@ class PiperSession:
         if abs(self._speed - 1.0) > 0.02:
             cmd.extend(["--length_scale", f"{1.0 / self._speed:.2f}"])
         self._stdout_queue = queue.Queue()
-        self._stderr_chunks = []
+        self._stderr_chunks = deque(maxlen=64)
         proc = subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE,

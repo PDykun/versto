@@ -932,6 +932,7 @@ def _start_koreader_udp_beacon(tcp_port: int, stop_event: threading.Event) -> li
     reply_msg = f"calibre wireless device client (on {hostname});{tcp_port},{tcp_port}".encode()
 
     for uport in KOREADER_DISCOVERY_PORTS:
+        usock = None
         try:
             usock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             usock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -939,6 +940,11 @@ def _start_koreader_udp_beacon(tcp_port: int, stop_event: threading.Event) -> li
             usock.setblocking(False)
             sockets.append(usock)
         except OSError:
+            if usock is not None:
+                try:
+                    usock.close()
+                except OSError:
+                    pass
             continue
 
     if not sockets:
