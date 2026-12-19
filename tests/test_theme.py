@@ -660,6 +660,38 @@ class TestThemeRegistry(unittest.TestCase):
             self.assertTrue(theme_mod.detect_system_dark_mode())
             mock_run.assert_called_once()
 
+    def test_detect_system_dark_mode_windows_registry_fallback(self):
+        import sys
+        import types
+        from unittest.mock import MagicMock, patch
+
+        from PyQt6.QtCore import Qt
+
+        from ui import theme as theme_mod
+
+        class _FakeKey:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+        fake_winreg = types.SimpleNamespace(
+            HKEY_CURRENT_USER="HKCU",
+            OpenKey=MagicMock(return_value=_FakeKey()),
+            QueryValueEx=MagicMock(return_value=(1, 4)),
+        )
+        fake_hints = MagicMock()
+        fake_hints.colorScheme.return_value = Qt.ColorScheme.Unknown
+        with (
+            patch.object(theme_mod.QGuiApplication, "styleHints", return_value=fake_hints),
+            patch.object(theme_mod.sys, "platform", "win32"),
+            patch.dict(sys.modules, {"winreg": fake_winreg}),
+        ):
+            self.assertFalse(theme_mod.detect_system_dark_mode())
+            fake_winreg.QueryValueEx.return_value = (0, 4)
+            self.assertTrue(theme_mod.detect_system_dark_mode())
+
 
 if __name__ == "__main__":
     unittest.main()

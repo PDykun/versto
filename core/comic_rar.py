@@ -203,26 +203,51 @@ def _is_bsdtar_executable(tar_exe: str) -> bool:
         return False
 
 
+def _cbr_extra_search_dirs() -> tuple[str, ...]:
+    """Возвращает платформенные каталоги для поиска системных распаковщиков RAR."""
+    if sys.platform == "darwin":
+        return ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin")
+    if sys.platform.startswith("win"):
+        roots: list[str] = []
+        for env_key in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"):
+            val = os.environ.get(env_key, "").strip()
+            if val and val not in roots:
+                roots.append(val)
+        for fallback in (r"C:\Program Files", r"C:\Program Files (x86)"):
+            if fallback not in roots:
+                roots.append(fallback)
+        dirs: list[str] = []
+        for root in roots:
+            for sub in ("7-Zip", "WinRAR"):
+                cand = os.path.join(root, sub)
+                if cand not in dirs:
+                    dirs.append(cand)
+        return tuple(dirs)
+    return ("/usr/local/bin", "/usr/bin")
+
+
 def find_cbr_extractor() -> tuple[str, str] | None:
     """Ищет доступный системный распаковщик RAR. Возвращает ``(backend, exe_path)`` или ``None``."""
-    bsdtar_exe = safe_which("bsdtar")
+    extra_dirs = _cbr_extra_search_dirs()
+
+    bsdtar_exe = safe_which("bsdtar", extra_dirs=extra_dirs)
     if bsdtar_exe:
         return ("bsdtar", bsdtar_exe)
 
-    tar_exe = safe_which("tar")
+    tar_exe = safe_which("tar", extra_dirs=extra_dirs)
     if tar_exe and _is_bsdtar_executable(tar_exe):
         return ("bsdtar", tar_exe)
 
-    unar_exe = safe_which("unar")
-    if unar_exe and safe_which("lsar"):
+    unar_exe = safe_which("unar", extra_dirs=extra_dirs)
+    if unar_exe and safe_which("lsar", extra_dirs=extra_dirs):
         return ("unar", unar_exe)
 
     for seven_zip_name in ("7z", "7zz", "7za"):
-        sz_exe = safe_which(seven_zip_name)
+        sz_exe = safe_which(seven_zip_name, extra_dirs=extra_dirs)
         if sz_exe:
             return ("7z", sz_exe)
 
-    unrar_exe = safe_which("unrar")
+    unrar_exe = safe_which("unrar", extra_dirs=extra_dirs)
     if unrar_exe:
         return ("unrar", unrar_exe)
 
@@ -481,7 +506,7 @@ def _prevalidate_rar_entries(
     elif backend == "unrar":
         cmd = [exe_path, "lt", abs_cbr]
     elif backend == "unar":
-        lsar_exe = safe_which("lsar")
+        lsar_exe = safe_which("lsar", extra_dirs=_cbr_extra_search_dirs())
         if not lsar_exe:
             raise CbrSecurityError(
                 "Для безопасной предварительной проверки архива .cbr через unar требуется утилита lsar."

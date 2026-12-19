@@ -239,9 +239,11 @@ def _match_trusted_binary_hash(md5_hex, sha256_hex, user_data_dir=None, *, norma
 
     norm_fn = normalize_platform_fn or normalize_platform_arch
     os_name, arch = norm_fn()
-    plat_key = f"{os_name}-{arch}"
+    plat_keys = [f"{os_name}-{arch}"]
+    if os_name == "windows" and arch == "arm64":
+        plat_keys.append("windows-amd64")
     for (ver, pkey), known in KNOWN_FBC_HASHES.items():
-        if pkey != plat_key:
+        if pkey not in plat_keys:
             continue
         k_sha = str(known.get("sha256") or "").strip().lower()
         k_md5 = str(known.get("md5") or "").strip().lower()

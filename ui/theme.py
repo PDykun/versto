@@ -295,6 +295,18 @@ def detect_system_dark_mode():
             return res.returncode == 0 and "dark" in res.stdout.strip().lower()
         except Exception as e:
             get_logger("theme").debug("Не удалось определить AppleInterfaceStyle: %s", e)
+    elif sys.platform == "win32":
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            ) as key:
+                val, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+                return int(val) == 0
+        except Exception as e:
+            get_logger("theme").debug("Не удалось определить AppsUseLightTheme: %s", e)
     return True
 
 
