@@ -23,6 +23,19 @@ VALID_PROVIDER_TYPES = (
     PROVIDER_INPX,
     PROVIDER_INPX_7Z,
 )
+PLUGIN_PROVIDER_TYPE_RE = re.compile(r"^plugin_[a-z0-9_]{2,40}$")
+
+
+def is_plugin_provider_type(provider_type: str) -> bool:
+    """Возвращает True, если тип источника принадлежит пространству имён внешних плагинов (plugin_*)."""
+    ptype = str(provider_type or "").strip().lower()
+    return bool(PLUGIN_PROVIDER_TYPE_RE.fullmatch(ptype))
+
+
+def is_valid_provider_type(provider_type: str) -> bool:
+    """Возвращает True для встроенного или валидного внешнего (plugin_*) типа источника."""
+    ptype = str(provider_type or "").strip().lower()
+    return ptype in VALID_PROVIDER_TYPES or is_plugin_provider_type(ptype)
 
 FLIBRARY_EXTRA_COVERS_DIR = "covers_dir"
 FLIBRARY_EXTRA_IMAGES_DIR = "images_dir"
@@ -170,11 +183,55 @@ DEFAULT_MAX_LITRES_PAGES = 100
 MAX_LITRES_MAX_PAGES = 10000
 
 _SECRET_FIELD_NAMES = frozenset(
-    {"password", "token", "access_token", "refresh_token", "cookie", "cookies", "session", "secret", "api_key"}
+    {
+        "password",
+        "token",
+        "access_token",
+        "refresh_token",
+        "auth_token",
+        "bearer",
+        "cookie",
+        "cookies",
+        "session",
+        "secret",
+        "api_key",
+        "private_key",
+    }
 )
 _SOURCE_ID_CLEAN_RE = re.compile(r"[^a-z0-9_]+")
 _MULTI_UNDERSCORE_RE = re.compile(r"_+")
 _SERNO_LEADING_DIGITS_RE = re.compile(r"^(\d+)")
+
+
+@dataclass(frozen=True)
+class ProviderConfigField:
+    """Декларативное описание дополнительного поля конфигурации провайдера каталога."""
+
+    key: str
+    label: str
+    field_type: str = "text"
+    required: bool = False
+    secret: bool = False
+    default: str = ""
+    placeholder: str = ""
+    options: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class LibraryProviderDescriptor:
+    """Метаданные зарегистрированного провайдера каталога (встроенного или внешнего плагина)."""
+
+    provider_type: str
+    display_name: str
+    is_builtin: bool = True
+    default_url: str = ""
+    supported_auth_types: tuple[str, ...] = (AUTH_NONE,)
+    supports_url: bool = True
+    supports_private_ips: bool = False
+    supports_remote_search: bool = False
+    supports_lazy_formats: bool = False
+    config_fields: tuple[ProviderConfigField, ...] = ()
+    plugin_id: str = ""
 
 
 def sanitize_source_id(raw_id: str, fallback: str = "source") -> str:
@@ -197,10 +254,22 @@ def parse_series_index_int(serno: str) -> int:
 
 
 def strip_secret_fields(raw: dict) -> dict:
-    """Удаляет потенциальные секретные поля перед сериализацией конфигурации источника на диск."""
+    """Удаляет потенциальные секретные поля (включая вложенные в plugin_options) перед записью на диск."""
     if not isinstance(raw, dict):
         return {}
-    return {k: v for k, v in raw.items() if str(k).strip().lower() not in _SECRET_FIELD_NAMES}
+    cleaned: dict[str, Any] = {}
+    for k, v in raw.items():
+        if str(k).strip().lower() in _SECRET_FIELD_NAMES:
+            continue
+        if k == "plugin_options" and isinstance(v, dict):
+            cleaned[k] = {
+                str(pk).strip(): pv
+                for pk, pv in v.items()
+                if str(pk).strip() and str(pk).strip().lower() not in _SECRET_FIELD_NAMES
+            }
+        else:
+            cleaned[k] = v
+    return cleaned
 
 
 @dataclass(slots=True)
@@ -230,10 +299,12 @@ class LibrarySourceConfig:
     books_dir: str = ""
     extra_sources: dict[str, str] = field(default_factory=dict)
     extra_sources_disabled: tuple[str, ...] = ()
+    plugin_options: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        self.provider_type = str(self.provider_type or "").strip().lower()
         self.source_id = sanitize_source_id(self.source_id, fallback=self.provider_type or "source")
-        if self.provider_type not in VALID_PROVIDER_TYPES:
+        if not is_valid_provider_type(self.provider_type):
             raise ValueError(f"Unsupported provider_type: {self.provider_type!r}")
         is_local_type = self.provider_type in (PROVIDER_LOCAL_FOLDER, PROVIDER_INPX, PROVIDER_INPX_7Z)
         if not str(self.name or "").strip():
@@ -310,9 +381,18 @@ class LibrarySourceConfig:
         )
         self.format_priority = fmts or DEFAULT_FORMAT_PRIORITY
 
-        self.allow_private_ips = bool(self.allow_private_ips) if self.provider_type == PROVIDER_OPDS else False
+        is_plugin_type = is_plugin_provider_type(self.provider_type)
+        self.allow_private_ips = (
+            bool(self.allow_private_ips) if (self.provider_type == PROVIDER_OPDS or is_plugin_type) else False
+        )
         self.skip_drm_only = bool(self.skip_drm_only)
         self.auto_clean_fb2 = bool(self.auto_clean_fb2)
+        if is_plugin_type and isinstance(self.plugin_options, dict):
+            self.plugin_options = strip_secret_fields({"plugin_options": self.plugin_options}).get(
+                "plugin_options", {}
+            )
+        else:
+            self.plugin_options = {}
 
         mtypes = tuple(
             dict.fromkeys(
@@ -363,6 +443,7 @@ class LibrarySourceConfig:
             "books_dir": self.books_dir,
             "extra_sources": dict(self.extra_sources),
             "extra_sources_disabled": list(self.extra_sources_disabled),
+            "plugin_options": strip_secret_fields({"plugin_options": self.plugin_options}).get("plugin_options", {}),
         }
 
     @classmethod
@@ -371,7 +452,7 @@ class LibrarySourceConfig:
             raise ValueError("LibrarySourceConfig payload must be a dict")
         clean = strip_secret_fields(raw)
         provider_type = str(clean.get("provider_type") or "").strip().lower()
-        if provider_type not in VALID_PROVIDER_TYPES:
+        if not is_valid_provider_type(provider_type):
             raise ValueError(f"Unsupported provider_type: {provider_type!r}")
         raw_fmts = clean.get("format_priority")
         if isinstance(raw_fmts, (list, tuple)):
@@ -427,6 +508,9 @@ class LibrarySourceConfig:
                 tuple(clean.get("extra_sources_disabled"))
                 if isinstance(clean.get("extra_sources_disabled"), (list, tuple))
                 else ()
+            ),
+            plugin_options=(
+                clean.get("plugin_options") if isinstance(clean.get("plugin_options"), dict) else {}
             ),
         )
 

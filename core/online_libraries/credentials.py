@@ -90,7 +90,16 @@ class OnlineLibraryCredentials:
             logger.debug("Повреждённый JSON сессии для источника %s: %s", source_id, e)
             return {}
 
-    def clear_source_credentials(self, source_id: str) -> None:
+    def clear_source_credentials(
+        self,
+        source_id: str,
+        extra_kinds: tuple[str, ...] | list[str] = (),
+    ) -> None:
         """Удаляет все сохранённые секреты и сессии источника из системного хранилища и памяти."""
-        for kind in _CREDENTIAL_KINDS:
+        kinds = list(_CREDENTIAL_KINDS)
+        for kind in extra_kinds or ():
+            clean = str(kind or "").strip()
+            if clean and clean not in kinds:
+                kinds.append(clean)
+        for kind in kinds:
             self.delete_secret(source_id, kind=kind)

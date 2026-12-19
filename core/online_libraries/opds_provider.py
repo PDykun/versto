@@ -33,6 +33,7 @@ from core.online_libraries.credentials import OnlineLibraryCredentials
 from core.online_libraries.models import (
     AUTH_BASIC,
     AUTH_BEARER,
+    AUTH_NONE,
     MEDIA_TYPE_AUDIO,
     MEDIA_TYPE_COMIC,
     MEDIA_TYPE_TEXT,
@@ -206,6 +207,12 @@ class OpdsLibraryProvider(OnlineLibraryProvider):
     """Провайдер сетевой библиотеки на базе OPDS 1.2 (Atom XML) и OPDS 2.0 (JSON)."""
 
     provider_type = PROVIDER_OPDS
+    display_name = "OPDS"
+    default_url = ""
+    supported_auth_types = (AUTH_NONE, AUTH_BASIC, AUTH_BEARER)
+    supports_url = True
+    supports_private_ips = True
+    supports_remote_search = True
 
     def __init__(
         self,

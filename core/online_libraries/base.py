@@ -1,7 +1,8 @@
-"""Базовый интерфейс провайдеров сетевых библиотек и реестр реализаций."""
+"""Базовый интерфейс провайдеров сетевых библиотек и потокобезопасный реестр реализаций."""
 
 from __future__ import annotations
 
+import inspect
 import os
 import threading
 import urllib.error
@@ -9,14 +10,20 @@ import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
+from typing import Any
 
 from core.logger import get_logger
 from core.online_libraries.credentials import OnlineLibraryCredentials
 from core.online_libraries.models import (
+    AUTH_NONE,
     DEFAULT_FORMAT_PRIORITY,
+    VALID_PROVIDER_TYPES,
+    LibraryProviderDescriptor,
     LibrarySourceConfig,
+    ProviderConfigField,
     RemoteBook,
     SyncResult,
+    is_plugin_provider_type,
 )
 from core.updater import _build_ssl_context, is_safe_http_url, safe_urlopen
 
@@ -53,18 +60,28 @@ class ProviderNotFoundError(OnlineLibraryError):
 
 
 class OnlineLibraryProvider(ABC):
-    """Абстрактный провайдер сетевой библиотеки (Литрес, OPDS и будущие источники)."""
+    """Абстрактный провайдер сетевой библиотеки (Литрес, OPDS и внешние плагины)."""
 
     provider_type: str = ""
+    display_name: str = ""
+    default_url: str = ""
+    supported_auth_types: tuple[str, ...] = (AUTH_NONE,)
+    supports_url: bool = True
+    supports_private_ips: bool = False
+    supports_remote_search: bool = False
     supports_lazy_formats: bool = False
+    config_fields: tuple[ProviderConfigField, ...] = ()
 
     def __init__(
         self,
         source: LibrarySourceConfig,
         credentials: OnlineLibraryCredentials | None = None,
+        *,
+        plugin_context: Any = None,
     ) -> None:
         self.source = source
         self.credentials = credentials or OnlineLibraryCredentials()
+        self.plugin_context = plugin_context
         self._dl_filenames_lock = threading.Lock()
         self._dl_filenames: dict[str, str] = {}
 
@@ -184,36 +201,146 @@ class OnlineLibraryProvider(ABC):
         return None
 
 
+_PROVIDER_REGISTRY_LOCK = threading.RLock()
 _PROVIDER_REGISTRY: dict[str, type[OnlineLibraryProvider]] = {}
+_PROVIDER_DESCRIPTORS: dict[str, LibraryProviderDescriptor] = {}
 
 
-def register_provider(provider_cls: type[OnlineLibraryProvider]) -> type[OnlineLibraryProvider]:
-    """Регистрирует класс провайдера по его provider_type."""
+def _build_descriptor_for_provider(
+    provider_cls: type[OnlineLibraryProvider],
+    ptype: str,
+    *,
+    is_builtin: bool,
+    plugin_id: str = "",
+) -> LibraryProviderDescriptor:
+    display = str(getattr(provider_cls, "display_name", "") or ptype).strip()
+    auth_types = tuple(getattr(provider_cls, "supported_auth_types", (AUTH_NONE,)) or (AUTH_NONE,))
+    cfg_fields = tuple(getattr(provider_cls, "config_fields", ()) or ())
+    return LibraryProviderDescriptor(
+        provider_type=ptype,
+        display_name=display,
+        is_builtin=bool(is_builtin),
+        default_url=str(getattr(provider_cls, "default_url", "") or "").strip(),
+        supported_auth_types=auth_types,
+        supports_url=bool(getattr(provider_cls, "supports_url", True)),
+        supports_private_ips=bool(getattr(provider_cls, "supports_private_ips", False)),
+        supports_remote_search=bool(getattr(provider_cls, "supports_remote_search", False)),
+        supports_lazy_formats=bool(getattr(provider_cls, "supports_lazy_formats", False)),
+        config_fields=cfg_fields,
+        plugin_id=str(plugin_id or "").strip(),
+    )
+
+
+def register_provider(
+    provider_cls: type[OnlineLibraryProvider],
+    *,
+    is_builtin: bool | None = None,
+    descriptor: LibraryProviderDescriptor | None = None,
+    plugin_id: str = "",
+) -> type[OnlineLibraryProvider]:
+    """Регистрирует класс провайдера по его provider_type в потокобезопасном реестре."""
+    if not (isinstance(provider_cls, type) and issubclass(provider_cls, OnlineLibraryProvider)):
+        raise TypeError("provider_cls must be a subclass of OnlineLibraryProvider")
     ptype = str(getattr(provider_cls, "provider_type", "") or "").strip().lower()
     if not ptype:
         raise ValueError("Provider class must define a non-empty provider_type")
-    _PROVIDER_REGISTRY[ptype] = provider_cls
+    if is_builtin is False and not is_plugin_provider_type(ptype):
+        raise ValueError(
+            f"External catalog provider_type must match plugin_[a-z0-9_]{{2,40}}, got: {ptype!r}"
+        )
+    resolved_builtin = (ptype in VALID_PROVIDER_TYPES) if is_builtin is None else bool(is_builtin)
+
+    with _PROVIDER_REGISTRY_LOCK:
+        existing = _PROVIDER_DESCRIPTORS.get(ptype)
+        if existing is not None and existing.is_builtin and not resolved_builtin:
+            raise ValueError(f"Cannot override built-in catalog provider: {ptype!r}")
+        desc = descriptor or _build_descriptor_for_provider(
+            provider_cls,
+            ptype,
+            is_builtin=resolved_builtin,
+            plugin_id=plugin_id,
+        )
+        _PROVIDER_REGISTRY[ptype] = provider_cls
+        _PROVIDER_DESCRIPTORS[ptype] = desc
     return provider_cls
+
+
+def unregister_provider(provider_type: str) -> bool:
+    """Удаляет внешний (не встроенный) провайдер каталога из реестра."""
+    ptype = str(provider_type or "").strip().lower()
+    with _PROVIDER_REGISTRY_LOCK:
+        desc = _PROVIDER_DESCRIPTORS.get(ptype)
+        if desc is None:
+            return False
+        if desc.is_builtin:
+            raise ValueError(f"Cannot unregister built-in catalog provider: {ptype!r}")
+        _PROVIDER_REGISTRY.pop(ptype, None)
+        _PROVIDER_DESCRIPTORS.pop(ptype, None)
+        return True
 
 
 def get_provider_class(provider_type: str) -> type[OnlineLibraryProvider]:
     """Возвращает зарегистрированный класс провайдера или поднимает ProviderNotFoundError."""
     ptype = str(provider_type or "").strip().lower()
-    cls = _PROVIDER_REGISTRY.get(ptype)
+    with _PROVIDER_REGISTRY_LOCK:
+        cls = _PROVIDER_REGISTRY.get(ptype)
     if cls is None:
         raise ProviderNotFoundError(f"No provider registered for type: {ptype!r}")
     return cls
 
 
-def list_registered_providers() -> tuple[str, ...]:
-    """Возвращает кортеж зарегистрированных типов провайдеров."""
-    return tuple(sorted(_PROVIDER_REGISTRY.keys()))
+def get_provider_descriptor(provider_type: str) -> LibraryProviderDescriptor | None:
+    """Возвращает дескриптор зарегистрированного провайдера каталога или None."""
+    ptype = str(provider_type or "").strip().lower()
+    with _PROVIDER_REGISTRY_LOCK:
+        return _PROVIDER_DESCRIPTORS.get(ptype)
+
+
+def list_registered_providers(*, include_plugins: bool = True) -> tuple[str, ...]:
+    """Возвращает отсортированный кортеж зарегистрированных типов провайдеров."""
+    with _PROVIDER_REGISTRY_LOCK:
+        if include_plugins:
+            return tuple(sorted(_PROVIDER_REGISTRY.keys()))
+        return tuple(
+            sorted(
+                ptype
+                for ptype, desc in _PROVIDER_DESCRIPTORS.items()
+                if desc.is_builtin
+            )
+        )
+
+
+def list_provider_descriptors(*, include_plugins: bool = True) -> list[LibraryProviderDescriptor]:
+    """Возвращает список дескрипторов зарегистрированных провайдеров каталога."""
+    with _PROVIDER_REGISTRY_LOCK:
+        descs = list(_PROVIDER_DESCRIPTORS.values())
+    if not include_plugins:
+        descs = [d for d in descs if d.is_builtin]
+    return descs
+
+
+def _init_accepts_plugin_context(cls: type[OnlineLibraryProvider]) -> bool:
+    try:
+        sig = inspect.signature(cls.__init__)
+    except (TypeError, ValueError):
+        return False
+    for name, param in sig.parameters.items():
+        if name == "plugin_context" or param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+    return False
 
 
 def create_provider(
     source: LibrarySourceConfig,
     credentials: OnlineLibraryCredentials | None = None,
+    *,
+    plugin_context: Any = None,
 ) -> OnlineLibraryProvider:
     """Создаёт экземпляр провайдера для переданной конфигурации источника."""
     cls = get_provider_class(source.provider_type)
-    return cls(source=source, credentials=credentials)
+    if plugin_context is not None and _init_accepts_plugin_context(cls):
+        return cls(source=source, credentials=credentials, plugin_context=plugin_context)
+    inst = cls(source=source, credentials=credentials)
+    if plugin_context is not None:
+        inst.plugin_context = plugin_context
+    return inst

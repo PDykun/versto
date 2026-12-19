@@ -16,32 +16,44 @@ from core.config import (
 from core.fb2.common import DEFAULT_FILENAME_TOKENS
 from core.online_libraries import (
     AUTH_BASIC,
+    AUTH_BEARER,
+    AUTH_NONE,
     AUTH_WEB_SESSION,
     DEFAULT_PATH_TEMPLATE,
     FILENAME_MODE_SETTINGS,
     MEDIA_TYPE_AUDIO,
     MEDIA_TYPE_COMIC,
     MEDIA_TYPE_TEXT,
+    PROVIDER_AUTHOR_TODAY,
     PROVIDER_LITRES,
+    PROVIDER_LOCAL_FOLDER,
     PROVIDER_OPDS,
     STORAGE_MODE_APP,
     STORAGE_MODE_CUSTOM,
+    LibraryProviderDescriptor,
     LibrarySourceConfig,
     OnlineLibraryCatalogIndex,
     OnlineLibraryCredentials,
     OnlineLibraryProvider,
+    ProviderConfigField,
     ProviderNotFoundError,
     RemoteBook,
     SyncResult,
     build_book_target_path,
     create_provider,
     get_provider_class,
+    get_provider_descriptor,
+    is_plugin_provider_type,
+    is_valid_provider_type,
+    list_provider_descriptors,
+    list_registered_providers,
     make_credential_account,
     register_provider,
     render_book_relative_path,
     resolve_non_colliding_path,
     resolve_source_storage_dir,
     sanitize_source_id,
+    unregister_provider,
     validate_path_template,
 )
 
@@ -566,6 +578,223 @@ class TestOnlineLibrariesConfigIntegration(unittest.TestCase):
                         self.assertFalse(alias.name.startswith("PyQt6"), f"PyQt6 import in {py_file}")
                 elif isinstance(node, ast.ImportFrom) and node.module:
                     self.assertFalse(node.module.startswith("PyQt6"), f"PyQt6 import in {py_file}")
+
+
+class TestOnlineLibrariesPluginExtensibility(unittest.TestCase):
+    def test_plugin_provider_type_validation(self):
+        self.assertTrue(is_plugin_provider_type("plugin_royalroad"))
+        self.assertTrue(is_plugin_provider_type("plugin_opds_v2_custom"))
+        self.assertFalse(is_plugin_provider_type("plugin_"))
+        self.assertFalse(is_plugin_provider_type("plugin_a"))
+        self.assertFalse(is_plugin_provider_type("plugin_" + "a" * 41))
+        self.assertFalse(is_plugin_provider_type("plugin_bad-dash"))
+        self.assertFalse(is_plugin_provider_type("litres"))
+        self.assertFalse(is_plugin_provider_type("unknown_catalog"))
+
+        self.assertTrue(is_valid_provider_type(PROVIDER_LITRES))
+        self.assertTrue(is_valid_provider_type("plugin_royalroad"))
+        self.assertFalse(is_valid_provider_type("unknown_catalog"))
+        self.assertFalse(is_valid_provider_type(""))
+
+        with self.assertRaises(ValueError):
+            LibrarySourceConfig(source_id="bad", provider_type="unknown_catalog", name="Bad")
+
+    def test_plugin_source_config_roundtrip_and_nested_secret_stripping(self):
+        raw = {
+            "source_id": "rr_main",
+            "provider_type": "plugin_royalroad",
+            "name": "RoyalRoad",
+            "url": "https://www.royalroad.com",
+            "auth_type": AUTH_BEARER,
+            "allow_private_ips": True,
+            "plugin_options": {
+                "shelf": "follow_list",
+                "include_stubs": False,
+                "max_pages": 5,
+                "api_key": "secret_should_be_stripped",
+                "token": "secret_tok",
+                "password": "secret_pwd",
+                "auth_token": "secret_auth",
+                "bearer": "secret_bearer",
+                "private_key": "secret_pk",
+            },
+        }
+        cfg = LibrarySourceConfig.from_dict(raw)
+        self.assertEqual(cfg.provider_type, "plugin_royalroad")
+        self.assertTrue(cfg.allow_private_ips)
+        self.assertEqual(cfg.plugin_options, {"shelf": "follow_list", "include_stubs": False, "max_pages": 5})
+
+        dumped = cfg.to_dict()
+        self.assertEqual(dumped["plugin_options"], {"shelf": "follow_list", "include_stubs": False, "max_pages": 5})
+        self.assertEqual(LibrarySourceConfig.from_dict(dumped), cfg)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            settings_path = os.path.join(tmp, "settings.json")
+            app_settings = get_default_app_settings()
+            app_settings["online_libraries"] = [raw]
+            save_app_settings(settings_path, app_settings)
+            with open(settings_path, encoding="utf-8") as fh:
+                saved = json.load(fh)
+            opts = saved["online_libraries"][0]["plugin_options"]
+            self.assertEqual(opts, {"shelf": "follow_list", "include_stubs": False, "max_pages": 5})
+
+    def test_builtin_provider_descriptors(self):
+        import core.online_libraries.author_today_provider  # noqa: F401
+        import core.online_libraries.litres_provider  # noqa: F401
+        import core.online_libraries.local_folder_provider  # noqa: F401
+        import core.online_libraries.opds_provider  # noqa: F401
+
+        litres_desc = get_provider_descriptor(PROVIDER_LITRES)
+        self.assertIsNotNone(litres_desc)
+        self.assertTrue(litres_desc.is_builtin)
+        self.assertEqual(litres_desc.supported_auth_types, (AUTH_WEB_SESSION,))
+        self.assertTrue(litres_desc.supports_remote_search)
+
+        at_desc = get_provider_descriptor(PROVIDER_AUTHOR_TODAY)
+        self.assertIsNotNone(at_desc)
+        self.assertTrue(at_desc.is_builtin)
+        self.assertEqual(at_desc.supported_auth_types, (AUTH_BEARER,))
+        self.assertFalse(at_desc.supports_remote_search)
+
+        opds_desc = get_provider_descriptor(PROVIDER_OPDS)
+        self.assertIsNotNone(opds_desc)
+        self.assertTrue(opds_desc.is_builtin)
+        self.assertTrue(opds_desc.supports_private_ips)
+        self.assertEqual(opds_desc.supported_auth_types, (AUTH_NONE, AUTH_BASIC, AUTH_BEARER))
+
+        local_desc = get_provider_descriptor(PROVIDER_LOCAL_FOLDER)
+        self.assertIsNotNone(local_desc)
+        self.assertTrue(local_desc.is_builtin)
+        self.assertFalse(local_desc.supports_url)
+        self.assertEqual(local_desc.supported_auth_types, (AUTH_NONE,))
+
+    def test_plugin_registration_unregistration_descriptors_and_context(self):
+        class _BadPluginNameProvider(_DummyProvider):
+            provider_type = "custom_without_prefix"
+
+        class _OverrideBuiltinProvider(_DummyProvider):
+            provider_type = PROVIDER_LITRES
+
+        class _RoyalRoadPluginProvider(OnlineLibraryProvider):
+            provider_type = "plugin_royalroad"
+            display_name = "RoyalRoad"
+            default_url = "https://www.royalroad.com"
+            supported_auth_types = (AUTH_NONE, AUTH_BEARER)
+            supports_url = True
+            supports_private_ips = False
+            supports_remote_search = True
+            config_fields = (
+                ProviderConfigField(
+                    key="shelf",
+                    label="Shelf",
+                    field_type="select",
+                    default="follow_list",
+                    options=(("follow_list", "Follow List"), ("read_later", "Read Later")),
+                ),
+            )
+
+            def check_session(self):
+                return True, "ok"
+
+            def sync_catalog(self, progress_callback=None, cancel_event=None):
+                return [], SyncResult(source_id=self.source.source_id)
+
+            def download_book(self, book, dest_path, *, preferred_formats=None, progress_callback=None, cancel_event=None):
+                return dest_path, "epub"
+
+        with self.assertRaises(ValueError):
+            register_provider(_BadPluginNameProvider, is_builtin=False)
+        with self.assertRaises(ValueError):
+            register_provider(_OverrideBuiltinProvider, is_builtin=False)
+        with self.assertRaises(ValueError):
+            unregister_provider(PROVIDER_LITRES)
+
+        register_provider(_RoyalRoadPluginProvider, is_builtin=False, plugin_id="royalroad")
+        try:
+            self.assertIn("plugin_royalroad", list_registered_providers(include_plugins=True))
+            self.assertNotIn("plugin_royalroad", list_registered_providers(include_plugins=False))
+
+            desc = get_provider_descriptor("plugin_royalroad")
+            self.assertIsInstance(desc, LibraryProviderDescriptor)
+            self.assertFalse(desc.is_builtin)
+            self.assertEqual(desc.plugin_id, "royalroad")
+            self.assertEqual(desc.display_name, "RoyalRoad")
+            self.assertEqual(len(desc.config_fields), 1)
+            self.assertEqual(desc.config_fields[0].key, "shelf")
+
+            all_descs = {d.provider_type for d in list_provider_descriptors(include_plugins=True)}
+            builtin_descs = {d.provider_type for d in list_provider_descriptors(include_plugins=False)}
+            self.assertIn("plugin_royalroad", all_descs)
+            self.assertNotIn("plugin_royalroad", builtin_descs)
+
+            sentinel_ctx = object()
+            src = LibrarySourceConfig(source_id="rr_1", provider_type="plugin_royalroad", name="RR")
+            prov = create_provider(src, plugin_context=sentinel_ctx)
+            self.assertIs(prov.plugin_context, sentinel_ctx)
+
+            opds_src = LibrarySourceConfig(source_id="opds_legacy", provider_type=PROVIDER_OPDS, name="OPDS")
+            opds_prov = create_provider(opds_src, plugin_context=sentinel_ctx)
+            self.assertIsNotNone(opds_prov)
+        finally:
+            self.assertTrue(unregister_provider("plugin_royalroad"))
+
+        self.assertFalse(unregister_provider("plugin_royalroad"))
+        self.assertIsNone(get_provider_descriptor("plugin_royalroad"))
+
+    def test_credentials_clear_extra_kinds(self):
+        store: dict[str, str] = {}
+
+        def _save(acc, val):
+            if val:
+                store[acc] = val
+            else:
+                store.pop(acc, None)
+            return True
+
+        creds = OnlineLibraryCredentials(
+            saver_fn=_save,
+            loader_fn=lambda acc: store.get(acc, ""),
+            availability_fn=lambda: True,
+        )
+        creds.save_secret("rr_1", "tok_1", kind="token")
+        creds.save_secret("rr_1", "key_1", kind="api_key")
+        self.assertEqual(creds.load_secret("rr_1", kind="api_key"), "key_1")
+        creds.clear_source_credentials("rr_1", extra_kinds=("api_key",))
+        self.assertEqual(store, {})
+
+    def test_export_import_roundtrip_for_plugin_source(self):
+        from core.online_libraries.export_import import (
+            apply_libraries_import,
+            export_libraries_config,
+            parse_libraries_import_file,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            export_path = os.path.join(tmp, "libs_export.json")
+            src = LibrarySourceConfig(
+                source_id="rr_1",
+                provider_type="plugin_royalroad",
+                name="RoyalRoad",
+                url="https://www.royalroad.com",
+                auth_type=AUTH_BEARER,
+                plugin_options={"shelf": "follow_list", "api_key": "must_strip"},
+            )
+            app_settings = get_default_app_settings()
+            app_settings["online_libraries"] = [src.to_dict()]
+            count = export_libraries_config(export_path, app_settings)
+            self.assertEqual(count, 1)
+
+            preview = parse_libraries_import_file(export_path)
+            self.assertEqual(preview.skipped_invalid, 0)
+            self.assertEqual(len(preview.sources), 1)
+            self.assertEqual(preview.sources[0].provider_type, "plugin_royalroad")
+            self.assertEqual(preview.sources[0].plugin_options, {"shelf": "follow_list"})
+            self.assertEqual(preview.reauth_sources, ("RoyalRoad",))
+
+            target_settings = get_default_app_settings()
+            summary = apply_libraries_import(target_settings, preview, mode="merge")
+            self.assertEqual(summary.added, 1)
+            self.assertEqual(target_settings["online_libraries"][0]["plugin_options"], {"shelf": "follow_list"})
 
 
 if __name__ == "__main__":

@@ -42,6 +42,7 @@ from core.online_libraries.base import (
 )
 from core.online_libraries.credentials import OnlineLibraryCredentials
 from core.online_libraries.models import (
+    AUTH_NONE,
     MEDIA_TYPE_COMIC,
     MEDIA_TYPE_TEXT,
     PROVIDER_LOCAL_FOLDER,
@@ -1138,6 +1139,12 @@ class LocalFolderLibraryProvider(OnlineLibraryProvider):
     """Провайдер локальной папки-библиотеки с инкрементальным сканированием книг и комиксов."""
 
     provider_type = PROVIDER_LOCAL_FOLDER
+    display_name = "Локальная папка"
+    default_url = ""
+    supported_auth_types = (AUTH_NONE,)
+    supports_url = False
+    supports_private_ips = False
+    supports_remote_search = False
 
     def __init__(
         self,

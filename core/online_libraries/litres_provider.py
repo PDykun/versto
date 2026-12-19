@@ -70,6 +70,7 @@ from core.online_libraries.litres_utils import (  # noqa: F401
     parse_cookie_header,
 )
 from core.online_libraries.models import (
+    AUTH_WEB_SESSION,
     DEFAULT_FORMAT_PRIORITY,
     DEFAULT_LITRES_PAGE_SIZE,
     DEFAULT_LITRES_URL,
@@ -98,6 +99,12 @@ class LitresLibraryProvider(_LitresParserMixin, OnlineLibraryProvider):
     """Провайдер Литрес для синхронизации и скачивания купленных DRM-free текстовых книг."""
 
     provider_type = PROVIDER_LITRES
+    display_name = "Литрес"
+    default_url = DEFAULT_LITRES_URL
+    supported_auth_types = (AUTH_WEB_SESSION,)
+    supports_url = True
+    supports_private_ips = False
+    supports_remote_search = True
     supports_lazy_formats: bool = True
 
     def __init__(

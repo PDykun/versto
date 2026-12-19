@@ -35,6 +35,7 @@ from core.online_libraries.base import (
 )
 from core.online_libraries.credentials import OnlineLibraryCredentials
 from core.online_libraries.models import (
+    AUTH_BEARER,
     DEFAULT_AUTHOR_TODAY_URL,
     MEDIA_TYPE_AUDIO,
     MEDIA_TYPE_TEXT,
@@ -582,6 +583,12 @@ class AuthorTodayLibraryProvider(OnlineLibraryProvider):
     """Официальный провайдер сетевой библиотеки Author.Today (Bearer-токен + 2FA, только DRM-free)."""
 
     provider_type = PROVIDER_AUTHOR_TODAY
+    display_name = "Author.Today"
+    default_url = DEFAULT_AUTHOR_TODAY_URL
+    supported_auth_types = (AUTH_BEARER,)
+    supports_url = True
+    supports_private_ips = False
+    supports_remote_search = False
     supports_lazy_formats = True
 
     def __init__(
