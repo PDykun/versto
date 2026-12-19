@@ -17,6 +17,7 @@ import time
 from http.server import ThreadingHTTPServer
 
 from core.app_identity import APP_NAME
+from core.clipper_jobs import ClipperJobManager
 from core.fb2_processor import (
     DEFAULT_LIBRARY_METADATA_POLICY,
     convert_book_file,
@@ -89,6 +90,7 @@ MAX_CONCURRENT_CONNECTIONS = 16
 AUTH_RATE_LIMIT_MAX_FAILS = 10
 AUTH_RATE_LIMIT_WINDOW_SEC = 60.0
 AUTH_RATE_LIMIT_BLOCK_SEC = 60.0
+_VALID_BIND_MODES = ("lan_full", "loopback_only")
 
 
 class _QuietThreadingHTTPServer(ThreadingHTTPServer):
@@ -163,9 +165,19 @@ class LanDeliveryServer:
         kosync_enabled: bool = True,
         opds_page_size: int = OPDS_PAGE_SIZE,
         on_transfer=None,
+        bind_mode: str = "lan_full",
+        clipper_enabled: bool = False,
+        clipper_token: str = "",
+        clipper_allow_lan: bool = False,
+        clipper_default_action: str = "library_and_queue",
+        clipper_include_images: bool = True,
+        clipper_library_dir: str = "",
+        on_clipper_saved=None,
     ) -> None:
         self.app_name = app_name
         self.app_version = app_version
+        norm_bind_mode = str(bind_mode or "lan_full").strip().lower()
+        self.bind_mode = norm_bind_mode if norm_bind_mode in _VALID_BIND_MODES else "lan_full"
         norm_mode = str(auth_mode or "token").strip().lower()
         self.auth_mode = norm_mode if norm_mode in _VALID_AUTH_MODES else "token"
         self.token = str(token or "").strip() or secrets.token_urlsafe(16)
@@ -194,6 +206,17 @@ class LanDeliveryServer:
         self.kosync_enabled = bool(kosync_enabled)
         self.opds_page_size = max(5, min(200, int(opds_page_size or OPDS_PAGE_SIZE)))
         self._on_transfer = on_transfer
+        self.clipper_enabled = bool(clipper_enabled)
+        self.clipper_token = str(clipper_token or "").strip()
+        self.clipper_allow_lan = bool(clipper_allow_lan)
+        self.clipper_default_action = (
+            str(clipper_default_action or "library_and_queue").strip().lower()
+            if str(clipper_default_action or "").strip().lower() in ("library", "library_and_queue")
+            else "library_and_queue"
+        )
+        self.clipper_include_images = bool(clipper_include_images)
+        self.clipper_library_dir = str(clipper_library_dir or "").strip()
+        self._on_clipper_saved = on_clipper_saved
 
         self._lock = threading.RLock()
         self._books: list[LanQueueBook] = []
@@ -201,12 +224,13 @@ class LanDeliveryServer:
         self._server: _QuietThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._cache: _LanConversionCache | None = None
+        self._clipper_jobs: ClipperJobManager | None = None
         self._cover_cache = _OpdsCoverCache()
         self._local_cover_cache: dict[int, tuple[bytes | None, str | None]] = {}
         self._auth_failures: dict[str, collections.deque[float]] = {}
         self._auth_blocked_until: dict[str, float] = {}
         self._port: int = 0
-        self._bind_host: str = "0.0.0.0"
+        self._bind_host: str = "127.0.0.1" if self.bind_mode == "loopback_only" else "0.0.0.0"
 
     @property
     def is_running(self) -> bool:
@@ -215,6 +239,14 @@ class LanDeliveryServer:
     @property
     def port(self) -> int:
         return self._port
+
+    @property
+    def bind_host(self) -> str:
+        return self._bind_host
+
+    @property
+    def clipper_job_manager(self) -> ClipperJobManager | None:
+        return self._clipper_jobs
 
     @property
     def has_inpx(self) -> bool:
@@ -312,31 +344,61 @@ class LanDeliveryServer:
         with self._lock:
             return self._books_by_id.get(str(item_id or ""))
 
+    def _handle_clipper_saved(self, event: dict) -> None:
+        self._emit_transfer(
+            client_ip="127.0.0.1",
+            user_agent="Send to Versto",
+            filename=str(event.get("filename") or event.get("title") or "article.fb2"),
+            mode="clipper",
+            size_bytes=0,
+        )
+        cb = self._on_clipper_saved
+        if cb is not None:
+            try:
+                cb(dict(event))
+            except Exception as exc:
+                logger.debug("Ошибка callback on_clipper_saved: %s", exc)
+
+    def _init_clipper_jobs(self) -> ClipperJobManager | None:
+        if not self.clipper_enabled:
+            return None
+        if self._clipper_jobs is None:
+            self._clipper_jobs = ClipperJobManager(
+                library_dir_provider=lambda: self.clipper_library_dir,
+                on_saved=self._handle_clipper_saved,
+                default_action=self.clipper_default_action,
+                default_include_images=self.clipper_include_images,
+            )
+        return self._clipper_jobs
+
     def start(
         self,
         *,
-        bind_host: str = "0.0.0.0",
+        bind_host: str | None = None,
         port: int = DEFAULT_LAN_PORT,
         fallback_random_port: bool = True,
     ) -> int:
         if self.is_running:
             return self._port
-        self._bind_host = str(bind_host or "0.0.0.0")
-        if self._bind_host in ("0.0.0.0", "::", ""):
-            logger.warning(
-                "LAN-сервер привязывается ко всем сетевым интерфейсам (%s); используйте lan_only=True или авторизацию.",
-                self._bind_host or "0.0.0.0",
-            )
-        if self.auth_mode == "none":
-            logger.warning(
-                "LAN-сервер запущен без авторизации (auth_mode='none') на %s — любой клиент в сети получит доступ.",
-                self._bind_host or "0.0.0.0",
-            )
+        default_host = "127.0.0.1" if self.bind_mode == "loopback_only" else "0.0.0.0"
+        self._bind_host = str(bind_host if bind_host is not None else default_host) or default_host
+        if self.bind_mode != "loopback_only":
+            if self._bind_host in ("0.0.0.0", "::", ""):
+                logger.warning(
+                    "LAN-сервер привязывается ко всем сетевым интерфейсам (%s); используйте lan_only=True или авторизацию.",
+                    self._bind_host or "0.0.0.0",
+                )
+            if self.auth_mode == "none":
+                logger.warning(
+                    "LAN-сервер запущен без авторизации (auth_mode='none') на %s — любой клиент в сети получит доступ.",
+                    self._bind_host or "0.0.0.0",
+                )
         req_port = int(port or 0)
         if not (0 <= req_port <= 65535):
             req_port = DEFAULT_LAN_PORT
 
         self._cache = _LanConversionCache()
+        self._init_clipper_jobs()
         try:
             try:
                 srv = _QuietThreadingHTTPServer((self._bind_host, req_port), _LanRequestHandler, self)
@@ -345,6 +407,9 @@ class LanDeliveryServer:
                     raise
                 srv = _QuietThreadingHTTPServer((self._bind_host, 0), _LanRequestHandler, self)
         except Exception:
+            if self._clipper_jobs is not None:
+                self._clipper_jobs.shutdown(wait=False)
+                self._clipper_jobs = None
             self._cache.cleanup()
             self._cache = None
             raise
@@ -359,15 +424,22 @@ class LanDeliveryServer:
         )
         self._thread.start()
         logger.info(
-            "LAN-сервер запущен на %s:%d (auth=%s, lan_only=%s)",
+            "LAN-сервер запущен на %s:%d (mode=%s, auth=%s, lan_only=%s, clipper=%s)",
             self._bind_host,
             self._port,
+            self.bind_mode,
             self.auth_mode,
             self.lan_only,
+            self.clipper_enabled,
         )
         return self._port
 
     def stop(self, timeout: float = 3.0) -> None:
+        clipper_jobs = self._clipper_jobs
+        self._clipper_jobs = None
+        if clipper_jobs is not None:
+            clipper_jobs.shutdown(wait=False)
+
         cache = self._cache
         self._cache = None
         if cache is not None:

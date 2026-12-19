@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from core.fb2_processor import ConversionCancelledError
 from core.fs_utils import split_ebook_ext
+from core.lan_clipper_handler import _LanClipperHandlerMixin
 from core.lan_http_utils import (
     MAX_ARCHIVE_BOOK_BYTES,
     SOCKET_TIMEOUT_SEC,
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
 logger = get_logger("lan_server")
 
 
-class _LanRequestHandler(_LanKosyncHandlerMixin, _LanOpdsHandlerMixin, BaseHTTPRequestHandler):
+class _LanRequestHandler(_LanClipperHandlerMixin, _LanKosyncHandlerMixin, _LanOpdsHandlerMixin, BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = SOCKET_TIMEOUT_SEC
 
@@ -285,11 +286,18 @@ class _LanRequestHandler(_LanKosyncHandlerMixin, _LanOpdsHandlerMixin, BaseHTTPR
 
     def _handle_request(self, *, method: str = "GET", head_only: bool = False) -> None:
         parsed_url = urllib.parse.urlsplit(self.path)
+        owner = self._owner()
+        if parsed_url.path == "/clipper/v1" or parsed_url.path.startswith("/clipper/v1/"):
+            clip_rest = parsed_url.path[len("/clipper/v1"):]
+            clip_segments = [urllib.parse.unquote(seg) for seg in clip_rest.strip("/").split("/") if seg]
+            self._handle_clipper_request(clip_segments, parsed_url.query, method=method, head_only=head_only)
+            return
+        if getattr(owner, "bind_mode", "lan_full") == "loopback_only":
+            self._send_error_text(HTTPStatus.NOT_FOUND, "Not found", head_only=head_only)
+            return
         rel_path = self._authorize_and_strip_prefix(parsed_url.path, head_only=head_only)
         if rel_path is None:
             return
-
-        owner = self._owner()
         segments = [urllib.parse.unquote(seg) for seg in rel_path.strip("/").split("/") if seg]
         if segments and segments[0] == "kosync":
             self._handle_kosync_request(segments[1:], method=method, head_only=head_only)
@@ -425,3 +433,6 @@ class _LanRequestHandler(_LanKosyncHandlerMixin, _LanOpdsHandlerMixin, BaseHTTPR
 
     def do_POST(self) -> None:
         self._handle_request(method="POST", head_only=False)
+
+    def do_OPTIONS(self) -> None:
+        self._handle_request(method="OPTIONS", head_only=True)
