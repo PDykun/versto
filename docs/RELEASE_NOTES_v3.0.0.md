@@ -1,4 +1,4 @@
-# Versto v3.0.0 (build 480)
+# Versto v3.0.0 (build 481)
 
 ## Русская версия
 
@@ -12,6 +12,7 @@
 - **Обновлённая документация и руководства (RU / EN):** переведены на бренд Versto `README.md`, индекс `docs/README.md`, руководства пользователя (`docs/USER_GUIDE_{RU,EN}.md`) и руководства по AI (`docs/AI_GUIDE_{RU,EN}.md`) с инструкциями по автоматической миграции с FBC GUI v2.x и новыми командами установки.
 
 ### _Исправления ошибок и техническое обслуживание_
+- _Настройки браузерного расширения («Send to Versto») вынесены в отдельную вкладку «Расширение браузера» в левой боковой панели Настроек (доступна в Базовом режиме и режиме «Студия»)._
 - _Браузерное расширение «Send to Versto» (Chrome / Firefox / Safari, MV3): добавлена кроссбраузерная кодовая база в `extensions/send-to-versto/` с минимальными правами (`activeTab`, `scripting`, `optional_permissions: ["tabs"]`), отправкой текущей страницы (с захватом DOM и inline-изображений), выделенного фрагмента и дайджеста из нескольких вкладок, проверкой дубликатов, быстрым переключением действия («Библиотека + очередь» / «Только библиотека»), локальной офлайн-очередью, RU/EN интерфейсом и скриптом упаковки `scripts/package.py`._
 - _Настройки и системный трей для веб-клиппера («Браузерное расширение (Send to Versto)»): добавлена карточка настроек во вкладке «Доставка» (доступна в Базовом режиме и режиме «Студия») с включением локального приёмника, выбором действия по умолчанию («Библиотека + очередь» / «Только библиотека»), переключением иллюстраций, безопасным копированием и перегенерацией токена (`keyring`), а также отображением статуса активного веб-клиппера в меню трея и подсказке иконки (RU / EN)._
 - _Контроллер Wi-Fi / LAN-сервера и веб-клиппера (`LanServerController`): реализовано бесшовное переключение `loopback_only ↔ lan_full` на едином порту `8787`, автозапуск локального клиппера при старте Versto и потокобезопасная доставка сохранённых статей в `MainWindow` (инкрементальная индексация в Библиотеке URL, добавление в очередь конвертера, тост/трей-уведомление и защита от `_closing`)._
@@ -33,6 +34,7 @@
 - **Updated documentation & guides (EN / RU):** refreshed `README.md`, `docs/README.md`, User Guides (`docs/USER_GUIDE_{EN,RU}.md`), and AI Guides (`docs/AI_GUIDE_{EN,RU}.md`) for Versto with v2.x automatic migration notes and updated installer/package-manager commands.
 
 ### _Bug Fixes & Maintenance_
+- _Moved «Browser Extension (Send to Versto)» settings into a dedicated «Browser Extension» tab in the left Settings sidebar (available in both Basic and Studio modes)._
 - _«Send to Versto» cross-browser extension (Chrome / Firefox / Safari, MV3): added the shared extension codebase in `extensions/send-to-versto/` with minimal permissions (`activeTab`, `scripting`, `optional_permissions: ["tabs"]`), one-click page capture (rendered DOM + bounded inline images), selection clipping, multi-tab WebDigest picker, duplicate detection banner, quick Library + Queue / Library Only toggle, local offline queue, RU/EN UI, and `scripts/package.py` bundler._
 - _Web clipper Settings UI & system tray («Browser Extension (Send to Versto)»): added a dedicated card under Delivery settings (visible in both Basic and Studio modes) with receiver toggle, default action selector (Library + Queue / Library Only), image embedding toggle, masked keychain token copy/regenerate controls, and active clipper status in the tray menu and tooltip (EN / RU)._
 - _Wi-Fi / LAN server & web clipper controller (`LanServerController`): added seamless `loopback_only ↔ lan_full` hot-switching on port `8787`, automatic loopback clipper startup, and thread-safe delivery of saved clips to `MainWindow` (incremental URL Library indexing, converter queue import, toast/tray notifications, and `_closing` guard)._

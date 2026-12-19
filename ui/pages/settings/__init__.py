@@ -139,8 +139,10 @@ def build_settings_page(win, parent):
     # Доставка
     _build_device_sync_section(win, s_layout)
     _build_lan_server_section(win, s_layout)
-    _build_clipper_section(win, s_layout)
     _build_email_section(win, s_layout)
+
+    # Расширение браузера
+    _build_clipper_section(win, s_layout)
 
     # Автоконвертация и поиск
     _build_watch_folder_section(win, s_layout)

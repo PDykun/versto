@@ -11,6 +11,7 @@ SETTINGS_CATEGORIES = (
     ("text", "settings.cat_text"),
     ("images", "settings.cat_images"),
     ("delivery", "settings.cat_delivery"),
+    ("clipper", "settings.cat_clipper"),
     ("automation", "settings.cat_automation"),
     ("library", "settings.cat_library"),
     ("ai", "settings.cat_ai"),

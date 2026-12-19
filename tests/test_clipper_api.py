@@ -647,10 +647,17 @@ class TestClipperSettingsUiAndTray(unittest.TestCase):
         from core.config import get_default_app_settings
         from ui.controllers.lan_server_controller import LanServerController
         from ui.controllers.tray_controller import TrayWatchController
-        from ui.pages.settings.common import apply_settings_filter_and_visibility
+        from ui.pages.settings.common import (
+            SETTINGS_CATEGORIES,
+            STUDIO_ONLY_SETTINGS_CATEGORIES,
+            apply_settings_filter_and_visibility,
+        )
         from ui.pages.settings.delivery import _build_clipper_section
 
         QApplication.instance() or QApplication([])
+
+        self.assertIn("clipper", [k for k, _ in SETTINGS_CATEGORIES])
+        self.assertNotIn("clipper", STUDIO_ONLY_SETTINGS_CATEGORIES)
 
         class _FakeRunningLanServer(LanDeliveryServer):
             def __init__(self, **kwargs):
@@ -692,7 +699,7 @@ class TestClipperSettingsUiAndTray(unittest.TestCase):
                     self._settings_cards = []
                     self._settings_rows = []
                     self._settings_sub_conditions = []
-                    self._settings_active_category = "delivery"
+                    self._settings_active_category = "clipper"
                     self._watch_busy = False
                     self._watch_busy_label = ""
                     self.watch_manager = None
@@ -718,11 +725,20 @@ class TestClipperSettingsUiAndTray(unittest.TestCase):
                     _build_clipper_section(host, layout)
                     apply_settings_filter_and_visibility(host, reset_scroll=False)
 
-                    # Карточка доступна и в Basic, и в Studio; не studio_only
+                    # Карточка находится в отдельной вкладке «clipper», доступна в Basic и Studio
                     self.assertEqual(len(host._settings_cards), 1)
+                    self.assertEqual(host._settings_cards[0]["category"], "clipper")
                     self.assertFalse(host._settings_cards[0].get("studio_only", False))
                     self.assertFalse(host._settings_cards[0]["card"].isHidden())
                     self.assertEqual(host.clipper_token_edit.echoMode(), QLineEdit.EchoMode.Password)
+
+                    # Во вкладке «delivery» карточка клиппера скрыта
+                    host._settings_active_category = "delivery"
+                    apply_settings_filter_and_visibility(host, reset_scroll=False)
+                    self.assertTrue(host._settings_cards[0]["card"].isHidden())
+                    host._settings_active_category = "clipper"
+                    apply_settings_filter_and_visibility(host, reset_scroll=False)
+                    self.assertFalse(host._settings_cards[0]["card"].isHidden())
 
                     # При clipper_enabled=false зависимые строки скрыты
                     self.assertTrue(host._settings_rows[1]["widget"].isHidden())

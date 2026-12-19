@@ -646,7 +646,7 @@ def _build_lan_server_section(win, s_layout):
 def _build_clipper_section(win, s_layout):
     title = tr("settings.sec_clipper")
     card_clipper, l_clipper = create_section_card(title)
-    _register_card(win, card_clipper, "delivery", title)
+    _register_card(win, card_clipper, "clipper", title)
 
     clipper_on = lambda: _is_true(win, "clipper_enabled", "false")  # noqa: E731
 
@@ -667,7 +667,7 @@ def _build_clipper_section(win, s_layout):
     enable_lay.addWidget(win.lbl_clipper_settings_status)
 
     _register_row(
-        win, card_clipper, "delivery", l_clipper,
+        win, card_clipper, "clipper", l_clipper,
         tr("settings.lbl_clipper_enable"),
         tr("settings.desc_clipper_enable"),
         enable_widget,
@@ -682,7 +682,7 @@ def _build_clipper_section(win, s_layout):
         callback=lambda v: win.on_lan_server_setting_changed("clipper_default_action", v),
     )
     _register_row(
-        win, card_clipper, "delivery", l_clipper,
+        win, card_clipper, "clipper", l_clipper,
         tr("settings.lbl_clipper_action"),
         tr("settings.desc_clipper_action"),
         win.clipper_action_selector,
@@ -695,7 +695,7 @@ def _build_clipper_section(win, s_layout):
         callback=lambda v: win.on_lan_server_setting_changed("clipper_include_images", v),
     )
     _register_row(
-        win, card_clipper, "delivery", l_clipper,
+        win, card_clipper, "clipper", l_clipper,
         tr("settings.lbl_clipper_images"),
         tr("settings.desc_clipper_images"),
         win.clipper_images_selector,
@@ -730,7 +730,7 @@ def _build_clipper_section(win, s_layout):
     tok_lay.addWidget(win.btn_clipper_regen_token)
 
     _register_row(
-        win, card_clipper, "delivery", l_clipper,
+        win, card_clipper, "clipper", l_clipper,
         tr("settings.lbl_clipper_token"),
         tr("settings.desc_clipper_token"),
         tok_widget,
@@ -751,7 +751,7 @@ def _build_clipper_section(win, s_layout):
         callback=lambda v: win.on_lan_server_setting_changed("clipper_allow_lan", v),
     )
     _register_row(
-        win, card_clipper, "delivery", l_clipper,
+        win, card_clipper, "clipper", l_clipper,
         tr("settings.lbl_clipper_allow_lan"),
         tr("settings.desc_clipper_allow_lan"),
         win.clipper_allow_lan_selector,
