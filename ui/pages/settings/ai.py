@@ -231,16 +231,12 @@ def _build_ai_section(win, s_layout):
         cond=ai_on,
     )
 
+    from core.cover_ai import IMAGE_PROVIDER_SPECS, get_image_provider_spec
+
     win.ai_image_provider_combo = FormatComboBox()
     win.ai_image_provider_combo.setMinimumWidth(240)
-    for lbl_k, val in (
-        ("settings.opt_ai_img_comfyui", "comfyui"),
-        ("settings.opt_ai_img_flux", "comfyui_flux"),
-        ("settings.opt_ai_img_a1111", "a1111"),
-        ("settings.opt_ai_img_forge", "forge"),
-        ("settings.opt_ai_img_openai", "openai_images"),
-    ):
-        win.ai_image_provider_combo.addItem(tr(lbl_k), val)
+    for img_spec in IMAGE_PROVIDER_SPECS.values():
+        win.ai_image_provider_combo.addItem(tr(img_spec.label_key), img_spec.provider_id)
     img_idx = win.ai_image_provider_combo.findData(cur_img_prov())
     win.ai_image_provider_combo.setCurrentIndex(img_idx if img_idx >= 0 else 0)
     win.ai_image_provider_combo.currentIndexChanged.connect(
@@ -316,7 +312,7 @@ def _build_ai_section(win, s_layout):
         tr("settings.lbl_ai_image_key"),
         tr("settings.desc_ai_image_key"),
         win.ai_image_key_edit,
-        cond=lambda: img_on() and cur_img_prov() == "openai_images",
+        cond=lambda: img_on() and bool((sp := get_image_provider_spec(cur_img_prov())) and sp.requires_api_key),
     )
 
     win.btn_ai_test_image = QPushButton(tr("settings.btn_ai_test"))
@@ -334,9 +330,10 @@ def _build_ai_section(win, s_layout):
     s_layout.addWidget(card_img_ai)
 
     # 4. Озвучка в аудиокнигу (TTS -> M4B)
-    from core.ai import DEFAULT_TTS_URLS, OPENAI_COMPAT_TTS_ENGINES, TTS_BITRATES
+    from core.ai import DEFAULT_TTS_URLS, TTS_BITRATES, TTS_ENGINE_SPECS, get_tts_engine_spec
 
     cur_tts_eng = lambda: str(win.app_settings.get("ai_tts_engine", "kokoro") or "kokoro").strip().lower()  # noqa: E731
+    cur_tts_spec = lambda: get_tts_engine_spec(cur_tts_eng())  # noqa: E731
     title_tts = tr("settings.sec_ai_tts")
     card_tts, l_tts = create_section_card(title_tts)
     _register_card(win, card_tts, "ai", title_tts)
@@ -357,19 +354,8 @@ def _build_ai_section(win, s_layout):
 
     win.ai_tts_engine_combo = FormatComboBox()
     win.ai_tts_engine_combo.setMinimumWidth(260)
-    for lbl_k, val in (
-        ("settings.opt_ai_tts_kokoro", "kokoro"),
-        ("settings.opt_ai_tts_qwen3", "qwen3_tts"),
-        ("settings.opt_ai_tts_f5", "f5_tts"),
-        ("settings.opt_ai_tts_chatterbox", "chatterbox"),
-        ("settings.opt_ai_tts_xtts_v2", "xtts_v2"),
-        ("settings.opt_ai_tts_ollama", "ollama_tts"),
-        ("settings.opt_ai_tts_piper", "piper"),
-        ("settings.opt_ai_tts_silero", "silero"),
-        ("settings.opt_ai_tts_edge", "edge_tts"),
-        ("settings.opt_ai_tts_system", "system"),
-    ):
-        win.ai_tts_engine_combo.addItem(tr(lbl_k), val)
+    for tts_spec in TTS_ENGINE_SPECS.values():
+        win.ai_tts_engine_combo.addItem(tr(tts_spec.label_key), tts_spec.engine_id)
     tts_idx = win.ai_tts_engine_combo.findData(cur_tts_eng())
     win.ai_tts_engine_combo.setCurrentIndex(tts_idx if tts_idx >= 0 else 0)
     win.ai_tts_engine_combo.currentIndexChanged.connect(
@@ -393,7 +379,7 @@ def _build_ai_section(win, s_layout):
         tr("settings.lbl_ai_tts_ollama_note"),
         tr("settings.desc_ai_tts_ollama_note"),
         win.lbl_ai_tts_ollama_note,
-        cond=lambda: tts_on() and cur_tts_eng() == "ollama_tts",
+        cond=lambda: tts_on() and cur_tts_spec().show_ollama_lang_note,
     )
 
     win.ai_tts_url_edit = QLineEdit(str(win.app_settings.get("ai_tts_base_url", DEFAULT_TTS_URLS["kokoro"])))
@@ -405,7 +391,7 @@ def _build_ai_section(win, s_layout):
         tr("settings.lbl_ai_tts_url"),
         tr("settings.desc_ai_tts_url"),
         win.ai_tts_url_edit,
-        cond=lambda: tts_on() and cur_tts_eng() in (*OPENAI_COMPAT_TTS_ENGINES, "ollama_tts", "silero"),
+        cond=lambda: tts_on() and cur_tts_spec().has_base_url,
     )
 
     tts_voice_widget = QWidget()
@@ -452,7 +438,7 @@ def _build_ai_section(win, s_layout):
         tr("settings.lbl_ai_tts_voice_profile"),
         tr("settings.desc_ai_tts_voice_profile"),
         tts_clone_widget,
-        cond=lambda: tts_on() and cur_tts_eng() in ("qwen3_tts", "f5_tts", "chatterbox", "xtts_v2"),
+        cond=lambda: tts_on() and cur_tts_spec().supports_voice_clone,
     )
 
     win.ai_tts_instruct_edit = QLineEdit(str(win.app_settings.get("ai_tts_instruct", "")))
@@ -464,7 +450,7 @@ def _build_ai_section(win, s_layout):
         tr("settings.lbl_ai_tts_instruct"),
         tr("settings.desc_ai_tts_instruct"),
         win.ai_tts_instruct_edit,
-        cond=lambda: tts_on() and cur_tts_eng() == "qwen3_tts",
+        cond=lambda: tts_on() and cur_tts_spec().supports_instruct,
     )
 
     cb_params_widget = QWidget()
@@ -488,7 +474,7 @@ def _build_ai_section(win, s_layout):
         tr("settings.lbl_ai_tts_chatterbox_params"),
         tr("settings.desc_ai_tts_chatterbox_params"),
         cb_params_widget,
-        cond=lambda: tts_on() and cur_tts_eng() == "chatterbox",
+        cond=lambda: tts_on() and cur_tts_spec().supports_chatterbox_prosody,
     )
 
     tts_model_widget = QWidget()
@@ -519,7 +505,7 @@ def _build_ai_section(win, s_layout):
         tr("settings.lbl_ai_tts_model"),
         tr("settings.desc_ai_tts_model"),
         tts_model_widget,
-        cond=lambda: tts_on() and cur_tts_eng() in (*OPENAI_COMPAT_TTS_ENGINES, "ollama_tts", "piper"),
+        cond=lambda: tts_on() and cur_tts_spec().has_model_field,
     )
 
     win.ai_tts_bitrate_selector = PillSelector(

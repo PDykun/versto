@@ -46,12 +46,14 @@ from core.ai.tts_engines import (
     OPENAI_COMPAT_TTS_ENGINES,
     QWEN3_CUSTOMVOICE_SPEAKERS,  # noqa: F401
     TTS_BITRATES,
+    TTS_ENGINE_SPECS,
     TTS_ENGINES,
     TTS_MODES,
     AudiobookChapter,
     AudiobookProgress,
     AudiobookResult,
     PiperSession,
+    TtsEngineSpec,
     TtsError,
     _allow_local,  # noqa: F401
     _extract_voice_names_from_json,  # noqa: F401
@@ -63,6 +65,7 @@ from core.ai.tts_engines import (
     fetch_tts_voices,
     find_ffmpeg_binary,
     find_ffprobe_binary,
+    get_tts_engine_spec,
     synthesize_text_chunk,
     test_tts_connection,
 )
@@ -94,7 +97,9 @@ __all__ = [
     "OPENAI_COMPAT_TTS_ENGINES",
     "TTS_BITRATES",
     "TTS_ENGINES",
+    "TTS_ENGINE_SPECS",
     "TTS_MODES",
+    "TtsEngineSpec",
     "TtsError",
     "build_ffmetadata",
     "convert_plus_accents_to_combining",
@@ -102,6 +107,7 @@ __all__ = [
     "fetch_tts_voices",
     "find_ffmpeg_binary",
     "find_ffprobe_binary",
+    "get_tts_engine_spec",
     "make_silence_wav",
     "measure_audio_duration_ms",
     "normalize_russian_text_for_tts",
@@ -192,7 +198,8 @@ def export_book_to_m4b(
     eff_ruaccent = _is_setting_true(cfg, "ai_tts_ruaccent", False) if use_ruaccent is None else bool(use_ruaccent)
     eff_loudnorm = _is_setting_true(cfg, "ai_tts_loudnorm", True) if loudnorm is None else bool(loudnorm)
     eff_resume = _is_setting_true(cfg, "ai_tts_resume_enabled", True) if resume is None else bool(resume)
-    eff_max_chars = DEFAULT_TTS_CHUNK_CHARS.get(eff_engine, 900)
+    eng_spec = get_tts_engine_spec(eff_engine)
+    eff_max_chars = eng_spec.default_chunk_chars
 
     eff_profile = voice_profile
     if eff_profile is None and voices_dir:
@@ -408,13 +415,14 @@ def export_book_to_m4b(
             return loaded_profiles_cache[clean_slug] or eff_profile
 
         chapter_wavs: list[tuple[ChapterChunk, Path, int]] = []
-        http_concurrent_engines = frozenset({"openai_tts", "kokoro", "edge_tts"})
-        if eff_engine in http_concurrent_engines:
-            raw_workers = tts_workers if tts_workers is not None else cfg.get("ai_tts_workers", 2)
+        if eng_spec.max_parallel_workers > 1:
+            raw_workers = (
+                tts_workers if tts_workers is not None else cfg.get("ai_tts_workers", eng_spec.default_parallel_workers)
+            )
             try:
-                eff_workers = max(1, min(4, int(raw_workers)))
+                eff_workers = max(1, min(eng_spec.max_parallel_workers, int(raw_workers)))
             except (TypeError, ValueError):
-                eff_workers = 2
+                eff_workers = eng_spec.default_parallel_workers
         else:
             eff_workers = 1
 
@@ -474,7 +482,7 @@ def export_book_to_m4b(
                 cf = cf_raw
                 if eff_mode == "professional":
                     chunk_atempo = (
-                        seg_speed if (eff_engine == "ollama_tts" and abs(seg_speed - 1.0) > 0.01) else 1.0
+                        seg_speed if (eng_spec.uses_atempo_speed and abs(seg_speed - 1.0) > 0.01) else 1.0
                     )
                     cf = _postprocess_chunk_audio(
                         cf_raw,
@@ -518,7 +526,7 @@ def export_book_to_m4b(
                                 chunk_txt = str(acc.process_all(chunk_txt) or chunk_txt)
                             except Exception as e:
                                 logger.debug("RUAccent chunk processing failed: %s", e)
-                            if eff_engine in ("qwen3_tts", "xtts_v2"):
+                            if eng_spec.accent_style == "combining":
                                 chunk_txt = convert_plus_accents_to_combining(chunk_txt)
                     seg_speed = max(0.5, min(2.0, eff_speed * float(seg.speed_factor or 1.0)))
                     seg_instruct = seg.instruct if (eff_mode == "professional" and seg.instruct) else instruct

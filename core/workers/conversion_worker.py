@@ -1,11 +1,15 @@
 """Фоновый воркер пакетной конвертации книг через fb2cng и отправки по SMTP."""
 
+from __future__ import annotations
+
 import copy
 import os
 import sys
 import threading
 import time
+from collections.abc import Sequence
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from typing import Any
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
@@ -22,6 +26,7 @@ from core.fb2_processor import (
 from core.fb2_processor import convert_book_file as _default_convert_book_file
 from core.i18n import tr
 from core.logger import get_logger
+from core.models import QueueBookItem
 
 logger = get_logger("workers")
 
@@ -58,26 +63,26 @@ class ConversionWorker(QThread):
 
     def __init__(
         self,
-        items,
-        selected_format,
-        save_mode,
-        custom_dir,
-        title_style_params,
-        compression,
-        email_enabled,
-        app_settings,
-        debug=False,
-        no_cover=False,
-        skip_existing=False,
-        fbc_cmd="",
-        fbc_config="",
-        base_dir="",
-        app_name="Versto",
-        app_version="",
-        library_temp_dir="",
-        temp_for_all=False,
-        parent=None,
-    ):
+        items: Sequence[QueueBookItem],
+        selected_format: str,
+        save_mode: str,
+        custom_dir: str,
+        title_style_params: dict[str, Any],
+        compression: Any,
+        email_enabled: bool,
+        app_settings: dict[str, Any] | None,
+        debug: bool = False,
+        no_cover: bool = False,
+        skip_existing: bool = False,
+        fbc_cmd: str = "",
+        fbc_config: str = "",
+        base_dir: str = "",
+        app_name: str = "Versto",
+        app_version: str = "",
+        library_temp_dir: str = "",
+        temp_for_all: bool = False,
+        parent: Any = None,
+    ) -> None:
         super().__init__(parent)
         self.items = items
         self.selected_format = selected_format
@@ -113,7 +118,7 @@ class ConversionWorker(QThread):
             workers = min(4, max(1, os.cpu_count() or 2))
         return max(1, min(workers, total))
 
-    def _convert_single_item(self, idx, data, batch_resources=None):
+    def _convert_single_item(self, idx: int, data: QueueBookItem, batch_resources: Any = None):
         item_id = data.get("item_id", "")
         original_path = data["path"]
         source_label = data.get("display_name") or os.path.basename(original_path)

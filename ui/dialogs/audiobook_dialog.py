@@ -27,11 +27,13 @@ from core.ai.http import AiCancelledError
 from core.ai.tts import (
     DEFAULT_TTS_URLS,
     TTS_BITRATES,
+    TTS_ENGINE_SPECS,
     AudiobookProgress,
     AudiobookResult,
     export_book_to_m4b,
     fetch_tts_voices,
     find_ffmpeg_binary,
+    get_tts_engine_spec,
 )
 from core.ai.tts_voices import get_voice_profiles_dir
 from core.ai.xray import ChapterChunk, extract_fb2_chapters
@@ -227,19 +229,8 @@ class AudiobookDialog(QDialog):
         lbl_eng = QLabel(tr("audiobook.lbl_engine"))
         lbl_eng.setObjectName("RowDesc")
         self.combo_engine = FormatComboBox()
-        for lbl_k, val in (
-            ("settings.opt_ai_tts_kokoro", "kokoro"),
-            ("settings.opt_ai_tts_qwen3", "qwen3_tts"),
-            ("settings.opt_ai_tts_f5", "f5_tts"),
-            ("settings.opt_ai_tts_chatterbox", "chatterbox"),
-            ("settings.opt_ai_tts_xtts_v2", "xtts_v2"),
-            ("settings.opt_ai_tts_ollama", "ollama_tts"),
-            ("settings.opt_ai_tts_piper", "piper"),
-            ("settings.opt_ai_tts_silero", "silero"),
-            ("settings.opt_ai_tts_edge", "edge_tts"),
-            ("settings.opt_ai_tts_system", "system"),
-        ):
-            self.combo_engine.addItem(tr(lbl_k), val)
+        for tts_spec in TTS_ENGINE_SPECS.values():
+            self.combo_engine.addItem(tr(tts_spec.label_key), tts_spec.engine_id)
         cur_eng = str(self._app_settings.get("ai_tts_engine") or "kokoro").strip().lower()
         idx = self.combo_engine.findData(cur_eng)
         if idx >= 0:
@@ -457,7 +448,7 @@ class AudiobookDialog(QDialog):
         slug = str(self._app_settings.get("ai_tts_voice_profile") or "").strip()
         if slug:
             self.lbl_clone_badge.setText(tr("audiobook.profile_active", slug=slug))
-        elif eng == "f5_tts":
+        elif get_tts_engine_spec(eng).requires_voice_clone:
             self.lbl_clone_badge.setText(tr("audiobook.f5_clone_required_badge"))
         else:
             self.lbl_clone_badge.setText("")
@@ -678,7 +669,7 @@ class AudiobookDialog(QDialog):
             return
 
         eng = str(self.combo_engine.currentData() or "kokoro").strip().lower()
-        if eng == "f5_tts" and not str(self._app_settings.get("ai_tts_voice_profile") or "").strip():
+        if get_tts_engine_spec(eng).requires_voice_clone and not str(self._app_settings.get("ai_tts_voice_profile") or "").strip():
             if show_themed_confirm(
                 self,
                 tr("common.warning"),

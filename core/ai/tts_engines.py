@@ -73,6 +73,159 @@ _ENGINE_LABELS: dict[str, str] = {
 TTS_BITRATES = ("48k", "64k", "96k", "128k")
 TTS_MODES = ("standard", "professional")
 
+
+@dataclass(frozen=True)
+class TtsEngineSpec:
+    """Declarative capability and UI specification for a registered TTS engine."""
+
+    engine_id: str
+    label_key: str
+    accent_style: str = "strip"  # "plus" | "combining" | "strip"
+    needs_terminal_punct: bool = False
+    default_chunk_chars: int = 900
+    max_parallel_workers: int = 1
+    default_parallel_workers: int = 1
+    has_base_url: bool = False
+    has_model_field: bool = False
+    supports_voice_clone: bool = False
+    requires_voice_clone: bool = False
+    supports_instruct: bool = False
+    supports_chatterbox_prosody: bool = False
+    show_ollama_lang_note: bool = False
+    uses_atempo_speed: bool = False
+
+
+_FALLBACK_TTS_ENGINE_SPEC = TtsEngineSpec(engine_id="unknown", label_key="")
+
+TTS_ENGINE_SPECS: dict[str, TtsEngineSpec] = {
+    "kokoro": TtsEngineSpec(
+        engine_id="kokoro",
+        label_key="settings.opt_ai_tts_kokoro",
+        accent_style="strip",
+        needs_terminal_punct=False,
+        default_chunk_chars=TTS_REGISTRY["kokoro"].default_chunk_chars,
+        max_parallel_workers=4,
+        default_parallel_workers=2,
+        has_base_url=True,
+        has_model_field=True,
+    ),
+    "qwen3_tts": TtsEngineSpec(
+        engine_id="qwen3_tts",
+        label_key="settings.opt_ai_tts_qwen3",
+        accent_style="combining",
+        needs_terminal_punct=False,
+        default_chunk_chars=TTS_REGISTRY["qwen3_tts"].default_chunk_chars,
+        max_parallel_workers=1,
+        default_parallel_workers=1,
+        has_base_url=True,
+        has_model_field=True,
+        supports_voice_clone=True,
+        supports_instruct=True,
+    ),
+    "f5_tts": TtsEngineSpec(
+        engine_id="f5_tts",
+        label_key="settings.opt_ai_tts_f5",
+        accent_style="plus",
+        needs_terminal_punct=True,
+        default_chunk_chars=TTS_REGISTRY["f5_tts"].default_chunk_chars,
+        max_parallel_workers=1,
+        default_parallel_workers=1,
+        has_base_url=True,
+        has_model_field=True,
+        supports_voice_clone=True,
+        requires_voice_clone=True,
+    ),
+    "chatterbox": TtsEngineSpec(
+        engine_id="chatterbox",
+        label_key="settings.opt_ai_tts_chatterbox",
+        accent_style="strip",
+        needs_terminal_punct=False,
+        default_chunk_chars=TTS_REGISTRY["chatterbox"].default_chunk_chars,
+        max_parallel_workers=1,
+        default_parallel_workers=1,
+        has_base_url=True,
+        has_model_field=True,
+        supports_voice_clone=True,
+        supports_chatterbox_prosody=True,
+    ),
+    "xtts_v2": TtsEngineSpec(
+        engine_id="xtts_v2",
+        label_key="settings.opt_ai_tts_xtts_v2",
+        accent_style="combining",
+        needs_terminal_punct=True,
+        default_chunk_chars=TTS_REGISTRY["xtts_v2"].default_chunk_chars,
+        max_parallel_workers=1,
+        default_parallel_workers=1,
+        has_base_url=True,
+        has_model_field=True,
+        supports_voice_clone=True,
+    ),
+    "ollama_tts": TtsEngineSpec(
+        engine_id="ollama_tts",
+        label_key="settings.opt_ai_tts_ollama",
+        accent_style="strip",
+        needs_terminal_punct=False,
+        default_chunk_chars=TTS_REGISTRY["ollama_tts"].default_chunk_chars,
+        max_parallel_workers=1,
+        default_parallel_workers=1,
+        has_base_url=True,
+        has_model_field=True,
+        show_ollama_lang_note=True,
+        uses_atempo_speed=True,
+    ),
+    "piper": TtsEngineSpec(
+        engine_id="piper",
+        label_key="settings.opt_ai_tts_piper",
+        accent_style="strip",
+        needs_terminal_punct=False,
+        default_chunk_chars=TTS_REGISTRY["piper"].default_chunk_chars,
+        max_parallel_workers=1,
+        default_parallel_workers=1,
+        has_base_url=False,
+        has_model_field=True,
+    ),
+    "silero": TtsEngineSpec(
+        engine_id="silero",
+        label_key="settings.opt_ai_tts_silero",
+        accent_style="plus",
+        needs_terminal_punct=False,
+        default_chunk_chars=TTS_REGISTRY["silero"].default_chunk_chars,
+        max_parallel_workers=1,
+        default_parallel_workers=1,
+        has_base_url=True,
+        has_model_field=False,
+    ),
+    "edge_tts": TtsEngineSpec(
+        engine_id="edge_tts",
+        label_key="settings.opt_ai_tts_edge",
+        accent_style="strip",
+        needs_terminal_punct=False,
+        default_chunk_chars=TTS_REGISTRY["edge_tts"].default_chunk_chars,
+        max_parallel_workers=4,
+        default_parallel_workers=2,
+        has_base_url=False,
+        has_model_field=False,
+    ),
+    "system": TtsEngineSpec(
+        engine_id="system",
+        label_key="settings.opt_ai_tts_system",
+        accent_style="strip",
+        needs_terminal_punct=False,
+        default_chunk_chars=TTS_REGISTRY["system"].default_chunk_chars,
+        max_parallel_workers=1,
+        default_parallel_workers=1,
+        has_base_url=False,
+        has_model_field=False,
+    ),
+}
+
+
+def get_tts_engine_spec(engine_id: str) -> TtsEngineSpec:
+    """Return the declarative ``TtsEngineSpec`` for ``engine_id`` (or safe defaults)."""
+    key = str(engine_id or "").strip().lower()
+    return TTS_ENGINE_SPECS.get(key, _FALLBACK_TTS_ENGINE_SPEC)
+
+
 _EXTRA_BIN_DIRS = (
     "/opt/homebrew/bin",
     "/usr/local/bin",
@@ -498,6 +651,7 @@ __all__ = [
     "QWEN3_CUSTOMVOICE_SPEAKERS",
     "TTS_BITRATES",
     "TTS_ENGINES",
+    "TTS_ENGINE_SPECS",
     "TTS_MODES",
     "TTS_REGISTRY",
     "AudiobookChapter",
@@ -511,6 +665,7 @@ __all__ = [
     "SileroTtsAdapter",
     "SystemTtsAdapter",
     "TtsEngineAdapter",
+    "TtsEngineSpec",
     "TtsError",
     "TtsSynthesisRequest",
     "_ENGINE_LABELS",
@@ -526,6 +681,7 @@ __all__ = [
     "fetch_tts_voices",
     "find_ffmpeg_binary",
     "find_ffprobe_binary",
+    "get_tts_engine_spec",
     "synthesize_text_chunk",
     "test_tts_connection",
 ]

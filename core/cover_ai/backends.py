@@ -7,6 +7,7 @@ import io
 import re
 import threading
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,70 @@ MAX_AI_IMAGE_PIXELS = 40_000_000  # ~6324x6324 safeguard against decompression b
 DEFAULT_COVER_AI_TTL_SEC = 30 * 24 * 3600  # 30 days TTL for generated AI cover backgrounds
 DEFAULT_IMAGE_TIMEOUT_SEC = 600.0  # Default total render timeout (10 min)
 UNLIMITED_HTTP_IMAGE_TIMEOUT_SEC = 3600.0  # Upper socket timeout for HTTP-only providers when timeout=0
+
+
+@dataclass(frozen=True)
+class ImageProviderSpec:
+    """Declarative capability specification for an AI cover image backend."""
+
+    provider_id: str
+    label_key: str
+    backend_kind: str  # "comfyui" | "a1111" | "openai"
+    default_url: str
+    is_local: bool = True
+    is_flux: bool = False
+    is_forge: bool = False
+    requires_api_key: bool = False
+    supports_unlimited_progress_timeout: bool = False
+
+
+IMAGE_PROVIDER_SPECS: dict[str, ImageProviderSpec] = {
+    "comfyui": ImageProviderSpec(
+        provider_id="comfyui",
+        label_key="settings.opt_ai_img_comfyui",
+        backend_kind="comfyui",
+        default_url=DEFAULT_IMAGE_URLS["comfyui"],
+        is_local="comfyui" in LOCAL_IMAGE_PROVIDERS,
+        supports_unlimited_progress_timeout=True,
+    ),
+    "comfyui_flux": ImageProviderSpec(
+        provider_id="comfyui_flux",
+        label_key="settings.opt_ai_img_flux",
+        backend_kind="comfyui",
+        default_url=DEFAULT_IMAGE_URLS["comfyui_flux"],
+        is_local="comfyui_flux" in LOCAL_IMAGE_PROVIDERS,
+        is_flux=True,
+        supports_unlimited_progress_timeout=True,
+    ),
+    "a1111": ImageProviderSpec(
+        provider_id="a1111",
+        label_key="settings.opt_ai_img_a1111",
+        backend_kind="a1111",
+        default_url=DEFAULT_IMAGE_URLS["a1111"],
+        is_local="a1111" in LOCAL_IMAGE_PROVIDERS,
+    ),
+    "forge": ImageProviderSpec(
+        provider_id="forge",
+        label_key="settings.opt_ai_img_forge",
+        backend_kind="a1111",
+        default_url=DEFAULT_IMAGE_URLS["forge"],
+        is_local="forge" in LOCAL_IMAGE_PROVIDERS,
+        is_forge=True,
+    ),
+    "openai_images": ImageProviderSpec(
+        provider_id="openai_images",
+        label_key="settings.opt_ai_img_openai",
+        backend_kind="openai",
+        default_url=DEFAULT_IMAGE_URLS["openai_images"],
+        is_local="openai_images" in LOCAL_IMAGE_PROVIDERS,
+        requires_api_key=True,
+    ),
+}
+
+
+def get_image_provider_spec(provider_id: str) -> ImageProviderSpec | None:
+    """Return the ``ImageProviderSpec`` for ``provider_id`` or ``None`` if unknown."""
+    return IMAGE_PROVIDER_SPECS.get(str(provider_id or "").strip().lower())
 
 
 def resolve_image_timeout_sec(app_settings: Mapping[str, Any] | None) -> tuple[float, bool]:
@@ -214,11 +279,16 @@ def generate_cover_background(
         raise CoverAiError(img_status.message)
 
     provider = str(app_settings.get("ai_image_provider", "comfyui") or "comfyui").strip().lower()
-    base_url = str(app_settings.get("ai_image_base_url", "") or "").strip() or DEFAULT_IMAGE_URLS.get(provider, "")
+    spec = IMAGE_PROVIDER_SPECS.get(provider)
+    base_url = str(app_settings.get("ai_image_base_url", "") or "").strip() or (
+        spec.default_url if spec is not None else DEFAULT_IMAGE_URLS.get(provider, "")
+    )
     if not base_url:
         raise CoverAiError(f"Unsupported image provider or empty URL: {provider}")
+    if spec is None:
+        raise CoverAiError(f"Unsupported image provider: {provider}")
 
-    allow_local = allow_local_endpoints(app_settings) and provider in LOCAL_IMAGE_PROVIDERS
+    allow_local = allow_local_endpoints(app_settings) and spec.is_local
 
     model = str(app_settings.get("ai_image_model", "") or "").strip()
     timeout, unlimited = resolve_image_timeout_sec(app_settings)
@@ -246,12 +316,12 @@ def generate_cover_background(
             logger.debug("Ошибка чтения AI-кэша обложек: %s", e)
 
     try:
-        if provider in ("a1111", "forge"):
+        if spec.backend_kind == "a1111":
             raw_bytes = _generate_a1111(
                 base_url,
                 clean_prompt,
                 model=model,
-                is_forge=(provider == "forge"),
+                is_forge=spec.is_forge,
                 seed=eff_seed,
                 width=width,
                 height=height,
@@ -259,12 +329,12 @@ def generate_cover_background(
                 allow_local=allow_local,
                 cancel_event=cancel_event,
             )
-        elif provider in ("comfyui", "comfyui_flux"):
+        elif spec.backend_kind == "comfyui":
             raw_bytes = _generate_comfyui(
                 base_url,
                 clean_prompt,
                 model=model,
-                is_flux=(provider == "comfyui_flux"),
+                is_flux=spec.is_flux,
                 seed=eff_seed,
                 width=width,
                 height=height,
@@ -274,7 +344,7 @@ def generate_cover_background(
                 cancel_event=cancel_event,
                 on_progress=on_progress,
             )
-        elif provider == "openai_images":
+        elif spec.backend_kind == "openai":
             api_key = resolve_ai_secret(app_settings, "ai_image_api_key", ENV_IMAGE_API_KEY)
             raw_bytes = _generate_openai_images(
                 base_url,

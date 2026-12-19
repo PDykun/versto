@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QDialog, QFileDialog, QTableWidgetItem
@@ -27,6 +29,7 @@ from core.fb2_processor import (
 )
 from core.i18n import tr
 from core.logger import get_logger
+from core.models import QueueBookItem
 from core.queue_services import (
     build_autonumber_changes,
     build_batch_edit_changes,
@@ -96,7 +99,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         else:
             self.convert_all()
 
-    def simulate_fbc_target(self, meta, data=None):
+    def simulate_fbc_target(self, meta: Mapping[str, Any], data: QueueBookItem | None = None) -> str:
         source_name = None
         archive_entry = None
         if isinstance(data, dict):
@@ -112,10 +115,10 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         )
 
     @staticmethod
-    def _snapshot_book_for_bg_task(data):
+    def _snapshot_book_for_bg_task(data: QueueBookItem) -> QueueBookItem:
         return snapshot_book_for_bg_task(data).to_dict()
 
-    def _apply_bg_book_updates(self, item_id, updates):
+    def _apply_bg_book_updates(self, item_id: str, updates: Mapping[str, Any] | None) -> QueueBookItem | None:
         return apply_bg_book_updates(self.files_data, item_id, updates)
 
     def _get_queue_task_runner(self):
@@ -786,7 +789,12 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
     def _show_import_progress_dialog(self):
         self._get_queue_task_runner().show_import_progress_dialog()
 
-    def _on_import_finished(self, imported_items, cancelled, skipped_items=None):
+    def _on_import_finished(
+        self,
+        imported_items: Sequence[QueueBookItem],
+        cancelled: bool,
+        skipped_items: Sequence[Any] | None = None,
+    ) -> None:
         self._import_worker = None
         timer = getattr(self, "_import_dlg_timer", None)
         if timer is not None:

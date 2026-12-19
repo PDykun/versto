@@ -11,7 +11,10 @@ from core.cover_ai.backends import (
 )
 from core.cover_ai.backends import (
     DEFAULT_IMAGE_TIMEOUT_SEC,
+    IMAGE_PROVIDER_SPECS,
+    ImageProviderSpec,
     generate_cover_background,
+    get_image_provider_spec,
     load_cached_ai_background,
     resolve_image_timeout_sec,
 )
@@ -57,11 +60,14 @@ __all__ = [
     "COMFYUI_IDLE_TIMEOUT_SEC",
     "CoverAiError",
     "DEFAULT_IMAGE_TIMEOUT_SEC",
+    "IMAGE_PROVIDER_SPECS",
+    "ImageProviderSpec",
     "build_cover_prompt",
     "compose_ai_background_canvas",
     "contrast_ratio",
     "derive_series_seed",
     "generate_cover_background",
+    "get_image_provider_spec",
     "load_cached_ai_background",
     "relative_luminance",
     "resolve_ai_cache_path",

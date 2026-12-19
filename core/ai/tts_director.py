@@ -762,12 +762,15 @@ def recompute_segment_prosody(
     pace = seg.pace if seg.pace in _VALID_PACES else "normal"
     pause_ms = max(0, min(3000, int(seg.pause_after_ms)))
 
+    from core.ai.tts_engines import get_tts_engine_spec
+
+    spec = get_tts_engine_spec(eng)
     seg_instruct = ""
     seg_exag: float | None = None
     seg_cfg: float | None = None
-    if eng == "qwen3_tts":
+    if spec.supports_instruct:
         seg_instruct = _build_qwen_instruct(emotion, pace, is_ru=is_ru, base_instruct=base_instruct)
-    elif eng == "chatterbox":
+    elif spec.supports_chatterbox_prosody:
         seg_exag = _CHATTERBOX_EMOTION_EXAG.get(emotion, 0.45)
         seg_cfg = _CHATTERBOX_PACE_CFG.get(pace, 0.50)
 
@@ -838,16 +841,17 @@ def prepare_directed_chapter_segments(
 ) -> list[DirectedSegment]:
     """Run the full Professional preparation pipeline on a chapter's blocks and return engine-ready segments."""
     from core.ai.tts import (
-        DEFAULT_TTS_CHUNK_CHARS,
         convert_plus_accents_to_combining,
+        get_tts_engine_spec,
         normalize_russian_text_for_tts,
         split_text_for_tts,
     )
 
     cfg = dict(app_settings or {})
     eng = (engine or "kokoro").strip().lower()
+    spec = get_tts_engine_spec(eng)
     is_ru = (lang or "ru").strip().lower().startswith("ru")
-    max_chars = DEFAULT_TTS_CHUNK_CHARS.get(eng, 900)
+    max_chars = spec.default_chunk_chars
 
     eff_role_voices = {
         "male": str((role_voices or {}).get("male") or cfg.get("ai_tts_role_male_voice") or "").strip(),
@@ -902,9 +906,9 @@ def prepare_directed_chapter_segments(
         if is_ru and normalize_ru and use_ruaccent:
             txt = _apply_ruaccent_preserving_llm_accents(txt)
 
-        if eng in ("silero", "f5_tts"):
+        if spec.accent_style == "plus":
             txt = convert_accents_for_silero(txt)
-        elif eng in ("qwen3_tts", "xtts_v2"):
+        elif spec.accent_style == "combining":
             txt = convert_plus_accents_to_combining(txt)
         else:
             txt = _strip_combining_accents(txt)
@@ -932,7 +936,7 @@ def prepare_directed_chapter_segments(
             ]
 
         for part, part_pause in part_pairs:
-            if eng in ("f5_tts", "xtts_v2"):
+            if spec.needs_terminal_punct:
                 part = _pad_terminal_punctuation(part)
             raw_seg = DirectedSegment(
                 text=part,
