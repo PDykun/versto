@@ -442,6 +442,9 @@ def get_default_app_settings():
         "ai_tts_role_female_voice": "",
         "ai_tts_role_male_profile": "",
         "ai_tts_role_female_profile": "",
+        "plugins_enabled": "true",
+        "plugins_disabled": [],
+        "plugin_settings": {},
         "debug_logging": "false",
         "last_update_check": 0,
     }

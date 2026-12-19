@@ -1,0 +1,71 @@
+"""Подсистема локальных плагинов Versto (источники каталогов и провайдеры метаданных)."""
+
+from __future__ import annotations
+
+from core.plugins.context import (
+    DEFAULT_PLUGIN_HTTP_TIMEOUT_SEC,
+    DEFAULT_PLUGIN_MAX_RESPONSE_BYTES,
+    PluginContext,
+    PluginPermissionError,
+    make_plugin_secret_account,
+)
+from core.plugins.manager import (
+    PLUGIN_STATUS_DISABLED,
+    PLUGIN_STATUS_ERROR,
+    PLUGIN_STATUS_INCOMPATIBLE,
+    PLUGIN_STATUS_LOADED,
+    PluginManager,
+    PluginRecord,
+    get_plugin_manager,
+    set_plugin_manager,
+)
+from core.plugins.manifest import (
+    CAPABILITY_CATALOG,
+    CAPABILITY_METADATA,
+    MAX_MANIFEST_BYTES,
+    PERMISSION_NETWORK,
+    PERMISSION_PRIVATE_NETWORK,
+    PERMISSION_SECRETS,
+    PLUGIN_API_VERSION,
+    PLUGIN_ID_RE,
+    PLUGIN_MANIFEST_FILENAME,
+    VALID_PLUGIN_CAPABILITIES,
+    VALID_PLUGIN_PERMISSIONS,
+    PluginIncompatibleError,
+    PluginManifest,
+    PluginManifestError,
+    discover_plugin_manifests,
+    parse_plugin_manifest,
+)
+
+__all__ = [
+    "CAPABILITY_CATALOG",
+    "CAPABILITY_METADATA",
+    "DEFAULT_PLUGIN_HTTP_TIMEOUT_SEC",
+    "DEFAULT_PLUGIN_MAX_RESPONSE_BYTES",
+    "MAX_MANIFEST_BYTES",
+    "PERMISSION_NETWORK",
+    "PERMISSION_PRIVATE_NETWORK",
+    "PERMISSION_SECRETS",
+    "PLUGIN_API_VERSION",
+    "PLUGIN_ID_RE",
+    "PLUGIN_MANIFEST_FILENAME",
+    "PLUGIN_STATUS_DISABLED",
+    "PLUGIN_STATUS_ERROR",
+    "PLUGIN_STATUS_INCOMPATIBLE",
+    "PLUGIN_STATUS_LOADED",
+    "VALID_PLUGIN_CAPABILITIES",
+    "VALID_PLUGIN_PERMISSIONS",
+    "PluginContext",
+    "PluginIncompatibleError",
+    "PluginManager",
+    "PluginManifest",
+    "PluginManifestError",
+    "PluginPermissionError",
+    "PluginRecord",
+    "discover_plugin_manifests",
+    "get_plugin_manager",
+    "make_plugin_secret_account",
+    "parse_plugin_manifest",
+    "set_plugin_manager",
+]

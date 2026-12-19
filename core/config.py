@@ -380,6 +380,16 @@ def save_app_settings(settings_path, app_settings):
         data_to_save["online_libraries"] = [
             strip_secret_fields(entry) for entry in raw_online if isinstance(entry, dict)
         ]
+    raw_plugin_settings = data_to_save.get("plugin_settings")
+    if isinstance(raw_plugin_settings, dict):
+        from core.online_libraries.models import strip_secret_fields
+
+        cleaned_ps: dict[str, dict] = {}
+        for pid, val in raw_plugin_settings.items():
+            clean_pid = str(pid or "").strip().lower()
+            if clean_pid and isinstance(val, dict):
+                cleaned_ps[clean_pid] = strip_secret_fields(val)
+        data_to_save["plugin_settings"] = cleaned_ps
     _LAST_PLAINTEXT_SECRET_FIELDS = tuple(unsaved_fields)
     try:
         payload = json.dumps(data_to_save, ensure_ascii=False, indent=2)
@@ -546,6 +556,41 @@ def load_app_settings(settings_path, app_settings):
         elif raw_active_src != raw_active_src.strip():
             app_settings["online_libraries_active_source"] = raw_active_src.strip()
             changed = True
+        raw_plugins_en = str(app_settings.get("plugins_enabled", "true")).strip().lower()
+        norm_plugins_en = "false" if raw_plugins_en in ("false", "0", "no") else "true"
+        if app_settings.get("plugins_enabled") != norm_plugins_en:
+            app_settings["plugins_enabled"] = norm_plugins_en
+            changed = True
+        raw_plugins_dis = app_settings.get("plugins_disabled")
+        if not isinstance(raw_plugins_dis, list):
+            app_settings["plugins_disabled"] = []
+            changed = True
+        else:
+            cleaned_dis: list[str] = []
+            seen_dis: set[str] = set()
+            for item in raw_plugins_dis:
+                clean_item = str(item or "").strip().lower()
+                if clean_item and clean_item not in seen_dis:
+                    cleaned_dis.append(clean_item)
+                    seen_dis.add(clean_item)
+            if cleaned_dis != raw_plugins_dis:
+                app_settings["plugins_disabled"] = cleaned_dis
+                changed = True
+        raw_plugin_settings = app_settings.get("plugin_settings")
+        if not isinstance(raw_plugin_settings, dict):
+            app_settings["plugin_settings"] = {}
+            changed = True
+        else:
+            from core.online_libraries.models import strip_secret_fields
+
+            cleaned_ps = {}
+            for pid, val in raw_plugin_settings.items():
+                clean_pid = str(pid or "").strip().lower()
+                if clean_pid and isinstance(val, dict):
+                    cleaned_ps[clean_pid] = strip_secret_fields(val)
+            if cleaned_ps != raw_plugin_settings:
+                app_settings["plugin_settings"] = cleaned_ps
+                changed = True
         raw_lib_meta_policy = str(app_settings.get("library_metadata_policy", DEFAULT_LIBRARY_METADATA_POLICY)).strip().lower()
         if raw_lib_meta_policy not in LIBRARY_METADATA_POLICIES:
             app_settings["library_metadata_policy"] = DEFAULT_LIBRARY_METADATA_POLICY
