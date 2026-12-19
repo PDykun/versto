@@ -319,5 +319,54 @@ class TestWindowsLongPathFb2Io(unittest.TestCase):
         self.assertIn("fbc_src_", passed_src)
 
 
+class TestFbcConfigCorruptRecovery(unittest.TestCase):
+    def test_migrate_and_update_recover_corrupt_and_empty_config_yaml(self):
+        from core.fb2cng_yaml_config import _create_yaml
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = os.path.join(tmp, "config.yaml")
+            css = os.path.join(tmp, "ebook_styles.css")
+
+            # 1. Битый YAML -> migrate_fbc_config_211 восстанавливает, создаёт .bak и возвращает True
+            with open(cfg, "w", encoding="utf-8") as fh:
+                fh.write("document: [broken")
+            self.assertTrue(migrate_fbc_config_211(cfg, css))
+            baks = glob.glob(os.path.join(tmp, "config.yaml.corrupt.*.bak"))
+            self.assertEqual(len(baks), 1)
+            with open(cfg, encoding="utf-8") as fh:
+                parsed = _create_yaml().load(fh)
+            self.assertIsInstance(parsed, dict)
+            self.assertIn("document", parsed)
+
+            # 2. Пустой файл -> update_fbc_config_file восстанавливает и применяет app_settings
+            with open(cfg, "w", encoding="utf-8") as fh:
+                fh.write("")
+            settings = get_default_app_settings()
+            settings["kfx_compression"] = "fast"
+            settings["jpeg_quality_level"] = "88"
+            self.assertTrue(update_fbc_config_file(cfg, css, settings))
+            baks = glob.glob(os.path.join(tmp, "config.yaml.corrupt.*.bak"))
+            self.assertEqual(len(baks), 2)
+            with open(cfg, encoding="utf-8") as fh:
+                parsed2 = _create_yaml().load(fh)
+            self.assertEqual(parsed2["document"]["kfx"]["compression"], "fast")
+            self.assertEqual(parsed2["document"]["images"]["jpeg_quality_level"], 88)
+
+            # 3. Восстановление из bundle_dir/config.yaml и ротация до 5 бэкапов
+            bundle = os.path.join(tmp, "bundle")
+            os.makedirs(bundle, exist_ok=True)
+            with open(os.path.join(bundle, "config.yaml"), "w", encoding="utf-8") as fh:
+                fh.write("version: 2\ndocument:\n  custom_marker: bundled_ok\n")
+            for _ in range(6):
+                with open(cfg, "w", encoding="utf-8") as fh:
+                    fh.write("document: [broken")
+                self.assertTrue(migrate_fbc_config_211(cfg, css, bundle_dir=bundle))
+            baks = glob.glob(os.path.join(tmp, "config.yaml.corrupt.*.bak"))
+            self.assertLessEqual(len(baks), 5)
+            with open(cfg, encoding="utf-8") as fh:
+                parsed3 = _create_yaml().load(fh)
+            self.assertEqual(parsed3["document"].get("custom_marker"), "bundled_ok")
+
+
 if __name__ == "__main__":
     unittest.main()

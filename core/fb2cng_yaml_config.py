@@ -1,14 +1,17 @@
 """Работа с config.yaml (fb2cng) и очистка временных каталогов."""
 
+import glob
 import io
 import os
 import shutil
 import tempfile
 import textwrap
 import time
+from datetime import datetime
 
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
+from ruamel.yaml.error import YAMLError
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString, LiteralScalarString
 
 from core.config_defaults import DEFAULT_OUTPUT_NAME_TEMPLATE, DEFAULT_TITLE_META_TEMPLATE
@@ -109,7 +112,58 @@ def _normalize_stylesheet_path(cfg_path, css_path):
     return str(css_path).replace("\\", "/")
 
 
-def migrate_fbc_config_211(cfg_path, css_path) -> bool:
+_MINIMAL_FBC_CONFIG_YAML = "version: 1\ndocument: {}\n"
+_MAX_CORRUPT_CONFIG_BACKUPS = 5
+
+
+def _recover_corrupt_fbc_config(config_path: str, bundle_dir: str = "") -> bool:
+    """Сохраняет повреждённый config.yaml в .corrupt.<ts>.bak (до 5 копий) и восстанавливает валидный YAML."""
+    try:
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_path = f"{config_path}.corrupt.{ts}.bak"
+        counter = 1
+        while os.path.exists(backup_path):
+            backup_path = f"{config_path}.corrupt.{ts}.{counter}.bak"
+            counter += 1
+        if os.path.isfile(config_path):
+            shutil.copy2(config_path, backup_path)
+            pattern = f"{glob.escape(config_path)}.corrupt.*.bak"
+            existing_baks = sorted(
+                glob.glob(pattern),
+                key=lambda p: (os.path.getmtime(p), p),
+            )
+            for stale_bak in existing_baks[:-_MAX_CORRUPT_CONFIG_BACKUPS]:
+                try:
+                    os.remove(stale_bak)
+                except OSError:
+                    pass
+
+        restored_text = None
+        if bundle_dir:
+            bundled_cfg = os.path.join(bundle_dir, "config.yaml")
+            if os.path.isfile(bundled_cfg):
+                try:
+                    yaml = _create_yaml()
+                    with open(bundled_cfg, encoding="utf-8") as fh:
+                        cand_text = fh.read()
+                    cand_data = yaml.load(io.StringIO(cand_text))
+                    if isinstance(cand_data, CommentedMap):
+                        restored_text = cand_text
+                except Exception as exc:
+                    logger.debug("Шаблонный config.yaml из %s невалиден: %s", bundled_cfg, exc)
+        atomic_write_text(config_path, restored_text or _MINIMAL_FBC_CONFIG_YAML)
+        logger.warning(
+            "Повреждённый config.yaml (%s) восстановлен (резервная копия: %s)",
+            config_path,
+            backup_path,
+        )
+        return True
+    except Exception as exc:
+        logger.warning("Не удалось восстановить повреждённый config.yaml (%s): %s", config_path, exc)
+        return False
+
+
+def migrate_fbc_config_211(cfg_path, css_path, bundle_dir: str = "") -> bool:
     """Обновляет существующий config.yaml для совместимости с fb2cng 2.1.1."""
     if not os.path.exists(cfg_path):
         return False
@@ -117,9 +171,18 @@ def migrate_fbc_config_211(cfg_path, css_path) -> bool:
         yaml = _create_yaml()
         with open(cfg_path, encoding="utf-8") as f:
             orig_text = f.read()
-        data = yaml.load(io.StringIO(orig_text))
+        try:
+            data = yaml.load(io.StringIO(orig_text))
+        except YAMLError:
+            data = None
         if not isinstance(data, CommentedMap):
-            return False
+            if not _recover_corrupt_fbc_config(cfg_path, bundle_dir=bundle_dir):
+                return False
+            with open(cfg_path, encoding="utf-8") as f:
+                orig_text = f.read()
+            data = yaml.load(io.StringIO(orig_text))
+            if not isinstance(data, CommentedMap):
+                return False
 
         doc = data.get("document")
         if not isinstance(doc, CommentedMap):
@@ -279,16 +342,24 @@ def sync_settings_from_fbc_config(fbc_config_path, app_settings):
         logger.exception("Ошибка чтения FBC_CONFIG: %s", e)
 
 
-def update_fbc_config_file(fbc_config_path, css_path, app_settings) -> bool:
+def update_fbc_config_file(fbc_config_path, css_path, app_settings, bundle_dir: str = "") -> bool:
     """Записывает настройки секций images, azw3, kfx, markdown, footnotes, dropcaps и текста в config.yaml."""
     if not os.path.exists(fbc_config_path):
         return False
     try:
         yaml = _create_yaml()
-        with open(fbc_config_path, encoding="utf-8") as f:
-            data = yaml.load(f)
+        try:
+            with open(fbc_config_path, encoding="utf-8") as f:
+                data = yaml.load(f)
+        except YAMLError:
+            data = None
         if not isinstance(data, CommentedMap):
-            return False
+            if not _recover_corrupt_fbc_config(fbc_config_path, bundle_dir=bundle_dir):
+                return False
+            with open(fbc_config_path, encoding="utf-8") as f:
+                data = yaml.load(f)
+            if not isinstance(data, CommentedMap):
+                return False
 
         doc = data.get("document")
         if not isinstance(doc, CommentedMap):
