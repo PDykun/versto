@@ -3,7 +3,9 @@
 import copy
 import os
 import threading
+import time
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
@@ -25,6 +27,12 @@ from core.logger import get_logger
 logger = get_logger("workers")
 
 MAX_OPEN_ZIPS = 16
+_PROGRESS_BATCH_COUNT = 8
+_PROGRESS_BATCH_INTERVAL_S = 0.1
+
+
+def _import_max_workers() -> int:
+    return max(1, min(4, os.cpu_count() or 2))
 
 
 class FileImportWorker(QThread):
@@ -155,162 +163,304 @@ class FileImportWorker(QThread):
             "warnings": list(info.get("warnings") or ()),
         }
 
-    def run(self):
-        imported = []
-        skipped = []
+    def _run_explicit_entries(self, seen_keys: set[str], is_comic_source_file):
+        import zipfile
+
+        from core.fb2.xml_io import _read_zip_entry_limited
+
+        total = len(self.explicit_entries)
         cancelled = False
-        seen_keys = set(self.existing_keys)
+        tasks: list[tuple[int, dict, str, str | None, str, str]] = []
+        skipped_pre = 0
+        for idx, item in enumerate(self.explicit_entries):
+            if self.isInterruptionRequested():
+                cancelled = True
+                break
+            path = item.get("path") or ""
+            archive_entry = item.get("archive_entry")
+            display_name = item.get("display_name") or os.path.basename(path)
+            source_key = f"{path}::{archive_entry}" if archive_entry else os.path.abspath(path)
+            if source_key in seen_keys:
+                skipped_pre += 1
+                continue
+            seen_keys.add(source_key)
+            tasks.append((idx, item, path, archive_entry, display_name, source_key))
 
-        from core.pdf_text_importer import is_comic_source_file
+        if cancelled or not tasks:
+            if total > 0 and skipped_pre > 0 and not cancelled:
+                self.progress.emit(total, total, "")
+            return [], [], cancelled
 
-        if self.explicit_entries:
-            import zipfile
+        tls = threading.local()
+        all_zip_caches: list[OrderedDict] = []
+        cache_lock = threading.Lock()
 
-            from core.fb2.xml_io import _read_zip_entry_limited
+        def _get_thread_zips() -> OrderedDict:
+            zmap = getattr(tls, "open_zips", None)
+            if zmap is None:
+                zmap = OrderedDict()
+                tls.open_zips = zmap
+                with cache_lock:
+                    all_zip_caches.append(zmap)
+            return zmap
 
-            total = len(self.explicit_entries)
-            open_zips = OrderedDict()
-            try:
-                for idx, item in enumerate(self.explicit_entries, start=1):
-                    if self.isInterruptionRequested():
-                        cancelled = True
-                        break
-                    path = item.get("path") or ""
-                    archive_entry = item.get("archive_entry")
-                    display_name = item.get("display_name") or os.path.basename(path)
-                    source_key = f"{path}::{archive_entry}" if archive_entry else os.path.abspath(path)
-                    self.progress.emit(idx, total, display_name)
-                    if source_key in seen_keys:
-                        continue
-                    if archive_entry is None and is_comic_source_file(path, pdf_mode=self.pdf_import_mode):
-                        try:
-                            entry = self._build_comic_book_entry(
-                                path,
-                                source_key,
-                                display_name,
-                                from_library=bool(item.get("from_library", False)),
-                                library_meta=item.get("library_meta"),
-                            )
-                        except Exception as e:
-                            logger.warning("Не удалось импортировать комикс %s: %s", display_name, e)
-                            skipped.append({"name": display_name, "reason": "parse_error", "detail": str(e)})
-                            continue
-                        seen_keys.add(source_key)
-                        imported.append(entry)
-                        continue
-                    xml_bytes = None
-                    err_detail = ""
-                    if archive_entry is not None and path and os.path.isfile(path):
-                        try:
-                            zf = open_zips.get(path)
-                            if zf is not None:
-                                open_zips.move_to_end(path)
-                            else:
-                                while len(open_zips) >= MAX_OPEN_ZIPS:
-                                    _, old_zf = open_zips.popitem(last=False)
-                                    try:
-                                        old_zf.close()
-                                    except Exception:
-                                        pass
-                                zf = zipfile.ZipFile(path, "r")
-                                open_zips[path] = zf
-                            xml_bytes = _read_zip_entry_limited(zf, archive_entry)
-                            if xml_bytes and str(archive_entry).lower().endswith(".fb3"):
-                                from core.fb3_importer import fb3_bytes_to_fb2_bytes
-                                xml_bytes = fb3_bytes_to_fb2_bytes(xml_bytes, source_name=os.path.basename(archive_entry))
-                        except Exception as e:
-                            logger.warning("Не удалось прочитать исходный FB2 %s (%s): %s", path, archive_entry, e)
-                            xml_bytes = None
-                            err_detail = str(e)
-                    else:
-                        xml_bytes = load_book_xml(path, archive_entry)
-                    if not xml_bytes:
-                        skipped.append({"name": display_name, "reason": "parse_error", "detail": err_detail})
-                        continue
-                    seen_keys.add(source_key)
-                    imported.append(
-                        self._build_book_entry(
-                            path,
-                            archive_entry,
-                            source_key,
-                            display_name,
-                            xml_bytes,
-                            from_library=bool(item.get("from_library", False)),
-                            library_meta=item.get("library_meta"),
-                        )
+        def _process_explicit(task):
+            idx, item, path, archive_entry, display_name, source_key = task
+            if self.isInterruptionRequested():
+                return idx, display_name, None, None, True
+            if archive_entry is None and is_comic_source_file(path, pdf_mode=self.pdf_import_mode):
+                try:
+                    entry = self._build_comic_book_entry(
+                        path,
+                        source_key,
+                        display_name,
+                        from_library=bool(item.get("from_library", False)),
+                        library_meta=item.get("library_meta"),
                     )
-            finally:
-                for zf in open_zips.values():
+                    return idx, display_name, entry, None, False
+                except Exception as e:
+                    logger.warning("Не удалось импортировать комикс %s: %s", display_name, e)
+                    return idx, display_name, None, {"name": display_name, "reason": "parse_error", "detail": str(e)}, False
+
+            xml_bytes = None
+            err_detail = ""
+            if archive_entry is not None and path and os.path.isfile(path):
+                try:
+                    open_zips = _get_thread_zips()
+                    zf = open_zips.get(path)
+                    if zf is not None:
+                        open_zips.move_to_end(path)
+                    else:
+                        while len(open_zips) >= MAX_OPEN_ZIPS:
+                            _, old_zf = open_zips.popitem(last=False)
+                            try:
+                                old_zf.close()
+                            except Exception:
+                                pass
+                        zf = zipfile.ZipFile(path, "r")
+                        open_zips[path] = zf
+                    xml_bytes = _read_zip_entry_limited(zf, archive_entry)
+                    if xml_bytes and str(archive_entry).lower().endswith(".fb3"):
+                        from core.fb3_importer import fb3_bytes_to_fb2_bytes
+
+                        xml_bytes = fb3_bytes_to_fb2_bytes(xml_bytes, source_name=os.path.basename(archive_entry))
+                except Exception as e:
+                    logger.warning("Не удалось прочитать исходный FB2 %s (%s): %s", path, archive_entry, e)
+                    xml_bytes = None
+                    err_detail = str(e)
+            else:
+                xml_bytes = load_book_xml(path, archive_entry)
+            if not xml_bytes:
+                return idx, display_name, None, {"name": display_name, "reason": "parse_error", "detail": err_detail}, False
+            entry = self._build_book_entry(
+                path,
+                archive_entry,
+                source_key,
+                display_name,
+                xml_bytes,
+                from_library=bool(item.get("from_library", False)),
+                library_meta=item.get("library_meta"),
+            )
+            return idx, display_name, entry, None, False
+
+        results_by_idx: dict[int, tuple[dict | None, dict | None]] = {}
+        completed = skipped_pre
+        since_emit = 0
+        last_emit = time.monotonic()
+        last_name = ""
+
+        executor = ThreadPoolExecutor(max_workers=min(_import_max_workers(), len(tasks)))
+        try:
+            futures = [executor.submit(_process_explicit, t) for t in tasks]
+            for fut in as_completed(futures):
+                if self.isInterruptionRequested():
+                    cancelled = True
+                    for pending in futures:
+                        pending.cancel()
+                    break
+                idx, display_name, entry, skip_rec, was_cancelled = fut.result()
+                if was_cancelled:
+                    cancelled = True
+                    for pending in futures:
+                        pending.cancel()
+                    break
+                results_by_idx[idx] = (entry, skip_rec)
+                completed += 1
+                since_emit += 1
+                last_name = display_name
+                now = time.monotonic()
+                if (
+                    since_emit >= _PROGRESS_BATCH_COUNT
+                    or (now - last_emit) >= _PROGRESS_BATCH_INTERVAL_S
+                    or completed >= total
+                ):
+                    self.progress.emit(completed, total, last_name)
+                    since_emit = 0
+                    last_emit = now
+        finally:
+            executor.shutdown(wait=True, cancel_futures=True)
+            for zmap in all_zip_caches:
+                for zf in zmap.values():
                     try:
                         zf.close()
                     except Exception:
                         pass
-                open_zips.clear()
-            self.skipped_files = list(skipped)
-            self.finished_import.emit(imported, cancelled, skipped)
-            return
+                zmap.clear()
 
+        imported: list[dict] = []
+        skipped: list[dict] = []
+        for idx in sorted(results_by_idx.keys()):
+            entry, skip_rec = results_by_idx[idx]
+            if entry is not None:
+                imported.append(entry)
+            if skip_rec is not None:
+                skipped.append(skip_rec)
+        return imported, skipped, cancelled
+
+    def _run_filepaths(self, seen_keys: set[str], is_comic_source_file):
         from core.epub_importer import EpubDrmError
         from core.fb3_importer import Fb3DrmError
         from core.mobi_importer import MobiDrmError
 
         resolved_paths = collect_book_paths(self.filepaths)
         total = len(resolved_paths)
-        for idx, path in enumerate(resolved_paths, start=1):
+        cancelled = False
+
+        # Pre-submit deduplication of identical absolute paths while preserving order
+        tasks: list[tuple[int, str]] = []
+        seen_paths: set[str] = set()
+        skipped_pre = 0
+        for idx, path in enumerate(resolved_paths):
             if self.isInterruptionRequested():
                 cancelled = True
                 break
+            abs_p = os.path.abspath(path)
+            if abs_p in seen_paths or abs_p in seen_keys:
+                skipped_pre += 1
+                continue
+            seen_paths.add(abs_p)
+            tasks.append((idx, path))
+
+        if cancelled or not tasks:
+            if total > 0 and skipped_pre > 0 and not cancelled:
+                self.progress.emit(total, total, "")
+            return [], [], cancelled
+
+        def _process_path(task: tuple[int, str]):
+            idx, path = task
             base_name = os.path.basename(path)
-            self.progress.emit(idx, total, base_name)
+            if self.isInterruptionRequested():
+                return idx, base_name, [], [], True
+            local_entries: list[dict] = []
+            local_skipped: list[dict] = []
             if is_comic_source_file(path, pdf_mode=self.pdf_import_mode):
                 source_key = os.path.abspath(path)
-                if source_key in seen_keys:
-                    continue
                 try:
                     entry = self._build_comic_book_entry(path, source_key, base_name)
+                    local_entries.append(entry)
                 except Exception as e:
                     logger.warning("Не удалось импортировать комикс %s: %s", base_name, e)
-                    skipped.append({"name": base_name, "reason": "parse_error", "detail": str(e)})
-                    continue
-                seen_keys.add(source_key)
-                imported.append(entry)
-                continue
+                    local_skipped.append({"name": base_name, "reason": "parse_error", "detail": str(e)})
+                return idx, base_name, local_entries, local_skipped, False
+
             yielded_any = False
             had_error = False
+            local_cancelled = False
 
             def _on_item_error(name, code, detail, _base=base_name):
                 nonlocal had_error
                 had_error = True
-                skipped.append({
-                    "name": name or _base,
-                    "reason": code or "parse_error",
-                    "detail": str(detail or ""),
-                })
+                local_skipped.append(
+                    {
+                        "name": name or _base,
+                        "reason": code or "parse_error",
+                        "detail": str(detail or ""),
+                    }
+                )
 
             try:
                 for source_key, archive_entry, display_name, xml_bytes in iter_fb2_from_file(
                     path, on_error=_on_item_error
                 ):
                     if self.isInterruptionRequested():
-                        cancelled = True
+                        local_cancelled = True
                         break
                     yielded_any = True
-                    if source_key in seen_keys or not xml_bytes:
+                    if not xml_bytes:
                         continue
-                    seen_keys.add(source_key)
-                    imported.append(self._build_book_entry(path, archive_entry, source_key, display_name, xml_bytes))
+                    local_entries.append(
+                        self._build_book_entry(path, archive_entry, source_key, display_name, xml_bytes)
+                    )
             except (EpubDrmError, MobiDrmError, Fb3DrmError) as e:
                 had_error = True
                 logger.warning("Пропущена DRM-защищённая книга %s: %s", base_name, e)
-                skipped.append({"name": base_name, "reason": "drm", "detail": str(e)})
+                local_skipped.append({"name": base_name, "reason": "drm", "detail": str(e)})
             except Exception as e:
                 had_error = True
                 logger.warning("Не удалось импортировать файл %s: %s", base_name, e)
-                skipped.append({"name": base_name, "reason": "parse_error", "detail": str(e)})
-            if cancelled:
-                break
-            if not yielded_any and not had_error:
-                skipped.append({"name": base_name, "reason": "parse_error", "detail": ""})
+                local_skipped.append({"name": base_name, "reason": "parse_error", "detail": str(e)})
+            if not local_cancelled and not yielded_any and not had_error:
+                local_skipped.append({"name": base_name, "reason": "parse_error", "detail": ""})
+            return idx, base_name, local_entries, local_skipped, local_cancelled
+
+        results_by_idx: dict[int, tuple[list[dict], list[dict]]] = {}
+        completed = skipped_pre
+        since_emit = 0
+        last_emit = time.monotonic()
+        last_name = ""
+
+        executor = ThreadPoolExecutor(max_workers=min(_import_max_workers(), len(tasks)))
+        try:
+            futures = [executor.submit(_process_path, t) for t in tasks]
+            for fut in as_completed(futures):
+                if self.isInterruptionRequested():
+                    cancelled = True
+                    for pending in futures:
+                        pending.cancel()
+                    break
+                idx, base_name, local_entries, local_skipped, local_cancelled = fut.result()
+                if local_cancelled:
+                    cancelled = True
+                    for pending in futures:
+                        pending.cancel()
+                    break
+                results_by_idx[idx] = (local_entries, local_skipped)
+                completed += 1
+                since_emit += 1
+                last_name = base_name
+                now = time.monotonic()
+                if (
+                    since_emit >= _PROGRESS_BATCH_COUNT
+                    or (now - last_emit) >= _PROGRESS_BATCH_INTERVAL_S
+                    or completed >= total
+                ):
+                    self.progress.emit(completed, total, last_name)
+                    since_emit = 0
+                    last_emit = now
+        finally:
+            executor.shutdown(wait=True, cancel_futures=True)
+
+        imported: list[dict] = []
+        skipped: list[dict] = []
+        for idx in sorted(results_by_idx.keys()):
+            local_entries, local_skipped = results_by_idx[idx]
+            for entry in local_entries:
+                sk = entry.get("source_key")
+                if sk in seen_keys:
+                    continue
+                seen_keys.add(sk)
+                imported.append(entry)
+            skipped.extend(local_skipped)
+        return imported, skipped, cancelled
+
+    def run(self):
+        seen_keys = set(self.existing_keys)
+        from core.pdf_text_importer import is_comic_source_file
+
+        if self.explicit_entries:
+            imported, skipped, cancelled = self._run_explicit_entries(seen_keys, is_comic_source_file)
+        else:
+            imported, skipped, cancelled = self._run_filepaths(seen_keys, is_comic_source_file)
 
         self.skipped_files = list(skipped)
         self.finished_import.emit(imported, cancelled, skipped)
