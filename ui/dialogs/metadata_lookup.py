@@ -1,4 +1,4 @@
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -50,6 +50,20 @@ class _HorizontalCoverScrollArea(QScrollArea):
         super().wheelEvent(event)
 
 
+class _CoverChoiceCard(QFrame):
+    """Карточка выбора обложки без monkey-patch mousePressEvent и циклических ссылок на диалог."""
+
+    clicked = pyqtSignal(int)
+
+    def __init__(self, index: int, parent=None):
+        super().__init__(parent)
+        self._index = int(index)
+
+    def mousePressEvent(self, event):
+        self.clicked.emit(self._index)
+        super().mousePressEvent(event)
+
+
 class MetadataLookupDialog(QDialog):
     """Диалог онлайн-подбора обложки и метаданных (FantLab, LitRes, Open Library, Google Books)."""
 
@@ -86,6 +100,7 @@ class MetadataLookupDialog(QDialog):
         self._field_checks = {}
         self._loaded_covers = []
         self._selected_cover_idx = -1
+        self._accepted_cover = None
         self._cover_cards = []
         self._lookup_worker = None
         self._cover_worker = None
@@ -385,7 +400,7 @@ class MetadataLookupDialog(QDialog):
                     sig.disconnect()
                 except (TypeError, RuntimeError):
                     pass
-            stopped = stop_qthread_safely(w, timeout_ms=250, label=attr)
+            stopped = stop_qthread_safely(w, timeout_ms=1000, label=attr)
             if stopped:
                 try:
                     w.setParent(None)
@@ -393,14 +408,22 @@ class MetadataLookupDialog(QDialog):
                 except RuntimeError:
                     pass
 
-    def done(self, result):
+    def _release_dialog_resources(self, *, accepted: bool = False):
+        if not self._closing:
+            if accepted and 0 <= self._selected_cover_idx < len(self._loaded_covers):
+                self._accepted_cover = self._loaded_covers[self._selected_cover_idx]
+            elif not accepted:
+                self._accepted_cover = None
         self._closing = True
         self._stop_workers()
+        self._clear_covers_ui()
+
+    def done(self, result):
+        self._release_dialog_resources(accepted=(result == int(QDialog.DialogCode.Accepted)))
         super().done(result)
 
     def closeEvent(self, event):
-        self._closing = True
-        self._stop_workers()
+        self._release_dialog_resources(accepted=False)
         super().closeEvent(event)
 
     def _start_search(self):
@@ -439,6 +462,7 @@ class MetadataLookupDialog(QDialog):
             parent=self,
         )
         self._lookup_worker.finished_lookup.connect(self._on_lookup_finished)
+        self._lookup_worker.finished.connect(self._lookup_worker.deleteLater)
         self._lookup_worker.start()
 
     def _on_lookup_finished(self, result):
@@ -447,6 +471,7 @@ class MetadataLookupDialog(QDialog):
         sender = self.sender()
         if sender is not None and sender is not self._lookup_worker:
             return
+        self._lookup_worker = None
         from core.workers import CoverFetchWorker
 
         self.btn_search.setEnabled(True)
@@ -494,6 +519,7 @@ class MetadataLookupDialog(QDialog):
             parent=self,
         )
         self._cover_worker.finished_covers.connect(self._on_covers_loaded)
+        self._cover_worker.finished.connect(self._cover_worker.deleteLater)
         self._cover_worker.start()
 
     def _format_field_value(self, meta, key):
@@ -588,7 +614,8 @@ class MetadataLookupDialog(QDialog):
             lbl.setObjectName("RowDesc")
             self._covers_layout.addWidget(lbl)
             self._covers_layout.addStretch()
-        QTimer.singleShot(0, self._update_cover_scroll_buttons)
+        if not self._closing:
+            QTimer.singleShot(0, self._update_cover_scroll_buttons)
 
     def _on_covers_loaded(self, covers):
         if self._closing:
@@ -596,6 +623,7 @@ class MetadataLookupDialog(QDialog):
         sender = self.sender()
         if sender is not None and sender is not self._cover_worker:
             return
+        self._cover_worker = None
         self._clear_covers_ui()
         self._loaded_covers = list(covers or [])
         if not self._loaded_covers:
@@ -603,7 +631,7 @@ class MetadataLookupDialog(QDialog):
             return
 
         for idx, cov in enumerate(self._loaded_covers):
-            card = QFrame()
+            card = _CoverChoiceCard(idx)
             card.setObjectName("CoverChoiceCard")
             card.setCursor(Qt.CursorShape.PointingHandCursor)
             card.setFixedSize(98, 136)
@@ -625,7 +653,7 @@ class MetadataLookupDialog(QDialog):
             cap.setStyleSheet("font-size: 10px;")
             cl.addWidget(cap)
 
-            card.mousePressEvent = lambda _ev, i=idx: self._select_cover(i)
+            card.clicked.connect(self._select_cover)
             self._covers_layout.addWidget(card)
             self._cover_cards.append(card)
 
@@ -670,10 +698,13 @@ class MetadataLookupDialog(QDialog):
 
     def get_selected_cover(self):
         """Возвращает (cover_bytes, cover_mime) выбранной обложки или None."""
-        if not (0 <= self._selected_cover_idx < len(self._loaded_covers)):
+        if 0 <= self._selected_cover_idx < len(self._loaded_covers):
+            cov = self._loaded_covers[self._selected_cover_idx]
+        elif self._accepted_cover is not None:
+            cov = self._accepted_cover
+        else:
             return None
         from core.metadata_lookup import fit_cover_bytes_to_target
-        cov = self._loaded_covers[self._selected_cover_idx]
         return fit_cover_bytes_to_target(
             cov["bytes"],
             cov.get("mime", "image/jpeg"),
