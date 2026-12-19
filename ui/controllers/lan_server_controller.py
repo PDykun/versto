@@ -604,6 +604,51 @@ class LanServerController(ContextAwareController):
             except Exception as e:
                 logger.debug("Ошибка обновления меню трея после смены состояния LAN-сервера: %s", e)
 
+    def refresh_clipper_ui_state(self) -> None:
+        """Обновляет индикатор статуса и поле токена в карточке веб-клиппера во вкладке «Настройки»."""
+        st = self.get_clipper_status()
+        lbl = getattr(self, "lbl_clipper_settings_status", None)
+        if lbl is not None:
+            try:
+                if st["running"]:
+                    lbl.setText(tr("settings.clipper_status_running", port=st["port"]))
+                else:
+                    lbl.setText(tr("settings.clipper_status_stopped"))
+            except RuntimeError:
+                pass
+
+        tok_edit = getattr(self, "clipper_token_edit", None)
+        if tok_edit is not None:
+            try:
+                tok = self.ensure_clipper_token() if st["enabled"] else str(self.app_settings.get("clipper_token", "") or "")
+                if tok_edit.text() != tok:
+                    tok_edit.setText(tok)
+            except RuntimeError:
+                pass
+
+    def copy_clipper_token_to_clipboard(self) -> None:
+        """Копирует секретный токен веб-клиппера в буфер обмена."""
+        tok = self.ensure_clipper_token()
+        cb = QGuiApplication.clipboard()
+        if cb is not None:
+            cb.setText(tok)
+        self.refresh_clipper_ui_state()
+        if hasattr(self, "show_toast"):
+            try:
+                self.show_toast(tr("settings.msg_clipper_token_copied"), kind="success")
+            except RuntimeError:
+                pass
+
+    def regenerate_clipper_token_clicked(self) -> None:
+        """Перегенерирует токен веб-клиппера, обновляет UI и показывает уведомление."""
+        self.regenerate_clipper_token()
+        self.refresh_clipper_ui_state()
+        if hasattr(self, "show_toast"):
+            try:
+                self.show_toast(tr("settings.msg_clipper_token_regenerated"), kind="info")
+            except RuntimeError:
+                pass
+
     def ensure_clipper_loopback_server(self, *, quiet: bool = True) -> bool:
         """Запускает локальный loopback-only сервер (127.0.0.1) для веб-клиппера, если он включён."""
         if not self.is_clipper_enabled():

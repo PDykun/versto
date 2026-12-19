@@ -642,6 +642,126 @@ def _build_lan_server_section(win, s_layout):
     if hasattr(win, "refresh_lan_server_ui_state"):
         win.refresh_lan_server_ui_state()
 
+
+def _build_clipper_section(win, s_layout):
+    title = tr("settings.sec_clipper")
+    card_clipper, l_clipper = create_section_card(title)
+    _register_card(win, card_clipper, "delivery", title)
+
+    clipper_on = lambda: _is_true(win, "clipper_enabled", "false")  # noqa: E731
+
+    enable_widget = QWidget()
+    enable_lay = QHBoxLayout(enable_widget)
+    enable_lay.setContentsMargins(0, 0, 0, 0)
+    enable_lay.setSpacing(10)
+
+    win.clipper_enabled_selector = PillSelector(
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
+        default=str(win.app_settings.get("clipper_enabled", "false")),
+        callback=lambda v: win.on_lan_server_setting_changed("clipper_enabled", v),
+    )
+    enable_lay.addWidget(win.clipper_enabled_selector)
+
+    win.lbl_clipper_settings_status = QLabel(tr("settings.clipper_status_stopped"))
+    win.lbl_clipper_settings_status.setObjectName("RowDesc")
+    enable_lay.addWidget(win.lbl_clipper_settings_status)
+
+    _register_row(
+        win, card_clipper, "delivery", l_clipper,
+        tr("settings.lbl_clipper_enable"),
+        tr("settings.desc_clipper_enable"),
+        enable_widget,
+    )
+
+    win.clipper_action_selector = PillSelector(
+        [
+            (tr("settings.opt_clipper_library_and_queue"), "library_and_queue"),
+            (tr("settings.opt_clipper_library"), "library"),
+        ],
+        default=str(win.app_settings.get("clipper_default_action", "library_and_queue")),
+        callback=lambda v: win.on_lan_server_setting_changed("clipper_default_action", v),
+    )
+    _register_row(
+        win, card_clipper, "delivery", l_clipper,
+        tr("settings.lbl_clipper_action"),
+        tr("settings.desc_clipper_action"),
+        win.clipper_action_selector,
+        cond=clipper_on,
+    )
+
+    win.clipper_images_selector = PillSelector(
+        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        default=str(win.app_settings.get("clipper_include_images", "true")),
+        callback=lambda v: win.on_lan_server_setting_changed("clipper_include_images", v),
+    )
+    _register_row(
+        win, card_clipper, "delivery", l_clipper,
+        tr("settings.lbl_clipper_images"),
+        tr("settings.desc_clipper_images"),
+        win.clipper_images_selector,
+        cond=clipper_on,
+    )
+
+    tok_widget = QWidget()
+    tok_lay = QHBoxLayout(tok_widget)
+    tok_lay.setContentsMargins(0, 0, 0, 0)
+    tok_lay.setSpacing(8)
+
+    win.clipper_token_edit = QLineEdit(str(win.app_settings.get("clipper_token", "")))
+    win.clipper_token_edit.setReadOnly(True)
+    win.clipper_token_edit.setProperty("mono", True)
+    win.clipper_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
+    win.clipper_token_edit.setPlaceholderText(tr("settings.ph_clipper_token"))
+    win.clipper_token_edit.setMinimumWidth(200)
+    tok_lay.addWidget(win.clipper_token_edit)
+
+    win.btn_clipper_copy_token = QPushButton(tr("settings.btn_clipper_copy_token"))
+    win.btn_clipper_copy_token.setObjectName("SecondaryButton")
+    win.btn_clipper_copy_token.setProperty("variant", "secondary")
+    win.btn_clipper_copy_token.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.btn_clipper_copy_token.clicked.connect(win.copy_clipper_token_to_clipboard)
+    tok_lay.addWidget(win.btn_clipper_copy_token)
+
+    win.btn_clipper_regen_token = QPushButton(tr("settings.btn_clipper_regen_token"))
+    win.btn_clipper_regen_token.setObjectName("SecondaryButton")
+    win.btn_clipper_regen_token.setProperty("variant", "secondary")
+    win.btn_clipper_regen_token.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.btn_clipper_regen_token.clicked.connect(win.regenerate_clipper_token_clicked)
+    tok_lay.addWidget(win.btn_clipper_regen_token)
+
+    _register_row(
+        win, card_clipper, "delivery", l_clipper,
+        tr("settings.lbl_clipper_token"),
+        tr("settings.desc_clipper_token"),
+        tok_widget,
+        cond=clipper_on,
+    )
+
+    if not is_secure_password_storage_available():
+        lbl_clipper_kr_warn = QLabel(tr("settings.clipper_keyring_warning"))
+        lbl_clipper_kr_warn.setObjectName("RowDesc")
+        lbl_clipper_kr_warn.setWordWrap(True)
+        lbl_clipper_kr_warn.setProperty("status", "warn")
+        l_clipper.addWidget(lbl_clipper_kr_warn)
+        _register_sub_cond(win, lbl_clipper_kr_warn, clipper_on)
+
+    win.clipper_allow_lan_selector = PillSelector(
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
+        default=str(win.app_settings.get("clipper_allow_lan", "false")),
+        callback=lambda v: win.on_lan_server_setting_changed("clipper_allow_lan", v),
+    )
+    _register_row(
+        win, card_clipper, "delivery", l_clipper,
+        tr("settings.lbl_clipper_allow_lan"),
+        tr("settings.desc_clipper_allow_lan"),
+        win.clipper_allow_lan_selector,
+        cond=clipper_on,
+    )
+
+    s_layout.addWidget(card_clipper)
+    if hasattr(win, "refresh_clipper_ui_state"):
+        win.refresh_clipper_ui_state()
+
 def _build_email_section(win, s_layout):
     title = tr("settings.sec_email")
     card_email, l_email = create_section_card(title)

@@ -22,6 +22,7 @@ from ui.pages.settings.common import (
     apply_settings_filter_and_visibility,
 )
 from ui.pages.settings.delivery import (
+    _build_clipper_section,
     _build_device_sync_section,
     _build_email_section,
     _build_lan_server_section,
@@ -138,6 +139,7 @@ def build_settings_page(win, parent):
     # Доставка
     _build_device_sync_section(win, s_layout)
     _build_lan_server_section(win, s_layout)
+    _build_clipper_section(win, s_layout)
     _build_email_section(win, s_layout)
 
     # Автоконвертация и поиск

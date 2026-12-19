@@ -366,6 +366,15 @@ class MainWindow(
     def refresh_lan_server_ui_state(self) -> None:
         return self.lan_server_controller.refresh_lan_server_ui_state()
 
+    def refresh_clipper_ui_state(self) -> None:
+        return self.lan_server_controller.refresh_clipper_ui_state()
+
+    def copy_clipper_token_to_clipboard(self) -> None:
+        return self.lan_server_controller.copy_clipper_token_to_clipboard()
+
+    def regenerate_clipper_token_clicked(self) -> None:
+        return self.lan_server_controller.regenerate_clipper_token_clicked()
+
     def start_lan_server_background(self, *, quiet: bool = False) -> bool:
         return self.lan_server_controller.start_lan_server_background(quiet=quiet)
 

@@ -222,12 +222,14 @@ class TrayWatchController(ContextAwareController):
                 act_r = recent_menu.addAction(f"{mark} {rec.get('filename', '')} ({rec.get('rule_name', '')})")
                 act_r.setEnabled(False)
 
-        # Встроенный Wi-Fi / OPDS-сервер
+        # Встроенный Wi-Fi / OPDS-сервер и веб-клиппер
         basic_mode = is_basic_ui_mode(getattr(self, "app_settings", None))
+        lan_sep_added = False
         if hasattr(self, "is_lan_server_running"):
             lan_running = self.is_lan_server_running()
             if lan_running or not basic_mode:
                 menu.addSeparator()
+                lan_sep_added = True
             if lan_running:
                 web_url, opds_url = self.get_lan_server_urls()
                 lan_lbl = tr("lan_server.tray_status_running", url=opds_url or web_url)
@@ -248,6 +250,17 @@ class TrayWatchController(ContextAwareController):
                 act_lan_start = menu.addAction(tr("lan_server.tray_start"))
                 act_lan_start.triggered.connect(lambda: self.start_lan_server_background(quiet=False))
 
+        clipper_running = hasattr(self, "is_clipper_server_running") and self.is_clipper_server_running()
+        clipper_port = 0
+        if clipper_running and hasattr(self, "get_clipper_status"):
+            clipper_port = int(self.get_clipper_status().get("port", 0) or 0)
+        if clipper_running and clipper_port > 0:
+            if not lan_sep_added:
+                menu.addSeparator()
+            act_clipper_st = QAction(tr("lan_server.tray_clipper_active", port=clipper_port), menu)
+            act_clipper_st.setEnabled(False)
+            menu.addAction(act_clipper_st)
+
         menu.addSeparator()
         act_settings = menu.addAction(tr("watch.tray_settings"))
         act_settings.triggered.connect(self._open_watch_settings)
@@ -260,6 +273,8 @@ class TrayWatchController(ContextAwareController):
         if hasattr(self, "is_lan_server_running") and self.is_lan_server_running():
             web_url, opds_url = self.get_lan_server_urls()
             tooltip += f"\nWi-Fi / OPDS: {opds_url or web_url}"
+        if clipper_running and clipper_port > 0:
+            tooltip += f"\n{tr('lan_server.tray_clipper_active', port=clipper_port)}"
         self._tray_icon.setToolTip(tooltip)
 
     def _open_lan_dialog_from_tray(self, mode="web"):

@@ -637,5 +637,128 @@ class TestLanServerControllerClipper(unittest.TestCase):
                 host.stop_lan_server(force_shutdown=True)
 
 
+class TestClipperSettingsUiAndTray(unittest.TestCase):
+    """Тесты карточки настроек веб-клиппера (Basic + Studio), кнопок токена и статуса в трее."""
+
+    def test_clipper_settings_card_visibility_token_actions_and_tray_status(self):
+        from PyQt6.QtGui import QGuiApplication
+        from PyQt6.QtWidgets import QApplication, QLineEdit, QMenu, QVBoxLayout, QWidget
+
+        from core.config import get_default_app_settings
+        from ui.controllers.lan_server_controller import LanServerController
+        from ui.controllers.tray_controller import TrayWatchController
+        from ui.pages.settings.common import apply_settings_filter_and_visibility
+        from ui.pages.settings.delivery import _build_clipper_section
+
+        QApplication.instance() or QApplication([])
+
+        class _FakeRunningLanServer(LanDeliveryServer):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self._fake_running = False
+
+            @property
+            def is_running(self) -> bool:
+                return self._fake_running
+
+            def start(self, *, bind_host=None, port=8787, fallback_random_port=True) -> int:
+                self._bind_host = str(bind_host or self._bind_host)
+                self._port = int(port or 8787)
+                self._fake_running = True
+                return self._port
+
+            def stop(self, timeout=3.0) -> None:
+                self._fake_running = False
+                self._port = 0
+
+        class _FakeTrayIcon:
+            def __init__(self):
+                self.tooltip = ""
+
+            def setToolTip(self, text: str) -> None:
+                self.tooltip = text
+
+        with tempfile.TemporaryDirectory(prefix="versto_clipper_ui_") as tmp_dir:
+            class _DummySettingsHost(LanServerController, TrayWatchController):
+                def __init__(self):
+                    self.app_name = "Versto"
+                    self.app_version = "3.0.0"
+                    self.base_dir = tmp_dir
+                    self.app_settings = get_default_app_settings()
+                    self.app_settings["ui_mode"] = "basic"
+                    self.files_data = {}
+                    self._lan_server = None
+                    self._closing = False
+                    self._settings_cards = []
+                    self._settings_rows = []
+                    self._settings_sub_conditions = []
+                    self._settings_active_category = "delivery"
+                    self._watch_busy = False
+                    self._watch_busy_label = ""
+                    self.watch_manager = None
+                    self._tray_icon = _FakeTrayIcon()
+                    self._tray_menu = QMenu()
+                    self.toasts: list[tuple[str, str]] = []
+                    self._ensure_lan_state()
+
+                def save_app_settings(self):
+                    pass
+
+                def show_toast(self, text, kind="info", **_kwargs):
+                    self.toasts.append((text, kind))
+
+                def refresh_settings_visibility(self):
+                    apply_settings_filter_and_visibility(self, reset_scroll=False)
+
+            host = _DummySettingsHost()
+            container = QWidget()
+            layout = QVBoxLayout(container)
+            try:
+                with patch("ui.controllers.lan_server_controller.LanDeliveryServer", _FakeRunningLanServer):
+                    _build_clipper_section(host, layout)
+                    apply_settings_filter_and_visibility(host, reset_scroll=False)
+
+                    # Карточка доступна и в Basic, и в Studio; не studio_only
+                    self.assertEqual(len(host._settings_cards), 1)
+                    self.assertFalse(host._settings_cards[0].get("studio_only", False))
+                    self.assertFalse(host._settings_cards[0]["card"].isHidden())
+                    self.assertEqual(host.clipper_token_edit.echoMode(), QLineEdit.EchoMode.Password)
+
+                    # При clipper_enabled=false зависимые строки скрыты
+                    self.assertTrue(host._settings_rows[1]["widget"].isHidden())
+                    self.assertTrue(host._settings_rows[3]["widget"].isHidden())
+
+                    # Включаем клиппер: стартует loopback_only, строки раскрываются, токен генерируется
+                    host.on_lan_server_setting_changed("clipper_enabled", "true")
+                    self.assertTrue(host.is_clipper_server_running())
+                    self.assertFalse(host._settings_rows[1]["widget"].isHidden())
+                    self.assertFalse(host._settings_rows[3]["widget"].isHidden())
+                    self.assertIn("8787", host.lbl_clipper_settings_status.text())
+                    tok1 = host.clipper_token_edit.text()
+                    self.assertTrue(len(tok1) >= 20)
+
+                    # Копирование токена в буфер обмена
+                    host.copy_clipper_token_to_clipboard()
+                    cb = QGuiApplication.clipboard()
+                    if cb is not None:
+                        self.assertEqual(cb.text(), tok1)
+                    self.assertTrue(any(kind == "success" for _txt, kind in host.toasts))
+
+                    # Перегенерация токена обновляет поле и работающий сервер
+                    host.regenerate_clipper_token_clicked()
+                    tok2 = host.clipper_token_edit.text()
+                    self.assertNotEqual(tok2, tok1)
+                    self.assertEqual(host._lan_server.clipper_token, tok2)
+
+                    # Статус активного клиппера отображается в меню трея и tooltip даже в Basic mode
+                    host.refresh_tray_menu()
+                    menu_texts = [act.text() for act in host._tray_menu.actions() if act.text()]
+                    self.assertTrue(any("8787" in t for t in menu_texts), f"Clipper status missing in tray: {menu_texts}")
+                    self.assertIn("8787", host._tray_icon.tooltip)
+            finally:
+                host.stop_lan_server(force_shutdown=True)
+                container.deleteLater()
+
+
 if __name__ == "__main__":
     unittest.main()
