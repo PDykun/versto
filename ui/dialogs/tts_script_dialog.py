@@ -514,7 +514,7 @@ class TtsScriptDialog(QDialog):
         worker = self._worker
         self._worker = None
         if worker is not None:
-            stopped = stop_qthread_safely(worker, timeout_ms=250, label="_ScriptAnalyzeWorker")
+            stopped = stop_qthread_safely(worker, timeout_ms=1000, label="_ScriptAnalyzeWorker")
             if stopped:
                 try:
                     worker.setParent(None)

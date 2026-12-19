@@ -399,20 +399,45 @@ class VoiceProfilesDialog(QDialog):
         self._stop_playback()
         worker = self._preview_worker
         self._preview_worker = None
+        stopped = True
         if worker is not None:
-            stopped = stop_qthread_safely(worker, timeout_ms=250, label="_VoicePreviewWorker")
+            stopped = stop_qthread_safely(worker, timeout_ms=1000, label="_VoicePreviewWorker")
             if stopped:
                 try:
                     worker.setParent(None)
                     worker.deleteLater()
                 except RuntimeError:
                     pass
-        if self._preview_tmp_dir is not None:
+
+        tmp_dir = self._preview_tmp_dir
+        self._preview_tmp_dir = None
+        if tmp_dir is None:
+            return
+        if worker is None or stopped:
             try:
-                self._preview_tmp_dir.cleanup()
+                tmp_dir.cleanup()
             except OSError:
                 pass
-            self._preview_tmp_dir = None
+            return
+
+        cleaned = [False]
+
+        def _deferred_cleanup(td=tmp_dir, flag=cleaned) -> None:
+            if flag[0]:
+                return
+            flag[0] = True
+            try:
+                td.cleanup()
+            except OSError:
+                pass
+
+        try:
+            worker.finished.connect(_deferred_cleanup)
+        except RuntimeError:
+            _deferred_cleanup()
+        else:
+            if not worker.isRunning():
+                _deferred_cleanup()
 
     def done(self, result: int) -> None:
         self._stop_worker()

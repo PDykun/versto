@@ -614,6 +614,8 @@ class ComicPreviewDialog(QDialog):
         self.accept()
 
     def _cleanup_resources(self) -> None:
+        import threading
+
         from core.workers import stop_qthread_safely
 
         self._closing = True
@@ -621,14 +623,54 @@ class ComicPreviewDialog(QDialog):
             self._debounce_timer.stop()
         workers = list(self._workers)
         self._workers.clear()
+        still_running: list[QThread] = []
         for w in workers:
-            if stop_qthread_safely(w, timeout_ms=250, label="_ComicPreviewRenderWorker"):
+            if stop_qthread_safely(w, timeout_ms=1000, label="_ComicPreviewRenderWorker"):
                 try:
                     w.setParent(None)
                     w.deleteLater()
                 except RuntimeError:
                     pass
-        self._session.close()
+            else:
+                still_running.append(w)
+
+        session = self._session
+        self._session = None
+        if session is None:
+            return
+        if not still_running:
+            try:
+                session.close()
+            except Exception:
+                pass
+            return
+
+        pending = set(still_running)
+        lock = threading.Lock()
+        closed = [False]
+
+        def _close_if_done(done_worker: QThread, sess=session) -> None:
+            should_close = False
+            with lock:
+                pending.discard(done_worker)
+                if not pending and not closed[0]:
+                    closed[0] = True
+                    should_close = True
+            if should_close:
+                try:
+                    sess.close()
+                except Exception:
+                    pass
+
+        for w in still_running:
+            cb = lambda _w=w: _close_if_done(_w)  # noqa: E731
+            try:
+                w.finished.connect(cb)
+            except RuntimeError:
+                _close_if_done(w)
+            else:
+                if not w.isRunning():
+                    _close_if_done(w)
 
     def done(self, result: int) -> None:
         self._cleanup_resources()

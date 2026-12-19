@@ -767,7 +767,7 @@ class XRayDialog(QDialog):
             setattr(self, attr, None)
             if worker is None:
                 continue
-            stopped = stop_qthread_safely(worker, timeout_ms=250, label=attr)
+            stopped = stop_qthread_safely(worker, timeout_ms=1000, label=attr)
             if stopped:
                 try:
                     worker.setParent(None)

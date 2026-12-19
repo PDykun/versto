@@ -266,7 +266,7 @@ class OllamaPullDialog(QDialog):
         worker = self._worker
         self._worker = None
         if worker is not None:
-            stopped = stop_qthread_safely(worker, timeout_ms=250, label="_OllamaPullWorker")
+            stopped = stop_qthread_safely(worker, timeout_ms=1000, label="_OllamaPullWorker")
             if stopped:
                 try:
                     worker.setParent(None)
