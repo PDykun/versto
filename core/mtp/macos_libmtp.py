@@ -6,6 +6,7 @@ import ctypes
 import ctypes.util
 import os
 import re
+import stat
 import sys
 import tempfile
 import threading
@@ -137,6 +138,39 @@ _LibMtpFile._fields_ = [
 _LIBMTP_PROGRESS_CB = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_void_p)
 
 
+_TRUSTED_LIBMTP_PREFIXES = (
+    "/opt/homebrew/lib/",
+    "/opt/homebrew/Cellar/",
+    "/usr/local/lib/",
+    "/usr/local/Cellar/",
+    "/opt/local/lib/",
+    "/usr/lib/",
+    "/lib/",
+)
+
+
+def _validate_libmtp_path(lib_path: str) -> str:
+    """Проверяет, что libmtp находится в доверенном системном каталоге и не доступна для записи всем (S_IWOTH)."""
+    if not lib_path:
+        raise MtpUnavailableError("Путь к библиотеке libmtp не указан.")
+    real = os.path.realpath(lib_path)
+    if not any(real.startswith(prefix) for prefix in _TRUSTED_LIBMTP_PREFIXES):
+        raise MtpUnavailableError(
+            f"Отклонён недоверенный путь библиотеки libmtp: {real}"
+        )
+    try:
+        st = os.stat(real)
+    except OSError as exc:
+        raise MtpUnavailableError(
+            f"Не удалось проверить права доступа к libmtp ({real}): {exc}"
+        ) from exc
+    if st.st_mode & stat.S_IWOTH:
+        raise MtpUnavailableError(
+            f"Библиотека libmtp доступна для записи всем пользователям (world-writable): {real}"
+        )
+    return real
+
+
 def find_libmtp_library() -> str | None:
     """Ищет системную динамическую библиотеку libmtp на macOS/Linux."""
     candidates = []
@@ -146,6 +180,8 @@ def find_libmtp_library() -> str | None:
             "/opt/homebrew/lib/libmtp.9.dylib",
             "/usr/local/lib/libmtp.dylib",
             "/usr/local/lib/libmtp.9.dylib",
+            "/opt/local/lib/libmtp.dylib",
+            "/opt/local/lib/libmtp.9.dylib",
         ])
     else:
         candidates.extend([
@@ -155,10 +191,18 @@ def find_libmtp_library() -> str | None:
         ])
     for path in candidates:
         if os.path.isfile(path):
-            return path
+            try:
+                _validate_libmtp_path(path)
+                return path
+            except MtpUnavailableError:
+                continue
     found = ctypes.util.find_library("mtp")
     if found:
-        return found
+        try:
+            _validate_libmtp_path(found)
+            return found
+        except MtpUnavailableError:
+            return None
     return None
 
 
@@ -198,6 +242,7 @@ class _LibMtpBackend(_BaseMtpBackend):
             raise MtpUnavailableError(
                 "Библиотека libmtp не найдена. Установите её через Homebrew: brew install libmtp"
             )
+        _validate_libmtp_path(lib_path)
         try:
             lib = ctypes.CDLL(lib_path)
             libc = ctypes.CDLL(None)

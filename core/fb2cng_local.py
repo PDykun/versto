@@ -121,15 +121,33 @@ def find_local_fbc_candidates(user_data_dir=None, extra_dirs=None, include_syste
     raw_candidates = []
 
     if include_system_path:
+        try:
+            cwd_real = os.path.realpath(os.getcwd())
+        except OSError:
+            cwd_real = ""
+
         which_hit = safe_which(bin_name)
         if which_hit:
-            raw_candidates.append(which_hit)
+            try:
+                hit_dir_real = os.path.dirname(os.path.realpath(which_hit))
+            except OSError:
+                hit_dir_real = ""
+            if not cwd_real or hit_dir_real != cwd_real:
+                raw_candidates.append(which_hit)
 
         env_path = os.environ.get("PATH", "")
         for p_dir in env_path.split(os.pathsep):
             p_dir = p_dir.strip().strip('"')
-            if p_dir:
-                raw_candidates.append(os.path.join(p_dir, bin_name))
+            if not p_dir or not os.path.isabs(p_dir):
+                continue
+            if os.path.normpath(p_dir) == ".":
+                continue
+            try:
+                if cwd_real and os.path.realpath(p_dir) == cwd_real:
+                    continue
+            except OSError:
+                continue
+            raw_candidates.append(os.path.join(p_dir, bin_name))
 
         # Стандартные пути ОС (на macOS GUI-приложения из Finder часто не получают /opt/homebrew/bin в PATH)
         if sys.platform == "darwin":
