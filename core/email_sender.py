@@ -1,6 +1,7 @@
 import contextlib
 import os
 import smtplib
+import socket
 import threading
 import time
 from email.message import EmailMessage
@@ -13,6 +14,8 @@ logger = get_logger("email_sender")
 
 MAX_EMAIL_ATTACHMENTS_BYTES = 20 * 1024 * 1024  # 20 МБ на одно письмо (запас под base64/MIME)
 _SMTP_RETRY_DELAYS = (1.5, 3.0)
+_ORIG_SMTP = smtplib.SMTP
+_ORIG_SMTP_SSL = smtplib.SMTP_SSL
 
 
 class EmailCancelledError(Exception):
@@ -163,6 +166,48 @@ def _build_email_message(email_from, email_to, subject, batch_files, app_name, a
     return msg
 
 
+def _abort_smtp_socket(server):
+    sock = getattr(server, "sock", None)
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        try:
+            sock.close()
+        except OSError:
+            pass
+
+
+def _run_with_cancel_watcher(cancel_event, close_fn, fn, *, cancel_msg="Email sending cancelled"):
+    if cancel_event is None:
+        return fn()
+    if cancel_event.is_set():
+        raise EmailCancelledError(cancel_msg)
+    done_ev = threading.Event()
+
+    def _watch():
+        while not done_ev.is_set():
+            if cancel_event.wait(0.05):
+                try:
+                    close_fn()
+                except Exception:
+                    pass
+                return
+
+    watcher = threading.Thread(target=_watch, name="SmtpCancelWatcher", daemon=True)
+    watcher.start()
+    try:
+        return fn()
+    except (OSError, smtplib.SMTPException):
+        if cancel_event.is_set():
+            raise EmailCancelledError(cancel_msg) from None
+        raise
+    finally:
+        done_ev.set()
+        watcher.join(timeout=0.5)
+
+
 def send_converted_files_via_email(
     app_settings, file_paths, app_name, app_version, progress_callback=None, cancel_event=None
 ):
@@ -226,24 +271,55 @@ def send_converted_files_via_email(
         session_stack = None
         server = None
 
+    active_server_ref = [None]
+
+    def _abort_active():
+        srv = active_server_ref[0] or server
+        if srv is not None:
+            _abort_smtp_socket(srv)
+
     def _open_session():
         nonlocal session_stack, server
         _close_session()
         stack = contextlib.ExitStack()
         try:
-            if smtp_sec == "ssl":
-                srv = stack.enter_context(
-                    smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=30, context=ssl_ctx)
-                )
-            else:
-                srv = stack.enter_context(smtplib.SMTP(smtp_host, smtp_port, timeout=30))
-                srv.ehlo()
-                if smtp_sec == "starttls":
-                    srv.starttls(context=ssl_ctx)
+            def _connect_and_login():
+                if smtp_sec == "ssl":
+                    if smtplib.SMTP_SSL is _ORIG_SMTP_SSL:
+                        raw_srv = smtplib.SMTP_SSL(timeout=30, context=ssl_ctx)
+                        active_server_ref[0] = raw_srv
+                        raw_srv.connect(smtp_host, smtp_port)
+                        srv = stack.enter_context(raw_srv)
+                    else:
+                        srv = stack.enter_context(
+                            smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=30, context=ssl_ctx)
+                        )
+                        active_server_ref[0] = srv
+                else:
+                    if smtplib.SMTP is _ORIG_SMTP:
+                        raw_srv = smtplib.SMTP(timeout=30)
+                        active_server_ref[0] = raw_srv
+                        raw_srv.connect(smtp_host, smtp_port)
+                        srv = stack.enter_context(raw_srv)
+                    else:
+                        srv = stack.enter_context(smtplib.SMTP(smtp_host, smtp_port, timeout=30))
+                        active_server_ref[0] = srv
                     srv.ehlo()
-            if smtp_user:
-                srv.login(smtp_user, smtp_password)
+                    if smtp_sec == "starttls":
+                        srv.starttls(context=ssl_ctx)
+                        srv.ehlo()
+                if smtp_user:
+                    srv.login(smtp_user, smtp_password)
+                return srv
+
+            srv = _run_with_cancel_watcher(
+                cancel_event,
+                _abort_active,
+                _connect_and_login,
+                cancel_msg="Email sending cancelled",
+            )
         except Exception:
+            active_server_ref[0] = None
             try:
                 stack.close()
             except Exception:
@@ -277,13 +353,23 @@ def send_converted_files_via_email(
                 try:
                     if server is None:
                         _open_session()
-                    server.send_message(msg)
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise EmailCancelledError("Email sending cancelled")
+                    _run_with_cancel_watcher(
+                        cancel_event,
+                        _abort_active,
+                        lambda m=msg: server.send_message(m),
+                        cancel_msg="Email sending cancelled",
+                    )
                     sent_files.extend(batch)
                     break
                 except EmailCancelledError:
                     raise
                 except Exception as exc:
+                    active_server_ref[0] = None
                     _close_session()
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise EmailCancelledError("Email sending cancelled") from None
                     if _is_retryable_smtp_error(exc) and attempt < len(_SMTP_RETRY_DELAYS):
                         delay = _SMTP_RETRY_DELAYS[attempt]
                         logger.warning(
