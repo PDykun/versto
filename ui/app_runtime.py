@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
 import sys
 from dataclasses import dataclass, field
 from typing import Any
@@ -17,9 +18,12 @@ from core.config import migrate_fbc_config_211
 from core.fb2_processor import sync_bundled_cleaner_rules
 from core.fb2cng_manager import resolve_local_fbc
 from core.legacy_rebrand_migration import migrate_from_legacy_fbc_gui
+from core.logger import get_logger
 from core.migrations import run_startup_migrations
 from core.updater import DEFAULT_RELEASES_URL
 from core.version import __build__
+
+logger = get_logger("app")
 
 THIRD_PARTY_NAME = "fbc2ng"
 THIRD_PARTY_VERSION = "2.1.1"
@@ -203,6 +207,20 @@ class ContextAwareController:
         object.__setattr__(self, name, value)
 
 
+def _copy_bundle_asset_writable(src_path: str, dst_path: str) -> None:
+    """Копирует файл ресурса из frozen-бандла без переноса read-only атрибутов."""
+    if os.path.exists(dst_path):
+        try:
+            os.chmod(dst_path, stat.S_IWRITE | stat.S_IREAD | 0o644)
+        except OSError:
+            pass
+    shutil.copyfile(src_path, dst_path)
+    try:
+        os.chmod(dst_path, 0o644)
+    except OSError:
+        pass
+
+
 def setup_app_environment(root_dir: str | None = None, *, build_number: int = __build__):
     """Настраивает пути к ресурсам, рабочей папке пользователя и ищет локальный fb2cng.
 
@@ -243,7 +261,10 @@ def setup_app_environment(root_dir: str | None = None, *, build_number: int = __
             src_f = os.path.join(bundle_dir, fname)
             dst_f = os.path.join(user_data_dir, fname)
             if os.path.exists(src_f) and not os.path.exists(dst_f):
-                shutil.copy2(src_f, dst_f)
+                try:
+                    _copy_bundle_asset_writable(src_f, dst_f)
+                except OSError as exc:
+                    logger.warning("Не удалось скопировать ресурс %s: %s", fname, exc)
 
         for sub_dir in ("fonts", "locales", "themes", "icons", "vignettes"):
             src_sub = os.path.join(bundle_dir, sub_dir)
@@ -254,7 +275,10 @@ def setup_app_environment(root_dir: str | None = None, *, build_number: int = __
                     s_fp = os.path.join(src_sub, f)
                     d_fp = os.path.join(dst_sub, f)
                     if os.path.isfile(s_fp) and (not os.path.exists(d_fp) or sub_dir in ("themes", "locales", "icons")):
-                        shutil.copy2(s_fp, d_fp)
+                        try:
+                            _copy_bundle_asset_writable(s_fp, d_fp)
+                        except OSError as exc:
+                            logger.warning("Не удалось обновить ресурс %s/%s: %s", sub_dir, f, exc)
                 if sub_dir == "themes" and os.path.isfile(os.path.join(dst_sub, "base.qss")):
                     for legacy_qss in (
                         "modern_light.qss",
