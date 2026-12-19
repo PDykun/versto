@@ -404,5 +404,47 @@ class TestDeviceSync(unittest.TestCase):
             self.assertTrue(copied_pairs[0][1].startswith("\\\\?\\E:\\"))
 
 
+    def test_detect_mounted_readers_windows_skips_remote_and_cdrom_before_isdir(self):
+        from types import SimpleNamespace
+
+        bitmask = (1 << (ord("E") - ord("A"))) | (1 << (ord("Z") - ord("A"))) | (1 << (ord("F") - ord("A")))
+        drive_types = {"E:\\": 2, "F:\\": 5, "Z:\\": 4}  # REMOVABLE, CDROM, REMOTE
+        isdir_calls: list[str] = []
+
+        class _FakeKernel32:
+            def GetLogicalDrives(self):
+                return bitmask
+
+            def GetDriveTypeW(self, root):
+                return drive_types.get(root, 1)
+
+            def GetVolumeInformationW(self, root, buf, size, *_args):
+                if root == "E:\\":
+                    buf.value = "Kindle"
+                    return 1
+                return 0
+
+        fake_windll = SimpleNamespace(kernel32=_FakeKernel32())
+
+        def _fake_isdir(path):
+            isdir_calls.append(str(path))
+            if str(path) == "E:\\":
+                return True
+            return False
+
+        with (
+            tempfile.TemporaryDirectory() as home,
+            patch("core.device_sync.ctypes.windll", fake_windll, create=True),
+            patch("core.device_sync.os.path.isdir", side_effect=_fake_isdir),
+        ):
+            detected = detect_mounted_readers(platform_name="win32", home_dir=home)
+
+        self.assertEqual(len(detected), 1)
+        self.assertEqual(detected[0]["kind"], "kindle")
+        self.assertNotIn("Z:\\", isdir_calls)
+        self.assertNotIn("F:\\", isdir_calls)
+        self.assertIn("E:\\", isdir_calls)
+
+
 if __name__ == "__main__":
     unittest.main()

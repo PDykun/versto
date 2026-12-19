@@ -379,18 +379,49 @@ def resolve_usb_reader_target(target_dir="", platform_name=None, volumes_roots=N
     return base_path
 
 
+def _get_windows_drive_type(root: str) -> int | None:
+    """Возвращает тип диска Windows через GetDriveTypeW или None, если API недоступно."""
+    windll = getattr(ctypes, "windll", None)
+    if windll is None or not root:
+        return None
+    try:
+        return int(windll.kernel32.GetDriveTypeW(str(root)))
+    except Exception:
+        return None
+
+
+def _get_windows_local_drive_roots() -> list[str]:
+    """Возвращает буквы активных съёмных/локальных дисков Windows (D..Z) без обращения к сетевым/CD-ROM."""
+    windll = getattr(ctypes, "windll", None)
+    if windll is not None:
+        try:
+            kernel32 = windll.kernel32
+            bitmask = int(kernel32.GetLogicalDrives())
+            roots: list[str] = []
+            for offset in range(ord("D") - ord("A"), ord("Z") - ord("A") + 1):
+                if not (bitmask & (1 << offset)):
+                    continue
+                root = f"{chr(ord('A') + offset)}:\\"
+                if int(kernel32.GetDriveTypeW(root)) not in (2, 3):  # DRIVE_REMOVABLE = 2, DRIVE_FIXED = 3
+                    continue
+                roots.append(root)
+            return roots
+        except Exception:
+            pass
+    return [f"{chr(c)}:\\" for c in range(ord("D"), ord("Z") + 1) if os.path.isdir(f"{chr(c)}:\\")]
+
+
 def _get_windows_volume_label(root: str) -> str:
     """Возвращает метку тома Windows для съёмных/локальных дисков, пропуская сетевые и CD-ROM."""
     windll = getattr(ctypes, "windll", None)
     if windll is None or not root:
         return ""
     try:
-        kernel32 = windll.kernel32
-        drive_type = int(kernel32.GetDriveTypeW(str(root)))
+        drive_type = _get_windows_drive_type(root)
         if drive_type not in (2, 3):  # DRIVE_REMOVABLE = 2, DRIVE_FIXED = 3
             return ""
         buf = ctypes.create_unicode_buffer(261)
-        ok = kernel32.GetVolumeInformationW(str(root), buf, len(buf), None, None, None, None, 0)
+        ok = windll.kernel32.GetVolumeInformationW(str(root), buf, len(buf), None, None, None, None, 0)
         return str(buf.value or "").strip() if ok else ""
     except Exception:
         return ""
@@ -463,17 +494,24 @@ def detect_mounted_readers(platform_name=None, volumes_roots=None, home_dir=None
     elif plat == "darwin":
         roots = ["/Volumes"]
     elif plat.startswith("win"):
-        roots = [f"{chr(c)}:\\" for c in range(ord("D"), ord("Z") + 1) if os.path.isdir(f"{chr(c)}:\\")]
+        roots = _get_windows_local_drive_roots()
     else:
         user = os.path.basename(home)
         roots = [p for p in (f"/media/{user}", f"/run/media/{user}", "/media", "/mnt") if os.path.isdir(p)]
 
     for root in roots:
-        if not root or not os.path.isdir(root):
+        if not root:
             continue
         if plat.startswith("win") and len(root) <= 3 and root.endswith("\\"):
+            drive_type = _get_windows_drive_type(root)
+            if drive_type is not None and drive_type not in (2, 3):
+                continue
+            if not os.path.isdir(root):
+                continue
             vol_label = _get_windows_volume_label(root)
             _add(_classify_mounted_volume(root, vol_label or root.rstrip("\\")))
+            continue
+        if not os.path.isdir(root):
             continue
         try:
             entries = sorted(os.listdir(root))
