@@ -296,7 +296,7 @@ class TestNetworkDeliveryDrivers(unittest.TestCase):
 
         def fake_run(_cmd, **kwargs):
             captured_kwargs.update(kwargs)
-            return subprocess.CompletedProcess(_cmd, 0, "/home/reader\n", "")
+            return subprocess.CompletedProcess(_cmd, 0, b"/home/reader\n", b"")
 
         with (
             mock.patch("core.network_delivery.safe_which", return_value="C:\\Windows\\System32\\OpenSSH\\sftp.exe"),
@@ -307,8 +307,8 @@ class TestNetworkDeliveryDrivers(unittest.TestCase):
             ok, msg = test_network_delivery_connection("sftp", {"sftp_host": "nas.local", "sftp_username": "reader"})
         self.assertTrue(ok)
         self.assertIn("OK", msg)
-        self.assertEqual(captured_kwargs.get("encoding"), "utf-8")
-        self.assertEqual(captured_kwargs.get("errors"), "replace")
+        self.assertEqual(captured_kwargs.get("input"), b"pwd\n")
+        self.assertTrue(captured_kwargs.get("capture_output"))
         self.assertEqual(captured_kwargs.get("creationflags"), 0x08000000)
 
     def test_koreader_calibre_wireless_protocol_handshake_and_send(self):

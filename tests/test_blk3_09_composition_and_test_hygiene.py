@@ -74,7 +74,8 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
             restored = AppRuntimePaths.from_env_tuple(tup, log_path=rt.log_path)
             self.assertEqual(restored, rt)
 
-            # MainWindow принимает runtime=... и компонует 3 контроллера
+            # MainWindow принимает runtime=... и компонует 3 контроллера (без MRO-дубля UpdatesController)
+            self.assertFalse(issubclass(versto.MainWindow, UpdatesController))
             self.assertFalse(issubclass(versto.MainWindow, LanServerController))
             self.assertFalse(issubclass(versto.MainWindow, TrayWatchController))
             with (
@@ -251,6 +252,22 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
         self.assertEqual(logger_mod._DEBUG_LOGGING_ENABLED, orig_debug)
         self.assertEqual(logger_mod._QT_EVENT_LOOP_ACTIVE, orig_qt)
         self.assertEqual(base_log.level, orig_level)
+
+    def test_isolated_global_state_restores_theme_registry_and_app_context_desktop_service(self):
+        from ui.app_runtime import DesktopService
+        from ui.theme import THEME_REGISTRY
+
+        orig_themes = THEME_REGISTRY.themes_dir
+        orig_bundled = THEME_REGISTRY.bundled_dir
+        with isolated_global_state():
+            THEME_REGISTRY.themes_dir = "/tmp/fake_themes"
+            THEME_REGISTRY.bundled_dir = "/tmp/fake_bundled"
+        self.assertEqual(THEME_REGISTRY.themes_dir, orig_themes)
+        self.assertEqual(THEME_REGISTRY.bundled_dir, orig_bundled)
+
+        with tempfile.TemporaryDirectory() as td:
+            ctx = AppContext(runtime=self._make_runtime(td))
+            self.assertIsInstance(ctx.desktop_service, DesktopService)
 
 
 if __name__ == "__main__":

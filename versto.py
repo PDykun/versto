@@ -143,7 +143,6 @@ class MainWindow(
     LibraryController,
     ReaderController,
     ConversionController,
-    UpdatesController,
     QMainWindow,
 ):
     """Главное окно Versto — тонкий координатор страниц, тем, жизненного цикла и контроллеров."""

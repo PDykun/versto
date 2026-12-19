@@ -78,13 +78,22 @@ _install_offline_test_guards()
 
 
 def snapshot_test_global_state() -> dict:
-    """Снимает снимок глобального состояния core.i18n.LOCALE и core.logger для изоляции тестов."""
+    """Снимает снимок глобального состояния core.i18n.LOCALE, core.logger и ui.theme.THEME_REGISTRY."""
     import logging
+    import sys
 
     import core.logger as logger_mod
     from core.i18n import LOCALE
 
     base_logger = logging.getLogger("versto")
+    theme_state = None
+    theme_mod = sys.modules.get("ui.theme")
+    if theme_mod is not None and hasattr(theme_mod, "THEME_REGISTRY"):
+        reg = theme_mod.THEME_REGISTRY
+        theme_state = {
+            "themes_dir": reg.themes_dir,
+            "bundled_dir": reg.bundled_dir,
+        }
     return {
         "locale": {
             "locales_dir": LOCALE.locales_dir,
@@ -99,12 +108,14 @@ def snapshot_test_global_state() -> dict:
             "base_level": base_logger.level,
             "handlers": list(base_logger.handlers),
         },
+        "theme_registry": theme_state,
     }
 
 
 def restore_test_global_state(snapshot: dict) -> None:
-    """Восстанавливает глобальное состояние core.i18n.LOCALE и core.logger из снимка."""
+    """Восстанавливает глобальное состояние core.i18n.LOCALE, core.logger и ui.theme.THEME_REGISTRY из снимка."""
     import logging
+    import sys
 
     import core.logger as logger_mod
     from core.i18n import LOCALE
@@ -122,6 +133,14 @@ def restore_test_global_state(snapshot: dict) -> None:
     base_logger = logging.getLogger("versto")
     base_logger.setLevel(int(log_state.get("base_level", logging.INFO)))
     base_logger.handlers[:] = list(log_state.get("handlers") or [])
+
+    theme_state = snapshot.get("theme_registry")
+    if theme_state is not None:
+        theme_mod = sys.modules.get("ui.theme")
+        if theme_mod is not None and hasattr(theme_mod, "THEME_REGISTRY"):
+            reg = theme_mod.THEME_REGISTRY
+            reg.themes_dir = theme_state.get("themes_dir", "")
+            reg.bundled_dir = theme_state.get("bundled_dir", "")
 
 
 def reset_test_global_state() -> None:

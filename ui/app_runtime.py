@@ -10,7 +10,8 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any
 
-from PyQt6.QtCore import QEvent, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from core.app_identity import USER_DATA_DIR_NAME
@@ -122,6 +123,19 @@ class AppRuntimePaths:
         )
 
 
+class DesktopService:
+    """Тонкая обёртка над QDesktopServices.openUrl и системным открытием файлов для инъекции в тестах."""
+
+    def open_url(self, url: str | QUrl) -> bool:
+        qurl = url if isinstance(url, QUrl) else QUrl(str(url))
+        return bool(QDesktopServices.openUrl(qurl))
+
+    def open_local_file(self, path: str) -> bool:
+        if not path:
+            return False
+        return bool(QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath(path))))
+
+
 @dataclass
 class AppContext:
     """Контекст приложения для композиции автономных UI-контроллеров без привязки к MainWindow."""
@@ -129,6 +143,7 @@ class AppContext:
     runtime: AppRuntimePaths
     settings_store: dict[str, Any] = field(default_factory=dict)
     dialog_service: Any = None
+    desktop_service: Any = field(default_factory=DesktopService)
     host: Any = None
     signals: dict[str, Any] = field(default_factory=dict)
     app_name: str = ""
