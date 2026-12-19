@@ -33,7 +33,7 @@ import xml.etree.ElementTree as ET
 
 from core.device_sync import EBOOK_SYNC_EXTENSIONS, collect_sync_book_files
 from core.fb2_processor import ConversionCancelledError
-from core.fs_utils import safe_which
+from core.fs_utils import safe_which, subprocess_process_group_kwargs, terminate_process_tree
 from core.logger import get_logger, redact_url_credentials
 from core.updater import (
     _ORIG_URLOPEN,
@@ -749,7 +749,6 @@ def sync_books_to_sftp(
     cmd.append(target_spec)
 
     batch_script = _build_sftp_batch_script(files, remote_dir)
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     proc = subprocess.Popen(
         cmd,
         stdin=subprocess.PIPE,
@@ -758,7 +757,7 @@ def sync_books_to_sftp(
         text=True,
         encoding="utf-8",
         errors="replace",
-        creationflags=creationflags,
+        **subprocess_process_group_kwargs(),
     )
 
     out_chunks: list[str] = []
@@ -799,17 +798,7 @@ def sync_books_to_sftp(
                 pass
 
     def _stop_proc() -> None:
-        if proc.poll() is not None:
-            return
-        try:
-            proc.terminate()
-            proc.wait(timeout=2.0)
-        except Exception:
-            try:
-                proc.kill()
-                proc.wait(timeout=2.0)
-            except Exception:
-                pass
+        terminate_process_tree(proc, timeout=2.0)
 
     t_out = threading.Thread(target=_drain_stream, args=(proc.stdout, out_chunks), daemon=True)
     t_err = threading.Thread(target=_drain_stream, args=(proc.stderr, err_chunks), daemon=True)
