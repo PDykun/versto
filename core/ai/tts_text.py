@@ -46,16 +46,20 @@ _RU_ROMAN_CENTURY_RANGE_RE = re.compile(
 
 _RU_PLUS_VOWEL_RE = re.compile(r"\+([АЕИОУЫЭЮЯаеиоуыэюя])")
 
+_RUACCENT_IDLE_RELEASE_SEC = 120.0
 _RUACCENT_LOCK = threading.Lock()
 _RUACCENT_INSTANCE: Any = None
 _RUACCENT_CHECKED = False
 _RUACCENT_RELEASE_TIMER: threading.Timer | None = None
+_RUACCENT_ACTIVE_CALLS = 0
 
 
 def release_ruaccent_instance() -> None:
     """Release the cached RUAccent singleton and free its ONNX/dictionary memory."""
     global _RUACCENT_INSTANCE, _RUACCENT_CHECKED, _RUACCENT_RELEASE_TIMER
     with _RUACCENT_LOCK:
+        if _RUACCENT_ACTIVE_CALLS > 0:
+            return
         timer = _RUACCENT_RELEASE_TIMER
         _RUACCENT_RELEASE_TIMER = None
         if timer is not None:
@@ -67,14 +71,14 @@ def release_ruaccent_instance() -> None:
         gc.collect()
 
 
-def schedule_ruaccent_release(delay_sec: float = 120.0) -> None:
+def schedule_ruaccent_release(delay_sec: float = _RUACCENT_IDLE_RELEASE_SEC) -> None:
     """Schedule idle release of the cached RUAccent instance after ``delay_sec`` seconds."""
     global _RUACCENT_RELEASE_TIMER
     with _RUACCENT_LOCK:
         if _RUACCENT_RELEASE_TIMER is not None:
             _RUACCENT_RELEASE_TIMER.cancel()
             _RUACCENT_RELEASE_TIMER = None
-        if _RUACCENT_INSTANCE is None:
+        if _RUACCENT_INSTANCE is None or _RUACCENT_ACTIVE_CALLS > 0:
             return
         timer = threading.Timer(max(0.01, float(delay_sec)), release_ruaccent_instance)
         timer.daemon = True
@@ -175,12 +179,22 @@ def normalize_russian_text_for_tts(text: str, *, apply_ruaccent: bool = False) -
     s = re.sub(r"\n{3,}", "\n\n", s).strip()
 
     if apply_ruaccent and s:
+        global _RUACCENT_ACTIVE_CALLS, _RUACCENT_RELEASE_TIMER
         acc = _tts_hook("_get_ruaccent_instance", _get_ruaccent_instance)()
         if acc is not None:
+            with _RUACCENT_LOCK:
+                _RUACCENT_ACTIVE_CALLS += 1
+                if _RUACCENT_RELEASE_TIMER is not None:
+                    _RUACCENT_RELEASE_TIMER.cancel()
+                    _RUACCENT_RELEASE_TIMER = None
             try:
                 s = str(acc.process_all(s) or s)
             except Exception as e:
                 logger.debug("RUAccent processing failed; keeping normalized text: %s", e)
+            finally:
+                with _RUACCENT_LOCK:
+                    _RUACCENT_ACTIVE_CALLS = max(0, _RUACCENT_ACTIVE_CALLS - 1)
+                schedule_ruaccent_release(_RUACCENT_IDLE_RELEASE_SEC)
     return s
 
 
