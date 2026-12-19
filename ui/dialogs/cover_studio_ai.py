@@ -283,7 +283,9 @@ class CoverStudioAiMixin:
             return
         try:
             with Image.open(io.BytesIO(png_bytes)) as img:
-                self._ai_bg_image = img.convert("RGB")
+                new_img = img.convert("RGB")
+            self._close_ai_bg_image()
+            self._ai_bg_image = new_img
             self._ai_bg_cache_key = cache_key
             self.btn_ai_clear.setEnabled(True)
             self._refresh_ai_status_label()
@@ -309,7 +311,7 @@ class CoverStudioAiMixin:
                 pass
 
     def _on_clear_ai_background(self) -> None:
-        self._ai_bg_image = None
+        self._close_ai_bg_image()
         self._ai_bg_cache_key = ""
         self.btn_ai_clear.setEnabled(False)
         self._refresh_ai_status_label()

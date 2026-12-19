@@ -207,12 +207,28 @@ class CoverStudioDialog(CoverStudioControlsMixin, CoverStudioAiMixin, QDialog):
                 except RuntimeError:
                     pass
 
+    def _close_ai_bg_image(self) -> None:
+        img = getattr(self, "_ai_bg_image", None)
+        self._ai_bg_image = None
+        if img is not None:
+            try:
+                img.close()
+            except Exception:
+                pass
+
     def done(self, result: int) -> None:
+        if result == int(QDialog.DialogCode.Accepted) and not self._closing:
+            try:
+                self.get_rendered_cover()
+            except Exception:
+                pass
         self._stop_preview_timer()
+        self._close_ai_bg_image()
         super().done(result)
 
     def closeEvent(self, event) -> None:
         self._stop_preview_timer()
+        self._close_ai_bg_image()
         super().closeEvent(event)
 
     def get_spec(self) -> CoverSpec:
