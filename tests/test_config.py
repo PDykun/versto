@@ -775,6 +775,61 @@ class TestConfig(unittest.TestCase):
                 load_app_settings(sp_existing, st_existing)
             self.assertEqual(st_existing["metadata_providers"], ["fantlab", "openlibrary"])
 
+    def test_clipper_token_secure_storage_and_defaults(self):
+        import core.config as cfg
+
+        defaults = get_default_app_settings()
+        self.assertEqual(defaults["clipper_enabled"], "false")
+        self.assertEqual(defaults["clipper_token"], "")
+        self.assertEqual(defaults["clipper_default_action"], "library_and_queue")
+        self.assertEqual(defaults["clipper_include_images"], "true")
+        self.assertEqual(defaults["clipper_allow_lan"], "false")
+        self.assertIn(cfg.KEYRING_CLIPPER_TOKEN_ACCOUNT, cfg.ALL_STATIC_KEYRING_ACCOUNTS)
+
+        with tempfile.TemporaryDirectory() as td:
+            sp = os.path.join(td, "settings.json")
+            st = get_default_app_settings()
+            st["clipper_enabled"] = "true"
+            st["clipper_token"] = "clipper-secret-tok-777"
+
+            vault = {}
+
+            def _fake_save(account, secret):
+                vault[account] = secret
+                return True
+
+            def _fake_load(account):
+                return vault.get(account, "")
+
+            with patch.object(cfg, "_save_secret_secure", side_effect=_fake_save):
+                save_app_settings(sp, st)
+
+            with open(sp, encoding="utf-8") as fh:
+                raw_text = fh.read()
+                saved = json.loads(raw_text)
+            self.assertEqual(saved["clipper_token"], "")
+            self.assertEqual(saved["clipper_enabled"], "true")
+            self.assertNotIn("clipper-secret-tok-777", raw_text)
+            self.assertEqual(vault[cfg.KEYRING_CLIPPER_TOKEN_ACCOUNT], "clipper-secret-tok-777")
+
+            loaded = get_default_app_settings()
+            with (
+                patch.object(cfg, "_save_secret_secure", side_effect=_fake_save),
+                patch.object(cfg, "_load_secret_secure", side_effect=_fake_load),
+            ):
+                load_app_settings(sp, loaded)
+            self.assertEqual(loaded["clipper_token"], "clipper-secret-tok-777")
+
+            # Повреждённый бэкап маскирует clipper_token
+            broken_sp = os.path.join(td, "broken.json")
+            with open(broken_sp, "w", encoding="utf-8") as fh:
+                fh.write('{"clipper_token": "leak-me-not", broken')
+            bak = cfg._backup_corrupt_settings_file(broken_sp)
+            with open(bak, encoding="utf-8") as fh:
+                bak_text = fh.read()
+            self.assertNotIn("leak-me-not", bak_text)
+            self.assertIn("[REDACTED]", bak_text)
+
 
 if __name__ == "__main__":
     unittest.main()

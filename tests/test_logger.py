@@ -314,6 +314,14 @@ class TestDebugLogging(unittest.TestCase):
         self.assertIn("Traceback (most recent call last):", joined)
         self.assertIn("RuntimeError: unexpected-converter-crash", joined)
 
+    def test_redact_sensitive_text_masks_clipper_token_header(self):
+        raw = "Headers: X-Versto-Clipper-Token: secret_tok_987654; x-versto-clipper-token=another-tok-123"
+        masked = log_mod.redact_sensitive_text(raw)
+        self.assertNotIn("secret_tok_987654", masked)
+        self.assertNotIn("another-tok-123", masked)
+        self.assertIn("X-Versto-Clipper-Token: [REDACTED]", masked)
+        self.assertIn("x-versto-clipper-token=[REDACTED]", masked)
+
 
 if __name__ == "__main__":
     unittest.main()

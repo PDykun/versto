@@ -63,6 +63,7 @@ _SECRET_PATTERNS = (
     (re.compile(r"(?i)(Proxy-Authorization\s*[:=]\s*(?:Bearer|Basic)\s+)[^\s,;\"']+"), r"\1[REDACTED]"),
     (re.compile(r"(?i)(\bBearer\s+)[^\s,;\"']+"), r"\1[REDACTED]"),
     (re.compile(r"(?i)(Cookie\s*[:=]\s*)[^\r\n]+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)(X-Versto-Clipper-Token\s*[:=]\s*)[^\s,;\"']+"), r"\1[REDACTED]"),
     (_URL_USERINFO_RE, r"\1[REDACTED]\2"),
     (_LAN_TOKEN_PATH_RE, r"\1[REDACTED]"),
     (re.compile(r"(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|session[_-]?id|sid|password|passwd|secret|token|key)\s*[=:]\s*[\"']?)[^\s&;,\"'\}\]\)]+"), r"\1[REDACTED]"),

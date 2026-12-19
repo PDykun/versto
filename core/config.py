@@ -128,6 +128,7 @@ KEYRING_REMARKABLE_CLOUD_ACCOUNT = "remarkable_cloud_token"
 KEYRING_WEBDAV_ACCOUNT = "webdav_password"
 KEYRING_KOREADER_ACCOUNT = "koreader_password"
 KEYRING_LAN_SERVER_ACCOUNT = "lan_server_password"
+KEYRING_CLIPPER_TOKEN_ACCOUNT = "clipper_token"
 KEYRING_AI_LLM_ACCOUNT = "ai_llm_api_key"
 KEYRING_AI_IMAGE_ACCOUNT = "ai_image_api_key"
 ALL_STATIC_KEYRING_ACCOUNTS = (
@@ -140,6 +141,7 @@ ALL_STATIC_KEYRING_ACCOUNTS = (
     KEYRING_WEBDAV_ACCOUNT,
     KEYRING_KOREADER_ACCOUNT,
     KEYRING_LAN_SERVER_ACCOUNT,
+    KEYRING_CLIPPER_TOKEN_ACCOUNT,
     KEYRING_AI_LLM_ACCOUNT,
     KEYRING_AI_IMAGE_ACCOUNT,
 )
@@ -347,6 +349,7 @@ def save_app_settings(settings_path, app_settings):
         ("webdav_password", lambda s: _save_secret_secure(KEYRING_WEBDAV_ACCOUNT, s), "пароль WebDAV"),
         ("koreader_password", lambda s: _save_secret_secure(KEYRING_KOREADER_ACCOUNT, s), "пароль KOReader"),
         ("lan_server_password", lambda s: _save_secret_secure(KEYRING_LAN_SERVER_ACCOUNT, s), "пароль LAN-сервера"),
+        ("clipper_token", lambda s: _save_secret_secure(KEYRING_CLIPPER_TOKEN_ACCOUNT, s), "токен веб-клиппера"),
         ("ai_llm_api_key", lambda s: _save_secret_secure(KEYRING_AI_LLM_ACCOUNT, s), "API-ключ LLM"),
         ("ai_image_api_key", lambda s: _save_secret_secure(KEYRING_AI_IMAGE_ACCOUNT, s), "API-ключ генератора изображений"),
     ):
@@ -389,7 +392,7 @@ def save_app_settings(settings_path, app_settings):
 
 _LEGACY_SECRET_BACKUP_RE = re.compile(
     r'("(?:smtp_password|google_books_api_key|opds_password|comicvine_api_key|metron_password|'
-    r'remarkable_cloud_token|webdav_password|koreader_password|lan_server_password|'
+    r'remarkable_cloud_token|webdav_password|koreader_password|lan_server_password|clipper_token|'
     r'ai_llm_api_key|ai_image_api_key|password|api_key|token|access_token|refresh_token)"'
     r'\s*:\s*")([^"\\]*(?:\\.[^"\\]*)*)(")',
     re.IGNORECASE,
@@ -480,6 +483,7 @@ def load_app_settings(settings_path, app_settings):
                 ("webdav_password", lambda s: _save_secret_secure(KEYRING_WEBDAV_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_WEBDAV_ACCOUNT), "пароль WebDAV"),
                 ("koreader_password", lambda s: _save_secret_secure(KEYRING_KOREADER_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_KOREADER_ACCOUNT), "пароль KOReader"),
                 ("lan_server_password", lambda s: _save_secret_secure(KEYRING_LAN_SERVER_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_LAN_SERVER_ACCOUNT), "пароль LAN-сервера"),
+                ("clipper_token", lambda s: _save_secret_secure(KEYRING_CLIPPER_TOKEN_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_CLIPPER_TOKEN_ACCOUNT), "токен веб-клиппера"),
                 ("ai_llm_api_key", lambda s: _save_secret_secure(KEYRING_AI_LLM_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_AI_LLM_ACCOUNT), "API-ключ LLM"),
                 ("ai_image_api_key", lambda s: _save_secret_secure(KEYRING_AI_IMAGE_ACCOUNT, s), lambda: _load_secret_secure(KEYRING_AI_IMAGE_ACCOUNT), "API-ключ генератора изображений"),
             ):

@@ -627,6 +627,142 @@ class TestWebArticleCore(unittest.TestCase):
         self.assertEqual(len(art2.blocks), 1)
         self.assertIn("повторного прохода", art2.blocks[0].text)
 
+    def test_extract_web_selection_html_and_plain_fragment(self):
+        from core.web_article import extract_web_selection
+
+        sel_html = (
+            "<h2>Выделенный фрагмент</h2>"
+            f'<p>Короткий <strong>важный</strong> абзац со <a href="{_SPEC_URL}">ссылкой</a>.</p>'
+            "<blockquote>Цитата из книги.</blockquote>"
+            '<img src="/images/fig1.png" alt="Рисунок">'
+        )
+        art = extract_web_selection(
+            sel_html,
+            _SAMPLE_URL,
+            title="Заметка — TechBlog",
+            author="Иван Петров",
+            site_name="TechBlog",
+        )
+        self.assertEqual(art.title, "Заметка")
+        self.assertEqual(art.author, "Иван Петров")
+        self.assertEqual(art.lang, "ru")
+        self.assertFalse(art.low_content_warning)
+        kinds = [b.kind for b in art.blocks]
+        self.assertEqual(kinds, ["heading", "paragraph", "quote", "image"])
+        self.assertEqual(art.blocks[3].image_url, _u("https", ("example", "com"), ("images", "fig1.png")))
+
+        # Короткий inline-фрагмент без блочных тегов <p> не теряется
+        inline_art = extract_web_selection("Just <em>selected</em> text", _SAMPLE_URL, title="Snippet")
+        self.assertEqual(inline_art.title, "Snippet")
+        self.assertEqual(inline_art.lang, "en")
+        self.assertFalse(inline_art.low_content_warning)
+        self.assertEqual(len(inline_art.blocks), 1)
+        self.assertIn("selected", inline_art.blocks[0].text)
+
+    def test_extract_web_article_from_html_with_inline_images_and_limits(self):
+        import base64
+
+        from core.web_article import MAX_HTML_BYTES, extract_web_article_from_html
+
+        img_url = _u("https", ("example", "com"), ("images", "eink-diagram.png"))
+        sample_jpg = _make_sample_jpeg((20, 140, 80), (320, 200))
+        data_uri = "data:image/jpeg;base64," + base64.b64encode(sample_jpg).decode("ascii")
+
+        # При наличии валидного inline_images сетевой fetch_url_bytes не вызывается
+        with patch("core.web_article.fetch_url_bytes", side_effect=AssertionError("network must not be called")):
+            art = extract_web_article_from_html(
+                SAMPLE_ARTICLE_HTML,
+                _SAMPLE_URL,
+                include_images=True,
+                inline_images={img_url: data_uri},
+            )
+        self.assertIn(img_url, art.images)
+        self.assertEqual(art.images[img_url].mime_type, "image/jpeg")
+        self.assertTrue(art.lead_image_bytes.startswith(b"\xff\xd8\xff"))
+
+        # Невалидный base64 в inline_images безопасно отклоняется без падения
+        with patch("core.web_article.fetch_url_bytes", side_effect=WebArticleError("403")):
+            art_bad = extract_web_article_from_html(
+                SAMPLE_ARTICLE_HTML,
+                _SAMPLE_URL,
+                include_images=True,
+                inline_images={img_url: "data:image/jpeg;base64,not-valid-base64!!!"},
+            )
+        self.assertEqual(art_bad.images, {})
+
+        # Превышение MAX_HTML_BYTES выбрасывает WebArticleError
+        with self.assertRaises(WebArticleError):
+            extract_web_article_from_html("x" * (MAX_HTML_BYTES + 10), _SAMPLE_URL)
+
+    def test_find_and_save_web_article_dedup_modes(self):
+        from core.web_article import WebArticleDuplicateError, find_web_article_by_url
+
+        with tempfile.TemporaryDirectory() as tmp:
+            canon = _u("https", ("example", "com"), ("posts", "42"))
+            tracked = f"{canon}/?utm_source=rss&fbclid=abc#section-2"
+
+            art1 = WebArticle(
+                url=tracked,
+                canonical_url=canon,
+                title="Первая версия",
+                author="Автор",
+                domain=".".join(("example", "com")),
+                blocks=[WebArticleBlock(kind="paragraph", text="Старый текст статьи.")],
+                word_count=3,
+                reading_minutes=1,
+            )
+            fb2_v1 = build_web_article_fb2(art1)
+            path1 = save_web_article_to_library(art1, fb2_v1, tmp, on_duplicate="copy")
+            self.assertTrue(os.path.isfile(path1))
+
+            # Поиск находит статью по URL с utm-метками, слешем и якорем
+            found = find_web_article_by_url(tmp, f"{canon}/?utm_medium=social#top")
+            self.assertIsNotNone(found)
+            entry, found_path = found
+            self.assertEqual(entry["title"], "Первая версия")
+            self.assertEqual(found_path, path1)
+
+            # on_duplicate="skip" -> WebArticleDuplicateError с существующим путём
+            art2 = WebArticle(
+                url=tracked,
+                canonical_url=canon,
+                title="Обновлённая версия",
+                author="Автор",
+                domain=".".join(("example", "com")),
+                blocks=[WebArticleBlock(kind="paragraph", text="Новый текст статьи.")],
+                word_count=30,
+                reading_minutes=1,
+            )
+            fb2_v2 = build_web_article_fb2(art2)
+            with self.assertRaises(WebArticleDuplicateError) as ctx:
+                save_web_article_to_library(art2, fb2_v2, tmp, on_duplicate="skip")
+            self.assertEqual(ctx.exception.existing_path, path1)
+            self.assertEqual(ctx.exception.existing_entry["title"], "Первая версия")
+
+            # on_duplicate="overwrite" -> перезаписывает существующий файл и обновляет индекс без дубля
+            path_over = save_web_article_to_library(art2, fb2_v2, tmp, on_duplicate="overwrite")
+            self.assertEqual(path_over, path1)
+            with open(path_over, "rb") as fh:
+                self.assertIn("Новый текст статьи", fh.read().decode("utf-8"))
+            idx_path = os.path.join(tmp, "articles_index.json")
+            with open(idx_path, encoding="utf-8") as fh:
+                idx = json.load(fh)
+            self.assertEqual(len(idx), 1)
+            self.assertEqual(idx[0]["title"], "Обновлённая версия")
+            self.assertEqual(idx[0]["word_count"], 30)
+
+            # on_duplicate="copy" -> сохраняет отдельную копию
+            path_copy = save_web_article_to_library(art2, fb2_v2, tmp, on_duplicate="copy")
+            self.assertNotEqual(path_copy, path1)
+            self.assertTrue(os.path.isfile(path_copy))
+            with open(idx_path, encoding="utf-8") as fh:
+                self.assertEqual(len(json.load(fh)), 2)
+
+            # Если оба файла удалены с диска, find_web_article_by_url возвращает None
+            os.remove(path1)
+            os.remove(path_copy)
+            self.assertIsNone(find_web_article_by_url(tmp, canon))
+
 
 class TestWebArticleGui(unittest.TestCase):
     @classmethod

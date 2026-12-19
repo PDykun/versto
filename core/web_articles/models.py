@@ -20,6 +20,8 @@ _ARTICLES_INDEX_LOCK = threading.Lock()
 
 MAX_HTML_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_IMAGE_BYTES = 3 * 1024 * 1024  # 3 MB per image
+MAX_INLINE_IMAGE_BYTES = 2 * 1024 * 1024  # 2 MB per inline image from browser
+MAX_INLINE_IMAGES = 15
 MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024  # 20 MB total per article
 MAX_ARTICLE_IMAGES = 40
 MAX_REDIRECTS = 5
@@ -57,6 +59,21 @@ def _facade_attr(name: str, default: Any) -> Any:
 
 class WebArticleError(RuntimeError):
     """Ошибка загрузки или разбора веб-статьи."""
+
+
+class WebArticleDuplicateError(WebArticleError):
+    """Статья с тем же каноническим URL уже сохранена в Библиотеке URL."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        existing_entry: dict[str, Any] | None = None,
+        existing_path: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.existing_entry: dict[str, Any] = dict(existing_entry or {})
+        self.existing_path: str = existing_path
 
 
 @dataclass

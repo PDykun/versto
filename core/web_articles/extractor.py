@@ -699,3 +699,99 @@ def extract_web_article(html_text: str, url: str) -> WebArticle:
         low_content_warning=len(joined_text.strip()) < LOW_CONTENT_WARNING_CHARS,
         series=site_name or domain,
     )
+
+
+def extract_web_selection(
+    selection_html: str,
+    url: str,
+    *,
+    title: str = "",
+    author: str = "",
+    site_name: str = "",
+    lang: str = "",
+) -> WebArticle:
+    """Извлекает очищенную статью из выделенного пользователем HTML-фрагмента (без агрессивной обрезки trafilatura)."""
+    parsed_url = urllib.parse.urlsplit(url or "")
+    domain = (parsed_url.hostname or "").lower()
+    if domain.startswith("www."):
+        domain = domain[4:]
+    base_url = url or ""
+
+    resolved_site = (site_name or domain).strip()
+    resolved_title = _clean_title_suffix(title, resolved_site, domain) or (title or "").strip()
+
+    wrapped_html = f"<!doctype html><html><body>{selection_html or ''}</body></html>"
+    tree = _parse_html_tree(wrapped_html)
+
+    blocks: list[WebArticleBlock] = []
+    if tree is not None:
+        blocks = _extract_fallback_blocks_lxml(tree, base_url, title_to_skip=resolved_title)
+        if not blocks:
+            body_nodes = tree.xpath(".//body")
+            body_el = body_nodes[0] if body_nodes else tree
+            runs = _collect_lxml_inline_runs(body_el, base_url)
+            plain = "".join(r[1] for r in runs).strip()
+            if plain:
+                if "\n\n" in plain and all(r[0] == "text" for r in runs):
+                    for part in plain.split("\n\n"):
+                        cleaned_part = _WHITESPACE_RE.sub(" ", part).strip()
+                        if cleaned_part:
+                            blocks.append(WebArticleBlock(kind="paragraph", text=cleaned_part))
+                else:
+                    blocks.append(
+                        WebArticleBlock(
+                            kind="paragraph",
+                            text=_WHITESPACE_RE.sub(" ", plain).strip(),
+                            runs=runs,
+                        )
+                    )
+
+    if not resolved_title:
+        for blk in blocks:
+            if blk.kind == "heading" and blk.text.strip():
+                resolved_title = blk.text.strip()
+                break
+        if not resolved_title:
+            resolved_title = resolved_site or "Selection"
+
+    blocks = _postprocess_blocks(blocks, title=resolved_title)
+
+    all_text_parts: list[str] = []
+    for blk in blocks:
+        if blk.text:
+            all_text_parts.append(blk.text)
+        elif blk.items:
+            all_text_parts.extend(blk.items)
+    joined_text = " ".join(all_text_parts)
+    words = _WORD_RE.findall(joined_text)
+    word_count = len(words)
+    reading_minutes = max(1, round(word_count / 200)) if word_count else 1
+
+    resolved_lang = normalize_lang_code(lang)
+    if not resolved_lang:
+        cyr = sum(1 for ch in joined_text[:2000] if "а" <= ch.lower() <= "я" or ch.lower() == "ё")
+        lat = sum(1 for ch in joined_text[:2000] if "a" <= ch.lower() <= "z")
+        resolved_lang = "ru" if cyr >= lat else "en"
+
+    resolved_author = (author or "").strip()
+    if resolved_author.lower().startswith(_HTTP_SCHEMES):
+        resolved_author = ""
+    if not resolved_author:
+        resolved_author = resolved_site or domain
+
+    fetched_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    return WebArticle(
+        url=url,
+        canonical_url=url,
+        domain=domain,
+        site_name=resolved_site,
+        title=resolved_title,
+        author=resolved_author,
+        fetched_at=fetched_at,
+        lang=resolved_lang or "ru",
+        blocks=blocks,
+        word_count=word_count,
+        reading_minutes=reading_minutes,
+        low_content_warning=not bool(joined_text.strip()),
+        series=resolved_site or domain,
+    )
