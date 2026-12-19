@@ -254,6 +254,7 @@ class MainWindow(
 
         self.load_app_settings()
         LOCALE.set_language(self.app_settings.get("language", ""))
+        self._init_plugins_manager()
         self.sync_settings_from_fbc_config()
         write_migration_meta(
             base_dir=self.base_dir,
@@ -315,6 +316,24 @@ class MainWindow(
             self._startup_migration_timer.setInterval(650)
             self._startup_migration_timer.timeout.connect(self._show_startup_migration_toast)
             self._startup_migration_timer.start()
+
+    def _init_plugins_manager(self):
+        """Инициализирует локальный PluginManager и загружает включённые пользовательские плагины."""
+        try:
+            from core.plugins.manager import PluginManager, set_plugin_manager
+
+            plugins_dir = os.path.join(self.base_dir, "plugins")
+            data_dir = os.path.join(self.base_dir, "plugin_data")
+            self.plugin_manager = PluginManager(
+                plugins_dir,
+                data_root_dir=data_dir,
+                app_settings=self.app_settings,
+            )
+            set_plugin_manager(self.plugin_manager)
+            self.plugin_manager.discover_and_load()
+        except Exception as exc:
+            logger.exception("Ошибка инициализации менеджера плагинов: %s", exc)
+            self.plugin_manager = None
 
     # --- Тонкие делегирующие методы композиции контроллеров (Updates, LAN/OPDS, Tray/Watch) ---
 

@@ -34,6 +34,8 @@ from core.online_libraries import (
     PROVIDER_OPDS,
     STORAGE_MODE_APP,
     STORAGE_MODE_CUSTOM,
+    is_plugin_provider_type,
+    list_provider_descriptors,
 )
 from ui.dialogs.online_library_dialog_widgets import _WrappingHintLabel
 from ui.svg_icons import SvgTextButton
@@ -87,6 +89,17 @@ class OnlineLibraryDialogUiMixin:
             )
         for label_key, provider_id in provider_items:
             self.provider_combo.addItem(tr(label_key), provider_id)
+        plugin_descs = sorted(
+            (
+                d
+                for d in list_provider_descriptors(include_plugins=True)
+                if not d.is_builtin and is_plugin_provider_type(d.provider_type)
+            ),
+            key=lambda d: d.display_name.lower(),
+        )
+        for desc in plugin_descs:
+            badge = tr("online_lib.provider_plugin_badge")
+            self.provider_combo.addItem(f"{desc.display_name} ({badge})", desc.provider_type)
         self.provider_combo.setEnabled(not self._editing)
         self.provider_combo.currentIndexChanged.connect(self._on_provider_changed)
         conn_form.addRow(tr("online_lib.lbl_provider"), self.provider_combo)
@@ -171,6 +184,16 @@ class OnlineLibraryDialogUiMixin:
         self.litres_pagination_hint_lbl = _WrappingHintLabel(tr("online_lib.hint_litres_pagination"))
         self.litres_pagination_hint_lbl.setObjectName("RowDesc")
         conn_form.addRow("", self.litres_pagination_hint_lbl)
+
+        self.plugin_options_container = QFrame()
+        self.plugin_options_container.setVisible(False)
+        self.plugin_options_form = QFormLayout(self.plugin_options_container)
+        self.plugin_options_form.setContentsMargins(0, 4, 0, 0)
+        self.plugin_options_form.setSpacing(8)
+        self.plugin_options_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        self.plugin_options_form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._plugin_option_widgets: dict[str, tuple[object, object]] = {}
+        conn_form.addRow(self.plugin_options_container)
 
         return conn_card
 

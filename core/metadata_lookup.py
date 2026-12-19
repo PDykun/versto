@@ -341,6 +341,20 @@ def build_providers(
 ):
     """Создаёт список активных провайдеров в заданном порядке через реестр."""
     order = tuple(enabled_providers) if enabled_providers else DEFAULT_BOOK_PROVIDER_ORDER
+    resolved_settings = plugin_settings if isinstance(plugin_settings, dict) else None
+    resolved_ctx_factory = plugin_context_factory
+    if resolved_settings is None or resolved_ctx_factory is None:
+        try:
+            from core.plugins.manager import get_plugin_manager
+
+            mgr = get_plugin_manager()
+            if mgr is not None:
+                if resolved_ctx_factory is None:
+                    resolved_ctx_factory = mgr.get_context_for_metadata_provider
+                if resolved_settings is None:
+                    resolved_settings = mgr.get_plugin_settings_map()
+        except Exception as exc:
+            logger.debug("Не удалось получить PluginManager для метаданных: %s", exc)
     ctx = {
         "google_books_api_key": google_books_api_key,
         "opds_url": opds_url,
@@ -349,8 +363,8 @@ def build_providers(
         "comicvine_api_key": comicvine_api_key,
         "metron_username": metron_username,
         "metron_password": metron_password,
-        "plugin_settings": plugin_settings if isinstance(plugin_settings, dict) else {},
-        "plugin_context_factory": plugin_context_factory,
+        "plugin_settings": resolved_settings if isinstance(resolved_settings, dict) else {},
+        "plugin_context_factory": resolved_ctx_factory,
     }
     providers = []
     for pid in order:
@@ -358,8 +372,21 @@ def build_providers(
         prov_cls = get_metadata_provider_class(key)
         if prov_cls is None:
             continue
+        prov_ctx = ctx
+        if is_plugin_provider_id(key):
+            p_ctx = resolved_ctx_factory(key) if callable(resolved_ctx_factory) else None
+            p_settings_all = ctx["plugin_settings"]
+            p_own_settings = None
+            if isinstance(p_settings_all, dict):
+                if p_ctx is not None and isinstance(p_settings_all.get(p_ctx.plugin_id), dict):
+                    p_own_settings = dict(p_settings_all[p_ctx.plugin_id])
+                elif isinstance(p_settings_all.get(key), dict):
+                    p_own_settings = dict(p_settings_all[key])
+            prov_ctx = dict(ctx)
+            prov_ctx["plugin_context"] = p_ctx
+            prov_ctx["plugin_settings"] = p_own_settings if p_own_settings is not None else {}
         try:
-            inst = prov_cls.from_lookup_context(ctx)
+            inst = prov_cls.from_lookup_context(prov_ctx)
         except Exception as e:
             logger.warning("Не удалось инициализировать провайдер метаданных %s: %s", key, _mask_secrets_in_text(e))
             continue

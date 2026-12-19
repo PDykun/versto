@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import urllib.parse
 
-from PyQt6.QtWidgets import QCheckBox, QDialog, QFileDialog, QLineEdit
+from PyQt6.QtWidgets import QCheckBox, QComboBox, QDialog, QFileDialog, QLineEdit, QSpinBox
 
 from core.flibrary_7z import check_flibrary_collection
 from core.i18n import tr
@@ -39,6 +39,9 @@ from core.online_libraries import (
     STORAGE_MODE_CUSTOM,
     LibrarySourceConfig,
     OnlineLibraryCredentials,
+    get_provider_descriptor,
+    is_plugin_provider_type,
+    list_provider_descriptors,
 )
 from core.workers import BackgroundTaskWorker, stop_qthread_safely
 from ui.dialogs.author_today_login_dialog import AuthorTodayLoginDialog
@@ -125,9 +128,17 @@ class OnlineLibrarySourceDialog(
         src = self._initial_source
         if src is not None:
             idx = self.provider_combo.findData(src.provider_type)
-            if idx >= 0:
-                self.provider_combo.setCurrentIndex(idx)
+            if idx < 0:
+                fallback_label = (
+                    f"{src.provider_type} ({tr('online_lib.plugin_unavailable_short')})"
+                    if is_plugin_provider_type(src.provider_type)
+                    else src.provider_type
+                )
+                self.provider_combo.addItem(fallback_label, src.provider_type)
+                idx = self.provider_combo.count() - 1
+            self.provider_combo.setCurrentIndex(idx)
             self._rebuild_auth_options(src.provider_type)
+            self._rebuild_plugin_options(src.provider_type, getattr(src, "plugin_options", None))
             self.name_edit.setText(src.name)
             self.url_edit.setText(src.url)
             a_idx = self.auth_combo.findData(src.auth_type)
@@ -168,6 +179,7 @@ class OnlineLibrarySourceDialog(
             self.template_edit.setText(src.path_template or self._default_path_template)
         else:
             self._rebuild_auth_options(PROVIDER_LOCAL_FOLDER)
+            self._rebuild_plugin_options(PROVIDER_LOCAL_FOLDER, None)
             self.name_edit.setText(tr("online_lib.default_name_local_folder"))
             self.url_edit.clear()
             self.books_dir_edit.clear()
@@ -211,19 +223,103 @@ class OnlineLibrarySourceDialog(
     def _current_provider_type(self) -> str:
         return str(self.provider_combo.currentData() or PROVIDER_LITRES)
 
+    def _rebuild_plugin_options(
+        self,
+        provider_type: str,
+        values: dict[str, object] | None = None,
+    ) -> None:
+        while self.plugin_options_form.rowCount() > 0:
+            self.plugin_options_form.removeRow(0)
+        self._plugin_option_widgets.clear()
+
+        if not is_plugin_provider_type(provider_type):
+            self.plugin_options_container.setVisible(False)
+            return
+
+        desc = get_provider_descriptor(provider_type)
+        if desc is None or not desc.config_fields:
+            self.plugin_options_container.setVisible(False)
+            return
+
+        vals = values if isinstance(values, dict) else {}
+        for field in desc.config_fields:
+            raw_val = vals.get(field.key, field.default)
+            ftype = str(field.field_type or "text").strip().lower()
+            help_text = str(getattr(field, "help_text", "") or "").strip()
+            if ftype == "bool":
+                widget = QCheckBox(field.label)
+                widget.setChecked(bool(raw_val))
+                if help_text:
+                    widget.setToolTip(help_text)
+                self.plugin_options_form.addRow("", widget)
+            elif ftype == "int":
+                widget = QSpinBox()
+                widget.setRange(-1_000_000, 1_000_000)
+                try:
+                    widget.setValue(int(raw_val) if raw_val not in ("", None) else 0)
+                except (TypeError, ValueError):
+                    widget.setValue(0)
+                if help_text:
+                    widget.setToolTip(help_text)
+                self.plugin_options_form.addRow(f"{field.label}:", widget)
+            elif ftype == "select":
+                widget = QComboBox()
+                for opt in field.options or ():
+                    if isinstance(opt, (tuple, list)) and len(opt) >= 2:
+                        widget.addItem(str(opt[1]), str(opt[0]))
+                    else:
+                        widget.addItem(str(opt), str(opt))
+                cur_idx = widget.findData(str(raw_val or ""))
+                if cur_idx >= 0:
+                    widget.setCurrentIndex(cur_idx)
+                if help_text:
+                    widget.setToolTip(help_text)
+                self.plugin_options_form.addRow(f"{field.label}:", widget)
+            else:
+                widget = QLineEdit()
+                if ftype == "password":
+                    widget.setEchoMode(QLineEdit.EchoMode.Password)
+                if field.placeholder:
+                    widget.setPlaceholderText(field.placeholder)
+                widget.setText(str(raw_val) if raw_val is not None else "")
+                if help_text:
+                    widget.setToolTip(help_text)
+                self.plugin_options_form.addRow(f"{field.label}:", widget)
+            self._plugin_option_widgets[field.key] = (field, widget)
+
+        self.plugin_options_container.setVisible(bool(self._plugin_option_widgets))
+
     def _rebuild_auth_options(self, provider_type: str) -> None:
+        is_plugin = is_plugin_provider_type(provider_type)
+        plugin_desc = get_provider_descriptor(provider_type) if is_plugin else None
+
+        auth_labels = {
+            AUTH_NONE: tr("online_lib.auth_none"),
+            AUTH_BASIC: tr("online_lib.auth_basic"),
+            AUTH_BEARER: tr("online_lib.auth_bearer"),
+            AUTH_WEB_SESSION: tr("online_lib.auth_web_session"),
+        }
+
         self.auth_combo.blockSignals(True)
         self.auth_combo.clear()
         if provider_type == PROVIDER_LITRES:
-            self.auth_combo.addItem(tr("online_lib.auth_web_session"), AUTH_WEB_SESSION)
+            self.auth_combo.addItem(auth_labels[AUTH_WEB_SESSION], AUTH_WEB_SESSION)
         elif provider_type == PROVIDER_AUTHOR_TODAY:
-            self.auth_combo.addItem(tr("online_lib.auth_bearer"), AUTH_BEARER)
+            self.auth_combo.addItem(auth_labels[AUTH_BEARER], AUTH_BEARER)
         elif provider_type in (PROVIDER_LOCAL_FOLDER, PROVIDER_INPX, PROVIDER_INPX_7Z):
-            self.auth_combo.addItem(tr("online_lib.auth_none"), AUTH_NONE)
+            self.auth_combo.addItem(auth_labels[AUTH_NONE], AUTH_NONE)
+        elif is_plugin:
+            supported = (
+                plugin_desc.supported_auth_types
+                if (plugin_desc is not None and plugin_desc.supported_auth_types)
+                else (AUTH_NONE, AUTH_BASIC, AUTH_BEARER)
+            )
+            for auth_id in supported:
+                self.auth_combo.addItem(auth_labels.get(auth_id, auth_id), auth_id)
         else:
-            self.auth_combo.addItem(tr("online_lib.auth_none"), AUTH_NONE)
-            self.auth_combo.addItem(tr("online_lib.auth_basic"), AUTH_BASIC)
-            self.auth_combo.addItem(tr("online_lib.auth_bearer"), AUTH_BEARER)
+            self.auth_combo.addItem(auth_labels[AUTH_NONE], AUTH_NONE)
+            self.auth_combo.addItem(auth_labels[AUTH_BASIC], AUTH_BASIC)
+            self.auth_combo.addItem(auth_labels[AUTH_BEARER], AUTH_BEARER)
         self.auth_combo.setEnabled(self.auth_combo.count() > 1)
         self.auth_combo.blockSignals(False)
 
@@ -234,21 +330,28 @@ class OnlineLibrarySourceDialog(
         is_inpx = provider_type in (PROVIDER_INPX, PROVIDER_INPX_7Z)
         is_inpx_7z = provider_type == PROVIDER_INPX_7Z
         is_file_based = is_local or is_inpx
+        show_url = (
+            bool(plugin_desc.supports_url)
+            if (is_plugin and plugin_desc is not None)
+            else (not is_file_based)
+        )
 
-        self.url_lbl.setVisible(not is_file_based)
-        self.url_edit.setVisible(not is_file_based)
+        self.url_lbl.setVisible(show_url)
+        self.url_edit.setVisible(show_url)
         self.auth_lbl.setVisible(not is_file_based)
         self.auth_combo.setVisible(not is_file_based)
-        self.allow_private_chk.setVisible(is_opds)
+        self.allow_private_chk.setVisible(
+            is_opds or (is_plugin and bool(plugin_desc and plugin_desc.supports_private_ips))
+        )
         self.auto_clean_fb2_chk.setVisible(is_at)
         self.include_books_chk.setVisible(is_local)
-        self.include_comics_chk.setVisible(is_opds or is_litres or is_local)
+        self.include_comics_chk.setVisible(is_opds or is_litres or is_local or is_plugin)
         self.litres_page_size_lbl.setVisible(is_litres)
         self.litres_page_size_spin.setVisible(is_litres)
         self.litres_max_pages_lbl.setVisible(is_litres)
         self.litres_max_pages_spin.setVisible(is_litres)
         self.litres_pagination_hint_lbl.setVisible(is_litres)
-        show_fmt_pref = is_litres or is_opds
+        show_fmt_pref = is_litres or is_opds or is_plugin
         self.format_priority_lbl.setVisible(show_fmt_pref)
         self.format_priority_combo.setVisible(show_fmt_pref)
         self.format_priority_hint_lbl.setVisible(show_fmt_pref)
@@ -285,10 +388,14 @@ class OnlineLibrarySourceDialog(
         elif is_litres:
             self.url_lbl.setText(tr("online_lib.lbl_litres_url"))
             self.url_edit.setPlaceholderText(DEFAULT_LITRES_URL)
+        elif is_plugin:
+            self.url_lbl.setText(tr("online_lib.lbl_url"))
+            self.url_edit.setPlaceholderText(plugin_desc.default_url if plugin_desc else "")
 
     def _on_provider_changed(self) -> None:
         ptype = self._current_provider_type()
         self._rebuild_auth_options(ptype)
+        self._rebuild_plugin_options(ptype, None)
         if not self._editing:
             cur_name = self.name_edit.text().strip()
             default_names = {
@@ -300,6 +407,9 @@ class OnlineLibrarySourceDialog(
                 tr("online_lib.default_name_inpx"),
                 tr("online_lib.default_name_inpx_7z"),
             }
+            for d in list_provider_descriptors(include_plugins=True):
+                if not d.is_builtin and d.display_name:
+                    default_names.add(d.display_name)
             if ptype == PROVIDER_LITRES:
                 if cur_name in default_names:
                     self.name_edit.setText(tr("online_lib.default_name_litres"))
@@ -322,6 +432,11 @@ class OnlineLibrarySourceDialog(
                 if cur_name in default_names:
                     self.name_edit.setText(tr("online_lib.default_name_inpx_7z"))
                 self.url_edit.clear()
+            elif is_plugin_provider_type(ptype):
+                desc = get_provider_descriptor(ptype)
+                if cur_name in default_names:
+                    self.name_edit.setText(desc.display_name if desc else ptype)
+                self.url_edit.setText(desc.default_url if desc else "")
             else:
                 if cur_name in default_names:
                     self.name_edit.setText(tr("online_lib.default_name_opds"))
@@ -349,7 +464,10 @@ class OnlineLibrarySourceDialog(
         self.btn_litres_browser_login.setVisible(show_browser_login)
         self.btn_author_today_login.setVisible(show_at_login)
 
-        if is_local:
+        if is_plugin_provider_type(ptype) and get_provider_descriptor(ptype) is None:
+            self.auth_hint_lbl.setText(tr("online_lib.err_plugin_unavailable", provider=ptype))
+            self.auth_hint_lbl.setVisible(True)
+        elif is_local:
             self.auth_hint_lbl.setText(tr("online_lib.hint_local_folder"))
             self.auth_hint_lbl.setVisible(True)
         elif ptype == PROVIDER_INPX:

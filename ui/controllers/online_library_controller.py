@@ -27,6 +27,8 @@ from core.online_libraries import (
     apply_local_book_edit_and_sync,
     convert_local_cbr_to_cbz_and_sync,
     delete_local_folder_books,
+    get_provider_descriptor,
+    is_plugin_provider_type,
     is_strict_format_priority,
     load_local_book_for_edit,
     organize_local_folder_books,
@@ -268,6 +270,12 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
         if is_local_folder_source(source):
             folder = str(source.custom_dir or "").strip()
             return bool(folder and os.path.isdir(folder))
+        if is_plugin_provider_type(source.provider_type):
+            desc = get_provider_descriptor(source.provider_type)
+            if desc is None:
+                return False
+            if desc.supports_url and not str(source.url or "").strip():
+                return False
         if source.provider_type == PROVIDER_OPDS:
             return bool(str(source.url or "").strip())
         if source.auth_type == AUTH_NONE:
@@ -411,6 +419,12 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
         src = self._get_online_source_by_id(self._active_library_source_id)
         if src is None:
             return
+        if is_plugin_provider_type(src.provider_type) and get_provider_descriptor(src.provider_type) is None:
+            self._notify_online_toast(
+                tr("online_lib.err_plugin_unavailable", provider=src.provider_type),
+                kind="warning",
+            )
+            return
 
         status_key = "online_lib.status_scanning" if is_local_folder_source(src) else "online_lib.status_syncing"
         self._set_online_busy_ui(True, tr(status_key, name=src.name))
@@ -539,6 +553,12 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
 
     def _start_online_download(self, source: LibrarySourceConfig, books: list[RemoteBook]) -> None:
         if self._is_online_library_busy() or not books:
+            return
+        if is_plugin_provider_type(source.provider_type) and get_provider_descriptor(source.provider_type) is None:
+            self._notify_online_toast(
+                tr("online_lib.err_plugin_unavailable", provider=source.provider_type),
+                kind="warning",
+            )
             return
         storage_root = resolve_source_storage_dir(source, getattr(self, "base_dir", "."))
         raw_tokens = self.app_settings.get("filename_tokens")

@@ -23,6 +23,7 @@ from core.error_messages import format_user_error
 from core.i18n import tr
 from core.logger import get_logger
 from core.metadata_lookup import DEFAULT_PROVIDER_ORDER, get_default_enabled_providers
+from core.metadata_providers import is_plugin_provider_id, list_metadata_provider_ids
 from core.settings_services import (
     NETWORK_SYNC_MODES,
     build_sync_book_metadata_map,
@@ -417,7 +418,17 @@ class DeliverySettingsControllerMixin:
             cur.add(provider_id)
         else:
             cur.discard(provider_id)
-        self.app_settings["metadata_providers"] = [p for p in DEFAULT_PROVIDER_ORDER if p in cur]
+        ordered = list(DEFAULT_PROVIDER_ORDER) + [
+            pid for pid in list_metadata_provider_ids(include_plugins=True)
+            if pid not in DEFAULT_PROVIDER_ORDER
+        ]
+        known = set(ordered)
+        # Сохраняем временно неактивные plugin_* ID, чтобы отключение плагина не стирало выбор пользователя
+        preserved_unloaded = [
+            p for p in (raw or [])
+            if p in cur and p not in known and is_plugin_provider_id(p)
+        ]
+        self.app_settings["metadata_providers"] = [p for p in ordered if p in cur] + preserved_unloaded
         self.save_app_settings()
         self.refresh_settings_visibility()
 

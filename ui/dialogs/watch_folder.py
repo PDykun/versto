@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -19,7 +20,12 @@ from PyQt6.QtWidgets import (
 
 from core.cover_studio import TEMPLATES as COVER_TEMPLATES
 from core.i18n import LOCALE, tr
-from core.metadata_lookup import DEFAULT_PROVIDER_ORDER, PROVIDER_LABELS
+from core.metadata_lookup import DEFAULT_PROVIDER_ORDER
+from core.metadata_providers import (
+    get_metadata_provider_labels,
+    is_plugin_provider_id,
+    list_metadata_provider_ids,
+)
 from core.presets import list_presets
 from core.watch_folder import (
     PRESET_CURRENT_TOKEN,
@@ -267,15 +273,21 @@ class WatchFolderRuleDialog(QDialog):
         prep_form.addRow(self.lbl_conf, self.conf_selector)
 
         prov_row = QWidget()
-        prov_lay = QHBoxLayout(prov_row)
+        prov_lay = QGridLayout(prov_row)
         prov_lay.setContentsMargins(0, 0, 0, 0)
-        prov_lay.setSpacing(10)
-        for pid in DEFAULT_PROVIDER_ORDER:
-            chk = QCheckBox(PROVIDER_LABELS.get(pid, pid))
+        prov_lay.setHorizontalSpacing(12)
+        prov_lay.setVerticalSpacing(4)
+        prov_labels = get_metadata_provider_labels()
+        ordered_provs = list(DEFAULT_PROVIDER_ORDER) + [
+            pid for pid in list_metadata_provider_ids(include_plugins=True)
+            if pid not in DEFAULT_PROVIDER_ORDER
+        ]
+        cols_per_row = 5
+        for idx, pid in enumerate(ordered_provs):
+            chk = QCheckBox(prov_labels.get(pid, pid))
             chk.setCursor(Qt.CursorShape.PointingHandCursor)
             self._provider_checks[pid] = chk
-            prov_lay.addWidget(chk)
-        prov_lay.addStretch(1)
+            prov_lay.addWidget(chk, idx // cols_per_row, idx % cols_per_row)
         self.lbl_providers = QLabel(tr("watch.lbl_providers"))
         self.prov_row = prov_row
         prep_form.addRow(self.lbl_providers, prov_row)
@@ -450,6 +462,11 @@ class WatchFolderRuleDialog(QDialog):
 
     def get_rule(self):
         selected_provs = [pid for pid, chk in self._provider_checks.items() if chk.isChecked()]
+        preserved_unloaded = [
+            pid for pid in (self._initial.get("enrich_providers") or ())
+            if pid not in self._provider_checks and is_plugin_provider_id(pid)
+        ]
+        selected_provs = selected_provs + preserved_unloaded
         conf_key = self.conf_selector.get() or "balanced"
         min_conf = WATCH_ENRICH_CONFIDENCE_PRESETS.get(conf_key, 0.88)
         return normalize_watch_rule({

@@ -18,7 +18,11 @@ from PyQt6.QtWidgets import (
 from core.autostart import is_autostart_supported
 from core.config import is_secure_password_storage_available
 from core.i18n import tr
-from core.metadata_lookup import DEFAULT_PROVIDER_ORDER, PROVIDER_LABELS
+from core.metadata_lookup import DEFAULT_PROVIDER_ORDER
+from core.metadata_providers import (
+    get_metadata_provider_labels,
+    list_metadata_provider_ids,
+)
 from ui.pages.settings.common import (
     _active_metadata_providers,
     _is_true,
@@ -172,10 +176,15 @@ def _build_metadata_lookup_section(win, s_layout):
     prov_layout.setHorizontalSpacing(14)
     prov_layout.setVerticalSpacing(4)
     active_provs = _active_metadata_providers(win)
+    prov_labels = get_metadata_provider_labels()
+    ordered_provs = list(DEFAULT_PROVIDER_ORDER) + [
+        pid for pid in list_metadata_provider_ids(include_plugins=True)
+        if pid not in DEFAULT_PROVIDER_ORDER
+    ]
     win.lookup_provider_checks = {}
     cols_per_row = 5
-    for idx, pid in enumerate(DEFAULT_PROVIDER_ORDER):
-        label = PROVIDER_LABELS.get(pid, pid)
+    for idx, pid in enumerate(ordered_provs):
+        label = prov_labels.get(pid, pid)
         chk = QCheckBox(label)
         chk.setChecked(pid in active_provs)
         chk.setCursor(Qt.CursorShape.PointingHandCursor)

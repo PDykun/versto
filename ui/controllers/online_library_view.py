@@ -25,6 +25,8 @@ from core.online_libraries import (
     OnlineLibraryCatalogIndex,
     RemoteBook,
     get_book_local_files,
+    get_provider_descriptor,
+    is_plugin_provider_type,
     resolve_book_local_file,
 )
 from core.online_libraries.services import (
@@ -143,6 +145,14 @@ class OnlineLibraryViewMixin:
             elif src.provider_type == PROVIDER_INPX_7Z:
                 icon_name = "books"
                 ptype_label = tr("online_lib.provider_inpx_7z_short")
+            elif is_plugin_provider_type(src.provider_type):
+                icon_name = "globe"
+                desc = get_provider_descriptor(src.provider_type)
+                ptype_label = (
+                    desc.display_name
+                    if desc is not None
+                    else f"{src.provider_type} — {tr('online_lib.plugin_unavailable_short')}"
+                )
             else:
                 icon_name = "globe"
                 ptype_label = src.provider_type.upper()
@@ -490,6 +500,13 @@ class OnlineLibraryViewMixin:
                 ptype_label = "LitRes"
             elif is_local:
                 ptype_label = tr("online_lib.provider_local_folder_short")
+            elif is_plugin_provider_type(src.provider_type):
+                desc = get_provider_descriptor(src.provider_type)
+                ptype_label = (
+                    desc.display_name
+                    if desc is not None
+                    else f"{src.provider_type} — {tr('online_lib.plugin_unavailable_short')}"
+                )
             else:
                 ptype_label = src.provider_type.upper()
             title_lbl.setText(f"{src.name}  ({ptype_label})")
@@ -591,7 +608,16 @@ class OnlineLibraryViewMixin:
 
         status_lbl = getattr(self, "online_lib_status_lbl", None)
         if status_lbl is not None and not self._is_online_library_busy():
-            if counts["total"] == 0 and last_sync_ts <= 0:
+            active_src = self._get_online_source_by_id(source_id)
+            if (
+                active_src is not None
+                and is_plugin_provider_type(active_src.provider_type)
+                and get_provider_descriptor(active_src.provider_type) is None
+            ):
+                status_lbl.setText(
+                    tr("online_lib.err_plugin_unavailable", provider=active_src.provider_type)
+                )
+            elif counts["total"] == 0 and last_sync_ts <= 0:
                 status_lbl.setText(
                     tr("online_lib.status_not_scanned") if is_local else tr("online_lib.status_not_synced")
                 )

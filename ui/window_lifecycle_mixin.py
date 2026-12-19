@@ -353,6 +353,16 @@ class MainWindowLifecycleMixin:
         if hasattr(self, "stop_reader_monitor"):
             self.stop_reader_monitor()
         self._stop_background_workers()
+        plugin_mgr = getattr(self, "plugin_manager", None)
+        if plugin_mgr is not None:
+            try:
+                plugin_mgr.unload_all()
+                from core.plugins.manager import get_plugin_manager, set_plugin_manager
+
+                if get_plugin_manager() is plugin_mgr:
+                    set_plugin_manager(None)
+            except Exception as exc:
+                logger.debug("Ошибка выгрузки плагинов при закрытии: %s", exc)
         from core.ai.tts_text import release_ruaccent_instance
 
         release_ruaccent_instance()

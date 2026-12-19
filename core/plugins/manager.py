@@ -323,6 +323,23 @@ class PluginManager:
                     return self._contexts.get(pid)
         return None
 
+    def get_context_for_metadata_provider(self, provider_id: str) -> PluginContext | None:
+        """Находит PluginContext плагина, зарегистрировавшего указанный provider_id метаданных."""
+        mpid = str(provider_id or "").strip().lower()
+        with self._lock:
+            for pid, rec in self._records.items():
+                if rec.status == PLUGIN_STATUS_LOADED and mpid in rec.metadata_providers:
+                    return self._contexts.get(pid)
+        return None
+
+    def get_plugin_settings_map(self) -> dict[str, Any]:
+        """Возвращает словарь настроек плагинов из app_settings['plugin_settings']."""
+        if isinstance(self._app_settings, dict):
+            raw = self._app_settings.get("plugin_settings")
+            if isinstance(raw, dict):
+                return raw
+        return {}
+
     def install_from_zip(self, zip_path: str, *, overwrite: bool = False) -> PluginManifest:
         """Безопасно распаковывает и валидирует плагин из ZIP-архива в папку plugins_dir."""
         if not zip_path or not os.path.isfile(zip_path):

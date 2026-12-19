@@ -37,6 +37,8 @@ from core.online_libraries import (
     build_format_priority,
     create_provider,
     extract_litres_sid,
+    get_provider_descriptor,
+    is_plugin_provider_type,
     parse_cookie_header,
     render_book_relative_path,
     validate_path_template,
@@ -131,8 +133,42 @@ class OnlineLibraryDialogValidationMixin:
                 return None
         return books_dir, extra_sources_raw, extra_disabled_raw
 
+    def _collect_plugin_options(self, ptype: str) -> dict[str, object] | None:
+        if not is_plugin_provider_type(ptype):
+            return {}
+        desc = get_provider_descriptor(ptype)
+        if desc is None:
+            if self._editing and self._initial_source is not None:
+                return dict(getattr(self._initial_source, "plugin_options", {}) or {})
+            return {}
+        opts: dict[str, object] = {}
+        widgets_map = getattr(self, "_plugin_option_widgets", {}) or {}
+        for field in desc.config_fields:
+            entry = widgets_map.get(field.key)
+            if entry is None:
+                continue
+            _f, widget = entry
+            ftype = str(field.field_type or "text").strip().lower()
+            if ftype == "bool":
+                val: object = bool(widget.isChecked())
+            elif ftype == "int":
+                val = int(widget.value())
+            elif ftype == "select":
+                val = str(widget.currentData() or "")
+            else:
+                val = str(widget.text() or "").strip()
+            if field.required and ftype not in ("bool", "int") and not str(val or "").strip():
+                self._set_status(tr("online_lib.err_plugin_field_required", field=field.label), "err")
+                if hasattr(widget, "setFocus"):
+                    widget.setFocus()
+                return None
+            opts[field.key] = val
+        return opts
+
     def _collect_and_validate(self) -> tuple[LibrarySourceConfig | None, str | None]:
         ptype = self._current_provider_type()
+        is_plugin = is_plugin_provider_type(ptype)
+        plugin_desc = get_provider_descriptor(ptype) if is_plugin else None
         is_local = ptype == PROVIDER_LOCAL_FOLDER
         is_inpx = ptype in (PROVIDER_INPX, PROVIDER_INPX_7Z)
         is_inpx_7z = ptype == PROVIDER_INPX_7Z
@@ -143,14 +179,21 @@ class OnlineLibraryDialogValidationMixin:
             self.name_edit.setFocus()
             return None, None
 
-        url = "" if is_file_based else self.url_edit.text().strip()
+        plugin_supports_url = bool(plugin_desc.supports_url) if (is_plugin and plugin_desc is not None) else True
+        url = "" if (is_file_based or (is_plugin and not plugin_supports_url)) else self.url_edit.text().strip()
         if ptype == PROVIDER_LITRES and not url:
             url = DEFAULT_LITRES_URL
         elif ptype == PROVIDER_AUTHOR_TODAY and not url:
             url = DEFAULT_AUTHOR_TODAY_URL
-        if not is_file_based and not url:
+        elif is_plugin and plugin_desc is not None and plugin_supports_url and not url and plugin_desc.default_url:
+            url = plugin_desc.default_url
+        if not is_file_based and plugin_supports_url and not url:
             self._set_status(tr("online_lib.err_empty_url"), "err")
             self.url_edit.setFocus()
+            return None, None
+
+        plugin_options = self._collect_plugin_options(ptype)
+        if plugin_options is None:
             return None, None
 
         auth_type = AUTH_NONE if is_file_based else str(self.auth_combo.currentData() or AUTH_NONE)
@@ -225,7 +268,7 @@ class OnlineLibraryDialogValidationMixin:
             base_format_priority = DEFAULT_FORMAT_PRIORITY
             enabled = True
 
-        if ptype in (PROVIDER_LITRES, PROVIDER_OPDS):
+        if ptype in (PROVIDER_LITRES, PROVIDER_OPDS) or is_plugin:
             selected_fmt = str(self.format_priority_combo.currentData() or "").strip().lower()
             if selected_fmt:
                 format_priority = build_format_priority(selected_fmt)
@@ -242,12 +285,17 @@ class OnlineLibraryDialogValidationMixin:
 
         if is_local:
             inc_media = tuple(local_media_types)
-        elif ptype in (PROVIDER_OPDS, PROVIDER_LITRES) and self.include_comics_chk.isChecked():
+        elif (ptype in (PROVIDER_OPDS, PROVIDER_LITRES) or is_plugin) and self.include_comics_chk.isChecked():
             inc_media = (MEDIA_TYPE_TEXT, MEDIA_TYPE_COMIC)
         else:
             inc_media = (MEDIA_TYPE_TEXT,)
 
         seven_zip_path = self.seven_zip_edit.text().strip() if is_inpx_7z else ""
+        allow_private = (
+            bool(self.allow_private_chk.isChecked())
+            if (ptype == PROVIDER_OPDS or (is_plugin and bool(plugin_desc and plugin_desc.supports_private_ips)))
+            else False
+        )
 
         src = LibrarySourceConfig(
             source_id=source_id,
@@ -262,7 +310,7 @@ class OnlineLibraryDialogValidationMixin:
             path_template=path_template,
             filename_mode=filename_mode,
             format_priority=format_priority,
-            allow_private_ips=bool(self.allow_private_chk.isChecked()) if ptype == PROVIDER_OPDS else False,
+            allow_private_ips=allow_private,
             auto_clean_fb2=(bool(self.auto_clean_fb2_chk.isChecked()) if ptype == PROVIDER_AUTHOR_TODAY else True),
             include_media_types=inc_media,
             litres_page_size=(
@@ -287,6 +335,7 @@ class OnlineLibraryDialogValidationMixin:
             books_dir=books_dir if is_inpx else "",
             extra_sources=extra_sources_raw if is_inpx_7z else {},
             extra_sources_disabled=extra_disabled_raw if is_inpx_7z else (),
+            plugin_options=plugin_options,
             last_sync_ts=last_sync_ts,
         )
 
@@ -381,6 +430,9 @@ class OnlineLibraryDialogValidationMixin:
 
             if src.provider_type == PROVIDER_INPX_7Z:
                 return self._test_flibrary_source(src)
+
+            if is_plugin_provider_type(src.provider_type) and get_provider_descriptor(src.provider_type) is None:
+                return False, tr("online_lib.err_plugin_unavailable", provider=src.provider_type)
 
             provider = create_provider(src, credentials=creds)
             if isinstance(provider, LitresLibraryProvider):

@@ -26,6 +26,10 @@ from core.metadata_lookup import (
     PROVIDER_LABELS,
     get_default_enabled_providers,
 )
+from core.metadata_providers import (
+    get_metadata_provider_labels,
+    list_metadata_provider_ids,
+)
 from ui.dialogs.common import apply_themed_dialog_style
 
 
@@ -95,6 +99,7 @@ class MetadataLookupDialog(QDialog):
         self._current_meta = dict(current_meta or {})
         self._app_settings = dict(app_settings or {})
         self._is_comic = bool(is_comic)
+        self._provider_labels = get_metadata_provider_labels()
         self._candidates = []
         self._selected_candidate = None
         self._field_checks = {}
@@ -187,8 +192,12 @@ class MetadataLookupDialog(QDialog):
         prov_grid.setHorizontalSpacing(14)
         prov_grid.setVerticalSpacing(4)
         cols_per_row = 5
-        for idx, pid in enumerate(DEFAULT_PROVIDER_ORDER):
-            chk = QCheckBox(self._PROVIDER_LABELS[pid])
+        ordered_provs = list(DEFAULT_PROVIDER_ORDER) + [
+            pid for pid in list_metadata_provider_ids(include_plugins=True)
+            if pid not in DEFAULT_PROVIDER_ORDER
+        ]
+        for idx, pid in enumerate(ordered_provs):
+            chk = QCheckBox(self._provider_labels.get(pid, pid))
             chk.setCursor(Qt.CursorShape.PointingHandCursor)
             if pid == "googlebooks" and not has_gb_key:
                 chk.setChecked(False)
@@ -481,7 +490,7 @@ class MetadataLookupDialog(QDialog):
 
         if not self._candidates:
             if errors:
-                err_str = ", ".join(f"{self._PROVIDER_LABELS.get(k, k)}" for k in errors)
+                err_str = ", ".join(f"{self._provider_labels.get(k, k)}" for k in errors)
                 self.lbl_status.setText(tr("lookup.status_empty_err", errs=err_str))
             else:
                 self.lbl_status.setText(tr("lookup.status_empty"))
@@ -489,7 +498,7 @@ class MetadataLookupDialog(QDialog):
             return
 
         if errors:
-            err_str = ", ".join(f"{self._PROVIDER_LABELS.get(k, k)}" for k in errors)
+            err_str = ", ".join(f"{self._provider_labels.get(k, k)}" for k in errors)
             self.lbl_status.setText(tr("lookup.status_found_partial", count=len(self._candidates), errs=err_str))
         else:
             self.lbl_status.setText(tr("lookup.status_found", count=len(self._candidates)))
@@ -498,7 +507,7 @@ class MetadataLookupDialog(QDialog):
         for r, cand in enumerate(self._candidates):
             author_str = " ".join(p for p in (cand.first, cand.last) if p).strip()
             vals = (
-                self._PROVIDER_LABELS.get(cand.provider, cand.provider),
+                self._provider_labels.get(cand.provider, cand.provider),
                 cand.title,
                 author_str,
                 cand.year or "—",
@@ -646,7 +655,7 @@ class MetadataLookupDialog(QDialog):
             img_lbl.setPixmap(pm.scaled(78, 102, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
             cl.addWidget(img_lbl, 1)
 
-            prov_name = self._PROVIDER_LABELS.get(cov["provider"], cov["provider"])
+            prov_name = self._provider_labels.get(cov["provider"], cov["provider"])
             dims = f"{cov['width']}×{cov['height']}" if (cov.get("width") and cov.get("height")) else ""
             cap = QLabel(f"{prov_name}\n{dims}".strip())
             cap.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -670,7 +679,7 @@ class MetadataLookupDialog(QDialog):
             card.update()
         if self._selected_cover_idx >= 0:
             cov = self._loaded_covers[self._selected_cover_idx]
-            prov = self._PROVIDER_LABELS.get(cov["provider"], cov["provider"])
+            prov = self._provider_labels.get(cov["provider"], cov["provider"])
             self.lbl_cover_sel.setText(
                 tr("lookup.cover_selected_badge", provider=prov, w=cov.get("width", 0), h=cov.get("height", 0))
             )

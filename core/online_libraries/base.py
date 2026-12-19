@@ -338,9 +338,19 @@ def create_provider(
 ) -> OnlineLibraryProvider:
     """Создаёт экземпляр провайдера для переданной конфигурации источника."""
     cls = get_provider_class(source.provider_type)
-    if plugin_context is not None and _init_accepts_plugin_context(cls):
-        return cls(source=source, credentials=credentials, plugin_context=plugin_context)
+    resolved_ctx = plugin_context
+    if resolved_ctx is None and is_plugin_provider_type(source.provider_type):
+        try:
+            from core.plugins.manager import get_plugin_manager
+
+            mgr = get_plugin_manager()
+            if mgr is not None:
+                resolved_ctx = mgr.get_context_for_catalog_provider(source.provider_type)
+        except Exception as exc:
+            logger.debug("Не удалось получить PluginContext для %s: %s", source.provider_type, exc)
+    if resolved_ctx is not None and _init_accepts_plugin_context(cls):
+        return cls(source=source, credentials=credentials, plugin_context=resolved_ctx)
     inst = cls(source=source, credentials=credentials)
-    if plugin_context is not None:
-        inst.plugin_context = plugin_context
+    if resolved_ctx is not None:
+        inst.plugin_context = resolved_ctx
     return inst
