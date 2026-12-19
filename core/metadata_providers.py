@@ -1,8 +1,12 @@
-"""Провайдеры онлайн-подбора метаданных (FantLab, LitRes, Open Library, Google Books, OPDS)."""
+"""Провайдеры онлайн-подбора метаданных (FantLab, LitRes, Open Library, Google Books, OPDS) и реестр провайдеров."""
+
+from __future__ import annotations
 
 import re
 import sys
+import threading
 import urllib.parse
+from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from core.fb2_processor import normalize_isbn
@@ -10,7 +14,10 @@ from core.logger import get_logger
 from core.metadata_models import (
     DEFAULT_TIMEOUT_SEC,
     MAX_JSON_RESPONSE_BYTES,
+    PROVIDER_LABELS,
     BookMetadataCandidate,
+    MetadataProviderConfigField,
+    MetadataProviderDescriptor,
     _basic_auth_header,
     _https_url,
     _is_private_opds_url,
@@ -20,6 +27,7 @@ from core.metadata_models import (
     _to_https_url,
     _xml_local_name,
     clean_annotation_text,
+    is_plugin_provider_id,
     map_external_genres_to_fb2,
     normalize_lang_code,
     split_author_name,
@@ -45,10 +53,167 @@ def _call_http_get_bytes(*args, **kwargs):
     return facade._http_get_bytes(*args, **kwargs)
 
 
-class FantLabProvider:
+class MetadataProvider(ABC):
+    """Базовый абстрактный интерфейс провайдера онлайн-подбора метаданных (встроенного или плагина)."""
+
+    provider_id: str = ""
+    label: str = ""
+    media_kinds: tuple[str, ...] = ("book",)
+    requires_config: bool = False
+    config_fields: tuple[MetadataProviderConfigField, ...] = ()
+
+    @abstractmethod
+    def search(
+        self,
+        title: str = "",
+        author: str = "",
+        isbn: str = "",
+        limit: int = 4,
+        timeout: float = DEFAULT_TIMEOUT_SEC,
+        cancel_event=None,
+    ) -> list[BookMetadataCandidate]:
+        """Выполняет поиск кандидатов метаданных по заданным параметрам."""
+
+    def get_cover_request_options(self, url: str) -> dict:
+        """Возвращает доп. параметры скачивания обложки (allow_http, headers, allow_private_ips)."""
+        return {}
+
+    @classmethod
+    def from_lookup_context(cls, ctx: dict) -> MetadataProvider | None:
+        """Создаёт экземпляр провайдера из контекста поиска или возвращает None, если он не настроен."""
+        return cls()
+
+
+_METADATA_REGISTRY_LOCK = threading.RLock()
+_METADATA_PROVIDERS: dict[str, type[MetadataProvider]] = {}
+_METADATA_DESCRIPTORS: dict[str, MetadataProviderDescriptor] = {}
+
+
+def register_metadata_provider(
+    provider_cls: type[MetadataProvider],
+    *,
+    is_builtin: bool = False,
+    label: str | None = None,
+    media_kinds: tuple[str, ...] | None = None,
+    requires_config: bool | None = None,
+    config_fields: tuple[MetadataProviderConfigField, ...] | None = None,
+) -> MetadataProviderDescriptor:
+    """Регистрирует класс провайдера метаданных в потокобезопасном реестре."""
+    if not (isinstance(provider_cls, type) and issubclass(provider_cls, MetadataProvider)):
+        raise TypeError("provider_cls must be a subclass of MetadataProvider")
+    pid = str(getattr(provider_cls, "provider_id", "") or "").strip().lower()
+    if not pid:
+        raise ValueError("MetadataProvider subclass must define a non-empty provider_id")
+    if not is_builtin and not is_plugin_provider_id(pid):
+        raise ValueError(f"External metadata provider_id must match plugin_[a-z0-9_]{{2,40}}, got: {pid!r}")
+
+    with _METADATA_REGISTRY_LOCK:
+        existing = _METADATA_DESCRIPTORS.get(pid)
+        if existing is not None and existing.is_builtin and not is_builtin:
+            raise ValueError(f"Cannot override built-in metadata provider: {pid!r}")
+
+        resolved_label = str(label or getattr(provider_cls, "label", "") or PROVIDER_LABELS.get(pid) or pid).strip()
+        resolved_media = (
+            tuple(media_kinds)
+            if media_kinds is not None
+            else tuple(getattr(provider_cls, "media_kinds", ("book",)) or ("book",))
+        )
+        resolved_req = (
+            bool(requires_config)
+            if requires_config is not None
+            else bool(getattr(provider_cls, "requires_config", False))
+        )
+        resolved_fields = (
+            tuple(config_fields)
+            if config_fields is not None
+            else tuple(getattr(provider_cls, "config_fields", ()) or ())
+        )
+        desc = MetadataProviderDescriptor(
+            provider_id=pid,
+            label=resolved_label,
+            media_kinds=resolved_media,
+            requires_config=resolved_req,
+            is_builtin=bool(is_builtin),
+            config_fields=resolved_fields,
+        )
+        _METADATA_PROVIDERS[pid] = provider_cls
+        _METADATA_DESCRIPTORS[pid] = desc
+        return desc
+
+
+def unregister_metadata_provider(provider_id: str) -> bool:
+    """Удаляет внешний (не встроенный) провайдер метаданных из реестра."""
+    pid = str(provider_id or "").strip().lower()
+    with _METADATA_REGISTRY_LOCK:
+        desc = _METADATA_DESCRIPTORS.get(pid)
+        if desc is None:
+            return False
+        if desc.is_builtin:
+            raise ValueError(f"Cannot unregister built-in metadata provider: {pid!r}")
+        _METADATA_PROVIDERS.pop(pid, None)
+        _METADATA_DESCRIPTORS.pop(pid, None)
+        return True
+
+
+def get_metadata_provider_class(provider_id: str) -> type[MetadataProvider] | None:
+    """Возвращает класс провайдера метаданных по идентификатору или None."""
+    pid = str(provider_id or "").strip().lower()
+    with _METADATA_REGISTRY_LOCK:
+        return _METADATA_PROVIDERS.get(pid)
+
+
+def get_metadata_provider_descriptor(provider_id: str) -> MetadataProviderDescriptor | None:
+    """Возвращает дескриптор провайдера метаданных по идентификатору или None."""
+    pid = str(provider_id or "").strip().lower()
+    with _METADATA_REGISTRY_LOCK:
+        return _METADATA_DESCRIPTORS.get(pid)
+
+
+def list_metadata_provider_descriptors(
+    *,
+    media_kind: str | None = None,
+    include_plugins: bool = True,
+) -> list[MetadataProviderDescriptor]:
+    """Возвращает список дескрипторов зарегистрированных провайдеров метаданных."""
+    mk = str(media_kind or "").strip().lower() if media_kind else ""
+    with _METADATA_REGISTRY_LOCK:
+        descs = list(_METADATA_DESCRIPTORS.values())
+    result = []
+    for desc in descs:
+        if not include_plugins and not desc.is_builtin:
+            continue
+        if mk and mk not in desc.media_kinds:
+            continue
+        result.append(desc)
+    return result
+
+
+def list_metadata_provider_ids(
+    *,
+    media_kind: str | None = None,
+    include_plugins: bool = True,
+) -> tuple[str, ...]:
+    """Возвращает кортеж идентификаторов зарегистрированных провайдеров метаданных."""
+    return tuple(
+        d.provider_id
+        for d in list_metadata_provider_descriptors(media_kind=media_kind, include_plugins=include_plugins)
+    )
+
+
+def get_metadata_provider_labels() -> dict[str, str]:
+    """Возвращает словарь отображаемых имён всех встроенных и подключённых провайдеров."""
+    labels = dict(PROVIDER_LABELS)
+    with _METADATA_REGISTRY_LOCK:
+        for pid, desc in _METADATA_DESCRIPTORS.items():
+            labels[pid] = desc.label
+    return labels
+
+
+class FantLabProvider(MetadataProvider):
     """Публичный API Лаборатории Фантастики (api.fantlab.ru) — без ключа."""
 
     provider_id = "fantlab"
+    label = "FantLab"
     API_HOST = "api.fantlab.ru"
     WEB_HOST = "fantlab.ru"
 
@@ -208,10 +373,11 @@ class FantLabProvider:
             cand.lang = "ru"
 
 
-class LitResProvider:
+class LitResProvider(MetadataProvider):
     """Публичный витринный JSON-поиск LitRes (опциональный, изолирован от сбоев)."""
 
     provider_id = "litres"
+    label = "LitRes"
     API_HOST = "api.litres.ru"
     WEB_HOST = "www.litres.ru"
 
@@ -326,10 +492,11 @@ class LitResProvider:
         )
 
 
-class OpenLibraryProvider:
+class OpenLibraryProvider(MetadataProvider):
     """Публичный Open Library Search + Covers API (без ключа)."""
 
     provider_id = "openlibrary"
+    label = "Open Library"
     WEB_HOST = "openlibrary.org"
     COVERS_HOST = "covers.openlibrary.org"
 
@@ -407,14 +574,21 @@ class OpenLibraryProvider:
         return candidates
 
 
-class GoogleBooksProvider:
+class GoogleBooksProvider(MetadataProvider):
     """Google Books API v1 — активируется только при наличии пользовательского API-ключа."""
 
     provider_id = "googlebooks"
+    label = "Google Books"
+    requires_config = True
     API_HOST = "www.googleapis.com"
 
     def __init__(self, api_key=""):
         self.api_key = str(api_key or "").strip()
+
+    @classmethod
+    def from_lookup_context(cls, ctx: dict) -> GoogleBooksProvider | None:
+        key = str((ctx or {}).get("google_books_api_key") or "").strip()
+        return cls(api_key=key) if key else None
 
     def search(self, title="", author="", isbn="", limit=5, timeout=DEFAULT_TIMEOUT_SEC, cancel_event=None):
         if not self.api_key:
@@ -492,10 +666,12 @@ class GoogleBooksProvider:
         return candidates
 
 
-class OpdsProvider:
+class OpdsProvider(MetadataProvider):
     """Универсальный OPDS-провайдер (Atom XML + OpenSearch, HTTP/HTTPS, опциональная Basic Auth)."""
 
     provider_id = "opds"
+    label = "OPDS"
+    requires_config = True
 
     def __init__(self, opds_url="", username="", password=""):
         self.opds_url = str(opds_url or "").strip()
@@ -504,6 +680,27 @@ class OpdsProvider:
         self._search_template = None
         self._warned_insecure_http_auth = False
         self._opds_is_private = None
+
+    @classmethod
+    def from_lookup_context(cls, ctx: dict) -> OpdsProvider | None:
+        src = ctx or {}
+        url = str(src.get("opds_url") or "").strip()
+        if not is_safe_http_url(url, allow_relative=False, require_https=False):
+            return None
+        return cls(
+            opds_url=url,
+            username=str(src.get("opds_username") or ""),
+            password=str(src.get("opds_password") or ""),
+        )
+
+    def get_cover_request_options(self, url: str) -> dict:
+        same_origin = _same_origin(url, self.opds_url)
+        auth = _basic_auth_header(self.username, self.password)
+        return {
+            "allow_http": True,
+            "headers": auth if (same_origin and auth) else None,
+            "allow_private_ips": self._allow_private_for(url) if same_origin else False,
+        }
 
     def _allow_private_for(self, url):
         if not _same_origin(url, self.opds_url):
@@ -732,3 +929,13 @@ class OpdsProvider:
             year=year,
             cover_urls=cover_urls[:4],
         )
+
+
+for _builtin_book_provider in (
+    FantLabProvider,
+    LitResProvider,
+    OpenLibraryProvider,
+    GoogleBooksProvider,
+    OpdsProvider,
+):
+    register_metadata_provider(_builtin_book_provider, is_builtin=True)

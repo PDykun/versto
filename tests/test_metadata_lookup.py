@@ -1173,5 +1173,137 @@ class TestMetadataLookup(unittest.TestCase):
             app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
+    def test_metadata_provider_registry_and_plugin_lifecycle(self):
+        from core.metadata_lookup import (
+            DEFAULT_PROVIDER_ORDER,
+            MetadataProvider,
+            _mask_secrets_in_text,
+            get_metadata_provider_descriptor,
+            get_metadata_provider_labels,
+            is_plugin_provider_id,
+            is_valid_metadata_provider_id,
+            list_metadata_provider_ids,
+            register_metadata_provider,
+            unregister_metadata_provider,
+        )
+
+        # Все встроенные провайдеры зарегистрированы
+        builtin_ids = list_metadata_provider_ids(include_plugins=False)
+        for pid in DEFAULT_PROVIDER_ORDER:
+            self.assertIn(pid, builtin_ids)
+        self.assertEqual(get_metadata_provider_descriptor("mangadex").media_kinds, ("comic",))
+        self.assertTrue(get_metadata_provider_descriptor("googlebooks").requires_config)
+        self.assertFalse(get_metadata_provider_descriptor("fantlab").requires_config)
+
+        # Валидация пространства имён plugin_*
+        self.assertTrue(is_plugin_provider_id("plugin_hardcover"))
+        self.assertFalse(is_plugin_provider_id("hardcover"))
+        self.assertFalse(is_plugin_provider_id("plugin_!bad"))
+        self.assertTrue(is_valid_metadata_provider_id("fantlab"))
+        self.assertTrue(is_valid_metadata_provider_id("plugin_hardcover"))
+        self.assertFalse(is_valid_metadata_provider_id("unknown_source"))
+
+        # Маскирование Bearer-токена
+        self.assertNotIn("secret.jwt.token", _mask_secrets_in_text("401 Bearer secret.jwt.token"))
+        self.assertIn("Bearer ***", _mask_secrets_in_text("401 Bearer secret.jwt.token"))
+
+        # Запрет регистрации без префикса plugin_ и перезаписи/удаления встроенных
+        class _BadNameProvider(MetadataProvider):
+            provider_id = "custom_no_prefix"
+
+            def search(self, title="", author="", isbn="", limit=4, timeout=8.0, cancel_event=None):
+                return []
+
+        class _OverrideBuiltinProvider(MetadataProvider):
+            provider_id = "fantlab"
+
+            def search(self, title="", author="", isbn="", limit=4, timeout=8.0, cancel_event=None):
+                return []
+
+        with self.assertRaises(ValueError):
+            register_metadata_provider(_BadNameProvider)
+        with self.assertRaises(ValueError):
+            register_metadata_provider(_OverrideBuiltinProvider)
+        with self.assertRaises(ValueError):
+            unregister_metadata_provider("fantlab")
+
+        # Регистрация, поиск, загрузка обложки с get_cover_request_options и изоляция ошибок
+        cover_url = _https_url("covers.example.org", "/demo/1.png")
+
+        class _PluginDemoProvider(MetadataProvider):
+            provider_id = "plugin_demo_stage1"
+            label = "Demo Plugin"
+            media_kinds = ("book",)
+
+            def search(self, title="", author="", isbn="", limit=4, timeout=8.0, cancel_event=None):
+                if title == "__fail__":
+                    raise RuntimeError("Auth failed: Bearer super_secret_tok_999")
+                return [
+                    BookMetadataCandidate(
+                        provider=self.provider_id,
+                        provider_id="demo-1",
+                        title="Dune",
+                        first="Frank",
+                        last="Herbert",
+                        cover_urls=[cover_url],
+                    )
+                ]
+
+            def get_cover_request_options(self, url: str) -> dict:
+                return {"allow_http": False, "headers": {"X-Plugin-Test": "ok"}, "allow_private_ips": False}
+
+        register_metadata_provider(_PluginDemoProvider)
+        try:
+            self.assertIn("plugin_demo_stage1", list_metadata_provider_ids())
+            self.assertNotIn("plugin_demo_stage1", list_metadata_provider_ids(include_plugins=False))
+            self.assertEqual(get_metadata_provider_labels()["plugin_demo_stage1"], "Demo Plugin")
+
+            res = search_book_metadata(
+                title="Dune",
+                author="Herbert",
+                enabled_providers=("plugin_demo_stage1",),
+            )
+            self.assertEqual(len(res.candidates), 1)
+            self.assertEqual(res.candidates[0].provider, "plugin_demo_stage1")
+            self.assertEqual(res.errors, {})
+
+            err_res = search_book_metadata(
+                title="__fail__",
+                enabled_providers=("plugin_demo_stage1",),
+            )
+            self.assertIn("plugin_demo_stage1", err_res.errors)
+            self.assertNotIn("super_secret_tok_999", err_res.errors["plugin_demo_stage1"])
+            self.assertIn("Bearer ***", err_res.errors["plugin_demo_stage1"])
+
+            seen_headers = {}
+
+            def _fake_bytes(url, timeout=10.0, headers=None, max_bytes=0, require_https=True, allow_private_ips=False):
+                seen_headers[url] = dict(headers or {})
+                return _make_png_bytes(120, 180)
+
+            with patch("core.metadata_lookup._http_get_bytes", side_effect=_fake_bytes):
+                covers = fetch_candidate_covers(
+                    res.candidates,
+                    max_covers=4,
+                    provider_instances=[_PluginDemoProvider()],
+                )
+            self.assertEqual(len(covers), 1)
+            self.assertEqual(seen_headers[cover_url].get("X-Plugin-Test"), "ok")
+        finally:
+            self.assertTrue(unregister_metadata_provider("plugin_demo_stage1"))
+            self.assertNotIn("plugin_demo_stage1", list_metadata_provider_ids())
+
+    def test_watch_rules_allows_plugin_metadata_providers_and_drops_invalid(self):
+        from core.watch_rules import normalize_watch_rule
+
+        rule = normalize_watch_rule(
+            {
+                "folder": "/tmp/watch_in",
+                "enrich_providers": ["fantlab", "plugin_hardcover", "unknown_source", "plugin_!bad", "plugin_hardcover"],
+            }
+        )
+        self.assertEqual(rule["enrich_providers"], ["fantlab", "plugin_hardcover"])
+
+
 if __name__ == "__main__":
     unittest.main()

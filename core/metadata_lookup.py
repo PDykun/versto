@@ -32,9 +32,12 @@ from core.metadata_models import (
     DEFAULT_TIMEOUT_SEC,
     MAX_COVER_IMAGE_BYTES,
     MAX_JSON_RESPONSE_BYTES,
+    PLUGIN_PROVIDER_ID_RE,
     PROVIDER_LABELS,
     BookMetadataCandidate,
     LookupResult,
+    MetadataProviderConfigField,
+    MetadataProviderDescriptor,
     _basic_auth_header,
     _detect_image_mime_from_bytes,
     _https_url,
@@ -48,6 +51,8 @@ from core.metadata_models import (
     _xml_local_name,
     clean_annotation_text,
     get_default_enabled_providers,
+    is_plugin_provider_id,
+    is_valid_metadata_provider_id,
     map_external_genres_to_fb2,
     normalize_lang_code,
     parse_comic_query,
@@ -58,8 +63,16 @@ from core.metadata_providers import (
     FantLabProvider,
     GoogleBooksProvider,
     LitResProvider,
+    MetadataProvider,
     OpdsProvider,
     OpenLibraryProvider,
+    get_metadata_provider_class,
+    get_metadata_provider_descriptor,
+    get_metadata_provider_labels,
+    list_metadata_provider_descriptors,
+    list_metadata_provider_ids,
+    register_metadata_provider,
+    unregister_metadata_provider,
 )
 from core.updater import _build_ssl_context, is_allowed_network_target, is_safe_http_url, safe_urlopen
 from core.version import __version__ as _APP_VERSION
@@ -214,6 +227,31 @@ def download_cover_image(
     return raw, (mime or "image/jpeg"), width, height
 
 
+def _resolve_cover_request_options(provider, url, provider_map, opds_url, opds_auth, opds_private_state):
+    prov_inst = provider_map.get(provider)
+    if prov_inst is not None and hasattr(prov_inst, "get_cover_request_options"):
+        try:
+            opts = prov_inst.get_cover_request_options(url) or {}
+            if isinstance(opts, dict):
+                return (
+                    bool(opts.get("allow_http", False)),
+                    opts.get("headers") if isinstance(opts.get("headers"), dict) else None,
+                    bool(opts.get("allow_private_ips", False)),
+                )
+        except Exception as e:
+            logger.debug("Ошибка get_cover_request_options для %s: %s", provider, e)
+
+    allow_http = (provider == "opds")
+    same_opds_origin = allow_http and _same_origin(url, opds_url)
+    extra_headers = opds_auth if (same_opds_origin and opds_auth) else None
+    allow_private = False
+    if same_opds_origin:
+        if opds_private_state[0] is None:
+            opds_private_state[0] = _is_private_opds_url(opds_url)
+        allow_private = bool(opds_private_state[0])
+    return allow_http, extra_headers, allow_private
+
+
 def fetch_candidate_covers(
     candidates,
     max_covers=8,
@@ -222,40 +260,48 @@ def fetch_candidate_covers(
     opds_username="",
     opds_password="",
     cancel_event=None,
+    provider_instances=None,
 ):
     """Фаза 2: загружает и дедуплицирует обложки из списка кандидатов (по SHA-256)."""
+    provider_map = {}
+    if isinstance(provider_instances, dict):
+        provider_map = {str(k).strip().lower(): v for k, v in provider_instances.items() if v is not None}
+    elif provider_instances:
+        for inst in provider_instances:
+            pid = str(getattr(inst, "provider_id", "") or "").strip().lower()
+            if pid:
+                provider_map[pid] = inst
+
+    opds_auth = _basic_auth_header(opds_username, opds_password)
+    opds_private_state = [None]
+
     url_queue = []
     seen_urls = set()
     for cand in (candidates or []):
-        is_opds = (cand.provider == "opds")
+        cand_prov = str(getattr(cand, "provider", "") or "").strip().lower()
         for cu in (cand.cover_urls or []):
-            norm_u = str(cu or "").strip() if is_opds else _to_https_url(cu)
-            if is_opds and not is_safe_http_url(norm_u, allow_relative=False, require_https=False):
-                norm_u = ""
+            raw_cu = str(cu or "").strip()
+            allow_http, extra_headers, allow_private = _resolve_cover_request_options(
+                cand_prov, raw_cu, provider_map, opds_url, opds_auth, opds_private_state
+            )
+            if allow_http:
+                norm_u = raw_cu if is_safe_http_url(raw_cu, allow_relative=False, require_https=False) else ""
+            else:
+                norm_u = _to_https_url(raw_cu)
             if norm_u and norm_u not in seen_urls:
                 seen_urls.add(norm_u)
-                url_queue.append((cand.provider, norm_u))
+                url_queue.append((cand_prov, norm_u, allow_http, extra_headers, allow_private))
             if len(url_queue) >= max_covers * 2:
                 break
 
-    opds_auth = _basic_auth_header(opds_username, opds_password)
-    opds_is_private = None
     results = []
     seen_hashes = set()
-    for provider, url in url_queue:
+    for provider, url, allow_http, extra_headers, allow_private in url_queue:
         if cancel_event is not None and cancel_event.is_set():
             break
         if len(results) >= max_covers:
             break
         try:
-            allow_http = (provider == "opds")
-            same_opds_origin = allow_http and _same_origin(url, opds_url)
-            extra_headers = opds_auth if (same_opds_origin and opds_auth) else None
-            allow_private = False
-            if same_opds_origin:
-                if opds_is_private is None:
-                    opds_is_private = _is_private_opds_url(opds_url)
-                allow_private = opds_is_private
             raw, mime, w, h = download_cover_image(
                 url,
                 timeout=timeout,
@@ -290,30 +336,35 @@ def build_providers(
     comicvine_api_key="",
     metron_username="",
     metron_password="",
+    plugin_settings=None,
+    plugin_context_factory=None,
 ):
-    """Создаёт список активных провайдеров в заданном порядке."""
+    """Создаёт список активных провайдеров в заданном порядке через реестр."""
     order = tuple(enabled_providers) if enabled_providers else DEFAULT_BOOK_PROVIDER_ORDER
+    ctx = {
+        "google_books_api_key": google_books_api_key,
+        "opds_url": opds_url,
+        "opds_username": opds_username,
+        "opds_password": opds_password,
+        "comicvine_api_key": comicvine_api_key,
+        "metron_username": metron_username,
+        "metron_password": metron_password,
+        "plugin_settings": plugin_settings if isinstance(plugin_settings, dict) else {},
+        "plugin_context_factory": plugin_context_factory,
+    }
     providers = []
     for pid in order:
         key = str(pid or "").strip().lower()
-        if key == "fantlab":
-            providers.append(FantLabProvider())
-        elif key == "litres":
-            providers.append(LitResProvider())
-        elif key == "openlibrary":
-            providers.append(OpenLibraryProvider())
-        elif key == "googlebooks" and str(google_books_api_key or "").strip():
-            providers.append(GoogleBooksProvider(api_key=google_books_api_key))
-        elif key == "opds" and is_safe_http_url(str(opds_url or "").strip(), allow_relative=False, require_https=False):
-            providers.append(OpdsProvider(opds_url=opds_url, username=opds_username, password=opds_password))
-        elif key == "mangadex":
-            providers.append(MangaDexProvider())
-        elif key == "anilist":
-            providers.append(AniListProvider())
-        elif key == "comicvine" and str(comicvine_api_key or "").strip():
-            providers.append(ComicVineProvider(api_key=comicvine_api_key))
-        elif key == "metron" and str(metron_username or "").strip() and str(metron_password or ""):
-            providers.append(MetronProvider(username=metron_username, password=metron_password))
+        prov_cls = get_metadata_provider_class(key)
+        if prov_cls is None:
+            continue
+        try:
+            inst = prov_cls.from_lookup_context(ctx)
+        except Exception as e:
+            logger.warning("Не удалось инициализировать провайдер метаданных %s: %s", key, _mask_secrets_in_text(e))
+            continue
+        if inst is not None:
+            providers.append(inst)
     return providers
 
 
@@ -335,6 +386,8 @@ def search_book_metadata(
     min_score=0.25,
     timeout=DEFAULT_TIMEOUT_SEC,
     cancel_event=None,
+    plugin_settings=None,
+    plugin_context_factory=None,
 ):
     """Фаза 1: параллельно опрашивает активные провайдеры, ранжирует и фильтрует кандидатов."""
     providers = build_providers(
@@ -346,6 +399,8 @@ def search_book_metadata(
         comicvine_api_key=comicvine_api_key,
         metron_username=metron_username,
         metron_password=metron_password,
+        plugin_settings=plugin_settings,
+        plugin_context_factory=plugin_context_factory,
     )
     if not providers:
         return LookupResult()
@@ -364,7 +419,8 @@ def search_book_metadata(
             "timeout": timeout,
             "cancel_event": cancel_event,
         }
-        if prov.provider_id in COMIC_PROVIDER_IDS:
+        media_kinds = getattr(prov, "media_kinds", ()) or ()
+        if "comic" in media_kinds or prov.provider_id in COMIC_PROVIDER_IDS:
             kwargs["series"] = series
             kwargs["num"] = num
         return prov.search(**kwargs)
@@ -425,9 +481,13 @@ __all__ = [
     "MAX_COVER_IMAGE_BYTES",
     "MAX_JSON_RESPONSE_BYTES",
     "MangaDexProvider",
+    "MetadataProvider",
+    "MetadataProviderConfigField",
+    "MetadataProviderDescriptor",
     "MetronProvider",
     "OpdsProvider",
     "OpenLibraryProvider",
+    "PLUGIN_PROVIDER_ID_RE",
     "PROVIDER_LABELS",
     "_GENRE_KEYWORD_RULES",
     "_LANG_MAP",
@@ -451,14 +511,23 @@ __all__ = [
     "fetch_candidate_covers",
     "fit_cover_bytes_to_target",
     "get_default_enabled_providers",
+    "get_metadata_provider_class",
+    "get_metadata_provider_descriptor",
+    "get_metadata_provider_labels",
     "is_allowed_network_target",
+    "is_plugin_provider_id",
     "is_safe_http_url",
+    "is_valid_metadata_provider_id",
+    "list_metadata_provider_descriptors",
+    "list_metadata_provider_ids",
     "map_external_genres_to_fb2",
     "normalize_isbn",
     "normalize_lang_code",
     "parse_comic_query",
+    "register_metadata_provider",
     "safe_urlopen",
     "score_candidate",
     "search_book_metadata",
     "split_author_name",
+    "unregister_metadata_provider",
 ]

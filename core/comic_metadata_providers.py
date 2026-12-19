@@ -1,5 +1,7 @@
 """Онлайн-провайдеры метаданных и обложек для комиксов и манги (MangaDex, AniList, ComicVine, Metron)."""
 
+from __future__ import annotations
+
 import sys
 
 from core.logger import get_logger
@@ -16,6 +18,7 @@ from core.metadata_models import (
     parse_comic_query,
     split_author_name,
 )
+from core.metadata_providers import MetadataProvider, register_metadata_provider
 
 logger = get_logger("metadata_lookup")
 
@@ -50,10 +53,12 @@ def _pick_localized_text(mapping, preferred=("ru", "en", "ja-ro", "ja")):
     return ""
 
 
-class MangaDexProvider:
+class MangaDexProvider(MetadataProvider):
     """Публичный REST API MangaDex (api.mangadex.org) — без API-ключа, с обложками по томам."""
 
     provider_id = "mangadex"
+    label = "MangaDex"
+    media_kinds = ("comic",)
     API_HOST = "api.mangadex.org"
     UPLOADS_HOST = "uploads.mangadex.org"
     WEB_HOST = "mangadex.org"
@@ -220,10 +225,12 @@ class MangaDexProvider:
             logger.debug("MangaDex volume covers skipped (%s): %s", cand.provider_id, e)
 
 
-class AniListProvider:
+class AniListProvider(MetadataProvider):
     """Публичный GraphQL API AniList (graphql.anilist.co) — манга и манхва без ключа."""
 
     provider_id = "anilist"
+    label = "AniList"
+    media_kinds = ("comic",)
     API_URL = "https://graphql.anilist.co"
 
     _QUERY = """
@@ -389,14 +396,22 @@ def _pick_credit_person(credits_list, *, name_key="name", role_key="role"):
     return writer or artist or fallback
 
 
-class ComicVineProvider:
+class ComicVineProvider(MetadataProvider):
     """REST API ComicVine (comicvine.gamespot.com) — западные комиксы по бесплатному API-ключу."""
 
     provider_id = "comicvine"
+    label = "ComicVine"
+    media_kinds = ("comic",)
+    requires_config = True
     API_HOST = "comicvine.gamespot.com"
 
     def __init__(self, api_key=""):
         self.api_key = str(api_key or "").strip()
+
+    @classmethod
+    def from_lookup_context(cls, ctx: dict) -> ComicVineProvider | None:
+        key = str((ctx or {}).get("comicvine_api_key") or "").strip()
+        return cls(api_key=key) if key else None
 
     def search(
         self,
@@ -524,15 +539,25 @@ class ComicVineProvider:
             logger.debug("ComicVine issue lookup skipped (%s #%s): %s", cand.provider_id, vol_num, e)
 
 
-class MetronProvider:
+class MetronProvider(MetadataProvider):
     """REST API Metron (metron.cloud) — структурированные метаданные комиксов (HTTP Basic Auth)."""
 
     provider_id = "metron"
+    label = "Metron"
+    media_kinds = ("comic",)
+    requires_config = True
     API_HOST = "metron.cloud"
 
     def __init__(self, username="", password=""):
         self.username = str(username or "").strip()
         self.password = str(password or "")
+
+    @classmethod
+    def from_lookup_context(cls, ctx: dict) -> MetronProvider | None:
+        src = ctx or {}
+        user = str(src.get("metron_username") or "").strip()
+        pwd = str(src.get("metron_password") or "")
+        return cls(username=user, password=pwd) if (user and pwd) else None
 
     def search(
         self,
@@ -692,3 +717,12 @@ class MetronProvider:
                 )
             )
         return candidates
+
+
+for _builtin_comic_provider in (
+    MangaDexProvider,
+    AniListProvider,
+    ComicVineProvider,
+    MetronProvider,
+):
+    register_metadata_provider(_builtin_comic_provider, is_builtin=True)

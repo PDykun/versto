@@ -26,7 +26,7 @@ from core.css_preview import get_default_css_ui_state
 from core.logger import get_logger
 from core.metadata_lookup import (
     DEFAULT_ENABLED_PROVIDERS,
-    DEFAULT_PROVIDER_ORDER,
+    is_valid_metadata_provider_id,
 )
 from core.presets import apply_preset_to_settings, list_presets, load_preset_file
 from core.watch_enrich import WATCH_ENRICH_MODES
@@ -93,7 +93,7 @@ def normalize_watch_rule(raw):
         valid_provs = [
             str(p).strip().lower()
             for p in raw_provs
-            if str(p).strip().lower() in DEFAULT_PROVIDER_ORDER
+            if is_valid_metadata_provider_id(p)
         ]
         enrich_providers = list(dict.fromkeys(valid_provs)) or list(DEFAULT_ENABLED_PROVIDERS)
     else:

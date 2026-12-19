@@ -59,6 +59,46 @@ PROVIDER_LABELS = {
     "metron": "Metron",
 }
 
+PLUGIN_PROVIDER_ID_RE = re.compile(r"^plugin_[a-z0-9_]{2,40}$")
+
+
+def is_plugin_provider_id(provider_id: str) -> bool:
+    """Возвращает True, если идентификатор соответствует пространству имён внешних плагинов (plugin_*)."""
+    pid = str(provider_id or "").strip().lower()
+    return bool(PLUGIN_PROVIDER_ID_RE.fullmatch(pid))
+
+
+def is_valid_metadata_provider_id(provider_id: str) -> bool:
+    """Возвращает True для встроенного или валидного внешнего (plugin_*) провайдера метаданных."""
+    pid = str(provider_id or "").strip().lower()
+    return pid in DEFAULT_PROVIDER_ORDER or is_plugin_provider_id(pid)
+
+
+@dataclass(frozen=True)
+class MetadataProviderConfigField:
+    """Декларативное описание поля конфигурации провайдера метаданных (без зависимостей от UI)."""
+
+    key: str
+    label: str
+    field_type: str = "text"
+    required: bool = False
+    secret: bool = False
+    default: str = ""
+    placeholder: str = ""
+    options: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class MetadataProviderDescriptor:
+    """Метаданные зарегистрированного провайдера поиска метаданных."""
+
+    provider_id: str
+    label: str
+    media_kinds: tuple[str, ...] = ("book",)
+    requires_config: bool = False
+    is_builtin: bool = True
+    config_fields: tuple[MetadataProviderConfigField, ...] = ()
+
 
 def _https_url(host, path="", query=None):
     """Собирает безопасный HTTPS URL из хоста, пути и параметров запроса."""
@@ -418,10 +458,11 @@ def score_candidate(candidate, query_title="", query_author="", query_isbn="", q
 
 
 def _mask_secrets_in_text(text):
-    """Маскирует API-ключи и Basic-токены в сообщениях об ошибках и логах."""
+    """Маскирует API-ключи, Basic- и Bearer-токены в сообщениях об ошибках и логах."""
     s = str(text or "")
     s = re.sub(r"([?&](?:api_)?key=)[^&\s'\"]+", r"\1***", s, flags=re.IGNORECASE)
     s = re.sub(r"(Basic\s+)[A-Za-z0-9+/=]+", r"\1***", s, flags=re.IGNORECASE)
+    s = re.sub(r"(Bearer\s+)[A-Za-z0-9._~+/=-]+", r"\1***", s, flags=re.IGNORECASE)
     return s
 
 
