@@ -618,7 +618,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     rt = load_cli_runtime(data_dir=args.data_dir, fbc_override=args.fbc, debug_log=bool(getattr(args, "debug_log", False)))
     settings = rt["app_settings"]
     port = int(args.port or settings.get("lan_server_port") or DEFAULT_LAN_PORT)
-    auth_mode = args.auth or str(settings.get("lan_server_auth_mode") or "none")
+    auth_mode = args.auth or str(settings.get("lan_server_auth_mode") or "token")
     username = args.user or str(settings.get("lan_server_username") or "fbc")
     password = args.password if args.password is not None else str(settings.get("lan_server_password") or "")
     lan_only = not bool(args.allow_external)
@@ -691,6 +691,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     try:
         actual_port = srv.start(bind_host=args.bind, port=port, fallback_random_port=False)
+        if srv.auth_mode == "none":
+            _safe_print(
+                "WARNING: LAN server is running without authentication (auth_mode=none).",
+                file=sys.stderr,
+            )
         ips = get_lan_ipv4_addresses()
         host_ip = ips[0] if ips else "127.0.0.1"
         _safe_print(f"{__app_name__} Headless Server listening on {args.bind}:{actual_port}")

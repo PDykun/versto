@@ -146,7 +146,7 @@ class LanDeliveryServer:
         *,
         app_name: str = APP_NAME,
         app_version: str = "",
-        auth_mode: str = "none",
+        auth_mode: str = "token",
         token: str = "",
         username: str = "fbc",
         password: str = "",
@@ -166,9 +166,9 @@ class LanDeliveryServer:
     ) -> None:
         self.app_name = app_name
         self.app_version = app_version
-        norm_mode = str(auth_mode or "none").strip().lower()
-        self.auth_mode = norm_mode if norm_mode in _VALID_AUTH_MODES else "none"
-        self.token = str(token or "").strip() or secrets.token_urlsafe(6)[:8]
+        norm_mode = str(auth_mode or "token").strip().lower()
+        self.auth_mode = norm_mode if norm_mode in _VALID_AUTH_MODES else "token"
+        self.token = str(token or "").strip() or secrets.token_urlsafe(16)
         self.username = str(username or "fbc").strip()
         self.password = str(password or "")
         if self.auth_mode == "basic" and not self.password:
@@ -327,6 +327,11 @@ class LanDeliveryServer:
                 "LAN-сервер привязывается ко всем сетевым интерфейсам (%s); используйте lan_only=True или авторизацию.",
                 self._bind_host or "0.0.0.0",
             )
+        if self.auth_mode == "none":
+            logger.warning(
+                "LAN-сервер запущен без авторизации (auth_mode='none') на %s — любой клиент в сети получит доступ.",
+                self._bind_host or "0.0.0.0",
+            )
         req_port = int(port or 0)
         if not (0 <= req_port <= 65535):
             req_port = DEFAULT_LAN_PORT
@@ -423,13 +428,29 @@ class LanDeliveryServer:
             dq = self._auth_failures.get(client_ip)
             if dq is None:
                 if len(self._auth_failures) >= 256:
-                    self._auth_failures.clear()
+                    # Сначала удаляем только просроченные записи, затем старейшие по FIFO
+                    expired_ips = [
+                        ip for ip, q in self._auth_failures.items()
+                        if not q or q[-1] < cutoff
+                    ]
+                    for ip in expired_ips:
+                        self._auth_failures.pop(ip, None)
+                    while len(self._auth_failures) >= 256:
+                        oldest_ip = next(iter(self._auth_failures))
+                        self._auth_failures.pop(oldest_ip, None)
                 dq = collections.deque()
                 self._auth_failures[client_ip] = dq
             while dq and dq[0] < cutoff:
                 dq.popleft()
             dq.append(now)
             if len(dq) >= AUTH_RATE_LIMIT_MAX_FAILS:
+                if len(self._auth_blocked_until) >= 512:
+                    expired_blocks = [
+                        ip for ip, until in self._auth_blocked_until.items()
+                        if until <= now
+                    ]
+                    for ip in expired_blocks:
+                        self._auth_blocked_until.pop(ip, None)
                 self._auth_blocked_until[client_ip] = now + AUTH_RATE_LIMIT_BLOCK_SEC
                 dq.clear()
                 logger.warning("LAN-сервер: превышен лимит ошибок авторизации с %s (блокировка на %ds)", client_ip, int(AUTH_RATE_LIMIT_BLOCK_SEC))

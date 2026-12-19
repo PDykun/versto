@@ -1107,6 +1107,13 @@ def sync_books_to_koreader(
         srv.listen(1)
         srv.settimeout(0.25)
 
+        if not password:
+            logger.warning(
+                "KOReader Wireless Server запущен без пароля на %s:%d — любое устройство в сети может подключиться.",
+                bind_host,
+                actual_port,
+            )
+
         if bind_host == "0.0.0.0":
             udp_sockets = _start_koreader_udp_beacon(actual_port, stop_udp)
 

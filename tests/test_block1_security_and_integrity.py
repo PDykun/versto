@@ -96,7 +96,7 @@ class TestNet02LanCoverMimeAndCsp(unittest.TestCase):
             cover_mime="image/svg+xml",
             book_snapshot={},
         )
-        srv = LanDeliveryServer(opds_enabled=False)
+        srv = LanDeliveryServer(auth_mode="none", opds_enabled=False)
         srv.update_queue_snapshot([book])
 
         statuses: list[int] = []

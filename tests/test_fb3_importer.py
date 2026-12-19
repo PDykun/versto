@@ -1059,6 +1059,7 @@ class TestFb3Integration(unittest.TestCase):
             srv = LanDeliveryServer(
                 inpx_index=_FakeInpxIndex(db_path),
                 inpx_path=inpx_path,
+                auth_mode="none",
                 opds_enabled=True,
                 lan_only=True,
             )
