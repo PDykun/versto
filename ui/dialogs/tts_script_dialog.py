@@ -594,7 +594,7 @@ class TtsScriptDialog(QDialog):
         self._closing = True
         for attr, lbl, timeout_ms in (
             ("_worker", "_ScriptAnalyzeWorker", 1000),
-            ("_init_worker", "_ScriptInitWorker", 250),
+            ("_init_worker", "_ScriptInitWorker", 1000),
         ):
             worker = getattr(self, attr, None)
             setattr(self, attr, None)

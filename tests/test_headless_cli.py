@@ -163,6 +163,7 @@ class TestFbcCliCommands(unittest.TestCase):
         class _FakeServer:
             def __init__(self, **kwargs):
                 self.kwargs = kwargs
+                self.auth_mode = kwargs.get("auth_mode", "token")
                 self.opds_enabled = kwargs.get("opds_enabled", True)
                 self.started = False
                 self.stopped = False

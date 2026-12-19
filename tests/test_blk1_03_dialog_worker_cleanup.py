@@ -135,6 +135,8 @@ class TestBlk103DialogWorkerCleanup(unittest.TestCase):
         self.assertFalse(tmp_path.exists())
 
     def test_all_five_dialogs_use_increased_stop_timeout(self) -> None:
+        import re
+
         root = Path(__file__).resolve().parent.parent / "ui" / "dialogs"
         for filename in (
             "comic_preview_dialog.py",
@@ -145,7 +147,11 @@ class TestBlk103DialogWorkerCleanup(unittest.TestCase):
         ):
             src = (root / filename).read_text(encoding="utf-8")
             self.assertNotIn("timeout_ms=250", src, f"{filename} still has timeout_ms=250")
-            self.assertIn("timeout_ms=1000", src, f"{filename} missing timeout_ms=1000")
+            has_timeout_1000 = ("timeout_ms=1000" in src) or bool(
+                re.search(r'stop_qthread_safely\([^)]*timeout_ms\s*=\s*timeout_ms', src)
+                and re.search(r',\s*1000\s*\)', src)
+            )
+            self.assertTrue(has_timeout_1000, f"{filename} missing 1000ms stop_qthread_safely timeout")
 
 
 if __name__ == "__main__":

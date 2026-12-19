@@ -142,6 +142,8 @@ class TestCssPreview(unittest.TestCase):
 
     def test_preview_isolates_same_family_font_variants(self):
         """Разные файлы одного семейства (Newton15/Bo/It) не должны перезаписывать друг друга в превью."""
+        import base64
+
         st = _sample_state(
             font_para="Newton15.ttf",
             font_title="Newton15Bo.ttf",
@@ -161,14 +163,22 @@ class TestCssPreview(unittest.TestCase):
             st, fams, "SVG", FONTS_DIR, "FBC GUI", "2.8.3", "По ширине", "По центру",
             for_browser=False, use_web_engine=True,
         )
-        self.assertIn('@font-face { font-family: "fbc-para"; src: url("file://', html_out)
-        self.assertIn('Newton15.ttf"); font-weight: normal; font-style: normal; }', html_out)
-        self.assertIn('@font-face { font-family: "fbc-title"; src: url("file://', html_out)
-        self.assertIn('Newton15Bo.ttf"); font-weight: bold; font-style: normal; }', html_out)
-        self.assertIn('@font-face { font-family: "fbc-author"; src: url("file://', html_out)
-        self.assertIn('Newton15It.ttf"); font-weight: normal; font-style: italic; }', html_out)
+
+        def _expected_src(fname: str) -> str:
+            fp = os.path.join(FONTS_DIR, fname)
+            with open(fp, "rb") as fh:
+                b64 = base64.b64encode(fh.read()).decode("ascii")
+            return f"data:font/ttf;base64,{b64}"
+
+        para_uri = _expected_src("Newton15.ttf")
+        title_uri = _expected_src("Newton15Bo.ttf")
+        author_uri = _expected_src("Newton15It.ttf")
+
+        self.assertIn(f'@font-face {{ font-family: "fbc-para"; src: url("{para_uri}"); font-weight: normal; font-style: normal; }}', html_out)
+        self.assertIn(f'@font-face {{ font-family: "fbc-title"; src: url("{title_uri}"); font-weight: bold; font-style: normal; }}', html_out)
+        self.assertIn(f'@font-face {{ font-family: "fbc-author"; src: url("{author_uri}"); font-weight: normal; font-style: italic; }}', html_out)
         # Курсивный файл автора не должен быть назначен как normal/normal для fbc-para
-        self.assertNotIn('font-family: "fbc-para"; src: url("file://' + FONTS_DIR.replace("\\", "/") + '/Newton15It.ttf"); font-weight: normal; font-style: normal;', html_out)
+        self.assertNotIn(f'font-family: "fbc-para"; src: url("{author_uri}"); font-weight: normal; font-style: normal;', html_out)
 
     def test_preview_sanitizes_malicious_cover_mime_and_uri(self):
         from core.fb2_processor import extract_book_preview_data
@@ -226,9 +236,23 @@ class TestCssPreview(unittest.TestCase):
                 st, fams, "SVG", spaced_dir, "FBC GUI", "2.9.1", "По ширине", "По центру",
                 for_browser=False, book_preview=book_data, use_web_engine=True,
             )
-            self.assertIn("My%20Fonts%20%231/My%20Font.ttf", html_out)
+            # Существующий шрифт встраивается как data: URI для совместимости с CSP font-src data:
+            self.assertIn('src: url("data:font/ttf;base64,VFRG")', html_out)
             self.assertIn('<div class="page-num">2</div>', html_out)
             self.assertNotIn('<div class="page-num">1</div>', html_out)
+
+            # При fallback на file:// (когда файл отсутствует) пробелы и '#' percent-кодируются
+            st_missing = _sample_state(
+                font_para="Missing Font.ttf",
+                font_title="Missing Font.ttf",
+                font_author="Missing Font.ttf",
+                font_drop="__none__",
+            )
+            html_fallback = build_full_preview_html(
+                st_missing, fams, "SVG", spaced_dir, "FBC GUI", "2.9.1", "По ширине", "По центру",
+                for_browser=False, book_preview=book_data, use_web_engine=True,
+            )
+            self.assertIn("My%20Fonts%20%231/Missing%20Font.ttf", html_fallback)
 
     def test_install_user_fonts_validates_and_copies(self):
         from core.css_preview import install_user_fonts, is_valid_font_file

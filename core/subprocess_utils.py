@@ -121,13 +121,17 @@ def run_cancellable_process(
             except Exception:
                 pass
 
-    t_out = threading.Thread(target=_drain, args=(proc.stdout, out_chunks), daemon=True)
-    t_err = threading.Thread(target=_drain, args=(proc.stderr, err_chunks), daemon=True)
+    proc_stdin = getattr(proc, "stdin", None)
+    proc_stdout = getattr(proc, "stdout", None)
+    proc_stderr = getattr(proc, "stderr", None)
+
+    t_out = threading.Thread(target=_drain, args=(proc_stdout, out_chunks), daemon=True)
+    t_err = threading.Thread(target=_drain, args=(proc_stderr, err_chunks), daemon=True)
     t_in: threading.Thread | None = None
     t_out.start()
     t_err.start()
-    if stdin_bytes is not None and proc.stdin is not None:
-        t_in = threading.Thread(target=_feed_stdin, args=(proc.stdin, stdin_bytes), daemon=True)
+    if stdin_bytes is not None and proc_stdin is not None:
+        t_in = threading.Thread(target=_feed_stdin, args=(proc_stdin, stdin_bytes), daemon=True)
         t_in.start()
 
     hard_deadline: float | None = None
@@ -188,7 +192,11 @@ def run_cancellable_process(
             t_in.join(timeout=2.0)
         t_out.join(timeout=2.0)
         t_err.join(timeout=2.0)
-        for stream in (proc.stdin, proc.stdout, proc.stderr):
+        for stream in (
+            getattr(proc, "stdin", None),
+            getattr(proc, "stdout", None),
+            getattr(proc, "stderr", None),
+        ):
             if stream is not None:
                 try:
                     stream.close()

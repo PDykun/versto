@@ -191,6 +191,9 @@ class FileImportWorker(QThread):
                 self.progress.emit(total, total, "")
             return [], [], cancelled
 
+        worker_count = min(_import_max_workers(), len(tasks))
+        per_thread_max_zips = max(1, MAX_OPEN_ZIPS // worker_count)
+
         tls = threading.local()
         all_zip_caches: list[OrderedDict] = []
         cache_lock = threading.Lock()
@@ -231,7 +234,7 @@ class FileImportWorker(QThread):
                     if zf is not None:
                         open_zips.move_to_end(path)
                     else:
-                        while len(open_zips) >= MAX_OPEN_ZIPS:
+                        while len(open_zips) >= per_thread_max_zips:
                             _, old_zf = open_zips.popitem(last=False)
                             try:
                                 old_zf.close()
@@ -269,7 +272,7 @@ class FileImportWorker(QThread):
         last_emit = time.monotonic()
         last_name = ""
 
-        executor = ThreadPoolExecutor(max_workers=min(_import_max_workers(), len(tasks)))
+        executor = ThreadPoolExecutor(max_workers=worker_count)
         try:
             futures = [executor.submit(_process_explicit, t) for t in tasks]
             for fut in as_completed(futures):

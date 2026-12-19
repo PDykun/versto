@@ -95,9 +95,17 @@ class TestControllers(unittest.TestCase):
             PreviewController,
             QueueController,
             ConversionController,
-            UpdatesController,
         ):
             self.assertTrue(issubclass(versto.MainWindow, ctrl))
+
+        # UpdatesController, LanServerController и TrayWatchController подключены через композицию
+        for delegated_sym in (
+            "check_for_updates",
+            "_ensure_fbc_on_startup",
+            "_schedule_startup_update_check",
+            "open_first_run_wizard",
+        ):
+            self.assertTrue(callable(getattr(versto.MainWindow, delegated_sym, None)))
 
         # Проверка ключевых реэкспортов фасадов после декомпозиции
         for sym in (
