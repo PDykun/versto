@@ -213,32 +213,38 @@ class TestBlock3UiLocalesAndCicd(unittest.TestCase):
         validate_run = "\n".join(str(s.get("run", "")) for s in verify_steps)
         self.assertNotIn("version.json is missing", validate_run)
         self.assertIn("build {__build__}", validate_run)
-        # CICD-05 + BLK4-03: hashed platform lockfiles in macOS & Windows
-        expected_lock = {
-            "build-macos": "requirements-lock-macos.txt",
-            "build-windows": "requirements-lock-win.txt",
-        }
-        for job_name, lock_file in expected_lock.items():
-            py_steps = [s for s in jobs[job_name]["steps"] if "setup-python" in str(s.get("uses", ""))]
-            self.assertEqual(len(py_steps), 1)
-            self.assertEqual(py_steps[0]["with"].get("cache-dependency-path"), lock_file)
-            install_step = next(s["run"] for s in jobs[job_name]["steps"] if s.get("name") == "Install dependencies")
-            self.assertIn(f"pip install --require-hashes -r {lock_file}", install_step)
-        # BLK4-03: exact ruff pin in release.yml and tests.yml + headless-linux job
+        # CICD-05 + BLK4-04: hashed platform lockfiles in macOS & Windows (x64 + arm64)
+        mac_py = [s for s in jobs["build-macos"]["steps"] if "setup-python" in str(s.get("uses", ""))]
+        self.assertEqual(len(mac_py), 1)
+        self.assertEqual(mac_py[0]["with"].get("cache-dependency-path"), "requirements-lock-macos.txt")
+        mac_install = next(s["run"] for s in jobs["build-macos"]["steps"] if s.get("name") == "Install dependencies")
+        self.assertIn("pip install --require-hashes -r requirements-lock-macos.txt", mac_install)
+
+        win_matrix = jobs["build-windows"]["strategy"]["matrix"]["include"]
+        win_locks = {item["arch"]: item["lockfile"] for item in win_matrix}
+        self.assertEqual(win_locks["x64"], "requirements-lock-win.txt")
+        self.assertEqual(win_locks["arm64"], "requirements-lock-win-arm64.txt")
+        win_py = [s for s in jobs["build-windows"]["steps"] if "setup-python" in str(s.get("uses", ""))]
+        self.assertEqual(len(win_py), 1)
+        self.assertEqual(win_py[0]["with"].get("cache-dependency-path"), "${{ matrix.lockfile }}")
+
+        # BLK4-03 / BLK4-04: exact ruff + coverage pin in release.yml and tests.yml + headless-linux job
         self.assertIn("pip install ruff==0.17.8", validate_run)
         tests_doc = yaml.load((REPO_ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8"))
         tests_jobs = tests_doc["jobs"]
         self.assertIn("headless-linux", tests_jobs)
         test_run = "\n".join(str(s.get("run", "")) for s in tests_jobs["test"]["steps"])
-        self.assertIn("pip install ruff==0.17.8", test_run)
+        self.assertIn("pip install --require-hashes -r ${{ matrix.lockfile }}", test_run)
+        self.assertIn("ruff==0.17.8", test_run)
+        self.assertIn("--fail-under=", test_run)
         headless_run = "\n".join(str(s.get("run", "")) for s in tests_jobs["headless-linux"]["steps"])
         self.assertIn("requirements-headless.txt", headless_run)
         self.assertIn("tests/test_headless_cli.py", headless_run)
-        # CICD-02 & CICD-03 & CICD-07 in build-windows
+        # CICD-02 & CICD-03 & BLK4-04 in build-windows (hash-locked, no wide-range fallback)
         win_steps = jobs["build-windows"]["steps"]
         install_run = next(s["run"] for s in win_steps if s.get("name") == "Install dependencies")
-        self.assertIn("pillow-jxl-plugin>=1.3.0", install_run)
-        self.assertIn("Failed to install qtwebview2==0.5.0 on Windows x64", install_run)
+        self.assertIn("pip install --require-hashes -r $env:LOCKFILE", install_run)
+        self.assertIn("Failed to import qtwebview2==0.5.0 on Windows x64", install_run)
         self.assertTrue(
             any("fbc.exe" in str(s.get("run", "")) and "ofl-1.1.txt" in str(s.get("run", "")) for s in win_steps)
         )
@@ -331,9 +337,7 @@ class TestBlock3UiLocalesAndCicd(unittest.TestCase):
         self.assertIn("libpdfium.dylib", rel)
         self.assertIn("pdfium.dll", rel)
         self.assertIn("trafilatura/settings.cfg", rel)
-        self.assertIn("pypdfium2>=4.30,<6", rel)
-        self.assertIn("lxml>=5.3,<7", rel)
-        self.assertIn("trafilatura>=2.0,<3", rel)
+        self.assertIn("requirements-lock-win-arm64.txt", rel)
         self.assertIn("import pypdfium2, lxml, trafilatura", rel)
         self.assertIn('"schema_version": 2', rel)
         self.assertIn('"show_notice_below": "3.0.0"', rel)
@@ -344,9 +348,8 @@ class TestBlock3UiLocalesAndCicd(unittest.TestCase):
         if win_bat_path.is_file():
             win_bat = win_bat_path.read_text(encoding="utf-8")
             self.assertIn("Versto.spec", win_bat)
-            self.assertIn("pypdfium2>=4.30,<6", win_bat)
-            self.assertIn("lxml>=5.3,<7", win_bat)
-            self.assertIn("trafilatura>=2.0,<3", win_bat)
+            self.assertIn("--require-hashes", win_bat)
+            self.assertIn("requirements-lock-win-arm64.txt", win_bat)
             self.assertIn("import pypdfium2, lxml, trafilatura", win_bat)
 
         # homebrew-tap.yml: Casks/versto.rb

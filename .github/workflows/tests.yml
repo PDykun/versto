@@ -41,7 +41,7 @@ jobs:
           VERSTO_DISABLE_FILE_LOG: "1"
         run: |
           python -m coverage run -m unittest discover -s tests -v
-          python -m coverage report --include="core/*"
+          python -m coverage report --include="core/*" --fail-under=65
 
   headless-linux:
     name: Headless CLI (Linux without PyQt6)

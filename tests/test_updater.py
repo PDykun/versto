@@ -502,7 +502,8 @@ class TestUpdater(unittest.TestCase):
         self.assertIn("installer.iss", release_src)
         self.assertNotIn("PyQt6~=", release_src)
         self.assertNotIn("Pillow~=", release_src)
-        self.assertIn("PyQt6>=6.8,<7", release_src)
+        self.assertIn("requirements-lock-win-arm64.txt", release_src)
+        self.assertIn("--require-hashes", release_src)
 
         with open(os.path.join(repo_root, ".github", "workflows", "winget.yml"), encoding="utf-8") as fh:
             winget_src = fh.read()

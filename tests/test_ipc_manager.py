@@ -42,12 +42,15 @@ class TestIpcManagerAndOsAssociations(unittest.TestCase):
         build_sh_path = PROJECT_ROOT / "build.sh"
         build_sh = build_sh_path.read_text(encoding="utf-8") if build_sh_path.is_file() else None
         release_yml = (PROJECT_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        plist_script = (PROJECT_ROOT / "scripts" / "patch_macos_plist.py").read_text(encoding="utf-8")
         installer_iss = (PROJECT_ROOT / "installer.iss").read_text(encoding="utf-8")
 
+        if build_sh is not None:
+            self.assertIn("scripts/patch_macos_plist.py", build_sh)
+        self.assertIn("scripts/patch_macos_plist.py", release_yml)
+
         for ext in EXPECTED_ASSOCIATED_FORMATS:
-            if build_sh is not None:
-                self.assertIn(f'"{ext}"', build_sh, f"Missing {ext} in build.sh")
-            self.assertIn(f'"{ext}"', release_yml, f"Missing {ext} in release.yml")
+            self.assertIn(f'"{ext}"', plist_script, f"Missing {ext} in scripts/patch_macos_plist.py")
             self.assertIn(
                 f"SystemFileAssociations\\.{ext}\\shell\\Versto",
                 installer_iss,
