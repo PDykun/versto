@@ -4,6 +4,8 @@
 - **🇬🇧 [User Guide (English)](USER_GUIDE_EN.md)**
 - **✨ [AI в Versto: пошаговое руководство (Русский)](AI_GUIDE_RU.md)**
 - **✨ [AI in Versto: Step-by-Step Guide (English)](AI_GUIDE_EN.md)**
+- **🔌 [Внешние плагины Versto: руководство разработчика (Русский)](PLUGINS_RU.md)**
+- **🔌 [Versto External Plugins: Developer Guide (English)](PLUGINS_EN.md)**
 
 ## История релизов / Release Notes
 

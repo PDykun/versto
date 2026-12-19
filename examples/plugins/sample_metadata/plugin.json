@@ -1,0 +1,12 @@
+{
+  "id": "sample_metadata",
+  "name": "Sample Metadata Provider",
+  "version": "1.0.0",
+  "api_version": 1,
+  "entry": "plugin.py",
+  "capabilities": ["metadata"],
+  "permissions": [],
+  "author": "Versto Community",
+  "description": "Minimal reference metadata provider plugin demonstrating MetadataProvider, BookMetadataCandidate, and from_lookup_context.",
+  "min_versto_version": "3.0.0"
+}

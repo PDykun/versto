@@ -1,0 +1,12 @@
+{
+  "id": "sample_catalog",
+  "name": "Sample Catalog Provider",
+  "version": "1.0.0",
+  "api_version": 1,
+  "entry": "plugin.py",
+  "capabilities": ["catalog"],
+  "permissions": [],
+  "author": "Versto Community",
+  "description": "Minimal reference catalog source plugin demonstrating OnlineLibraryProvider, ProviderConfigField, sync_catalog, search_remote, and download_book.",
+  "min_versto_version": "3.0.0"
+}
