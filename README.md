@@ -11,7 +11,7 @@
 **Versto (formerly FBC GUI) — Craft e-books built for E-Ink.**  
 *Lightweight Calibre alternative without library duplication — cross-platform E-Book, Comic/Manga, E-Reader & Offline Audiobook Studio for macOS, Windows & Linux CLI*
 
-*Native **Kobo DB**, **Kindle MTP/USB**, **reMarkable (USB/SSH/Cloud)** & **KOReader (KOSync + OPDS 1.2)** hub with **two-way progress/highlights sync & Obsidian export** • **Comic & Manga Studio** (`CBZ`/`CBR`/`PDF` → Fixed-Layout EPUB/KEPUB/PDF, Live Preview, Spreads, Webtoon & Kaleido 3) • **Multi-format converter** (`EPUB`, `PDF`, `AZW3/MOBI`, `DOCX`, `MD`, `TXT`, `FB2/FB3` → 10 formats via [`fb2cng`](https://github.com/rupor-github/fb2cng)) • **Web-to-Ebook article & digest clipper** • **Local TTS → `.m4b` audiobooks (9 engines)** & optional spoiler-free AI X-Ray / Cover Studio*
+*Native **Kobo DB**, **Kindle MTP/USB**, **reMarkable (USB/SSH/Cloud)** & **KOReader (KOSync + OPDS 1.2)** hub with **two-way progress/highlights sync & Obsidian export** • **Comic & Manga Studio** (`CBZ`/`CBR`/`PDF` → Fixed-Layout EPUB/KEPUB/PDF, Live Preview, Spreads, Webtoon & Kaleido 3) • **Multi-format converter** (`EPUB`, `PDF`, `AZW3/MOBI`, `DOCX`, `MD`, `TXT`, `FB2/FB3` → 10 formats via [`fb2cng`](https://github.com/rupor-github/fb2cng)) • **Web-to-Ebook clipper & Send to Versto MV3 extension** • **Local TTS → `.m4b` audiobooks (10 engines, incl. Ollama TTS)**, External Plugins API & optional spoiler-free AI X-Ray / Cover Studio*
 
 <p>
   <a href="https://versto.pashka.eu"><img src="https://img.shields.io/badge/Website-versto.pashka.eu-0ea5e9?style=for-the-badge&logo=safari&logoColor=white" alt="Website"></a>
@@ -23,7 +23,7 @@
 <p>
   <a href="https://github.com/PDykun/versto/releases"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-111827?style=flat-square&logo=apple" alt="macOS"></a>
   <a href="https://github.com/PDykun/versto/releases"><img src="https://img.shields.io/badge/Windows-x64%20%26%20ARM64-0078D6?style=flat-square&logo=windows" alt="Windows"></a>
-  <a href="#running-from-source"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python"></a>
+  <a href="#running-from-source"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python"></a>
   <a href="#detailed-reference"><img src="https://img.shields.io/badge/UI-PyQt6-41CD52?style=flat-square&logo=qt&logoColor=white" alt="PyQt6"></a>
 </p>
 
@@ -33,6 +33,8 @@
 [Руководство (RU)](docs/USER_GUIDE_RU.md) •
 [AI Guide (EN)](docs/AI_GUIDE_EN.md) •
 [AI-гид (RU)](docs/AI_GUIDE_RU.md) •
+[Plugins (EN)](docs/PLUGINS_EN.md) •
+[Browser Extension](extensions/send-to-versto/README.md) •
 [Release Notes](docs/README.md) •
 [Screenshots](#screenshots) •
 [Why Versto?](#why-versto) •
@@ -56,7 +58,7 @@
 
 - **Zero Library Duplication & Two UI Modes:** Point Versto at your existing folders of `EPUB`, `CBZ`/`CBR`, `PDF`, `AZW3`/`MOBI`, `DOCX`, `Markdown`, `TXT`, or `FB2`/`FB3` files — or connect `OPDS` / `INPX` catalogs. A **3-step First-Run Setup Wizard** gets you started in seconds, with a clean **Basic** mode for everyday reading and a full **Studio** mode for power workflows.
 - **Native Kobo, Kindle MTP, reMarkable & KOReader Hub:** Plug in a reader and the **Reader** tab appears automatically. Native **Kindle MTP** (Windows WPD / macOS `libmtp`, no external `s2k`), **Kobo `KoboReader.sqlite`** series & shelves on the *first* plug-in, **reMarkable** (USB Web / SSH / Cloud), **WebDAV / SFTP**, built-in **Wi-Fi / QR + OPDS 1.2 + KOReader KOSync** server, **Pull Progress & Highlights** two-way sync, and **Obsidian / Markdown** quotes export.
-- **Offline Comic/Manga, Web-to-Ebook & `.m4b` Audiobook Studio:** Built-in **Comic Preview Studio** (Before/After E Ink preview, double-spread splitting/merging, smart vertical webtoon slicing, Kaleido 3 color anti-moiré, Manga RTL, Omnibus merger), **Web-to-Ebook** single-article and multi-URL digest clipper, **Visual CSS & Cover Studio**, and **local TTS → `.m4b` audiobooks** across 9 engines with voice cloning.
+- **Offline Comic/Manga, Web-to-Ebook & `.m4b` Audiobook Studio:** Built-in **Comic Preview Studio** (Before/After E Ink preview, double-spread splitting/merging, smart vertical webtoon slicing, Kaleido 3 color anti-moiré, Manga RTL, Omnibus merger), **Web-to-Ebook** single-article/multi-URL digest clipper & **Send to Versto** browser extension (Chrome/Firefox/Safari), **Visual CSS & Cover Studio**, and **local TTS → `.m4b` audiobooks** across 10 engines (including native Ollama TTS) with voice cloning & LLM dialogue direction.
 
 > [!TIP]
 > **Official project website, screenshots & full visual guide (EN / RU):** **[https://versto.pashka.eu](https://versto.pashka.eu)**
@@ -122,7 +124,7 @@
 </picture>
 
 ### Local TTS → `.m4b` Audiobooks & Spoiler-Free X-Ray / Word Wise
-*9 TTS engines with voice cloning & Docker wizard; spoiler-free chapter-by-chapter X-Ray & Kindle `.asc` export*
+*10 TTS engines (incl. Ollama TTS) with voice cloning, LLM script editor & Docker wizard; spoiler-free chapter-by-chapter X-Ray & Kindle `.asc` export*
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-audiobook-tts-v218-dark-en.webp">
@@ -160,13 +162,13 @@
   <img alt="Versto — Live Two-Page Book Preview" src="https://versto.pashka.eu/assets/images/themes/modern-preview-dark-en.webp" width="850">
 </picture>
 
-### Redesigned Settings (8 Categories, Live Search & Modular `AI & Plugins`)
-*10 output formats, visual template builders, Watch Folders, native delivery transports & independent per-service AI/TTS toggles*
+### Redesigned Settings (9 Categories, Live Search & Modular `AI & Plugins`)
+*10 output formats, visual template builders, Browser Extension bridge, Watch Folders, native delivery transports & independent per-service AI/TTS toggles*
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/modern-settings-dark-en.webp">
   <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/modern-settings-light-en.webp">
-  <img alt="Versto — Redesigned 8-Category Settings" src="https://versto.pashka.eu/assets/images/themes/modern-settings-dark-en.webp" width="850">
+  <img alt="Versto — Redesigned 9-Category Settings" src="https://versto.pashka.eu/assets/images/themes/modern-settings-dark-en.webp" width="850">
 </picture>
 
 *More interactive dark/light comparisons (including the **Golden** theme and all feature cards) are available on [versto.pashka.eu](https://versto.pashka.eu).*
@@ -188,8 +190,8 @@ Most e-reader owners end up stitching together 4–5 separate tools: **Calibre**
 | **Comic & Manga Studio** (Live Preview, spreads, webtoon slicing, Kaleido 3 anti-moiré, RTL, Omnibus, 4 comic APIs) | ✅ Built-in studio | ⚠️ Basic convert | ✅ KCC (no preview/metadata/sync) | ❌ None |
 | **Native e-reader delivery** (Kindle MTP, Kobo DB 1st-plug series/shelves, reMarkable USB/SSH/Cloud, WebDAV, SFTP, KOReader) | ✅ All 8 transports | ✅ USB/MTP + plugins | ❌ None | ⚠️ Folder / email |
 | **Two-way progress & highlights pull** (Kobo, Kindle MTP/USB, KOReader KOSync, reMarkable SSH) + **Obsidian export** | ✅ Built-in + KOSync | ⚠️ Plugins only | ❌ None | ❌ None |
-| **Web-to-Ebook clipper** (single articles & multi-URL digests with collage covers & URL Library) | ✅ Built-in | ⚠️ News recipes | ❌ None | ❌ None |
-| **Local TTS → `.m4b` audiobooks** (chapters, 9 engines, voice cloning, Docker wizard) | ✅ 9 engines + M4B | ❌ Read Aloud only | ⚠️ Audiblez (EPUB, Kokoro only) | ❌ None |
+| **Web-to-Ebook clipper** (single articles, multi-URL digests, Send to Versto MV3 extension & URL Library) | ✅ Built-in + MV3 | ⚠️ News recipes | ❌ None | ❌ None |
+| **Local TTS → `.m4b` audiobooks** (chapters, 10 engines incl. Ollama TTS, voice cloning, LLM script editor) | ✅ 10 engines + M4B | ❌ Read Aloud only | ⚠️ Audiblez (EPUB, Kokoro only) | ❌ None |
 | **Visual CSS studio, E Ink palettes, 2-page live preview & Cover Studio (6 templates + AI)** | ✅ WKWebView / WebView2 | ⚠️ Raw CSS / plugins | ❌ None | ❌ None |
 | **Book Spam Cleaner, OCR Typography Corrector & Interactive TOC Editor** | ✅ Built-in + batch | ⚠️ Manual editor | ❌ None | ❌ None |
 | **Built-in Wi-Fi / QR Web Shelf, Mini-OPDS 1.2 + OpenSearch & KOSync** (runs in tray, zero Docker) | ✅ All-in-one | ✅ Content Server | ❌ None | ⚠️ OPDS (freeLib) |
@@ -222,12 +224,12 @@ Most e-reader owners end up stitching together 4–5 separate tools: **Calibre**
   - **MOBI / PRC / AZW / AZW3:** binary PalmDB, LZ77 & HUFF/CDIC streams, EXTH metadata, images, KF8 `FDST`, and DRM detection.
   - **DOCX, Markdown & TXT:** headings, lists, tables, images, footnotes, **atomic write-back** to `docProps/core.xml` and YAML frontmatter, plus automatic TXT encoding detection.
   - **FB2 / FB2.ZIP / FB3:** resilient broken-XML recovery, multi-book ZIP archives, Book Inspector, Auto-Repair, and Omnibus merger.
-- **Web-to-Ebook / Read-it-Later Clipper & Digest Builder:** click **By URL** (`Ctrl+Shift+U` / `Cmd+Shift+U`) or drag browser links / `.webloc` / `.url` shortcuts into the window. Save a **Single article** or assemble a **Digest / omnibus (multiple URLs)** with ad-free extraction, parallel image downloads, optional footnotes for links, collage cover with TOC, and automatic saving into a dedicated **URL Library**.
+- **Web-to-Ebook / Read-it-Later Clipper, Digest Builder & “Send to Versto” Extension:** click **By URL** (`Ctrl+Shift+U` / `Cmd+Shift+U`) or drag browser links / `.webloc` / `.url` shortcuts into the window to save a **Single article** or assemble a **Digest / omnibus (multiple URLs)** with ad-free extraction, parallel images, optional link footnotes, collage cover with TOC, and automatic saving into the **URL Library**. Use the companion **Send to Versto** Manifest V3 browser extension (Chrome / Firefox / Safari) for one-click DOM capture behind paywalls/SPAs, selection clipping, multi-tab digests, duplicate detection, offline queue, and a token-authenticated `loopback_only` / `lan_full` bridge (see [extension README](extensions/send-to-versto/README.md)).
 
-### 🎙️ Local TTS → `.m4b` Audiobooks & Optional Spoiler-Free AI Layer
-- **Offline TTS Audiobook Export (`.m4b` with chapters & voice cloning):** narrate any text book locally with **9 TTS engines** (`Kokoro-FastAPI/OpenAI`, `Qwen3-TTS`, `F5-TTS Russian`, `Chatterbox Multilingual`, `XTTS v2`, `Piper ONNX`, `Silero`, `Edge-TTS`, OS TTS), chapter selection, **Voice Cloning Profiles**, **Piper ONNX Voice Manager**, **Local TTS Server Wizard** (`docker-compose.yml`), and Cover Studio artwork.
+### 🎙️ Local TTS → `.m4b` Audiobooks, External Plugins & Optional AI Layer
+- **Offline TTS Audiobook Export (`.m4b` with chapters, voice cloning & LLM direction):** narrate any text book locally with **10 TTS engines** (`Qwen3-TTS`, `F5-TTS Russian`, `Chatterbox Multilingual`, `XTTS v2`, native `Ollama TTS` (`Phonon` / `LFM3`), `Kokoro-FastAPI/OpenAI`, `Piper ONNX`, `Silero`, `Edge-TTS`, OS TTS), chapter selection, **Voice Cloning Profiles**, **Professional LLM Script Editor** (multi-voice dialogue cast & `RUAccent` stress marks), **Piper ONNX Voice Manager**, **Local TTS Server Wizard**, and Cover Studio artwork.
 - **Spoiler-Free X-Ray Glossary & Word Wise:** chapter-by-chapter analysis via local (`Ollama` / `LM Studio`) or cloud LLMs (`OpenAI`, `OpenRouter`, `Google Gemini`) or fast offline mode, cached in `ai_cache.sqlite`, embedded into EPUB/KEPUB/AZW3/KFX/PDF, and exported to native Kindle `XRAY.entities.<ASIN>.asc`.
-- **100% opt-in AI & Qt-free Linux Headless CLI (`versto_cli.py`):** all AI features are disabled by default with OS Keychain secret storage and SSRF protection (see [AI Guide (EN)](docs/AI_GUIDE_EN.md) / [AI-гид (RU)](docs/AI_GUIDE_RU.md)); `versto_cli.py` (`convert`, `watch`, `serve`, `ai-check`, `xray`, `tts`) runs on Linux servers, Docker, and NAS.
+- **External Plugins API & Qt-free Linux Headless CLI (`versto_cli.py`):** all AI features are 100% opt-in (disabled by default) with OS Keychain secret storage and SSRF protection (see [AI Guide (EN)](docs/AI_GUIDE_EN.md) / [AI-гид (RU)](docs/AI_GUIDE_RU.md)); extend Versto with custom plugins via `core/plugins/` (see [Plugins Guide (EN)](docs/PLUGINS_EN.md) / [Плагины (RU)](docs/PLUGINS_RU.md)); run `versto_cli.py` (`convert`, `watch`, `serve`, `ai-check`, `xray`, `tts`) on Linux servers, Docker, and NAS.
 
 ### 📖 Unified Library: Local Folders, OPDS, INPX & Reading Tracker
 - **Local Folder Libraries (Zero Duplication):** connect any folder of books and comics with fast incremental scanning, embedded metadata/cover previews, **Books / Comics / On reader** filters, FTS5 search, in-place organization, **Keep original filename (root folder)** mode, and safe **Delete from Disk** (strictly confined to library root).
@@ -299,7 +301,7 @@ flowchart LR
 | **PDF** | `.pdf` | Page-sized PDF output for text books and comics using configured screen dimensions, DPI, and TOC bookmarks |
 | **CBZ** | `.cbz` | Optimized E Ink comic archives & multi-issue Comic Omnibus volumes with `ComicInfo.xml` |
 | **TXT / Markdown** | `.txt` / `.md` | Clean plain-text or Markdown export with `Placeholder / External / Embedded` image modes |
-| **Audiobook (M4B)** | `.m4b` | Chapterized audiobooks with embedded cover art via 9 local/cloud TTS engines & voice cloning |
+| **Audiobook (M4B)** | `.m4b` | Chapterized audiobooks with embedded cover art via 10 local/cloud TTS engines (incl. Ollama TTS), voice cloning & LLM script editor |
 
 </details>
 
@@ -345,7 +347,8 @@ versto/
 │   ├── app_identity.py     # Brand identity constants & legacy FBC GUI data-directory/keychain metadata
 │   ├── legacy_rebrand_migration.py # Non-destructive first-run migration from FBC GUI v2.x to Versto
 │   ├── version.py          # Single source of truth for app version, build number & metadata
-│   ├── ai/                 # Optional intelligent layer (SSRF-safe HTTP, ai_cache.sqlite, LLM/Image adapters, X-Ray/Word Wise, TTS -> M4B)
+│   ├── ai/                 # Optional intelligent layer (SSRF-safe HTTP, ai_cache.sqlite, LLM/Image adapters, X-Ray/Word Wise, 10-engine TTS -> M4B)
+│   ├── plugins/            # External Plugins API host, manifest validator & lifecycle hooks
 │   ├── fb2/                # Domain FB2 package (common, xml_io, templates, metadata, diagnostics, cleaner, cleaner_rules, structure_editor, typography, converter, organizer, omnibus)
 │   ├── epub_importer.py    # Zero-dep EPUB 2/3 importer, DRM check & atomic OCF OPF/cover write-back
 │   ├── pdf_importer.py     # PDF classifier & text-book / comic PDF importer (pypdfium2)
@@ -384,10 +387,11 @@ versto/
 ├── locales/                # en.json & ru.json
 ├── presets_defaults/       # 8 built-in device presets
 ├── cleaner_rules_defaults/ # Built-in RU/EN ad/spam & watermark cleaner rules
-├── docs/                   # Bilingual User Guides (EN/RU) & Release Notes
+├── extensions/send-to-versto/ # Manifest V3 browser extension (Chrome, Firefox & Safari)
+├── docs/                   # Bilingual User Guides, AI Guides, Plugins Guides (EN/RU) & Release Notes
 ├── fonts/                  # PT Astra Serif & Pomorsky Unicode + OFL-1.1.txt
 ├── vignettes/              # 20 E Ink-ready monochrome CC0 SVG book vignettes + LICENSE.txt
-└── tests/                  # 1,200+ CI unit tests across importers, comics, PDF, web clipper, MTP, Kobo DB, reMarkable, KOSync, Obsidian export, LAN/OPDS server, Watch Folder, libraries, AI/TTS, Headless CLI, controllers & UI
+└── tests/                  # 1,600+ CI unit tests across importers, comics, PDF, web clipper, MTP, Kobo DB, reMarkable, KOSync, Obsidian export, LAN/OPDS server, Watch Folder, libraries, plugins, AI/TTS, Headless CLI, controllers & UI
 ```
 
 </details>
@@ -431,7 +435,7 @@ Native prebuilt installers for all **4 supported platforms** are built automatic
 ## Running from Source
 
 ### Prerequisites
-- **Python 3.11+** (tested on Python 3.12 on macOS and Windows)
+- **Python 3.12+** (tested on Python 3.12 on macOS and Windows)
 - **Optional:** `lxml` (`pip install lxml`) speeds up web article extraction and malformed XML/HTML recovery; without it, Versto falls back cleanly to Python's built-in `xml.etree.ElementTree`.
 
 ### Setup & Launch
