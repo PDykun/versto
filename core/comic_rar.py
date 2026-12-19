@@ -20,7 +20,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import zipfile
 from functools import lru_cache
@@ -29,10 +28,10 @@ from core.fs_utils import (
     atomic_replace,
     decode_cli_output,
     safe_which,
-    subprocess_process_group_kwargs,
     terminate_process_tree,
 )
 from core.logger import get_logger
+from core.subprocess_utils import run_cancellable_process
 from core.zip_security import DEFAULT_MAX_ZIP_ENTRIES, ZipReadBudget, validate_zip_entries_count
 
 logger = get_logger("comic_rar")
@@ -79,72 +78,34 @@ def _run_subprocess_cancellable(
     monitor_interval: float = 0.5,
 ) -> subprocess.CompletedProcess:
     """Запускает подпроцесс с поддержкой cancel_event, таймаута и параллельного слива stdout/stderr."""
-    if cancel_event is not None and cancel_event.is_set():
-        raise CbrCancelledError("Распаковка .cbr отменена.")
-    proc = subprocess.Popen(
-        cmd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        **subprocess_process_group_kwargs(),
-    )
-    out_chunks: list[bytes] = []
-    err_chunks: list[bytes] = []
-
-    def _drain(stream, sink: list[bytes]) -> None:
-        if stream is None:
-            return
-        try:
-            while True:
-                chunk = stream.read(65536)
-                if not chunk:
-                    break
-                sink.append(chunk)
-        except Exception:
-            pass
-        finally:
-            try:
-                stream.close()
-            except Exception:
-                pass
-
-    t_out = threading.Thread(target=_drain, args=(proc.stdout, out_chunks), daemon=True)
-    t_err = threading.Thread(target=_drain, args=(proc.stderr, err_chunks), daemon=True)
-    t_out.start()
-    t_err.start()
-
-    deadline = time.monotonic() + max(1, int(timeout))
     check_interval = max(0.05, float(monitor_interval))
-    last_size_check = time.monotonic()
-    try:
-        while True:
-            rc = proc.poll()
-            if rc is not None:
-                break
-            if cancel_event is not None and cancel_event.is_set():
-                terminate_process_tree(proc, timeout=2.0)
-                raise CbrCancelledError("Распаковка .cbr отменена.")
-            now = time.monotonic()
-            if monitor_dir and max_dir_bytes is not None and (now - last_size_check) >= check_interval:
-                last_size_check = now
-                cur_bytes = _calc_dir_bytes(monitor_dir)
-                if cur_bytes > max_dir_bytes:
-                    terminate_process_tree(proc, timeout=2.0)
-                    raise CbrSecurityError(
-                        f"Суммарный размер распаковки .cbr превысил лимит ({cur_bytes} > {max_dir_bytes} байт)."
-                    )
-            if now >= deadline:
-                terminate_process_tree(proc, timeout=2.0)
-                raise subprocess.TimeoutExpired(cmd, timeout)
-            time.sleep(0.05)
-    finally:
-        terminate_process_tree(proc, timeout=2.0)
-        t_out.join(timeout=2.0)
-        t_err.join(timeout=2.0)
+    last_size_check = [time.monotonic()]
 
-    stdout_text = decode_cli_output(b"".join(out_chunks))
-    stderr_text = decode_cli_output(b"".join(err_chunks))
-    return subprocess.CompletedProcess(cmd, proc.returncode, stdout_text, stderr_text)
+    def _check_dir_limit() -> None:
+        if not monitor_dir or max_dir_bytes is None:
+            return
+        now = time.monotonic()
+        if (now - last_size_check[0]) < check_interval:
+            return
+        last_size_check[0] = now
+        cur_bytes = _calc_dir_bytes(monitor_dir)
+        if cur_bytes > max_dir_bytes:
+            raise CbrSecurityError(
+                f"Суммарный размер распаковки .cbr превысил лимит ({cur_bytes} > {max_dir_bytes} байт)."
+            )
+
+    return run_cancellable_process(
+        cmd,
+        cancel_event=cancel_event,
+        cancel_exc=CbrCancelledError,
+        cancel_message="Распаковка .cbr отменена.",
+        timeout=max(1, int(timeout)),
+        on_poll=_check_dir_limit if (monitor_dir and max_dir_bytes is not None) else None,
+        decode_output=True,
+        terminate_timeout=2.0,
+        popen_fn=subprocess.Popen,
+        terminate_fn=terminate_process_tree,
+    )
 
 
 class CbrSecurityError(ValueError):

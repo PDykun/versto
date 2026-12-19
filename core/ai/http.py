@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
-import http.client
 import json
-import threading
-import time
 import urllib.error
-import urllib.parse
 import urllib.request
 from collections.abc import Mapping
 from typing import Any
 
+from core.http_transport import (
+    DEFAULT_STREAM_CHUNK_BYTES,
+    REDIRECT_STATUS_CODES,
+    RETRIABLE_HTTP_ERRORS,
+    HttpTransportError,
+    PinnedKeepAlivePool,
+    pooled_http_request,
+)
 from core.logger import get_logger
 from core.updater import (
     _ORIG_URLOPEN,
-    _SENSITIVE_REDIRECT_HEADERS,
     _build_ssl_context,
     _PinnedIPHTTPConnection,
     _PinnedIPHTTPSConnection,
@@ -28,112 +31,22 @@ from core.version import __version__
 logger = get_logger("ai_http")
 
 DEFAULT_AI_MAX_RESPONSE_BYTES = 16 * 1024 * 1024  # 16 МБ
-_CHUNK_BYTES = 65536
+_CHUNK_BYTES = DEFAULT_STREAM_CHUNK_BYTES
 _ORIG_SAFE_URLOPEN = safe_urlopen
-_REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
-_RETRIABLE_POOL_ERRORS = (
-    http.client.RemoteDisconnected,
-    http.client.BadStatusLine,
-    http.client.CannotSendRequest,
-    ConnectionResetError,
-    BrokenPipeError,
-)
+_REDIRECT_STATUS_CODES = REDIRECT_STATUS_CODES
+_RETRIABLE_POOL_ERRORS = RETRIABLE_HTTP_ERRORS
 
 
-class _AiKeepAlivePool:
-    """Потокобезопасный HTTP/HTTPS Keep-Alive пул с DNS-pinning и SSRF-валидацией."""
+class _AiKeepAlivePool(PinnedKeepAlivePool):
+    """Потокобезопасный HTTP/HTTPS Keep-Alive пул AI-клиента поверх ``PinnedKeepAlivePool``."""
 
     def __init__(self, *, max_idle_per_origin: int = 4, idle_ttl_sec: float = 60.0) -> None:
-        self._lock = threading.Lock()
-        self._max_idle = max(1, int(max_idle_per_origin))
-        self._idle_ttl = max(5.0, float(idle_ttl_sec))
-        self._idle: dict[tuple[str, str, int, bool], list[tuple[http.client.HTTPConnection, float]]] = {}
-        self._ssl_ctx = None
-
-    def _get_ssl_context(self):
-        if self._ssl_ctx is None:
-            self._ssl_ctx = _build_ssl_context()
-        return self._ssl_ctx
-
-    def acquire(
-        self,
-        scheme: str,
-        host: str,
-        port: int,
-        *,
-        timeout: float,
-        allow_private: bool,
-    ) -> tuple[http.client.HTTPConnection, bool]:
-        """Возвращает ``(conn, reused)`` для заданного origin."""
-        key = (scheme, host, port, bool(allow_private))
-        now = time.monotonic()
-        with self._lock:
-            bucket = self._idle.get(key)
-            while bucket:
-                conn, ts = bucket.pop()
-                if now - ts > self._idle_ttl or conn.sock is None:
-                    self._safe_close(conn)
-                    continue
-                conn.timeout = timeout
-                try:
-                    conn.sock.settimeout(timeout)
-                except OSError:
-                    self._safe_close(conn)
-                    continue
-                return conn, True
-        if scheme == "https":
-            conn = _PinnedIPHTTPSConnection(
-                host,
-                port=port,
-                timeout=timeout,
-                context=self._get_ssl_context(),
-                allow_private=bool(allow_private),
-            )
-        else:
-            conn = _PinnedIPHTTPConnection(
-                host,
-                port=port,
-                timeout=timeout,
-                allow_private=bool(allow_private),
-            )
-        return conn, False
-
-    def release(
-        self,
-        scheme: str,
-        host: str,
-        port: int,
-        *,
-        allow_private: bool,
-        conn: http.client.HTTPConnection,
-    ) -> None:
-        """Возвращает живое соединение в пул или закрывает его при переполнении."""
-        if conn.sock is None:
-            self._safe_close(conn)
-            return
-        key = (scheme, host, port, bool(allow_private))
-        now = time.monotonic()
-        with self._lock:
-            bucket = self._idle.setdefault(key, [])
-            if len(bucket) >= self._max_idle:
-                self._safe_close(conn)
-                return
-            bucket.append((conn, now))
-
-    def close_all(self) -> None:
-        with self._lock:
-            buckets = list(self._idle.values())
-            self._idle.clear()
-        for bucket in buckets:
-            for conn, _ts in bucket:
-                self._safe_close(conn)
-
-    @staticmethod
-    def _safe_close(conn: http.client.HTTPConnection) -> None:
-        try:
-            conn.close()
-        except Exception:
-            pass
+        super().__init__(
+            max_idle_per_origin=max_idle_per_origin,
+            idle_ttl_sec=idle_ttl_sec,
+            http_conn_cls_getter=lambda: _PinnedIPHTTPConnection,
+            https_conn_cls_getter=lambda: _PinnedIPHTTPSConnection,
+        )
 
 
 _AI_HTTP_POOL = _AiKeepAlivePool()
@@ -187,135 +100,29 @@ def _ai_http_bytes_pooled(
     max_bytes: int,
     cancel_event=None,
 ) -> tuple[int, dict[str, str], bytes]:
-    """Выполняет HTTP-запрос через Keep-Alive пул с полной SSRF/DNS-pinning и redirect защитой."""
-    cur_url = url
-    cur_method = method
-    cur_data = data
-    cur_headers = dict(req_headers)
-    cur_allow_private = bool(allow_local)
-    limit = max(1024, int(max_bytes))
-
-    for redirect_idx in range(max_redirects + 1):
-        _check_cancel(cancel_event)
-        parsed = urllib.parse.urlsplit(cur_url)
-        scheme = parsed.scheme.lower()
-        host = (parsed.hostname or "").strip()
-        port = parsed.port or (443 if scheme == "https" else 80)
-        target_path = parsed.path or "/"
-        if parsed.query:
-            target_path = f"{target_path}?{parsed.query}"
-
-        send_headers = dict(cur_headers)
-        if not any(k.lower() == "connection" for k in send_headers):
-            send_headers["Connection"] = "keep-alive"
-
-        resp = None
-        conn = None
-        for attempt in range(2):
-            _check_cancel(cancel_event)
-            conn, reused = _AI_HTTP_POOL.acquire(
-                scheme,
-                host,
-                port,
-                timeout=timeout,
-                allow_private=cur_allow_private,
-            )
-            try:
-                conn.request(cur_method, target_path, body=cur_data, headers=send_headers)
-                resp = conn.getresponse()
-                break
-            except _RETRIABLE_POOL_ERRORS:
-                _AI_HTTP_POOL._safe_close(conn)
-                conn = None
-                if reused and attempt == 0:
-                    continue
-                raise
-            except Exception:
-                _AI_HTTP_POOL._safe_close(conn)
-                conn = None
-                raise
-
-        assert resp is not None and conn is not None
-        status = int(resp.status or 200)
-        resp_headers = {k.lower(): v for k, v in resp.getheaders()}
-        should_close = resp.will_close or "close" in resp_headers.get("connection", "").lower()
-
-        if status in _REDIRECT_STATUS_CODES and "location" in resp_headers:
-            try:
-                # Дочитываем короткое тело редиректа, чтобы можно было вернуть сокет в пул
-                if not should_close:
-                    resp.read(4096)
-            except Exception:
-                should_close = True
-            if should_close:
-                _AI_HTTP_POOL._safe_close(conn)
-            else:
-                _AI_HTTP_POOL.release(scheme, host, port, allow_private=cur_allow_private, conn=conn)
-
-            if redirect_idx >= max_redirects:
-                raise AiHttpError(
-                    f"HTTP {status}: Too many redirects (>{max_redirects})",
-                    status_code=status,
-                )
-            resolved = urllib.parse.urljoin(cur_url, str(resp_headers["location"] or "").strip())
-            if not is_safe_http_url(resolved, allow_relative=False, require_https=require_https):
-                raise AiHttpError(f"Blocked unsafe redirect URL: {resolved}")
-            old_p = urllib.parse.urlsplit(cur_url)
-            new_p = urllib.parse.urlsplit(resolved)
-            same_origin = (old_p.scheme.lower(), old_p.netloc.lower()) == (
-                new_p.scheme.lower(),
-                new_p.netloc.lower(),
-            )
-            next_allow_private = bool(cur_allow_private and same_origin)
-            if not is_allowed_network_target(resolved, allow_private=next_allow_private):
-                raise AiHttpError(f"Blocked redirect to disallowed network address: {resolved}")
-            if not same_origin:
-                for k in list(cur_headers.keys()):
-                    if k.lower() in _SENSITIVE_REDIRECT_HEADERS:
-                        del cur_headers[k]
-            if status in (301, 302, 303) and cur_method not in ("GET", "HEAD"):
-                cur_method = "GET"
-                cur_data = None
-                for k in list(cur_headers.keys()):
-                    if k.lower() in ("content-length", "content-type"):
-                        del cur_headers[k]
-            cur_url = resolved
-            cur_allow_private = next_allow_private
-            continue
-
-        if status >= 400:
-            err_body = ""
-            try:
-                err_body = resp.read(4096).decode("utf-8", errors="replace").strip()
-            except OSError as read_err:
-                logger.debug("Failed to read HTTP error body: %s", read_err)
-            finally:
-                _AI_HTTP_POOL._safe_close(conn)
-            detail = f"HTTP {status}: {err_body[:240]}" if err_body else f"HTTP {status}: {resp.reason}"
-            raise AiHttpError(detail, status_code=status, body=err_body)
-
-        chunks: list[bytes] = []
-        total = 0
-        completed = False
-        try:
-            while True:
-                _check_cancel(cancel_event)
-                chunk = resp.read(_CHUNK_BYTES)
-                if not chunk:
-                    completed = True
-                    break
-                total += len(chunk)
-                if total > limit:
-                    raise AiHttpError(f"AI response exceeds size limit ({limit} bytes)", status_code=status)
-                chunks.append(chunk)
-        finally:
-            if completed and not should_close:
-                _AI_HTTP_POOL.release(scheme, host, port, allow_private=cur_allow_private, conn=conn)
-            else:
-                _AI_HTTP_POOL._safe_close(conn)
-        return status, resp_headers, b"".join(chunks)
-
-    raise AiHttpError(f"Too many redirects (>{max_redirects})")
+    """Выполняет HTTP-запрос через общий ``PinnedKeepAlivePool`` с политикой SSRF/редиректов AI."""
+    try:
+        return pooled_http_request(
+            _AI_HTTP_POOL,
+            url,
+            method=method,
+            data=data,
+            headers=req_headers,
+            timeout=timeout,
+            require_https=require_https,
+            max_redirects=max_redirects,
+            allow_private=bool(allow_local),
+            max_bytes=max_bytes,
+            chunk_bytes=_CHUNK_BYTES,
+            cancel_event=cancel_event,
+            cancel_exc=AiCancelledError,
+            cancel_message="AI request cancelled",
+        )
+    except HttpTransportError as exc:
+        msg = str(exc)
+        if msg.startswith("Response exceeds size limit"):
+            msg = f"AI {msg[0].lower()}{msg[1:]}"
+        raise AiHttpError(msg, status_code=exc.status_code, body=exc.body) from exc
 
 
 def ai_http_bytes(

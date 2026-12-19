@@ -45,6 +45,7 @@ from core.fs_utils import (
     terminate_process_tree,
 )
 from core.logger import get_logger
+from core.subprocess_utils import run_cancellable_process
 
 logger = get_logger("ai_tts")
 
@@ -185,88 +186,23 @@ def _run_subprocess_cancellable(
     timeout: float = 300.0,
     env: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
-    if cancel_event is not None and cancel_event.is_set():
-        raise AiCancelledError("TTS operation cancelled")
-    proc = subprocess.Popen(
-        cmd,
-        stdin=subprocess.PIPE if stdin_bytes is not None else subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        env=dict(env) if env is not None else None,
-        **subprocess_process_group_kwargs(),
-    )
-    out_chunks: list[bytes] = []
-    err_chunks: list[bytes] = []
-
-    def _drain(stream, bucket: list[bytes]) -> None:
-        if stream is None:
-            return
-        try:
-            while True:
-                chunk = stream.read(65536)
-                if not chunk:
-                    break
-                bucket.append(chunk)
-        except OSError:
-            pass
-
-    t_out = threading.Thread(target=_drain, args=(proc.stdout, out_chunks), daemon=True)
-    t_err = threading.Thread(target=_drain, args=(proc.stderr, err_chunks), daemon=True)
-    t_out.start()
-    t_err.start()
-
-    t_in: threading.Thread | None = None
-    if stdin_bytes is not None and proc.stdin is not None:
-        def _write_stdin() -> None:
-            try:
-                if proc.stdin is not None and stdin_bytes is not None:
-                    proc.stdin.write(stdin_bytes)
-                    proc.stdin.flush()
-            except (BrokenPipeError, OSError, ValueError):
-                pass
-            finally:
-                try:
-                    if proc.stdin is not None:
-                        proc.stdin.close()
-                except OSError:
-                    pass
-
-        t_in = threading.Thread(target=_write_stdin, daemon=True)
-        t_in.start()
-
     try:
-        deadline = time.monotonic() + float(timeout)
-        step = 0.15
-        while proc.poll() is None:
-            if cancel_event is not None and cancel_event.is_set():
-                terminate_process_tree(proc, timeout=3.0)
-                raise AiCancelledError("TTS operation cancelled")
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                terminate_process_tree(proc, timeout=2.0)
-                raise TtsError(f"Subprocess timed out after {int(timeout)}s: {cmd[0]}")
-            wait_for = min(step, remaining)
-            if cancel_event is not None:
-                cancel_event.wait(wait_for)
-            else:
-                time.sleep(wait_for)
-        if t_in is not None:
-            t_in.join(timeout=1.0)
-        t_out.join(timeout=2.0)
-        t_err.join(timeout=2.0)
-        return subprocess.CompletedProcess(cmd, proc.returncode or 0, b"".join(out_chunks), b"".join(err_chunks))
-    finally:
-        terminate_process_tree(proc, timeout=2.0)
-        if t_in is not None:
-            t_in.join(timeout=1.0)
-        t_out.join(timeout=1.0)
-        t_err.join(timeout=1.0)
-        for stream in (proc.stdin, proc.stdout, proc.stderr):
-            if stream is not None:
-                try:
-                    stream.close()
-                except OSError:
-                    pass
+        return run_cancellable_process(
+            cmd,
+            stdin_bytes=stdin_bytes,
+            env=env,
+            cancel_event=cancel_event,
+            cancel_exc=AiCancelledError,
+            cancel_message="TTS operation cancelled",
+            timeout=float(timeout),
+            poll_interval=0.15,
+            decode_output=False,
+            terminate_timeout=3.0,
+            popen_fn=subprocess.Popen,
+            terminate_fn=terminate_process_tree,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise TtsError(f"Subprocess timed out after {int(timeout)}s: {cmd[0]}") from exc
 
 
 class PiperSession:

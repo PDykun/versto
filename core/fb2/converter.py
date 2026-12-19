@@ -4,7 +4,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import time
 import zipfile
 
 from core.fb2.common import (
@@ -29,12 +28,11 @@ from core.fb2.xml_io import (
 from core.fs_utils import (
     WIN_SAFE_PATH_LIMIT,
     atomic_replace,
-    decode_cli_output,
     fit_windows_path,
     prepare_windows_io_path,
-    subprocess_process_group_kwargs,
     terminate_process_tree,
 )
+from core.subprocess_utils import run_cancellable_process
 from core.zip_security import ZipReadBudget, validate_zip_entries_count
 
 _BODY_TITLE_HEADER_RE = re.compile(
@@ -181,123 +179,23 @@ def patch_epub_title_classes(epub_path, style_params, meta=None):
 
 def _run_cancellable_process(cmd, cwd, cancel_event=None, on_output_line=None, timeout_sec=None):
     """Запускает внешний процесс через Popen и немедленно завершает его при отмене или превышении timeout_sec."""
-    import threading
-
-    if cancel_event is not None and cancel_event.is_set():
-        raise ConversionCancelledError("Conversion cancelled")
-
-    deadline = None
-    if timeout_sec is not None:
-        timeout_val = float(timeout_sec)
-        if timeout_val > 0:
-            deadline = time.monotonic() + timeout_val
-
-    popen_kwargs = {
-        "cwd": cwd,
-        "stdin": subprocess.DEVNULL,
-        "stdout": subprocess.PIPE,
-        "stderr": subprocess.PIPE,
-    }
-    popen_kwargs.update(subprocess_process_group_kwargs())
-
-    proc = subprocess.Popen(cmd, **popen_kwargs)
-    if on_output_line is not None:
-        out_chunks: list[bytes] = []
-        err_chunks: list[bytes] = []
-
-        def _drain(stream, bucket):
-            try:
-                for raw_line in iter(stream.readline, b""):
-                    bucket.append(raw_line)
-                    try:
-                        on_output_line(decode_cli_output(raw_line).rstrip("\r\n"))
-                    except Exception:
-                        pass
-            finally:
-                try:
-                    stream.close()
-                except Exception:
-                    pass
-
-        t_out = threading.Thread(target=_drain, args=(proc.stdout, out_chunks), daemon=True)
-        t_err = threading.Thread(target=_drain, args=(proc.stderr, err_chunks), daemon=True)
-        t_out.start()
-        t_err.start()
-        try:
-            while proc.poll() is None:
-                if cancel_event is not None and cancel_event.is_set():
-                    terminate_process_tree(proc, timeout=1.5)
-                    raise ConversionCancelledError("Conversion cancelled")
-                if deadline is not None and time.monotonic() >= deadline:
-                    terminate_process_tree(proc, timeout=1.5)
-                    raise subprocess.TimeoutExpired(
-                        cmd,
-                        timeout_sec,
-                        output=decode_cli_output(b"".join(out_chunks)),
-                        stderr=decode_cli_output(b"".join(err_chunks)),
-                    )
-                try:
-                    proc.wait(timeout=0.1)
-                except subprocess.TimeoutExpired:
-                    continue
-        except (ConversionCancelledError, subprocess.TimeoutExpired):
-            raise
-        except Exception:
-            terminate_process_tree(proc, timeout=1.5)
-            raise
-        finally:
-            terminate_process_tree(proc, timeout=1.5)
-            for stream in (proc.stdout, proc.stderr):
-                if stream is not None:
-                    try:
-                        stream.close()
-                    except OSError:
-                        pass
-            t_out.join(timeout=1.0)
-            t_err.join(timeout=1.0)
-        stdout = decode_cli_output(b"".join(out_chunks))
-        stderr = decode_cli_output(b"".join(err_chunks))
-    else:
-        try:
-            while True:
-                if cancel_event is not None and cancel_event.is_set():
-                    terminate_process_tree(proc, timeout=1.5)
-                    raise ConversionCancelledError("Conversion cancelled")
-                if deadline is not None and time.monotonic() >= deadline:
-                    terminate_process_tree(proc, timeout=1.5)
-                    out_t = err_t = b""
-                    try:
-                        out_t, err_t = proc.communicate(timeout=0.5)
-                    except Exception:
-                        pass
-                    raise subprocess.TimeoutExpired(
-                        cmd,
-                        timeout_sec,
-                        output=decode_cli_output(out_t),
-                        stderr=decode_cli_output(err_t),
-                    )
-                try:
-                    stdout_b, stderr_b = proc.communicate(timeout=0.1)
-                    stdout = decode_cli_output(stdout_b)
-                    stderr = decode_cli_output(stderr_b)
-                    break
-                except subprocess.TimeoutExpired:
-                    continue
-        except (ConversionCancelledError, subprocess.TimeoutExpired):
-            raise
-        except Exception:
-            terminate_process_tree(proc, timeout=1.5)
-            raise
-        finally:
-            if proc.poll() is None:
-                terminate_process_tree(proc, timeout=1.5)
-
-    if cancel_event is not None and cancel_event.is_set():
-        raise ConversionCancelledError("Conversion cancelled")
-
-    if proc.returncode != 0:
-        raise subprocess.CalledProcessError(proc.returncode, cmd, output=stdout, stderr=stderr)
-    return stdout, stderr
+    eff_timeout = float(timeout_sec) if (timeout_sec is not None and float(timeout_sec) > 0) else None
+    res = run_cancellable_process(
+        cmd,
+        cwd=cwd,
+        cancel_event=cancel_event,
+        cancel_exc=ConversionCancelledError,
+        cancel_message="Conversion cancelled",
+        timeout=eff_timeout,
+        on_output_line=on_output_line,
+        decode_output=True,
+        terminate_timeout=1.5,
+        popen_fn=subprocess.Popen,
+        terminate_fn=terminate_process_tree,
+    )
+    if res.returncode != 0:
+        raise subprocess.CalledProcessError(res.returncode, cmd, output=res.stdout, stderr=res.stderr)
+    return res.stdout, res.stderr
 
 
 def _save_debug_report_if_present(tmp_work_dir, dest_dir, data):

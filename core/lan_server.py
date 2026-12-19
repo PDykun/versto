@@ -504,22 +504,60 @@ class LanDeliveryServer:
         fbc_cmd = str((ctx or {}).get("fbc_cmd") or "")
         return bool(fbc_cmd and os.path.isfile(fbc_cmd))
 
+    def _convert_snapshot_on_the_fly(
+        self,
+        book_snapshot: dict,
+        cache_key: str,
+        fmt: str,
+        *,
+        ctx: dict | None = None,
+    ) -> str:
+        """Общий путь конвертации снимка книги на лету через кэш ``_LanConversionCache``."""
+        if self._cache is None or self._convert_context_provider is None:
+            raise RuntimeError("Конвертация на лету недоступна.")
+        eff_ctx = ctx if ctx is not None else (self._convert_context_provider() or {})
+        fbc_cmd = str(eff_ctx.get("fbc_cmd") or "")
+        fbc_config = str(eff_ctx.get("fbc_config") or "")
+        base_dir = str(eff_ctx.get("base_dir") or "")
+        title_style_params = dict(eff_ctx.get("title_style_params") or {})
+        compression = eff_ctx.get("compression")
+        no_cover = bool(eff_ctx.get("no_cover", False))
+        image_color_profile = str(eff_ctx.get("image_color_profile") or "none")
+        jpeg_quality = int(eff_ctx.get("jpeg_quality", 95) or 95)
+        image_color_profile_custom = eff_ctx.get("image_color_profile_custom")
+        if not fbc_cmd or not os.path.isfile(fbc_cmd):
+            raise RuntimeError("Бинарник fb2cng не найден.")
+
+        def _do_convert(dest_dir: str, cancel_event: threading.Event) -> str:
+            created = convert_book_file(
+                fbc_cmd,
+                fbc_config,
+                base_dir,
+                book_snapshot,
+                dest_dir,
+                fmt,
+                title_style_params,
+                compression=compression,
+                cancel_event=cancel_event,
+                debug=False,
+                no_cover=no_cover,
+                image_color_profile=image_color_profile,
+                jpeg_quality=jpeg_quality,
+                image_color_profile_custom=image_color_profile_custom,
+            )
+            if not created:
+                raise RuntimeError("Конвертер не вернул выходной файл.")
+            return created[0]
+
+        return self._cache.get_or_convert(cache_key, _do_convert)
+
     def _convert_book_on_the_fly(self, book: LanQueueBook) -> str:
         if self._cache is None or self._convert_context_provider is None:
             raise RuntimeError("Конвертация на лету недоступна.")
         ctx = self._convert_context_provider() or {}
-        fbc_cmd = str(ctx.get("fbc_cmd") or "")
-        fbc_config = str(ctx.get("fbc_config") or "")
-        base_dir = str(ctx.get("base_dir") or "")
-        title_style_params = dict(ctx.get("title_style_params") or {})
         selected_format = str(book.target_format or ctx.get("selected_format") or "epub3")
-        compression = ctx.get("compression")
         no_cover = bool(ctx.get("no_cover", False))
         image_color_profile = str(ctx.get("image_color_profile") or "none")
-        jpeg_quality = int(ctx.get("jpeg_quality", 95) or 95)
-        image_color_profile_custom = ctx.get("image_color_profile_custom")
-        if not fbc_cmd or not os.path.isfile(fbc_cmd):
-            raise RuntimeError("Бинарник fb2cng не найден.")
 
         snap = book.book_snapshot or {}
         cleaned_path = str(snap.get("cleaned_xml_path") or "")
@@ -544,29 +582,7 @@ class LanDeliveryServer:
             f"{book.item_id}:{selected_format}:{book.target_filename}:"
             f"{int(bool(no_cover))}:{image_color_profile}:{content_sig}"
         )
-
-        def _do_convert(dest_dir: str, cancel_event: threading.Event) -> str:
-            created = convert_book_file(
-                fbc_cmd,
-                fbc_config,
-                base_dir,
-                book.book_snapshot,
-                dest_dir,
-                selected_format,
-                title_style_params,
-                compression=compression,
-                cancel_event=cancel_event,
-                debug=False,
-                no_cover=no_cover,
-                image_color_profile=image_color_profile,
-                jpeg_quality=jpeg_quality,
-                image_color_profile_custom=image_color_profile_custom,
-            )
-            if not created:
-                raise RuntimeError("Конвертер не вернул выходной файл.")
-            return created[0]
-
-        return self._cache.get_or_convert(cache_key, _do_convert)
+        return self._convert_snapshot_on_the_fly(book.book_snapshot, cache_key, selected_format, ctx=ctx)
 
     def _get_selected_convert_format(self) -> str:
         if self._convert_context_provider is None:
@@ -585,18 +601,8 @@ class LanDeliveryServer:
             raise FileNotFoundError("Исходный файл книги не найден.")
 
         ctx = self._convert_context_provider() or {}
-        fbc_cmd = str(ctx.get("fbc_cmd") or "")
-        fbc_config = str(ctx.get("fbc_config") or "")
-        base_dir = str(ctx.get("base_dir") or "")
-        title_style_params = dict(ctx.get("title_style_params") or {})
-        compression = ctx.get("compression")
         no_cover = bool(ctx.get("no_cover", False))
         image_color_profile = str(ctx.get("image_color_profile") or "none")
-        jpeg_quality = int(ctx.get("jpeg_quality", 95) or 95)
-        image_color_profile_custom = ctx.get("image_color_profile_custom")
-        if not fbc_cmd or not os.path.isfile(fbc_cmd):
-            raise RuntimeError("Бинарник fb2cng не найден.")
-
         meta_policy = normalize_library_metadata_policy(
             ctx.get("library_metadata_policy", DEFAULT_LIBRARY_METADATA_POLICY)
         )
@@ -617,29 +623,7 @@ class LanDeliveryServer:
         }
         bid = int(book_row.get("id") or 0)
         cache_key = f"inpx:{bid}:{fmt}:{meta_policy}:{int(bool(no_cover))}:{image_color_profile}"
-
-        def _do_convert(dest_dir: str, cancel_event: threading.Event) -> str:
-            created = convert_book_file(
-                fbc_cmd,
-                fbc_config,
-                base_dir,
-                book_snapshot,
-                dest_dir,
-                fmt,
-                title_style_params,
-                compression=compression,
-                cancel_event=cancel_event,
-                debug=False,
-                no_cover=no_cover,
-                image_color_profile=image_color_profile,
-                jpeg_quality=jpeg_quality,
-                image_color_profile_custom=image_color_profile_custom,
-            )
-            if not created:
-                raise RuntimeError("Конвертер не вернул выходной файл.")
-            return created[0]
-
-        return self._cache.get_or_convert(cache_key, _do_convert)
+        return self._convert_snapshot_on_the_fly(book_snapshot, cache_key, fmt, ctx=ctx)
 
     def _get_local_book_cover(self, rowid: int, book) -> tuple[bytes | None, str | None]:
         local_path = str(getattr(book, "local_path", "") or "")
@@ -676,17 +660,8 @@ class LanDeliveryServer:
             raise FileNotFoundError("Исходный файл книги не найден.")
 
         ctx = self._convert_context_provider() or {}
-        fbc_cmd = str(ctx.get("fbc_cmd") or "")
-        fbc_config = str(ctx.get("fbc_config") or "")
-        base_dir = str(ctx.get("base_dir") or "")
-        title_style_params = dict(ctx.get("title_style_params") or {})
-        compression = ctx.get("compression")
         no_cover = bool(ctx.get("no_cover", False))
         image_color_profile = str(ctx.get("image_color_profile") or "none")
-        jpeg_quality = int(ctx.get("jpeg_quality", 95) or 95)
-        image_color_profile_custom = ctx.get("image_color_profile_custom")
-        if not fbc_cmd or not os.path.isfile(fbc_cmd):
-            raise RuntimeError("Бинарник fb2cng не найден.")
 
         xml_bytes = load_book_xml(local_path, None)
         file_meta = parse_metadata(xml_bytes) if xml_bytes else {}
@@ -707,29 +682,7 @@ class LanDeliveryServer:
         except OSError:
             sig = ""
         cache_key = f"local:{rowid}:{fmt}:{int(bool(no_cover))}:{image_color_profile}:{sig}"
-
-        def _do_convert(dest_dir: str, cancel_event: threading.Event) -> str:
-            created = convert_book_file(
-                fbc_cmd,
-                fbc_config,
-                base_dir,
-                book_snapshot,
-                dest_dir,
-                fmt,
-                title_style_params,
-                compression=compression,
-                cancel_event=cancel_event,
-                debug=False,
-                no_cover=no_cover,
-                image_color_profile=image_color_profile,
-                jpeg_quality=jpeg_quality,
-                image_color_profile_custom=image_color_profile_custom,
-            )
-            if not created:
-                raise RuntimeError("Конвертер не вернул выходной файл.")
-            return created[0]
-
-        return self._cache.get_or_convert(cache_key, _do_convert)
+        return self._convert_snapshot_on_the_fly(book_snapshot, cache_key, fmt, ctx=ctx)
 
     def _get_user_state_books_by_libid_keys(self, book_keys) -> list[dict]:
         rows: list[dict] = []

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import os
 import subprocess
-import threading
-import time
 
 from core.delivery.common import (
     _SAFE_HOST_RE,
@@ -15,7 +13,8 @@ from core.delivery.common import (
 )
 from core.device_sync import EBOOK_SYNC_EXTENSIONS, collect_sync_book_files
 from core.fb2_processor import ConversionCancelledError
-from core.fs_utils import decode_cli_output, safe_which, subprocess_process_group_kwargs, terminate_process_tree
+from core.fs_utils import safe_which, terminate_process_tree
+from core.subprocess_utils import run_cancellable_process
 
 
 def _validate_sftp_host(host: str) -> str:
@@ -125,92 +124,27 @@ def sync_books_to_sftp(
     cmd.append(target_spec)
 
     batch_script = _build_sftp_batch_script(files, remote_dir)
-    proc = subprocess.Popen(
-        cmd,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        **subprocess_process_group_kwargs(),
-    )
-
-    out_chunks: list[bytes] = []
-    err_chunks: list[bytes] = []
-    start_ts = time.monotonic()
-    last_activity = [start_ts]
-
-    def _drain_stream(stream, sink: list[bytes]) -> None:
-        if stream is None:
-            return
-        try:
-            while True:
-                chunk = stream.read(65536)
-                if not chunk:
-                    break
-                sink.append(chunk)
-                last_activity[0] = time.monotonic()
-        except Exception:
-            pass
-        finally:
-            try:
-                stream.close()
-            except Exception:
-                pass
-
-    def _feed_stdin(stream, payload: bytes) -> None:
-        if stream is None:
-            return
-        try:
-            try:
-                stream.write(payload)
-            except TypeError:
-                stream.write(payload.decode("utf-8"))
-            stream.flush()
-        except (BrokenPipeError, OSError):
-            pass
-        finally:
-            try:
-                stream.close()
-            except Exception:
-                pass
-
-    def _stop_proc() -> None:
-        _nd_attr("terminate_process_tree", terminate_process_tree)(proc, timeout=2.0)
-
-    t_out = threading.Thread(target=_drain_stream, args=(proc.stdout, out_chunks), daemon=True)
-    t_err = threading.Thread(target=_drain_stream, args=(proc.stderr, err_chunks), daemon=True)
-    t_in = threading.Thread(target=_feed_stdin, args=(proc.stdin, batch_script.encode("utf-8")), daemon=True)
-    t_out.start()
-    t_err.start()
-    t_in.start()
-
     idle_timeout = max(10, int(timeout))
-    hard_deadline = start_ts + max(idle_timeout, 30 * len(files))
+    hard_timeout = max(idle_timeout, 30 * len(files))
     try:
-        while proc.poll() is None:
-            if cancel_event is not None and cancel_event.is_set():
-                _stop_proc()
-                raise ConversionCancelledError("Отправка по SFTP отменена.")
-            now = time.monotonic()
-            if (now - last_activity[0]) > idle_timeout or now > hard_deadline:
-                _stop_proc()
-                raise TimeoutError(f"Превышен таймаут SFTP-подключения ({timeout} с).")
-            time.sleep(0.05)
-    finally:
-        _stop_proc()
-        t_in.join(timeout=2.0)
-        t_out.join(timeout=2.0)
-        t_err.join(timeout=2.0)
-        for stream in (proc.stdin, proc.stdout, proc.stderr):
-            if stream is not None:
-                try:
-                    stream.close()
-                except Exception:
-                    pass
+        proc = run_cancellable_process(
+            cmd,
+            stdin_bytes=batch_script.encode("utf-8"),
+            cancel_event=cancel_event,
+            cancel_exc=ConversionCancelledError,
+            cancel_message="Отправка по SFTP отменена.",
+            timeout=hard_timeout,
+            idle_timeout=idle_timeout,
+            decode_output=True,
+            terminate_timeout=2.0,
+            popen_fn=_nd_attr("subprocess", subprocess).Popen,
+            terminate_fn=_nd_attr("terminate_process_tree", terminate_process_tree),
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise TimeoutError(f"Превышен таймаут SFTP-подключения ({timeout} с).") from exc
 
-    stdout_txt = decode_cli_output(b"".join(out_chunks))
-    stderr_txt = decode_cli_output(b"".join(err_chunks))
     if proc.returncode != 0:
-        err_msg = (stderr_txt or stdout_txt).strip() or f"sftp exit code {proc.returncode}"
+        err_msg = (proc.stderr or proc.stdout).strip() or f"sftp exit code {proc.returncode}"
         raise RuntimeError(f"Ошибка SFTP ({target_spec}): {err_msg}")
 
     for idx, fp in enumerate(files, start=1):

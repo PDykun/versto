@@ -10,21 +10,19 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import uuid
 
 from core.fb2_processor import ConversionCancelledError
 from core.fs_utils import (
     atomic_replace,
-    decode_cli_output,
     safe_which,
-    subprocess_process_group_kwargs,
     terminate_process_tree,
 )
 from core.logger import get_logger
 from core.mtp import MtpCancelledError, MtpStorageInfo
 from core.network_delivery import _quote_sftp_arg
+from core.subprocess_utils import run_cancellable_process
 
 logger = get_logger("remarkable_driver")
 
@@ -75,81 +73,18 @@ def _run_subprocess_cancellable(
     cancel_message: str = "Операция reMarkable по SSH отменена.",
 ) -> subprocess.CompletedProcess:
     """Запускает подпроцесс SSH/SFTP с поддержкой cancel_event, таймаута и CREATE_NO_WINDOW."""
-    if cancel_event is not None and cancel_event.is_set():
-        raise cancel_exc(cancel_message)
-    proc = subprocess.Popen(
+    return run_cancellable_process(
         cmd,
-        stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        **subprocess_process_group_kwargs(),
+        stdin_bytes=input_text.encode("utf-8") if input_text is not None else None,
+        cancel_event=cancel_event,
+        cancel_exc=cancel_exc,
+        cancel_message=cancel_message,
+        timeout=max(1, int(timeout)),
+        decode_output=True,
+        terminate_timeout=2.0,
+        popen_fn=subprocess.Popen,
+        terminate_fn=terminate_process_tree,
     )
-    out_chunks: list[bytes] = []
-    err_chunks: list[bytes] = []
-
-    def _drain(stream, sink: list[bytes]) -> None:
-        if stream is None:
-            return
-        try:
-            while True:
-                chunk = stream.read(65536)
-                if not chunk:
-                    break
-                sink.append(chunk)
-        except Exception:
-            pass
-        finally:
-            try:
-                stream.close()
-            except Exception:
-                pass
-
-    def _feed(stream, payload: bytes) -> None:
-        if stream is None:
-            return
-        try:
-            stream.write(payload)
-            stream.flush()
-        except (BrokenPipeError, OSError):
-            pass
-        finally:
-            try:
-                stream.close()
-            except Exception:
-                pass
-
-    t_out = threading.Thread(target=_drain, args=(proc.stdout, out_chunks), daemon=True)
-    t_err = threading.Thread(target=_drain, args=(proc.stderr, err_chunks), daemon=True)
-    t_in = None
-    t_out.start()
-    t_err.start()
-    if input_text is not None and proc.stdin is not None:
-        t_in = threading.Thread(target=_feed, args=(proc.stdin, input_text.encode("utf-8")), daemon=True)
-        t_in.start()
-
-    deadline = time.monotonic() + max(1, int(timeout))
-    try:
-        while True:
-            rc = proc.poll()
-            if rc is not None:
-                break
-            if cancel_event is not None and cancel_event.is_set():
-                terminate_process_tree(proc, timeout=2.0)
-                raise cancel_exc(cancel_message)
-            if time.monotonic() >= deadline:
-                terminate_process_tree(proc, timeout=2.0)
-                raise subprocess.TimeoutExpired(cmd, timeout)
-            time.sleep(0.05)
-    finally:
-        terminate_process_tree(proc, timeout=2.0)
-        if t_in is not None:
-            t_in.join(timeout=2.0)
-        t_out.join(timeout=2.0)
-        t_err.join(timeout=2.0)
-
-    stdout_text = decode_cli_output(b"".join(out_chunks))
-    stderr_text = decode_cli_output(b"".join(err_chunks))
-    return subprocess.CompletedProcess(cmd, proc.returncode, stdout_text, stderr_text)
 
 
 def _validate_ssh_user(user: str) -> str:
