@@ -455,5 +455,187 @@ class TestClipperHttpApi(unittest.TestCase):
                 srv.stop()
 
 
+class TestLanServerControllerClipper(unittest.TestCase):
+    """Тесты hot-switch loopback_only ↔ lan_full и потокобезопасного Qt-моста в LanServerController."""
+
+    def test_hot_switch_autostart_token_and_thread_safe_delivery(self):
+        import threading
+
+        from PyQt6.QtWidgets import QApplication
+
+        from core.config import get_default_app_settings
+        from core.online_libraries.storage import OnlineLibraryCatalogIndex
+        from core.web_article import WEB_ARTICLES_SOURCE_ID
+        from ui.controllers.lan_server_controller import LanServerController
+
+        app = QApplication.instance() or QApplication([])
+
+        class _FakeRunningLanServer(LanDeliveryServer):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self._fake_running = False
+
+            @property
+            def is_running(self) -> bool:
+                return self._fake_running
+
+            def start(self, *, bind_host=None, port=8787, fallback_random_port=True) -> int:
+                self._bind_host = str(bind_host or self._bind_host)
+                self._port = int(port or 8787)
+                self._fake_running = True
+                return self._port
+
+            def stop(self, timeout=3.0) -> None:
+                self._fake_running = False
+                self._port = 0
+
+        with tempfile.TemporaryDirectory(prefix="versto_clipper_ctrl_") as tmp_dir:
+            catalog_db = os.path.join(tmp_dir, "online_catalog.sqlite")
+            catalog_idx = OnlineLibraryCatalogIndex(catalog_db)
+
+            class _DummyHost(LanServerController):
+                def __init__(self):
+                    self.app_name = "Versto"
+                    self.app_version = "3.0.0"
+                    self.base_dir = tmp_dir
+                    self.app_settings = get_default_app_settings()
+                    self.files_data = {}
+                    self._lan_server = None
+                    self._closing = False
+                    self.saved_count = 0
+                    self.enqueued_paths: list[str] = []
+                    self.toasts: list[tuple[str, str]] = []
+                    self._ensure_lan_state()
+
+                def save_app_settings(self):
+                    self.saved_count += 1
+
+                def _get_online_catalog_index(self):
+                    return catalog_idx
+
+                def enqueue_import_paths(self, paths):
+                    self.enqueued_paths.extend(paths)
+
+                def show_toast(self, text, kind="info", **_kwargs):
+                    self.toasts.append((text, kind))
+
+            host = _DummyHost()
+            try:
+                with patch("ui.controllers.lan_server_controller.LanDeliveryServer", _FakeRunningLanServer):
+                    # 1. При clipper_enabled=true и lan_server_autostart=false стартует loopback_only
+                    host.app_settings["clipper_enabled"] = "true"
+                    host.app_settings["lan_server_autostart"] = "false"
+                    host.init_lan_server_autostart()
+
+                    self.assertTrue(host.is_clipper_server_running())
+                    self.assertFalse(host.is_lan_server_running())
+                    self.assertEqual(host.get_lan_server_urls(), ("", ""))
+                    self.assertEqual(host._lan_server.bind_mode, "loopback_only")
+                    self.assertEqual(host._lan_server.bind_host, "127.0.0.1")
+                    self.assertTrue(bool(host.app_settings["clipper_token"]))
+                    status = host.get_clipper_status()
+                    self.assertTrue(status["running"])
+                    self.assertEqual(status["bind_mode"], "loopback_only")
+                    self.assertEqual(status["port"], 8787)
+
+                    # 2. Hot-switch loopback_only -> lan_full на том же порту 8787
+                    self.assertTrue(host.start_lan_server_background(quiet=True))
+                    self.assertTrue(host.is_lan_server_running())
+                    self.assertTrue(host.is_clipper_server_running())
+                    self.assertEqual(host._lan_server.bind_mode, "lan_full")
+                    self.assertEqual(host._lan_server.bind_host, "0.0.0.0")
+                    web_url, opds_url = host.get_lan_server_urls()
+                    self.assertTrue(web_url.endswith(":8787/"))
+                    self.assertTrue(opds_url.endswith(":8787/opds"))
+
+                    # 3. Перегенерация токена обновляет и настройки, и работающий сервер
+                    old_tok = host.app_settings["clipper_token"]
+                    new_tok = host.regenerate_clipper_token()
+                    self.assertNotEqual(new_tok, old_tok)
+                    self.assertEqual(host._lan_server.clipper_token, new_tok)
+
+                    # 4. Остановка LAN-сервера (без force_shutdown) возвращает сервер в loopback_only
+                    host.stop_lan_server()
+                    self.assertFalse(host.is_lan_server_running())
+                    self.assertTrue(host.is_clipper_server_running())
+                    self.assertEqual(host._lan_server.bind_mode, "loopback_only")
+                    self.assertEqual(host._lan_server.bind_host, "127.0.0.1")
+
+                    # 5. Выключение clipper_enabled полностью гасит loopback_only
+                    host.on_lan_server_setting_changed("clipper_enabled", "false")
+                    self.assertFalse(host.is_clipper_server_running())
+                    self.assertIsNone(host._lan_server)
+
+                    # 6. Повторное включение clipper_enabled запускает loopback_only, а force_shutdown гасит всё
+                    host.on_lan_server_setting_changed("clipper_enabled", "true")
+                    self.assertTrue(host.is_clipper_server_running())
+                    host.stop_lan_server(force_shutdown=True)
+                    self.assertFalse(host.is_clipper_server_running())
+                    self.assertIsNone(host._lan_server)
+
+                    # 7. Потокобезопасная доставка on_clipper_saved из фонового потока в UI-поток
+                    lib_dir = host._ensure_clipper_library_dir()
+                    fb2_path = os.path.join(lib_dir, "clipped_test.fb2")
+                    with open(fb2_path, "wb") as fh:
+                        fh.write(
+                            b'<?xml version="1.0" encoding="utf-8"?>'
+                            b'<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">'
+                            b"<description><title-info><book-title>Clipped Test</book-title></title-info></description>"
+                            b"<body><section><p>Body</p></section></body></FictionBook>"
+                        )
+
+                    with patch("ui.controllers.lan_server_controller.send_system_notification"):
+                        th = threading.Thread(
+                            target=host._on_clipper_saved_from_worker,
+                            args=(
+                                {
+                                    "saved_path": fb2_path,
+                                    "action": "library_and_queue",
+                                    "title": "Clipped Test",
+                                    "kind": "article",
+                                    "articles_count": 1,
+                                },
+                            ),
+                        )
+                        th.start()
+                        th.join(timeout=5.0)
+                        app.processEvents()
+
+                        self.assertEqual(host.enqueued_paths, [fb2_path])
+                        self.assertEqual(len(host.toasts), 1)
+                        res = catalog_idx.search(WEB_ARTICLES_SOURCE_ID, "Clipped Test")
+                        self.assertEqual(len(res.get("items") or []), 1)
+
+                        # action="library" не добавляет в очередь конвертера
+                        host.enqueued_paths.clear()
+                        host._on_clipper_saved_from_worker(
+                            {
+                                "saved_path": fb2_path,
+                                "action": "library",
+                                "title": "Clipped Library Only",
+                                "kind": "article",
+                                "articles_count": 1,
+                            }
+                        )
+                        app.processEvents()
+                        self.assertEqual(host.enqueued_paths, [])
+
+                        # При _closing=True события безопасно игнорируются
+                        host._closing = True
+                        host._on_clipper_saved_from_worker(
+                            {
+                                "saved_path": fb2_path,
+                                "action": "library_and_queue",
+                                "title": "Ignored",
+                                "kind": "article",
+                                "articles_count": 1,
+                            }
+                        )
+                        app.processEvents()
+                        self.assertEqual(host.enqueued_paths, [])
+            finally:
+                host.stop_lan_server(force_shutdown=True)
+
+
 if __name__ == "__main__":
     unittest.main()

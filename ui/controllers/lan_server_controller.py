@@ -1,11 +1,13 @@
-"""Контроллер встроенного Wi-Fi / LAN-сервера («Отдать по QR-коду» + мини-OPDS 1.2) для MainWindow."""
+"""Контроллер встроенного Wi-Fi / LAN-сервера («Отдать по QR-коду» + мини-OPDS 1.2 + веб-клиппер) для MainWindow."""
 
 from __future__ import annotations
 
 import collections
 import os
+import secrets
 import threading
 
+from PyQt6.QtCore import QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QGuiApplication
 
 from core.app_identity import APP_NAME
@@ -16,17 +18,27 @@ from core.fb2_processor import copy_meta_dict
 from core.i18n import tr
 from core.lan_server import DEFAULT_LAN_PORT, LanDeliveryServer, LanQueueBook, get_lan_ipv4_addresses
 from core.logger import get_logger
+from core.notifier import send_system_notification
+from core.online_libraries.local_folder_provider import build_remote_book_from_local_file
 from core.online_libraries.models import PROVIDER_LOCAL_FOLDER
+from core.web_article import WEB_ARTICLES_SOURCE_ID, ensure_web_articles_library_source
 from ui.app_runtime import AppContext, ContextAwareController
 from ui.dialogs import LanServerDialog, show_themed_message
 
 logger = get_logger("lan_server")
 
 _MAX_TRANSFER_HISTORY = 50
+_LOOPBACK_HOST = "127.0.0.1"
+
+
+class _ClipperSignalBridge(QObject):
+    """Потокобезопасный Qt-мост для доставки событий веб-клиппера из фонового потока в UI-поток."""
+
+    article_saved = pyqtSignal(dict)
 
 
 class LanServerController(ContextAwareController):
-    """Контроллер одноразового и фонового Wi-Fi / LAN + OPDS-сервера (композиция через AppContext)."""
+    """Контроллер одноразового и фонового Wi-Fi / LAN + OPDS-сервера и веб-клиппера (композиция через AppContext)."""
 
     _HOST_SYNC_ATTRS = frozenset({"_lan_server", "_lan_server_dialog"})
 
@@ -50,18 +62,90 @@ class LanServerController(ContextAwareController):
             self._lan_transfers = collections.deque(maxlen=_MAX_TRANSFER_HISTORY)
         if not hasattr(self, "_lan_server_dialog"):
             self._lan_server_dialog = None
+        if not hasattr(self, "_clipper_bridge") or self._clipper_bridge is None:
+            parent = self._qt_parent()
+            bridge_parent = parent if isinstance(parent, QObject) else None
+            bridge = _ClipperSignalBridge(bridge_parent)
+            bridge.article_saved.connect(self._on_clipper_saved_ui, Qt.ConnectionType.QueuedConnection)
+            self._clipper_bridge = bridge
 
     def is_lan_server_running(self) -> bool:
+        """Возвращает True, если запущен полный Wi-Fi / LAN + OPDS-сервер (не loopback_only клиппер)."""
         srv = getattr(self, "_lan_server", None)
-        return bool(srv is not None and srv.is_running)
+        return bool(srv is not None and srv.is_running and getattr(srv, "bind_mode", "lan_full") != "loopback_only")
+
+    def is_clipper_enabled(self) -> bool:
+        settings = getattr(self, "app_settings", None) or {}
+        raw = settings.get("clipper_enabled", "false")
+        if isinstance(raw, bool):
+            return raw
+        return str(raw).strip().lower() in ("true", "1", "yes")
+
+    def is_clipper_server_running(self) -> bool:
+        """Возвращает True, если HTTP-приёмник /clipper/v1/* сейчас активен (в loopback_only или lan_full)."""
+        srv = getattr(self, "_lan_server", None)
+        return bool(srv is not None and srv.is_running and getattr(srv, "clipper_enabled", False))
+
+    def get_clipper_status(self) -> dict:
+        srv = getattr(self, "_lan_server", None)
+        running = self.is_clipper_server_running()
+        port = int(getattr(srv, "port", 0) or 0) if running else 0
+        bind_mode = str(getattr(srv, "bind_mode", "") or "") if running else ""
+        endpoint_url = f"http://{_LOOPBACK_HOST}:{port}/clipper/v1" if (running and port > 0) else ""
+        return {
+            "enabled": self.is_clipper_enabled(),
+            "running": running,
+            "port": port,
+            "bind_mode": bind_mode,
+            "url": endpoint_url,
+        }
+
+    def ensure_clipper_token(self) -> str:
+        """Возвращает текущий токен клиппера или генерирует новый криптостойкий токен и сохраняет в keyring."""
+        tok = str(self.app_settings.get("clipper_token", "") or "").strip()
+        if not tok:
+            tok = secrets.token_urlsafe(24)
+            self.app_settings["clipper_token"] = tok
+            if hasattr(self, "save_app_settings"):
+                self.save_app_settings()
+        return tok
+
+    def regenerate_clipper_token(self) -> str:
+        """Генерирует новый токен веб-клиппера, сохраняет его в keyring и применяет к активному серверу."""
+        tok = secrets.token_urlsafe(24)
+        self.app_settings["clipper_token"] = tok
+        if hasattr(self, "save_app_settings"):
+            self.save_app_settings()
+        srv = getattr(self, "_lan_server", None)
+        if srv is not None and srv.is_running and getattr(srv, "clipper_enabled", False):
+            srv.clipper_token = tok
+        return tok
+
+    def _ensure_clipper_library_dir(self) -> str:
+        """Гарантирует наличие папки и источника «Веб-статьи» в UI-потоке до старта фонового клиппера."""
+        library_name = tr("web_article.library_name")
+        library_dir, created = ensure_web_articles_library_source(
+            self.app_settings,
+            str(getattr(self, "base_dir", ".") or "."),
+            library_name=library_name,
+        )
+        if created:
+            self.app_settings["library_enabled"] = "true"
+            if hasattr(self, "save_app_settings"):
+                self.save_app_settings()
+            if hasattr(self, "_update_library_nav_visibility"):
+                self._update_library_nav_visibility()
+            if hasattr(self, "_rebuild_library_source_rail"):
+                self._rebuild_library_source_rail()
+        return library_dir
 
     def get_lan_server_urls(self) -> tuple[str, str]:
-        """Возвращает пару (web_url, opds_url) для активного сервера или ('', ''), если сервер остановлен."""
-        srv = getattr(self, "_lan_server", None)
-        if srv is None or not srv.is_running:
+        """Возвращает пару (web_url, opds_url) для активного LAN-сервера или ('', ''), если LAN остановлен."""
+        if not self.is_lan_server_running():
             return "", ""
+        srv = self._lan_server
         ips = get_lan_ipv4_addresses()
-        host_ip = ips[0] if ips else "127.0.0.1"
+        host_ip = ips[0] if ips else _LOOPBACK_HOST
         web_url = srv.build_base_url(host_ip)
         opds_url = srv.build_opds_url(host_ip) if srv.opds_enabled else ""
         return web_url, opds_url
@@ -76,6 +160,90 @@ class LanServerController(ContextAwareController):
                 dlg.transfer_received.emit(event)
             except RuntimeError:
                 pass
+
+    def _on_clipper_saved_from_worker(self, event: dict) -> None:
+        """Callback из фонового потока ClipperJobManager: пересылает событие в UI-поток через Qt-сигнал."""
+        if getattr(self, "_closing", False):
+            return
+        bridge = getattr(self, "_clipper_bridge", None)
+        if bridge is None:
+            return
+        try:
+            bridge.article_saved.emit(dict(event))
+        except RuntimeError:
+            pass
+
+    def _index_clipped_file_in_library(self, saved_path: str) -> None:
+        """Инкрементально регистрирует сохранённый FB2-файл клиппера в индексе Библиотеки URL."""
+        if not saved_path or not os.path.isfile(saved_path):
+            return
+        if not hasattr(self, "_get_online_catalog_index"):
+            return
+        try:
+            library_dir = self._ensure_clipper_library_dir()
+            remote_book = build_remote_book_from_local_file(
+                WEB_ARTICLES_SOURCE_ID,
+                saved_path,
+                root_dir=library_dir,
+            )
+            idx = self._get_online_catalog_index()
+            idx.upsert_books(WEB_ARTICLES_SOURCE_ID, [remote_book], prune_missing=False)
+            if (
+                getattr(self, "_active_library_source_id", "") == WEB_ARTICLES_SOURCE_ID
+                and hasattr(self, "_refresh_online_books_view")
+            ):
+                self._refresh_online_books_view()
+        except Exception as exc:
+            logger.debug("Не удалось индексировать файл веб-клиппера в каталоге библиотек: %s", exc)
+
+    def _on_clipper_saved_ui(self, event: dict) -> None:
+        """Обработчик сохранённой статьи/дайджеста из веб-клиппера в UI-потоке MainWindow."""
+        if getattr(self, "_closing", False):
+            return
+        saved_path = str(event.get("saved_path") or "").strip()
+        action = str(event.get("action") or "library_and_queue").strip().lower()
+        title = str(event.get("title") or os.path.basename(saved_path) or "Web Article").strip()
+        kind = str(event.get("kind") or "article").strip().lower()
+        articles_count = int(event.get("articles_count") or 1)
+
+        if saved_path and os.path.isfile(saved_path):
+            self._index_clipped_file_in_library(saved_path)
+
+        if action == "library_and_queue" and saved_path and os.path.isfile(saved_path):
+            if hasattr(self, "enqueue_import_paths"):
+                self.enqueue_import_paths([saved_path])
+            elif hasattr(self, "process_files"):
+                self.process_files([saved_path])
+
+        if kind == "digest":
+            toast_msg = tr("web_article.toast_digest_saved", title=title, count=articles_count)
+        else:
+            toast_msg = tr("web_article.toast_saved", title=title)
+
+        if hasattr(self, "show_toast"):
+            try:
+                self.show_toast(toast_msg, kind="success")
+            except RuntimeError:
+                pass
+
+        tray_icon = getattr(self, "_tray_icon", None)
+        parent = self._qt_parent()
+        window_hidden = False
+        if parent is not None and hasattr(parent, "isVisible"):
+            try:
+                window_hidden = (not parent.isVisible()) or bool(getattr(parent, "isMinimized", lambda: False)())
+            except RuntimeError:
+                window_hidden = False
+        if tray_icon is not None or window_hidden:
+            try:
+                send_system_notification(
+                    str(getattr(self, "app_name", APP_NAME)),
+                    toast_msg,
+                    tray_icon=tray_icon,
+                    level="info",
+                )
+            except Exception as exc:
+                logger.debug("Ошибка системного уведомления веб-клиппера: %s", exc)
 
     def _get_lan_transfer_history(self) -> list[dict]:
         self._ensure_lan_state()
@@ -169,9 +337,9 @@ class LanServerController(ContextAwareController):
 
     def sync_lan_server_queue_snapshot(self) -> tuple[int, int]:
         """Обновляет снимок очереди у работающего в фоне LAN-сервера (вызывается в UI-потоке)."""
-        srv = getattr(self, "_lan_server", None)
-        if srv is None or not srv.is_running:
+        if not self.is_lan_server_running():
             return 0, 0
+        srv = self._lan_server
         books, ready_count = self._build_lan_queue_snapshot()
         srv.update_queue_snapshot(books)
         return len(books), ready_count
@@ -202,9 +370,70 @@ class LanServerController(ContextAwareController):
             "library_metadata_policy": str(self.app_settings.get("library_metadata_policy", "library_priority") or "library_priority"),
         }
 
-    def _start_lan_server_instance(self) -> tuple[LanDeliveryServer, int, int]:
+    def _build_clipper_server_kwargs(self) -> dict:
+        clipper_enabled = self.is_clipper_enabled()
+        if not clipper_enabled:
+            return {
+                "clipper_enabled": False,
+                "clipper_token": "",
+                "clipper_allow_lan": False,
+                "clipper_default_action": "library_and_queue",
+                "clipper_include_images": True,
+                "clipper_library_dir": "",
+                "on_clipper_saved": None,
+            }
+        clipper_token = self.ensure_clipper_token()
+        clipper_allow_lan = str(self.app_settings.get("clipper_allow_lan", "false")).strip().lower() == "true"
+        clipper_default_action = (
+            str(self.app_settings.get("clipper_default_action", "library_and_queue") or "library_and_queue")
+            .strip()
+            .lower()
+        )
+        clipper_include_images = str(self.app_settings.get("clipper_include_images", "true")).strip().lower() != "false"
+        clipper_library_dir = self._ensure_clipper_library_dir()
+        return {
+            "clipper_enabled": True,
+            "clipper_token": clipper_token,
+            "clipper_allow_lan": clipper_allow_lan,
+            "clipper_default_action": clipper_default_action,
+            "clipper_include_images": clipper_include_images,
+            "clipper_library_dir": clipper_library_dir,
+            "on_clipper_saved": self._on_clipper_saved_from_worker,
+        }
+
+    def _start_lan_server_instance(self, *, bind_mode: str = "lan_full") -> tuple[LanDeliveryServer, int, int]:
         self._ensure_lan_state()
-        self.stop_lan_server(refresh_ui=False)
+        self.stop_lan_server(refresh_ui=False, force_shutdown=True)
+
+        norm_bind_mode = "loopback_only" if str(bind_mode or "").strip().lower() == "loopback_only" else "lan_full"
+        try:
+            port_pref = int(self.app_settings.get("lan_server_port", DEFAULT_LAN_PORT) or DEFAULT_LAN_PORT)
+        except (TypeError, ValueError):
+            port_pref = DEFAULT_LAN_PORT
+
+        clipper_kwargs = self._build_clipper_server_kwargs()
+
+        if norm_bind_mode == "loopback_only":
+            srv = LanDeliveryServer(
+                app_name=str(getattr(self, "app_name", APP_NAME)),
+                app_version=str(getattr(self, "app_version", "")),
+                bind_mode="loopback_only",
+                auth_mode="token",
+                lan_only=True,
+                opds_enabled=False,
+                kosync_enabled=False,
+                on_transfer=self._on_lan_transfer_event,
+                **clipper_kwargs,
+            )
+            try:
+                srv.start(bind_host=_LOOPBACK_HOST, port=port_pref, fallback_random_port=True)
+            except Exception:
+                srv.stop()
+                raise
+            self._lan_server = srv
+            self.refresh_lan_server_ui_state()
+            return srv, 0, 0
+
         if hasattr(self, "save_visual_css") and hasattr(self, "update_fbc_config_file"):
             try:
                 self.save_visual_css(show_alert=False)
@@ -215,10 +444,6 @@ class LanServerController(ContextAwareController):
         books, ready_count = self._build_lan_queue_snapshot()
         conv_ctx = self._build_lan_convert_context()
 
-        try:
-            port_pref = int(self.app_settings.get("lan_server_port", DEFAULT_LAN_PORT) or DEFAULT_LAN_PORT)
-        except (TypeError, ValueError):
-            port_pref = DEFAULT_LAN_PORT
         auth_mode = str(self.app_settings.get("lan_server_auth_mode", "none") or "none").strip().lower()
         lan_only = str(self.app_settings.get("lan_server_lan_only", "true")).strip().lower() != "false"
         opds_enabled = str(self.app_settings.get("lan_server_opds_enabled", "true")).strip().lower() != "false"
@@ -292,6 +517,7 @@ class LanServerController(ContextAwareController):
         srv = LanDeliveryServer(
             app_name=str(getattr(self, "app_name", APP_NAME)),
             app_version=str(getattr(self, "app_version", "")),
+            bind_mode="lan_full",
             auth_mode=auth_mode,
             username=username,
             password=password,
@@ -306,6 +532,7 @@ class LanServerController(ContextAwareController):
             local_folder_sources=local_folder_sources,
             opds_enabled=opds_enabled,
             on_transfer=self._on_lan_transfer_event,
+            **clipper_kwargs,
         )
         srv.update_queue_snapshot(books)
         try:
@@ -331,7 +558,7 @@ class LanServerController(ContextAwareController):
         return tr("lan_server.opds_badge_queue_only", count=queue_count)
 
     def refresh_lan_server_ui_state(self) -> None:
-        """Синхронизирует статус LAN/OPDS-сервера в Настройках, на панелях и в системном трее."""
+        """Синхронизирует статус LAN/OPDS-сервера и веб-клиппера в Настройках, на панелях и в системном трее."""
         running = self.is_lan_server_running()
         web_url, opds_url = self.get_lan_server_urls()
 
@@ -365,30 +592,97 @@ class LanServerController(ContextAwareController):
             except RuntimeError:
                 pass
 
+        if hasattr(self, "refresh_clipper_ui_state"):
+            try:
+                self.refresh_clipper_ui_state()
+            except Exception as e:
+                logger.debug("Ошибка обновления UI-статуса веб-клиппера: %s", e)
+
         if hasattr(self, "refresh_tray_menu"):
             try:
                 self.refresh_tray_menu()
             except Exception as e:
                 logger.debug("Ошибка обновления меню трея после смены состояния LAN-сервера: %s", e)
 
+    def ensure_clipper_loopback_server(self, *, quiet: bool = True) -> bool:
+        """Запускает локальный loopback-only сервер (127.0.0.1) для веб-клиппера, если он включён."""
+        if not self.is_clipper_enabled():
+            return False
+        if self.is_lan_server_running() or self.is_clipper_server_running():
+            return True
+        try:
+            self._start_lan_server_instance(bind_mode="loopback_only")
+            return True
+        except Exception as e:
+            logger.exception("Не удалось запустить локальный сервер веб-клиппера: %s", e)
+            if not quiet:
+                self._notify_message(
+                    self._qt_parent(),
+                    tr("common.error"),
+                    tr("lan_server.err_start", e=format_user_error(e)),
+                    "error",
+                )
+            self.refresh_lan_server_ui_state()
+            return False
+
+    def sync_clipper_server_state(self, *, quiet: bool = True) -> None:
+        """Синхронизирует режим работы сервера (lan_full / loopback_only / stopped) с настройками клиппера."""
+        if getattr(self, "_closing", False):
+            return
+        if self.is_lan_server_running():
+            try:
+                self._start_lan_server_instance(bind_mode="lan_full")
+            except Exception as e:
+                logger.exception("Не удалось перезапустить LAN-сервер после смены настроек клиппера: %s", e)
+                if not quiet:
+                    self._notify_message(
+                        self._qt_parent(),
+                        tr("common.error"),
+                        tr("lan_server.err_start", e=format_user_error(e)),
+                        "error",
+                    )
+                self.refresh_lan_server_ui_state()
+            return
+
+        if self.is_clipper_enabled():
+            try:
+                self._start_lan_server_instance(bind_mode="loopback_only")
+            except Exception as e:
+                logger.exception("Не удалось запустить/перезапустить loopback-клиппер: %s", e)
+                if not quiet:
+                    self._notify_message(
+                        self._qt_parent(),
+                        tr("common.error"),
+                        tr("lan_server.err_start", e=format_user_error(e)),
+                        "error",
+                    )
+                self.refresh_lan_server_ui_state()
+        else:
+            self.stop_lan_server(refresh_ui=True, force_shutdown=True)
+
     def start_lan_server_background(self, *, quiet: bool = False) -> bool:
-        """Запускает Wi-Fi / LAN + OPDS-сервер в фоне без открытия диалога."""
+        """Запускает Wi-Fi / LAN + OPDS-сервер в фоне без открытия диалога (с hot-switch из loopback_only)."""
         if self.is_lan_server_running():
             self.sync_lan_server_queue_snapshot()
             self.refresh_lan_server_ui_state()
             return True
         try:
-            self._start_lan_server_instance()
+            self._start_lan_server_instance(bind_mode="lan_full")
             return True
         except Exception as e:
             logger.exception("Не удалось запустить Wi-Fi / LAN-сервер в фоне: %s", e)
             if not quiet:
-                self._notify_message(self._qt_parent(), tr("common.error"), tr("lan_server.err_start", e=format_user_error(e)), "error")
+                self._notify_message(
+                    self._qt_parent(),
+                    tr("common.error"),
+                    tr("lan_server.err_start", e=format_user_error(e)),
+                    "error",
+                )
             self.refresh_lan_server_ui_state()
             return False
 
-    def stop_lan_server(self, *, refresh_ui: bool = True) -> None:
-        """Безопасно останавливает встроенный Wi-Fi / LAN-сервер и очищает его временный кэш."""
+    def stop_lan_server(self, *, refresh_ui: bool = True, force_shutdown: bool = False) -> None:
+        """Останавливает LAN-сервер; при включённом клиппере и force_shutdown=False переключается в loopback_only."""
         self._ensure_lan_state()
         srv = getattr(self, "_lan_server", None)
         self._lan_server = None
@@ -399,6 +693,14 @@ class LanServerController(ContextAwareController):
                 srv.stop()
             except Exception as e:
                 logger.debug("Ошибка остановки LAN-сервера: %s", e)
+
+        if not force_shutdown and not getattr(self, "_closing", False) and self.is_clipper_enabled():
+            try:
+                self._start_lan_server_instance(bind_mode="loopback_only")
+                return
+            except Exception as e:
+                logger.warning("Не удалось переключить сервер в режим loopback_only после остановки LAN: %s", e)
+
         if refresh_ui:
             self.refresh_lan_server_ui_state()
 
@@ -420,23 +722,27 @@ class LanServerController(ContextAwareController):
             cb.setText(target)
 
     def init_lan_server_autostart(self) -> None:
-        """Автоматически запускает Wi-Fi / LAN-сервер в фоне при старте, если опция включена."""
-        want = str(self.app_settings.get("lan_server_autostart", "false")).strip().lower() == "true"
-        if want:
+        """Автоматически запускает LAN-сервер или локальный loopback-клиппер при старте Versto."""
+        want_lan = str(self.app_settings.get("lan_server_autostart", "false")).strip().lower() == "true"
+        if want_lan:
             self.start_lan_server_background(quiet=True)
+        elif self.is_clipper_enabled():
+            self.ensure_clipper_loopback_server(quiet=True)
         else:
             self.refresh_lan_server_ui_state()
 
     def on_lan_server_setting_changed(self, key: str, value) -> None:
-        """Обработчик изменения настроек Wi-Fi / LAN-сервера во вкладке «Настройки»."""
+        """Обработчик изменения настроек Wi-Fi / LAN-сервера и веб-клиппера во вкладке «Настройки»."""
         self.app_settings[key] = str(value)
         if hasattr(self, "save_app_settings"):
             self.save_app_settings()
+        if key.startswith("clipper_") or (key == "lan_server_port" and self.is_clipper_server_running()):
+            self.sync_clipper_server_state(quiet=True)
         if hasattr(self, "refresh_settings_visibility"):
             self.refresh_settings_visibility()
 
     def open_lan_server_dialog(self, initial_mode: str = "web") -> None:
-        """Открывает диалог Wi-Fi / LAN-сервера (подключаясь к фоновому серверу или запуская новый)."""
+        """Открывает диалог Wi-Fi / LAN-сервера (подключаясь к фоновому серверу или выполняя hot-switch)."""
         self._ensure_lan_state()
         ips = get_lan_ipv4_addresses()
 
@@ -445,10 +751,15 @@ class LanServerController(ContextAwareController):
             total_cnt, ready_cnt = self.sync_lan_server_queue_snapshot()
         else:
             try:
-                srv, total_cnt, ready_cnt = self._start_lan_server_instance()
+                srv, total_cnt, ready_cnt = self._start_lan_server_instance(bind_mode="lan_full")
             except Exception as e:
                 logger.exception("Не удалось запустить Wi-Fi / LAN-сервер: %s", e)
-                self._notify_message(self._qt_parent(), tr("common.error"), tr("lan_server.err_start", e=format_user_error(e)), "error")
+                self._notify_message(
+                    self._qt_parent(),
+                    tr("common.error"),
+                    tr("lan_server.err_start", e=format_user_error(e)),
+                    "error",
+                )
                 return
 
         bg_mode = str(self.app_settings.get("lan_server_background_mode", "false")).strip().lower() == "true"
@@ -485,7 +796,7 @@ class LanServerController(ContextAwareController):
             if hasattr(self, "refresh_settings_visibility"):
                 self.refresh_settings_visibility()
             try:
-                new_srv, new_total, new_ready = self._start_lan_server_instance()
+                new_srv, new_total, new_ready = self._start_lan_server_instance(bind_mode="lan_full")
                 if new_srv.auth_mode != self.app_settings.get("lan_server_auth_mode"):
                     self.app_settings["lan_server_auth_mode"] = new_srv.auth_mode
                     if hasattr(self, "save_app_settings"):

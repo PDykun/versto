@@ -346,7 +346,10 @@ class MainWindowLifecycleMixin:
             except RuntimeError:
                 pass
         if hasattr(self, "stop_lan_server"):
-            self.stop_lan_server()
+            try:
+                self.stop_lan_server(force_shutdown=True)
+            except TypeError:
+                self.stop_lan_server()
         if hasattr(self, "stop_reader_monitor"):
             self.stop_reader_monitor()
         self._stop_background_workers()

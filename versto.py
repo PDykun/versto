@@ -339,6 +339,24 @@ class MainWindow(
     def is_lan_server_running(self) -> bool:
         return self.lan_server_controller.is_lan_server_running()
 
+    def is_clipper_enabled(self) -> bool:
+        return self.lan_server_controller.is_clipper_enabled()
+
+    def is_clipper_server_running(self) -> bool:
+        return self.lan_server_controller.is_clipper_server_running()
+
+    def get_clipper_status(self) -> dict:
+        return self.lan_server_controller.get_clipper_status()
+
+    def ensure_clipper_token(self) -> str:
+        return self.lan_server_controller.ensure_clipper_token()
+
+    def regenerate_clipper_token(self) -> str:
+        return self.lan_server_controller.regenerate_clipper_token()
+
+    def sync_clipper_server_state(self, *, quiet: bool = True) -> None:
+        return self.lan_server_controller.sync_clipper_server_state(quiet=quiet)
+
     def get_lan_server_urls(self) -> tuple[str, str]:
         return self.lan_server_controller.get_lan_server_urls()
 
@@ -351,8 +369,11 @@ class MainWindow(
     def start_lan_server_background(self, *, quiet: bool = False) -> bool:
         return self.lan_server_controller.start_lan_server_background(quiet=quiet)
 
-    def stop_lan_server(self, *, refresh_ui: bool = True) -> None:
-        return self.lan_server_controller.stop_lan_server(refresh_ui=refresh_ui)
+    def stop_lan_server(self, *, refresh_ui: bool = True, force_shutdown: bool = False) -> None:
+        return self.lan_server_controller.stop_lan_server(
+            refresh_ui=refresh_ui,
+            force_shutdown=force_shutdown,
+        )
 
     def toggle_lan_server_background(self) -> None:
         return self.lan_server_controller.toggle_lan_server_background()
