@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Send to Versto — Settings</title>
+  <link rel="stylesheet" href="popup.css">
+  <style>
+    body { width: auto; max-width: 520px; margin: 16px auto; }
+    .form-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .row-2 { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="hdr">
+      <div class="brand">
+        <img src="../icons/icon-32.png" alt="" class="logo" width="22" height="22">
+        <span id="optTitle" class="brand-name">Send to Versto — Settings</span>
+      </div>
+    </header>
+
+    <div class="form-card">
+      <div class="row-2">
+        <div class="field-row">
+          <label id="lblHost" class="field-label" for="inpHost"></label>
+          <input id="inpHost" class="input mono" type="text" placeholder="127.0.0.1">
+        </div>
+        <div class="field-row">
+          <label id="lblPort" class="field-label" for="inpPort"></label>
+          <input id="inpPort" class="input mono" type="number" min="1" max="65535" placeholder="8787">
+        </div>
+      </div>
+
+      <div class="field-row">
+        <label id="lblToken" class="field-label" for="inpToken"></label>
+        <input id="inpToken" class="input mono" type="password" autocomplete="off">
+        <div id="tokenHint" class="hint"></div>
+      </div>
+
+      <div class="field-row">
+        <label id="lblDefaultAction" class="field-label" for="selAction"></label>
+        <select id="selAction" class="input">
+          <option id="optActQueue" value="library_and_queue"></option>
+          <option id="optActLibrary" value="library"></option>
+        </select>
+      </div>
+
+      <label class="chk-row">
+        <input id="chkDefaultImages" type="checkbox" checked>
+        <span id="lblDefaultImages"></span>
+      </label>
+
+      <div class="btn-row">
+        <button id="btnSave" class="btn btn-primary" type="button"></button>
+        <button id="btnTest" class="btn btn-secondary" type="button"></button>
+        <button id="btnClearQueue" class="btn btn-ghost" type="button"></button>
+      </div>
+
+      <div id="optFeedback" class="feedback hidden"></div>
+    </div>
+  </div>
+
+  <script src="browser-api.js"></script>
+  <script src="client.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

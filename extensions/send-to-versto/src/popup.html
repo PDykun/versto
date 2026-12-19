@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Send to Versto</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="hdr">
+      <div class="brand">
+        <img src="../icons/icon-32.png" alt="" class="logo" width="20" height="20">
+        <span class="brand-name">Send to Versto</span>
+      </div>
+      <div class="hdr-right">
+        <span id="statusPill" class="pill pill-muted">…</span>
+        <button id="btnOptions" class="icon-btn" type="button" title="Settings">⚙</button>
+      </div>
+    </header>
+
+    <section id="needTokenBox" class="banner banner-warn hidden">
+      <div id="needTokenText" class="banner-text"></div>
+      <button id="btnOpenOptionsFromBanner" class="btn btn-secondary btn-sm" type="button"></button>
+    </section>
+
+    <section id="duplicateBox" class="banner banner-info hidden">
+      <div id="duplicateTitle" class="banner-title"></div>
+      <div id="duplicateMeta" class="banner-text"></div>
+      <div class="btn-row">
+        <button id="btnDupOverwrite" class="btn btn-primary btn-sm" type="button"></button>
+        <button id="btnDupCopy" class="btn btn-secondary btn-sm" type="button"></button>
+      </div>
+    </section>
+
+    <main id="mainPanel" class="panel">
+      <div class="page-card">
+        <div id="pageTitle" class="page-title">—</div>
+        <div id="pageUrl" class="page-url"></div>
+      </div>
+
+      <div class="field-row">
+        <label id="lblAction" class="field-label"></label>
+        <div class="segmented" role="group">
+          <button id="segQueue" class="seg-btn active" type="button" data-action="library_and_queue"></button>
+          <button id="segLibrary" class="seg-btn" type="button" data-action="library"></button>
+        </div>
+      </div>
+
+      <label class="chk-row">
+        <input id="chkImages" type="checkbox" checked>
+        <span id="lblImages"></span>
+      </label>
+
+      <div class="actions">
+        <button id="btnSendPage" class="btn btn-primary" type="button"></button>
+        <button id="btnSendSelection" class="btn btn-secondary hidden" type="button"></button>
+        <button id="btnDigestToggle" class="btn btn-ghost" type="button"></button>
+      </div>
+
+      <section id="digestPanel" class="digest-panel hidden">
+        <div id="digestHint" class="hint"></div>
+        <input id="digestTitleInput" class="input" type="text">
+        <div id="tabsList" class="tabs-list"></div>
+        <button id="btnSendDigest" class="btn btn-primary btn-sm" type="button"></button>
+      </section>
+
+      <section id="queueBox" class="queue-box hidden">
+        <div id="queueText" class="queue-text"></div>
+        <button id="btnFlushQueue" class="btn btn-secondary btn-sm" type="button"></button>
+      </section>
+
+      <div id="feedback" class="feedback hidden"></div>
+    </main>
+  </div>
+
+  <script src="browser-api.js"></script>
+  <script src="client.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

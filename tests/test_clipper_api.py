@@ -760,5 +760,87 @@ class TestClipperSettingsUiAndTray(unittest.TestCase):
                 container.deleteLater()
 
 
+class TestBrowserExtensionBundle(unittest.TestCase):
+    """Тесты структуры, манифестов MV3, API-контракта и сборщика расширения Send to Versto."""
+
+    def test_manifests_assets_client_contract_and_packager(self):
+        import importlib.util
+        import zipfile
+        from pathlib import Path
+
+        repo_root = Path(__file__).resolve().parent.parent
+        ext_dir = repo_root / "extensions" / "send-to-versto"
+        self.assertTrue(ext_dir.is_dir(), f"Extension directory missing: {ext_dir}")
+
+        chrome_manifest = json.loads((ext_dir / "manifest.json").read_text(encoding="utf-8"))
+        firefox_manifest = json.loads((ext_dir / "manifest.firefox.json").read_text(encoding="utf-8"))
+
+        for name, manifest in (("chrome", chrome_manifest), ("firefox", firefox_manifest)):
+            self.assertEqual(manifest.get("manifest_version"), 3, name)
+            self.assertEqual(manifest.get("name"), "Send to Versto", name)
+            self.assertTrue(bool(manifest.get("version")), name)
+            self.assertEqual(manifest.get("optional_permissions"), ["tabs"], name)
+            perms = set(manifest.get("permissions") or [])
+            self.assertTrue({"activeTab", "scripting", "storage", "contextMenus", "alarms"}.issubset(perms), name)
+            host_perms = manifest.get("host_permissions") or []
+            self.assertEqual(len(host_perms), 2, name)
+            self.assertTrue(any("127.0.0.1" in h for h in host_perms), name)
+            self.assertTrue(any("localhost" in h for h in host_perms), name)
+
+            for icon_rel in (manifest.get("icons") or {}).values():
+                self.assertTrue((ext_dir / icon_rel).is_file(), f"{name} missing icon {icon_rel}")
+            self.assertTrue((ext_dir / manifest["action"]["default_popup"]).is_file(), name)
+            self.assertTrue((ext_dir / manifest["options_ui"]["page"]).is_file(), name)
+
+        self.assertEqual(chrome_manifest["version"], firefox_manifest["version"])
+        self.assertTrue((ext_dir / chrome_manifest["background"]["service_worker"]).is_file())
+        for script_rel in firefox_manifest["background"]["scripts"]:
+            self.assertTrue((ext_dir / script_rel).is_file())
+        self.assertIn("gecko", firefox_manifest.get("browser_specific_settings", {}))
+
+        # Проверка API-контракта клиента
+        client_src = (ext_dir / "src" / "client.js").read_text(encoding="utf-8")
+        for token in (
+            '"/clipper/v1"',
+            '"/health"',
+            '"/check"',
+            '"/clip"',
+            '"/digest"',
+            '"/jobs/"',
+            "X-Versto-Clipper-Token",
+        ):
+            self.assertIn(token, client_src)
+
+        # Проверка сборщика scripts/package.py в изолированной временной директории
+        pkg_path = ext_dir / "scripts" / "package.py"
+        spec = importlib.util.spec_from_file_location("versto_ext_package", str(pkg_path))
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        pkg_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pkg_mod)
+
+        with tempfile.TemporaryDirectory(prefix="versto_ext_dist_") as tmp_out:
+            chrome_zip = pkg_mod._build_zip("chrome", "manifest.json", Path(tmp_out) / "chrome.zip")
+            firefox_zip = pkg_mod._build_zip("firefox", "manifest.firefox.json", Path(tmp_out) / "firefox.zip")
+            self.assertTrue(chrome_zip.is_file())
+            self.assertTrue(firefox_zip.is_file())
+
+            with zipfile.ZipFile(chrome_zip, "r") as zc:
+                c_names = set(zc.namelist())
+                self.assertIn("manifest.json", c_names)
+                self.assertIn("src/popup.html", c_names)
+                self.assertIn("src/background.js", c_names)
+                self.assertIn("icons/icon-128.png", c_names)
+                c_m = json.loads(zc.read("manifest.json").decode("utf-8"))
+                self.assertIn("service_worker", c_m["background"])
+
+            with zipfile.ZipFile(firefox_zip, "r") as zf:
+                f_names = set(zf.namelist())
+                self.assertIn("manifest.json", f_names)
+                self.assertNotIn("manifest.firefox.json", f_names)
+                f_m = json.loads(zf.read("manifest.json").decode("utf-8"))
+                self.assertIn("scripts", f_m["background"])
+
+
 if __name__ == "__main__":
     unittest.main()
