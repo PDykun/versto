@@ -32,6 +32,7 @@ from core.remarkable_driver import (
 )
 from core.workers import BackgroundTaskWorker
 from ui.dialogs import ask_themed_item, ask_themed_text, show_themed_confirm, show_themed_message
+from ui.dialogs.common import batch_widget_updates
 from ui.svg_icons import render_svg_icon
 
 _ROLE_FOLDER_KEY = Qt.ItemDataRole.UserRole + 20
@@ -222,18 +223,19 @@ class ReaderTreeControllerMixin:
 
         tree.blockSignals(True)
         try:
-            tree.clear()
-            for top_node in nodes:
-                _add_node(top_node, None)
-            if selected_item is not None:
-                tree.setCurrentItem(selected_item)
-                # Раскрываем родителей выбранного узла, чтобы он оставался видимым
-                par = selected_item.parent()
-                while par is not None:
-                    par.setExpanded(True)
-                    par = par.parent()
-            elif tree.topLevelItemCount() > 0:
-                tree.setCurrentItem(tree.topLevelItem(0))
+            with batch_widget_updates(tree, disable_sorting=True):
+                tree.clear()
+                for top_node in nodes:
+                    _add_node(top_node, None)
+                if selected_item is not None:
+                    tree.setCurrentItem(selected_item)
+                    # Раскрываем родителей выбранного узла, чтобы он оставался видимым
+                    par = selected_item.parent()
+                    while par is not None:
+                        par.setExpanded(True)
+                        par = par.parent()
+                elif tree.topLevelItemCount() > 0:
+                    tree.setCurrentItem(tree.topLevelItem(0))
         finally:
             tree.blockSignals(False)
 

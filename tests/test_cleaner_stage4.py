@@ -239,6 +239,7 @@ class TestStage4DialogsOffscreen(unittest.TestCase):
                 dlg.edit_pattern.setText(r"(?i)секретный_маркер")
                 dlg.edit_pattern.textEdited.emit(r"(?i)секретный_маркер")
                 dlg.test_input.setPlainText("Здесь есть СЕКРЕТНЫЙ_МАРКЕР в тексте.")
+                dlg._run_live_tester()
                 self.assertIn("1", dlg.lbl_test_status.text())
 
                 dlg._on_save()

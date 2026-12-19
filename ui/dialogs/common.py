@@ -1,4 +1,5 @@
 import os
+from contextlib import contextmanager
 
 from PyQt6.QtCore import QRectF, Qt, QUrl, pyqtProperty
 from PyQt6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
@@ -22,6 +23,32 @@ from core.i18n import tr
 from ui.svg_icons import SvgIconLabel
 
 _format_bytes_human = format_bytes_human
+
+
+@contextmanager
+def batch_widget_updates(widget, *, disable_sorting: bool = False):
+    """Временно отключает перерисовку (и опционально сортировку) виджета на время массовых правок."""
+    if widget is None:
+        yield
+        return
+    was_updates = widget.updatesEnabled()
+    has_sorting = (
+        disable_sorting
+        and hasattr(widget, "isSortingEnabled")
+        and hasattr(widget, "setSortingEnabled")
+    )
+    was_sorting = bool(widget.isSortingEnabled()) if has_sorting else False
+    if has_sorting and was_sorting:
+        widget.setSortingEnabled(False)
+    if was_updates:
+        widget.setUpdatesEnabled(False)
+    try:
+        yield
+    finally:
+        if was_updates:
+            widget.setUpdatesEnabled(True)
+        if has_sorting and was_sorting:
+            widget.setSortingEnabled(True)
 
 
 def format_duration(seconds: float) -> str:

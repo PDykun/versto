@@ -29,6 +29,7 @@ from core.undo_commands import (
     snapshot_book_state,
 )
 from ui.controllers.queue_table_menus import ContextMenuActionSpec, QueueTableMenusMixin
+from ui.dialogs.common import batch_widget_updates
 from ui.pages import PAGE_CONVERTER_INDEX
 from ui.widgets import BOOK_FORMAT_BADGE_ROLE
 
@@ -202,17 +203,18 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         self._updating_table_items = True
         row_index = {}
         try:
-            for r in range(self.table.rowCount()):
-                it = self.table.item(r, 0)
-                if not it:
-                    continue
-                item_id = it.data(Qt.ItemDataRole.UserRole)
-                row_index[item_id] = r
-                data = self.files_data.get(item_id)
-                if data:
-                    it_target = QTableWidgetItem(self._format_target_cell_text(data))
-                    it_target.setFlags(it_target.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                    self.table.setItem(r, 7, it_target)
+            with batch_widget_updates(self.table, disable_sorting=True):
+                for r in range(self.table.rowCount()):
+                    it = self.table.item(r, 0)
+                    if not it:
+                        continue
+                    item_id = it.data(Qt.ItemDataRole.UserRole)
+                    row_index[item_id] = r
+                    data = self.files_data.get(item_id)
+                    if data:
+                        it_target = QTableWidgetItem(self._format_target_cell_text(data))
+                        it_target.setFlags(it_target.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                        self.table.setItem(r, 7, it_target)
             self._row_by_item_id = row_index
         finally:
             self._updating_table_items = False
@@ -308,42 +310,43 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             return
         self._updating_table_items = True
         try:
-            for r in range(self.table.rowCount()):
-                it0 = self.table.item(r, 0)
-                if not it0:
-                    continue
-                iid = it0.data(Qt.ItemDataRole.UserRole)
-                data = self.files_data.get(iid)
-                if not data:
-                    continue
-                on_reader = hasattr(self, "is_converter_book_on_reader") and self.is_converter_book_on_reader(data)
-                it_target = self.table.item(r, 7)
-                if it_target is not None:
-                    if on_reader and hasattr(self, "_get_reader_highlight_color"):
-                        it_target.setForeground(self._get_reader_highlight_color())
-                        reader_tip = (
-                            self.get_reader_highlight_tooltip()
-                            if hasattr(self, "get_reader_highlight_tooltip")
-                            else tr("reader.tooltip_on_reader")
+            with batch_widget_updates(self.table, disable_sorting=True):
+                for r in range(self.table.rowCount()):
+                    it0 = self.table.item(r, 0)
+                    if not it0:
+                        continue
+                    iid = it0.data(Qt.ItemDataRole.UserRole)
+                    data = self.files_data.get(iid)
+                    if not data:
+                        continue
+                    on_reader = hasattr(self, "is_converter_book_on_reader") and self.is_converter_book_on_reader(data)
+                    it_target = self.table.item(r, 7)
+                    if it_target is not None:
+                        if on_reader and hasattr(self, "_get_reader_highlight_color"):
+                            it_target.setForeground(self._get_reader_highlight_color())
+                            reader_tip = (
+                                self.get_reader_highlight_tooltip()
+                                if hasattr(self, "get_reader_highlight_tooltip")
+                                else tr("reader.tooltip_on_reader")
+                            )
+                            it_target.setToolTip(reader_tip)
+                        else:
+                            it_target.setData(Qt.ItemDataRole.ForegroundRole, None)
+                            it_target.setToolTip("")
+                    if not data.get("status"):
+                        self.table.setItem(
+                            r,
+                            8,
+                            self._make_status_item(
+                                "",
+                                "",
+                                data.get("warnings"),
+                                data.get("is_duplicate", False),
+                                on_reader=on_reader,
+                                content_modified=bool(data.get("content_modified", False)),
+                                clean_summary=data.get("clean_summary"),
+                            ),
                         )
-                        it_target.setToolTip(reader_tip)
-                    else:
-                        it_target.setData(Qt.ItemDataRole.ForegroundRole, None)
-                        it_target.setToolTip("")
-                if not data.get("status"):
-                    self.table.setItem(
-                        r,
-                        8,
-                        self._make_status_item(
-                            "",
-                            "",
-                            data.get("warnings"),
-                            data.get("is_duplicate", False),
-                            on_reader=on_reader,
-                            content_modified=bool(data.get("content_modified", False)),
-                            clean_summary=data.get("clean_summary"),
-                        ),
-                    )
         finally:
             self._updating_table_items = False
 
@@ -463,24 +466,25 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         status_filter = getattr(self, "_table_status_filter", "all")
         total = self.table.rowCount()
         shown = 0
-        for r in range(total):
-            it0 = self.table.item(r, 0)
-            if not it0:
-                self.table.setRowHidden(r, False)
-                shown += 1
-                continue
-            item_id = it0.data(Qt.ItemDataRole.UserRole)
-            data = self.files_data.get(item_id)
-            if data is None:
-                self.table.setRowHidden(r, False)
-                shown += 1
-                continue
-            it_target = self.table.item(r, 7)
-            target_name = it_target.text() if it_target else ""
-            visible = book_matches_filter(data, query=query, status_filter=status_filter, target_name=target_name)
-            self.table.setRowHidden(r, not visible)
-            if visible:
-                shown += 1
+        with batch_widget_updates(self.table, disable_sorting=False):
+            for r in range(total):
+                it0 = self.table.item(r, 0)
+                if not it0:
+                    self.table.setRowHidden(r, False)
+                    shown += 1
+                    continue
+                item_id = it0.data(Qt.ItemDataRole.UserRole)
+                data = self.files_data.get(item_id)
+                if data is None:
+                    self.table.setRowHidden(r, False)
+                    shown += 1
+                    continue
+                it_target = self.table.item(r, 7)
+                target_name = it_target.text() if it_target else ""
+                visible = book_matches_filter(data, query=query, status_filter=status_filter, target_name=target_name)
+                self.table.setRowHidden(r, not visible)
+                if visible:
+                    shown += 1
         if hasattr(self, "table_empty_overlay"):
             self.table_empty_overlay.setVisible(total == 0)
         if hasattr(self, "lbl_filter_count"):

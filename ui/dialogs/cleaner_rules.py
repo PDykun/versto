@@ -3,7 +3,7 @@
 import os
 import uuid
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -51,6 +51,11 @@ class CleanerRulesDialog(QDialog):
         self._entries = []
         self._builtin_defaults = {}
         self.rules_saved = False
+        self._closing = False
+        self._live_tester_timer = QTimer(self)
+        self._live_tester_timer.setSingleShot(True)
+        self._live_tester_timer.setInterval(200)
+        self._live_tester_timer.timeout.connect(self._run_live_tester)
 
         self.setWindowTitle(tr("cleaner_rules.title"))
         apply_themed_dialog_style(self, parent)
@@ -203,7 +208,7 @@ class CleanerRulesDialog(QDialog):
         self.test_input = QPlainTextEdit()
         self.test_input.setPlaceholderText(tr("cleaner_rules.ph_test_sample"))
         self.test_input.setMinimumHeight(80)
-        self.test_input.textChanged.connect(self._run_live_tester)
+        self.test_input.textChanged.connect(self._schedule_live_tester)
         ed_lay.addWidget(self.test_input, 1)
 
         self.lbl_test_status = QLabel("")
@@ -372,7 +377,14 @@ class CleanerRulesDialog(QDialog):
             self.edit_start_pattern.setVisible(is_ch_tail)
         finally:
             self._updating_ui = False
+        if self._live_tester_timer.isActive():
+            self._live_tester_timer.stop()
         self._run_live_tester()
+
+    def _schedule_live_tester(self, *_args):
+        if self._closing or self._updating_ui:
+            return
+        self._live_tester_timer.start(200)
 
     def _on_editor_changed(self, *_args):
         if self._updating_ui:
@@ -408,7 +420,7 @@ class CleanerRulesDialog(QDialog):
                 item.setText(self._format_list_label(entry))
             finally:
                 self._updating_ui = False
-        self._run_live_tester()
+        self._schedule_live_tester()
 
     def _run_live_tester(self):
         entry = self._current_entry()
@@ -615,3 +627,15 @@ class CleanerRulesDialog(QDialog):
             tr("cleaner_rules.msg_export_ok", path=os.path.basename(dest_path)),
             "info",
         )
+
+    def done(self, result):
+        self._closing = True
+        if self._live_tester_timer.isActive():
+            self._live_tester_timer.stop()
+        super().done(result)
+
+    def closeEvent(self, event):
+        self._closing = True
+        if self._live_tester_timer.isActive():
+            self._live_tester_timer.stop()
+        super().closeEvent(event)

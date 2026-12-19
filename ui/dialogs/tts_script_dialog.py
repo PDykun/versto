@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (
     QHeaderView,
     QLabel,
     QPushButton,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -36,10 +37,37 @@ from core.ai.xray import ChapterChunk
 from core.fb2_processor import parse_metadata
 from core.i18n import tr
 from core.workers import BackgroundTaskWorker, stop_qthread_safely
-from ui.dialogs.common import apply_themed_dialog_style, show_themed_message
+from ui.dialogs.common import apply_themed_dialog_style, batch_widget_updates, show_themed_message
 from ui.theme import FormatComboBox
 
 _PROFILE_PREFIX = "profile:"
+
+
+class _ComboChoiceDelegate(QStyledItemDelegate):
+    """Ленивый делегат комбобокса для ячеек таблицы: создаёт QComboBox только при редактировании."""
+
+    def __init__(self, choices: list[tuple[str, str]], parent=None):
+        super().__init__(parent)
+        self._choices = list(choices)
+
+    def createEditor(self, parent, _option, _index):
+        combo = FormatComboBox(parent)
+        for label, value in self._choices:
+            combo.addItem(label, value)
+        return combo
+
+    def setEditorData(self, editor, index):
+        if isinstance(editor, QComboBox):
+            val = index.data(Qt.ItemDataRole.UserRole)
+            idx = editor.findData(val)
+            if idx < 0:
+                idx = editor.findText(str(index.data(Qt.ItemDataRole.DisplayRole) or ""))
+            editor.setCurrentIndex(idx if idx >= 0 else 0)
+
+    def setModelData(self, editor, model, index):
+        if isinstance(editor, QComboBox):
+            model.setData(index, editor.currentText(), Qt.ItemDataRole.DisplayRole)
+            model.setData(index, editor.currentData(), Qt.ItemDataRole.UserRole)
 
 
 class _ScriptAnalyzeWorker(QThread):
@@ -299,6 +327,12 @@ class TtsScriptDialog(QDialog):
         hdr_v.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         hdr_v.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         hdr_v.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        self._role_delegate = _ComboChoiceDelegate([(self._role_label(r), r) for r in DIRECTED_ROLES], self.table)
+        self._emotion_delegate = _ComboChoiceDelegate([(e, e) for e in DIRECTED_EMOTIONS], self.table)
+        self._pace_delegate = _ComboChoiceDelegate([(p, p) for p in DIRECTED_PACES], self.table)
+        self.table.setItemDelegateForColumn(1, self._role_delegate)
+        self.table.setItemDelegateForColumn(2, self._emotion_delegate)
+        self.table.setItemDelegateForColumn(3, self._pace_delegate)
         root.addWidget(self.table, 1)
 
         self.lbl_status = QLabel(tr("tts_script.status_idle"))
@@ -364,46 +398,53 @@ class TtsScriptDialog(QDialog):
         return tr(f"tts_script.role_{role}")
 
     def _populate_table(self, segments: list[DirectedSegment]) -> None:
-        self.table.setRowCount(0)
-        for row_idx, seg in enumerate(segments):
-            self.table.insertRow(row_idx)
-            self.table.setRowHeight(row_idx, 34)
+        with batch_widget_updates(self.table, disable_sorting=True):
+            self.table.setRowCount(len(segments))
+            for row_idx, seg in enumerate(segments):
+                self.table.setRowHeight(row_idx, 34)
 
-            it_num = QTableWidgetItem(str(row_idx + 1))
-            it_num.setFlags(it_num.flags() & ~Qt.ItemFlag.ItemIsEditable)
-            it_num.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            it_num.setData(Qt.ItemDataRole.UserRole, seg.kind)
-            self.table.setItem(row_idx, 0, it_num)
+                it_num = QTableWidgetItem(str(row_idx + 1))
+                it_num.setFlags(it_num.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                it_num.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                it_num.setData(Qt.ItemDataRole.UserRole, seg.kind)
+                self.table.setItem(row_idx, 0, it_num)
 
-            cb_role = FormatComboBox()
-            for r in DIRECTED_ROLES:
-                cb_role.addItem(self._role_label(r), r)
-            ri = cb_role.findData(seg.role)
-            cb_role.setCurrentIndex(ri if ri >= 0 else 0)
-            self.table.setCellWidget(row_idx, 1, cb_role)
+                role_val = seg.role if seg.role in DIRECTED_ROLES else DIRECTED_ROLES[0]
+                it_role = QTableWidgetItem(self._role_label(role_val))
+                it_role.setData(Qt.ItemDataRole.UserRole, role_val)
+                self.table.setItem(row_idx, 1, it_role)
 
-            cb_emo = FormatComboBox()
-            for e in DIRECTED_EMOTIONS:
-                cb_emo.addItem(e, e)
-            ei = cb_emo.findData(seg.emotion)
-            cb_emo.setCurrentIndex(ei if ei >= 0 else 0)
-            self.table.setCellWidget(row_idx, 2, cb_emo)
+                emo_val = seg.emotion if seg.emotion in DIRECTED_EMOTIONS else DIRECTED_EMOTIONS[0]
+                it_emo = QTableWidgetItem(emo_val)
+                it_emo.setData(Qt.ItemDataRole.UserRole, emo_val)
+                self.table.setItem(row_idx, 2, it_emo)
 
-            cb_pace = FormatComboBox()
-            for p in DIRECTED_PACES:
-                cb_pace.addItem(p, p)
-            pi = cb_pace.findData(seg.pace)
-            cb_pace.setCurrentIndex(pi if pi >= 0 else 1)
-            self.table.setCellWidget(row_idx, 3, cb_pace)
+                pace_val = seg.pace if seg.pace in DIRECTED_PACES else "normal"
+                it_pace = QTableWidgetItem(pace_val)
+                it_pace.setData(Qt.ItemDataRole.UserRole, pace_val)
+                self.table.setItem(row_idx, 3, it_pace)
 
-            it_pause = QTableWidgetItem(str(int(seg.pause_after_ms)))
-            it_pause.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.table.setItem(row_idx, 4, it_pause)
+                it_pause = QTableWidgetItem(str(int(seg.pause_after_ms)))
+                it_pause.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.table.setItem(row_idx, 4, it_pause)
 
-            it_txt = QTableWidgetItem(seg.text)
-            self.table.setItem(row_idx, 5, it_txt)
+                it_txt = QTableWidgetItem(seg.text)
+                self.table.setItem(row_idx, 5, it_txt)
 
         self.lbl_status.setText(tr("tts_script.status_loaded", count=len(segments)))
+
+    def _read_choice_cell(self, row_idx: int, col_idx: int, default: str) -> str:
+        cb = self.table.cellWidget(row_idx, col_idx)
+        if isinstance(cb, QComboBox):
+            return str(cb.currentData() or default)
+        it = self.table.item(row_idx, col_idx)
+        if it is not None:
+            val = it.data(Qt.ItemDataRole.UserRole)
+            if val:
+                return str(val)
+            if it.text().strip():
+                return it.text().strip()
+        return default
 
     def _collect_table_segments(self) -> list[DirectedSegment]:
         self._sync_roles_from_ui()
@@ -416,14 +457,11 @@ class TtsScriptDialog(QDialog):
                 continue
             it_num = self.table.item(row_idx, 0)
             kind = str(it_num.data(Qt.ItemDataRole.UserRole) or "narration") if it_num else "narration"
-            cb_role = self.table.cellWidget(row_idx, 1)
-            cb_emo = self.table.cellWidget(row_idx, 2)
-            cb_pace = self.table.cellWidget(row_idx, 3)
             it_pause = self.table.item(row_idx, 4)
 
-            role = str(cb_role.currentData() or "narrator") if isinstance(cb_role, QComboBox) else "narrator"
-            emo = str(cb_emo.currentData() or "neutral") if isinstance(cb_emo, QComboBox) else "neutral"
-            pace = str(cb_pace.currentData() or "normal") if isinstance(cb_pace, QComboBox) else "normal"
+            role = self._read_choice_cell(row_idx, 1, "narrator")
+            emo = self._read_choice_cell(row_idx, 2, "neutral")
+            pace = self._read_choice_cell(row_idx, 3, "normal")
             try:
                 pause_ms = max(0, min(3000, int((it_pause.text() if it_pause else "350").strip())))
             except ValueError:
