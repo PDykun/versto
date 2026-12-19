@@ -113,10 +113,12 @@ class ConversionWorker(QThread):
             workers = min(4, max(1, os.cpu_count() or 2))
         return max(1, min(workers, total))
 
-    def _convert_single_item(self, idx, data):
+    def _convert_single_item(self, idx, data, batch_resources=None):
         item_id = data.get("item_id", "")
         original_path = data["path"]
         source_label = data.get("display_name") or os.path.basename(original_path)
+        if self._cancel_event.is_set():
+            return idx, "", source_label, [], None, True, False
         display_name = simulate_fbc_target(
             data["meta"],
             self.selected_format,
@@ -146,10 +148,14 @@ class ConversionWorker(QThread):
             and should_skip_existing_conversion(data, dest_dir, display_name, transliterate=fn_translit)
         ):
             logger.info("Конвертация ПРОПУЩЕНА (актуальный файл уже существует): %s", source_label)
+            if self._cancel_event.is_set():
+                return idx, display_name, source_label, [], None, True, False
             if item_id:
                 self.item_status.emit(item_id, "skipped", "")
             return idx, display_name, source_label, [], None, False, True
 
+        if self._cancel_event.is_set():
+            return idx, display_name, source_label, [], None, True, False
         if item_id:
             self.item_status.emit(item_id, "running", "")
 
@@ -185,7 +191,7 @@ class ConversionWorker(QThread):
                     "jpeg_quality": jpeg_q,
                     "image_color_profile_custom": self.app_settings.get("image_color_profile_custom"),
                 }
-                batch_res = getattr(self, "_batch_resources", None)
+                batch_res = batch_resources if batch_resources is not None else getattr(self, "_batch_resources", None)
                 if batch_res is not None:
                     try:
                         created = convert_fn(
@@ -228,6 +234,8 @@ class ConversionWorker(QThread):
                 source_label,
                 ", ".join(os.path.basename(p) for p in created),
             )
+            if self._cancel_event.is_set():
+                return idx, display_name, source_label, [], None, True, False
             if item_id:
                 if created and not use_temp_dir:
                     self.item_outputs.emit(item_id, list(created))
@@ -236,13 +244,13 @@ class ConversionWorker(QThread):
         except ConversionCancelledError:
             elapsed = time.monotonic() - t0
             logger.info("Конвертация ОТМЕНЕНА [%.2fs]: %s", elapsed, source_label)
-            if item_id:
+            if item_id and not self._cancel_event.is_set():
                 self.item_status.emit(item_id, "cancelled", "")
             return idx, display_name, source_label, [], None, True, False
         except Exception as e:
             elapsed = time.monotonic() - t0
             logger.exception("Конвертация ОШИБКА [%.2fs]: %s: %s", elapsed, source_label, e)
-            if item_id:
+            if item_id and not self._cancel_event.is_set():
                 self.item_status.emit(item_id, "error", str(e))
             return idx, display_name, source_label, [], str(e), False, False
 
@@ -289,15 +297,17 @@ class ConversionWorker(QThread):
             prepare_batch_resources(self.base_dir, self.fbc_config) if has_fbc_items else None
         )
         executor = ThreadPoolExecutor(max_workers=workers)
+        pending = set()
         try:
-            pending = set()
             next_idx = 0
 
             while next_idx < total and len(pending) < workers:
                 if self.isInterruptionRequested() or self._cancel_event.is_set():
                     cancelled = True
                     break
-                pending.add(executor.submit(self._convert_single_item, next_idx, self.items[next_idx]))
+                pending.add(
+                    executor.submit(self._convert_single_item, next_idx, self.items[next_idx], self._batch_resources)
+                )
                 next_idx += 1
 
             while pending:
@@ -329,16 +339,43 @@ class ConversionWorker(QThread):
                     if self.isInterruptionRequested() or self._cancel_event.is_set():
                         cancelled = True
                         break
-                    pending.add(executor.submit(self._convert_single_item, next_idx, self.items[next_idx]))
+                    pending.add(
+                        executor.submit(
+                            self._convert_single_item, next_idx, self.items[next_idx], self._batch_resources
+                        )
+                    )
                     next_idx += 1
         finally:
-            if cancelled or self.isInterruptionRequested() or self._cancel_event.is_set():
+            batch_res = self._batch_resources
+            self._batch_resources = None
+            is_cancelled = cancelled or self.isInterruptionRequested() or self._cancel_event.is_set()
+            if is_cancelled:
                 executor.shutdown(wait=False, cancel_futures=True)
+                still_running = [fut for fut in pending if not fut.done()]
+                if batch_res is not None:
+                    if not still_running:
+                        batch_res.cleanup()
+                    else:
+                        cleanup_lock = threading.Lock()
+                        remaining = [len(still_running)]
+                        cleaned = [False]
+
+                        def _deferred_cleanup(_fut, _res=batch_res):
+                            should_clean = False
+                            with cleanup_lock:
+                                remaining[0] -= 1
+                                if remaining[0] <= 0 and not cleaned[0]:
+                                    cleaned[0] = True
+                                    should_clean = True
+                            if should_clean:
+                                _res.cleanup()
+
+                        for fut in still_running:
+                            fut.add_done_callback(_deferred_cleanup)
             else:
                 executor.shutdown(wait=True)
-            if self._batch_resources is not None:
-                self._batch_resources.cleanup()
-                self._batch_resources = None
+                if batch_res is not None:
+                    batch_res.cleanup()
 
         converted_files = []
         for idx in sorted(results_by_idx.keys()):
