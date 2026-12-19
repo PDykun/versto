@@ -55,8 +55,12 @@ from core.online_libraries.storage import (
     resolve_non_colliding_path,
 )
 from core.zip_security import (
+    DEFAULT_MAX_COMPRESSION_RATIO,
     DEFAULT_MAX_ZIP_ENTRIES,
     ZipReadBudget,
+    ZipSecurityError,
+    is_zip_symlink,
+    normalize_safe_zip_path,
     read_zip_entry_streaming,
     validate_zip_entries_count,
 )
@@ -149,8 +153,26 @@ def _extract_fb2_head_bytes(filepath: str, is_zip: bool) -> bytes:
         )
         if target is None:
             return b""
+        if not normalize_safe_zip_path(target.filename):
+            raise ZipSecurityError(f"Unsafe ZIP entry path: {target.filename}")
+        if is_zip_symlink(target):
+            raise ZipSecurityError(f"ZIP symlink entry is not allowed: {target.filename}")
+        if target.compress_type != zipfile.ZIP_STORED:
+            compressed = max(1, int(target.compress_size or 0))
+            head_declared = min(int(target.file_size or 0), _FB2_HEAD_READ_BYTES)
+            if head_declared > 0 and (head_declared / compressed) > DEFAULT_MAX_COMPRESSION_RATIO:
+                raise ZipSecurityError(
+                    f"ZIP entry compression ratio exceeds safety limit: {target.filename}"
+                )
         with zf.open(target, "r") as member:
-            return member.read(_FB2_HEAD_READ_BYTES)
+            raw = member.read(_FB2_HEAD_READ_BYTES)
+        if target.compress_type != zipfile.ZIP_STORED and len(raw) > 0:
+            compressed = max(1, int(target.compress_size or 0))
+            if (len(raw) / compressed) > DEFAULT_MAX_COMPRESSION_RATIO:
+                raise ZipSecurityError(
+                    f"ZIP entry compression ratio exceeds safety limit: {target.filename}"
+                )
+        return raw
 
 
 def _slice_fb2_description_document(raw_head: bytes) -> bytes:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import posixpath
+import stat
 import urllib.parse
 import zipfile
 from collections.abc import Iterator
@@ -30,6 +31,12 @@ def normalize_safe_zip_path(path: str) -> str:
     if norm in ("", ".") or norm.startswith("../") or norm == "..":
         return ""
     return norm
+
+
+def is_zip_symlink(info: zipfile.ZipInfo) -> bool:
+    """Возвращает True, если запись ZIP имеет POSIX-атрибут символической ссылки."""
+    mode = (int(getattr(info, "external_attr", 0)) >> 16) & 0xFFFF
+    return stat.S_ISLNK(mode)
 
 
 def validate_zip_entries_count(
