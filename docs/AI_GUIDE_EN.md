@@ -30,7 +30,7 @@ This guide walks you through everything step by step — from what to install fi
 | **🔎 Spoiler-Free X-Ray Glossary** | Reads chapters in order and builds a reference glossary of characters, locations, and terms **strictly without spoilers** from later chapters. Embeds into any format (`EPUB`/`KEPUB`/`AZW3`/`KFX`/`PDF`) or exports `XRAY.entities.<ASIN>.asc` for Kindle. | Any LLM (Ollama / LM Studio / OpenAI / Gemini / OpenRouter) — **or works without AI at all** using built-in offline heuristics. | ✅ Yes (100%) |
 | **📖 Word Wise (Rare Words)** | Finds difficult, rare, or foreign words in a book and creates concise explanations or translations (great for reading in a second language). | Any LLM (local or cloud) — or built-in offline heuristics. | ✅ Yes (100%) |
 | **🎧 Audiobook Narration (TTS → `.m4b`)** | Converts selected chapters into a chaptered `.m4b` audiobook with cover art (or automatic Cover Studio cover), voice cloning, loudness normalization, and resumable chapter caching. | `ffmpeg` + any of the 10 TTS backends (**Qwen3-TTS**, **F5-TTS Russian**, **Chatterbox**, **XTTS v2**, **Ollama TTS**, **Kokoro**, **Piper**, **Silero**, **Edge-TTS**, or **OS System TTS**). | ✅ Yes (except Edge-TTS) |
-| **🖥️ Headless CLI (`versto_cli.py`)** | Runs `ai-check`, `xray`, `tts`, `convert`, `watch`, and `serve` on Linux / Docker / NAS without a GUI. | Python 3.11+ and `requirements-headless.txt` (no PyQt6). | ✅ Yes |
+| **🖥️ Headless CLI (`versto_cli.py`)** | Runs `ai-check`, `xray`, `tts`, `convert`, `watch`, and `serve` on Linux / Docker / NAS without a GUI. | Python 3.12+ and `requirements-headless.txt` (no PyQt6). | ✅ Yes |
 
 > **Good to know:** you do **not** need to install everything at once. If you only want X-Ray and Word Wise, set up Ollama (or a cloud LLM key). If you only want audiobooks, install `ffmpeg` and pick a TTS engine.
 
@@ -67,7 +67,7 @@ Want to try **audiobooks** right away too? Install `ffmpeg` (`brew install ffmpe
   <img alt="Versto — Settings → AI & Plugins (Modular Toggles)" src="https://versto.pashka.eu/assets/images/crops/crop-settings-categories-v218-dark-en.webp" width="850">
 </picture>
 
-All AI configuration lives in **Settings → AI & Plugins** (the 8th category in the Settings sidebar).
+All AI configuration lives in **Settings → AI & Plugins** (the 9th category in the Settings sidebar; visible in **Studio** interface mode — if the category is hidden, switch from **Basic** to **Studio** under **Settings → General → Interface mode**).
 
 The top card (**INTELLIGENT LAYER (OPTIONAL MODULES)**) controls:
 - **Enable AI modules** — master toggle. When off, Versto never sends any AI requests.
@@ -185,7 +185,7 @@ Versto supports **4 local** and **1 cloud** image provider under **IMAGE GENERAT
    - **Image provider:** **`ComfyUI (Local)`** (for SDXL / SD 1.5) or **`Flux (ComfyUI, Local)`** (for Flux).
    - **Image server URL:** `http://localhost:8188`
    - **Model / checkpoint:** click **Models...** to fetch and pick an installed checkpoint from the server, or leave blank to let Versto automatically pick the first available ComfyUI checkpoint.
-   - **Render timeout (sec):** defaults to 600 s (total render cap). Set `0` to disable the total limit and use an idle timeout that automatically extends whenever ComfyUI reports new progress steps (live progress is shown on the Cover Studio progress bar).
+   - **Render timeout (sec):** defaults to 600 s (total render cap). Set `0` to disable the total limit and use an idle timeout that automatically extends whenever ComfyUI reports new progress steps over **WebSocket** (live progress is shown on the Cover Studio progress bar).
    - Click **Test**.
 
 ### Local: Automatic1111 WebUI & SD WebUI Forge
@@ -763,6 +763,7 @@ python3 versto_cli.py tts book.fb2 \
 
 | Symptom / Message | Cause | Fix |
 | :--- | :--- | :--- |
+| **Cannot see the “AI & Plugins” category or X-Ray / TTS actions** | Simplified **Basic** interface mode is active, hiding advanced AI tools. | Open **Settings → General → Interface mode** and switch **Interface mode** to **Studio**. |
 | **Generate button in Cover Studio is disabled** | Master AI switch is turned off. | Open **Settings → AI & Plugins** and enable **Enable AI modules**. |
 | **Cannot connect to `http://localhost:...`** | Local server is not running, or local endpoints are disabled. | 1. Make sure Ollama / LM Studio / ComfyUI / TTS server is running.<br>2. Verify **Local AI endpoints** is enabled in **Settings → AI & Plugins**. |
 | **Ollama connects, but reports `model not found`** | Model name typo or model hasn't been pulled yet. | Run `ollama list` in Terminal and paste the exact name (e.g., `qwen2.5:7b`) into **LLM model**. |

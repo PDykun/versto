@@ -6,6 +6,7 @@
 - **✨ [AI in Versto: Step-by-Step Guide (English)](AI_GUIDE_EN.md)**
 - **🔌 [Внешние плагины Versto: руководство разработчика (Русский)](PLUGINS_RU.md)**
 - **🔌 [Versto External Plugins: Developer Guide (English)](PLUGINS_EN.md)**
+- **🌐 [Браузерное расширение «Send to Versto» / Browser Extension (MV3)](../extensions/send-to-versto/README.md)**
 
 ## История релизов / Release Notes
 
