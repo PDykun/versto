@@ -285,5 +285,101 @@ class TestMultiDeviceMismatchUX(unittest.TestCase):
                 win.deleteLater()
 
 
+class TestMountedFolderValidationAndCaseRename(unittest.TestCase):
+    def test_validate_folder_segment_rejects_windows_invalid_and_reserved(self):
+        from core.reader_monitor import _validate_folder_segment
+
+        self.assertEqual(_validate_folder_segment("Sci-Fi Books"), "Sci-Fi Books")
+        for bad in ("CON", "con.txt", "NUL", "COM1", "Глава: 1", "Что?.epub", "C:evil", "Books.", "Books ", "a\x01b"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    _validate_folder_segment(bad)
+
+    def test_case_only_rename_folder_and_book_with_sidecar(self):
+        import tempfile
+
+        from core.reader_monitor import (
+            ReaderConnectionInfo,
+            _resolve_mounted_subpath,
+            inspect_mounted_folder_catalog,
+            rename_mounted_folder,
+            rename_mounted_folder_book,
+        )
+
+        with tempfile.TemporaryDirectory() as root:
+            reader = ReaderConnectionInfo(kind="folder", name="Kindle", device_id=root, path=root)
+            os.makedirs(os.path.join(root, "books"))
+            new_folder = rename_mounted_folder(reader, "books", "Books")
+            self.assertEqual(os.path.basename(new_folder), "Books")
+            self.assertIn("Books", os.listdir(root))
+
+            book_path = os.path.join(new_folder, "dune.epub")
+            sdr_path = os.path.join(new_folder, "dune.sdr")
+            with open(book_path, "wb") as fh:
+                fh.write(b"EPUB")
+            os.makedirs(sdr_path)
+
+            _, books, _ = inspect_mounted_folder_catalog(reader)
+            self.assertEqual(len(books), 1)
+            renamed = rename_mounted_folder_book(reader, books[0], "Dune.epub")
+            self.assertEqual(os.path.basename(renamed), "Dune.epub")
+            entries = os.listdir(new_folder)
+            self.assertIn("Dune.epub", entries)
+            self.assertIn("Dune.sdr", entries)
+
+            # Относительный путь с ':' (например C:evil) отклоняется
+            with self.assertRaises(ValueError):
+                _resolve_mounted_subpath(reader, "C:evil")
+
+    def test_cross_drive_sidecar_does_not_crash_move_or_rename(self):
+        import tempfile
+
+        from core.mtp import MtpBookItem, MtpEntry
+        from core.reader_monitor import ReaderConnectionInfo, move_mounted_folder_book
+
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as outside:
+            reader = ReaderConnectionInfo(kind="folder", name="Kobo", device_id=root, path=root)
+            dst_dir = os.path.join(root, "dest")
+            os.makedirs(dst_dir)
+            book_fp = os.path.join(root, "novel.epub")
+            with open(book_fp, "wb") as fh:
+                fh.write(b"EPUB")
+            outside_sc = os.path.join(outside, "novel.apnx")
+            with open(outside_sc, "wb") as fh:
+                fh.write(b"APNX")
+
+            book = MtpBookItem(
+                entry=MtpEntry(
+                    object_id=book_fp,
+                    parent_id=root,
+                    storage_id=root,
+                    name="novel.epub",
+                    path="novel.epub",
+                    is_dir=False,
+                    size=4,
+                    modified_ts=None,
+                    extension=".epub",
+                ),
+                sidecars=(
+                    MtpEntry(
+                        object_id=outside_sc,
+                        parent_id=outside,
+                        storage_id=outside,
+                        name="novel.apnx",
+                        path="novel.apnx",
+                        is_dir=False,
+                        size=4,
+                        modified_ts=None,
+                        extension=".apnx",
+                    ),
+                ),
+                match_key="novel",
+            )
+            # Даже если ensure_within_dir бросает ValueError на кросс-дисковом sidecar, move не падает
+            moved = move_mounted_folder_book(reader, book, "dest")
+            self.assertTrue(os.path.isfile(moved))
+            self.assertTrue(os.path.isfile(outside_sc))
+
+
 if __name__ == "__main__":
     unittest.main()

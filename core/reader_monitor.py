@@ -12,6 +12,7 @@ import inspect
 import ipaddress
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -36,6 +37,7 @@ except ImportError:
         return None
 
 from core.device_sync import detect_mounted_readers
+from core.fs_utils import WIN_RESERVED_NAMES, ensure_within_dir
 from core.logger import get_logger
 from core.mtp import (
     MTP_DEFAULT_BOOK_EXTENSIONS,
@@ -488,11 +490,62 @@ def delete_mounted_folder_book(book: MtpBookItem, include_sidecars: bool = True)
     return deleted
 
 
+_INVALID_FS_SEGMENT_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
 def _validate_folder_segment(name: str) -> str:
-    clean = str(name or "").strip()
-    if not clean or clean in (".", "..") or "/" in clean or "\\" in clean:
+    raw = str(name or "")
+    clean = raw.strip()
+    if (
+        not clean
+        or clean in (".", "..")
+        or _INVALID_FS_SEGMENT_RE.search(clean)
+        or raw.endswith((" ", "."))
+        or clean.endswith(".")
+    ):
         raise ValueError(f"Некорректное имя папки: {name!r}")
+    base_name = clean.split(".", 1)[0].rstrip(" ").upper()
+    if base_name in WIN_RESERVED_NAMES:
+        raise ValueError(f"Зарезервированное системное имя: {name!r}")
     return clean
+
+
+def _is_within_dir(root_abs: str, candidate_abs: str) -> bool:
+    try:
+        ensure_within_dir(root_abs, candidate_abs)
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def _samefile_safe(path_a: str, path_b: str) -> bool:
+    try:
+        return os.path.samefile(path_a, path_b)
+    except OSError:
+        return False
+
+
+def _rename_with_case_support(src_abs: str, dst_abs: str, *, exists_msg: str) -> None:
+    """Переименовывает файл/папку с поддержкой case-only rename на APFS/NTFS/FAT32 через 2 шага."""
+    if os.path.exists(dst_abs):
+        if not _samefile_safe(src_abs, dst_abs):
+            raise FileExistsError(exists_msg)
+        parent = os.path.dirname(src_abs)
+        tmp_abs = os.path.join(parent, f".versto_ren_{secrets.token_hex(4)}")
+        while os.path.exists(tmp_abs):
+            tmp_abs = os.path.join(parent, f".versto_ren_{secrets.token_hex(4)}")
+        os.rename(src_abs, tmp_abs)
+        try:
+            os.rename(tmp_abs, dst_abs)
+        except Exception:
+            try:
+                if os.path.exists(tmp_abs) and not os.path.exists(src_abs):
+                    os.rename(tmp_abs, src_abs)
+            except OSError:
+                pass
+            raise
+        return
+    os.rename(src_abs, dst_abs)
 
 
 def _resolve_mounted_subpath(reader: ReaderConnectionInfo, rel_path: str) -> tuple[str, str]:
@@ -501,11 +554,15 @@ def _resolve_mounted_subpath(reader: ReaderConnectionInfo, rel_path: str) -> tup
         raise FileNotFoundError(f"Папка ридера недоступна: {reader.path!r}")
     norm_rel = str(rel_path or "").replace("\\", "/").strip("/")
     parts = [p for p in norm_rel.split("/") if p and p != "."]
-    if any(p == ".." for p in parts):
+    if any(p == ".." or ":" in p for p in parts):
         raise ValueError(f"Недопустимый относительный путь: {rel_path!r}")
     target_abs = os.path.abspath(os.path.join(root_abs, *parts)) if parts else root_abs
-    if os.path.commonpath([root_abs, target_abs]) != root_abs:
-        raise ValueError(f"Путь выходит за пределы каталога ридера: {rel_path!r}")
+    ensure_within_dir(
+        root_abs,
+        target_abs,
+        error_cls=ValueError,
+        error_message=f"Путь выходит за пределы каталога ридера: {rel_path!r}",
+    )
     return root_abs, target_abs
 
 
@@ -531,9 +588,11 @@ def rename_mounted_folder(reader: ReaderConnectionInfo, folder_rel_path: str, ne
     new_abs = os.path.join(os.path.dirname(folder_abs), clean_name)
     if os.path.abspath(new_abs) == os.path.abspath(folder_abs):
         return folder_abs
-    if os.path.exists(new_abs):
-        raise FileExistsError(f"Папка или файл «{clean_name}» уже существует.")
-    os.rename(folder_abs, new_abs)
+    _rename_with_case_support(
+        folder_abs,
+        new_abs,
+        exists_msg=f"Папка или файл «{clean_name}» уже существует.",
+    )
     return new_abs
 
 
@@ -560,7 +619,7 @@ def move_mounted_folder(
     _, dst_parent_abs = _resolve_mounted_subpath(reader, dst_parent_rel_path)
     if not os.path.isdir(dst_parent_abs):
         raise FileNotFoundError(f"Целевая папка не найдена: {dst_parent_rel_path or '/'}")
-    if dst_parent_abs == src_abs or os.path.commonpath([src_abs, dst_parent_abs]) == src_abs:
+    if dst_parent_abs == src_abs or _is_within_dir(src_abs, dst_parent_abs):
         raise ValueError("Невозможно переместить папку внутрь самой себя или её подпапки.")
     dst_abs = os.path.abspath(os.path.join(dst_parent_abs, os.path.basename(src_abs)))
     if dst_abs == src_abs:
@@ -607,8 +666,12 @@ def move_mounted_folder_book(
     src_abs = os.path.abspath(str(book.entry.object_id or ""))
     if not src_abs or not os.path.isfile(src_abs):
         raise FileNotFoundError(f"Файл книги не найден: {book.entry.name}")
-    if os.path.commonpath([root_abs, src_abs]) != root_abs:
-        raise ValueError("Файл книги находится за пределами каталога ридера.")
+    ensure_within_dir(
+        root_abs,
+        src_abs,
+        error_cls=ValueError,
+        error_message="Файл книги находится за пределами каталога ридера.",
+    )
 
     dst_abs = os.path.abspath(os.path.join(dest_dir, os.path.basename(src_abs)))
     if dst_abs == src_abs:
@@ -621,7 +684,7 @@ def move_mounted_folder_book(
         sc_src = os.path.abspath(str(sc.object_id or ""))
         if not sc_src or not os.path.exists(sc_src):
             continue
-        if os.path.commonpath([root_abs, sc_src]) != root_abs:
+        if not _is_within_dir(root_abs, sc_src):
             continue
         sc_dst = os.path.abspath(os.path.join(dest_dir, os.path.basename(sc_src)))
         if sc_dst == sc_src or os.path.exists(sc_dst):
@@ -644,8 +707,12 @@ def rename_mounted_folder_book(
     src_abs = os.path.abspath(str(book.entry.object_id or ""))
     if not src_abs or not os.path.isfile(src_abs):
         raise FileNotFoundError(f"Файл книги не найден: {book.entry.name}")
-    if os.path.commonpath([root_abs, src_abs]) != root_abs:
-        raise ValueError("Файл книги находится за пределами каталога ридера.")
+    ensure_within_dir(
+        root_abs,
+        src_abs,
+        error_cls=ValueError,
+        error_message="Файл книги находится за пределами каталога ридера.",
+    )
 
     old_basename = os.path.basename(src_abs)
     old_ext = book.entry.extension or os.path.splitext(old_basename)[1]
@@ -655,26 +722,32 @@ def rename_mounted_folder_book(
     dst_abs = os.path.abspath(os.path.join(os.path.dirname(src_abs), clean_name))
     if dst_abs == src_abs:
         return src_abs
-    if os.path.exists(dst_abs):
-        raise FileExistsError(f"Файл «{clean_name}» уже существует.")
 
     old_stem = old_basename[: -len(old_ext)] if old_ext and old_basename.lower().endswith(old_ext.lower()) else os.path.splitext(old_basename)[0]
     new_stem = clean_name[: -len(old_ext)] if old_ext and clean_name.lower().endswith(old_ext.lower()) else os.path.splitext(clean_name)[0]
 
-    os.rename(src_abs, dst_abs)
+    _rename_with_case_support(
+        src_abs,
+        dst_abs,
+        exists_msg=f"Файл «{clean_name}» уже существует.",
+    )
     for sc in book.sidecars:
         sc_src = os.path.abspath(str(sc.object_id or ""))
         if not sc_src or not os.path.exists(sc_src):
             continue
-        if os.path.commonpath([root_abs, sc_src]) != root_abs:
+        if not _is_within_dir(root_abs, sc_src):
             continue
         sc_base = os.path.basename(sc_src)
         sc_ext = sc.extension or os.path.splitext(sc_base)[1]
         if sc_ext and sc_base.lower() == f"{old_stem}{sc_ext}".lower():
             sc_dst = os.path.abspath(os.path.join(os.path.dirname(sc_src), f"{new_stem}{sc_ext}"))
-            if sc_dst != sc_src and not os.path.exists(sc_dst):
+            if sc_dst != sc_src:
                 try:
-                    os.rename(sc_src, sc_dst)
+                    _rename_with_case_support(
+                        sc_src,
+                        sc_dst,
+                        exists_msg=f"Файл «{new_stem}{sc_ext}» уже существует.",
+                    )
                 except OSError as e:
                     logger.warning("Не удалось переименовать sidecar '%s': %s", sc.path, e)
     return dst_abs
