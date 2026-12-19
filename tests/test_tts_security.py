@@ -166,6 +166,7 @@ class TestPiperSha256Verification(unittest.TestCase):
                         spec,
                         tmp,
                         expected_sha256="0" * 64,
+                        expected_config_sha256=hashlib.sha256(cfg_data).hexdigest(),
                     )
                 with self.assertRaises(tts_installer.TtsInstallerError):
                     tts_installer.download_piper_voice(
@@ -175,7 +176,7 @@ class TestPiperSha256Verification(unittest.TestCase):
                         expected_config_sha256="f" * 64,
                     )
 
-    def test_catalog_sha256_mismatch_logs_warning_and_falls_back(self) -> None:
+    def test_catalog_sha256_mismatch_fails_closed_by_default_and_allows_explicit_opt_out(self) -> None:
         onnx_data = b"onnx-binary-data"
         cfg_data = b'{"sample_rate": 22050}'
         spec = tts_installer.PiperVoiceSpec(
@@ -191,11 +192,16 @@ class TestPiperSha256Verification(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmp:
             fake_open = self._fake_download_factory(onnx_data, cfg_data)
+            with patch.object(tts_installer, "safe_urlopen", side_effect=fake_open):
+                with self.assertRaises(tts_installer.TtsInstallerError):
+                    tts_installer.download_piper_voice(spec, tmp)
+                self.assertFalse(os.path.exists(os.path.join(tmp, "test_voice_fallback.onnx")))
+
             with (
                 patch.object(tts_installer, "safe_urlopen", side_effect=fake_open),
                 self.assertLogs("versto.ai_tts_installer", level="WARNING") as cm,
             ):
-                installed = tts_installer.download_piper_voice(spec, tmp)
+                installed = tts_installer.download_piper_voice(spec, tmp, strict_sha256=False)
             self.assertTrue(os.path.isfile(installed.onnx_path))
             self.assertTrue(os.path.isfile(installed.config_path))
             self.assertTrue(any("SHA-256" in msg for msg in cm.output))

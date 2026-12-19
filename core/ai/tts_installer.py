@@ -145,6 +145,8 @@ PIPER_VOICE_CATALOG: tuple[PiperVoiceSpec, ...] = (
         size_mb=63,
         onnx_rel_path="ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx",
         config_rel_path="ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx.json",
+        sha256="9ed9941bac7373f2ec1be36627e0e71a349a59ca5522d4363fd50701db05193a",
+        config_sha256="c3741c9c1558fc38e902fd80d39155c32a7d019d7d17e3a43eac66b7bd3fbe09",
         description_ru="Спокойный мужской голос для художественной прозы и нон-фикшн (CPU).",
         description_en="Calm Russian male voice for fiction and non-fiction (CPU).",
     ),
@@ -156,6 +158,8 @@ PIPER_VOICE_CATALOG: tuple[PiperVoiceSpec, ...] = (
         size_mb=63,
         onnx_rel_path="ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx",
         config_rel_path="ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json",
+        sha256="4b728cb782e535c3042df35a7f29c08a720e72ceb3ad681d5bc786db4011fadd",
+        config_sha256="f525573fbc96f2f8c07cb4a1299496bd1aee3b807c81a27f408a6a282310491f",
         description_ru="Чёткий женский голос на русском языке, быстрый синтез на CPU.",
         description_en="Clear Russian female voice with fast CPU synthesis.",
     ),
@@ -167,6 +171,8 @@ PIPER_VOICE_CATALOG: tuple[PiperVoiceSpec, ...] = (
         size_mb=63,
         onnx_rel_path="ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx",
         config_rel_path="ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx.json",
+        sha256="879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841",
+        config_sha256="5891b94580ae739a8cdc5d17591db6800333f85164d13599aca893883d99b9eb",
         description_ru="Выразительный мужской дикторский голос на русском языке.",
         description_en="Expressive Russian male narrator voice.",
     ),
@@ -178,6 +184,8 @@ PIPER_VOICE_CATALOG: tuple[PiperVoiceSpec, ...] = (
         size_mb=63,
         onnx_rel_path="ru/ru_RU/ruslan/medium/ru_RU-ruslan-medium.onnx",
         config_rel_path="ru/ru_RU/ruslan/medium/ru_RU-ruslan-medium.onnx.json",
+        sha256="0e1ca670683224328d07a6b28d45295dd00de18f50d4b94b62882b8e39681ffa",
+        config_sha256="430d08ebafe33b6d187a7d7918517b9ab410534230d426db94452b32ebb13de1",
         description_ru="Низкий мужской голос на русском языке (среднее качество ONNX).",
         description_en="Deep Russian male voice (medium ONNX quality).",
     ),
@@ -189,6 +197,8 @@ PIPER_VOICE_CATALOG: tuple[PiperVoiceSpec, ...] = (
         size_mb=63,
         onnx_rel_path="en/en_US/lessac/medium/en_US-lessac-medium.onnx",
         config_rel_path="en/en_US/lessac/medium/en_US-lessac-medium.onnx.json",
+        sha256="5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f",
+        config_sha256="efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0",
         description_ru="Популярный американский английский женский голос для книг на английском.",
         description_en="Popular US English female voice for English audiobooks.",
     ),
@@ -200,6 +210,8 @@ PIPER_VOICE_CATALOG: tuple[PiperVoiceSpec, ...] = (
         size_mb=63,
         onnx_rel_path="en/en_GB/alba/medium/en_GB-alba-medium.onnx",
         config_rel_path="en/en_GB/alba/medium/en_GB-alba-medium.onnx.json",
+        sha256="1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7",
+        config_sha256="ed4b1f015a8aae5eb26d4bdeed7b712c660f5698a0dd954aa6df9c8be60b900b",
         description_ru="Британский английский голос (Шотландия) для художественной литературы.",
         description_en="British English voice well-suited for fiction narration.",
     ),
@@ -220,7 +232,11 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
         compose_yaml=(
             "services:\n"
             "  qwen3-tts:\n"
-            "    image: ghcr.io/groxaxo/qwen3-tts-openai-fastapi:latest\n"
+            "    # Pinned 2026-12-19 (build from groxaxo/Qwen3-TTS-Openai-Fastapi @ e17c1c9c913a96c257b25d710226abd2c6f0e797)\n"
+            "    build:\n"
+            "      context: .\n"
+            "      dockerfile: Dockerfile\n"
+            "      target: production\n"
             "    container_name: fbc-qwen3-tts\n"
             "    ports:\n"
             "      - \"8880:8880\"\n"
@@ -455,7 +471,8 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
         compose_yaml=(
             "services:\n"
             "  chatterbox-tts:\n"
-            "    image: ghcr.io/devnen/chatterbox-tts-server:latest\n"
+            "    # Pinned 2026-12-19\n"
+            "    image: ghcr.io/devnen/chatterbox-tts-server:2.0.0@sha256:6450dd7fa095a03f5db4c6efa2f94829ecc7b6ea34c35ef309dae4d77d987371\n"
             "    container_name: fbc-chatterbox-tts\n"
             "    ports:\n"
             "      - \"8004:8004\"\n"
@@ -488,7 +505,8 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
         compose_yaml=(
             "services:\n"
             "  openedai-speech:\n"
-            "    image: ghcr.io/matatonic/openedai-speech:latest\n"
+            "    # Pinned 2026-12-19\n"
+            "    image: ghcr.io/matatonic/openedai-speech:0.18.2@sha256:fb712f8f66290b498b68d3e7a3926475a85d7870b341aa0abc6f7e78e944b2c3\n"
             "    container_name: fbc-xtts-v2\n"
             "    ports:\n"
             "      - \"8000:8000\"\n"
@@ -523,7 +541,8 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
         compose_yaml=(
             "services:\n"
             "  kokoro-tts:\n"
-            "    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest\n"
+            "    # Pinned 2026-12-19\n"
+            "    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.10.0@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44\n"
             "    container_name: fbc-kokoro-tts\n"
             "    ports:\n"
             "      - \"8880:8880\"\n"
@@ -697,6 +716,7 @@ def download_piper_voice(
     expected_sha256: str = "",
     expected_config_sha256: str = "",
     strict_sha256: bool | None = None,
+    allow_unverified: bool = False,
 ) -> InstalledPiperVoice:
     """Download a Piper ONNX model and its JSON config into ``voices_dir``."""
     if isinstance(voice_spec_or_id, PiperVoiceSpec):
@@ -717,9 +737,15 @@ def download_piper_voice(
     explicit_cfg_sha = (expected_config_sha256 or "").strip()
     sha = explicit_onnx_sha or (spec.sha256 or "").strip()
     cfg_sha = explicit_cfg_sha or (spec.config_sha256 or "").strip()
-    eff_strict_onnx = bool(strict_sha256) if strict_sha256 is not None else bool(explicit_onnx_sha)
-    eff_strict_cfg = bool(strict_sha256) if strict_sha256 is not None else bool(explicit_cfg_sha)
+    eff_strict_onnx = True if strict_sha256 is None else bool(strict_sha256)
+    eff_strict_cfg = True if strict_sha256 is None else bool(strict_sha256)
+    if (not sha or not cfg_sha) and not allow_unverified:
+        raise ValueError(
+            f"Missing expected SHA-256 checksum for Piper voice {safe_id!r}; "
+            "pass allow_unverified=True to install an unverified custom model."
+        )
 
+    onnx_existed = onnx_dest.exists()
     size_bytes = _download_https_file(
         spec.onnx_url,
         onnx_dest,
@@ -730,16 +756,24 @@ def download_piper_voice(
         cancel_event=cancel_event,
         label=f"{safe_id}.onnx",
     )
-    _download_https_file(
-        spec.config_url,
-        cfg_dest,
-        timeout_sec=timeout_sec,
-        expected_sha256=cfg_sha,
-        strict_sha256=eff_strict_cfg,
-        progress_callback=None,
-        cancel_event=cancel_event,
-        label=f"{safe_id}.onnx.json",
-    )
+    try:
+        _download_https_file(
+            spec.config_url,
+            cfg_dest,
+            timeout_sec=timeout_sec,
+            expected_sha256=cfg_sha,
+            strict_sha256=eff_strict_cfg,
+            progress_callback=None,
+            cancel_event=cancel_event,
+            label=f"{safe_id}.onnx.json",
+        )
+    except Exception:
+        if not onnx_existed and onnx_dest.exists():
+            try:
+                onnx_dest.unlink()
+            except OSError:
+                pass
+        raise
 
     return InstalledPiperVoice(
         voice_id=safe_id,

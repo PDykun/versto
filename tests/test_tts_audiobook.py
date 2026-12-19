@@ -479,6 +479,7 @@ class TestTtsAudiobook(unittest.TestCase):
         fake_onnx = b"FAKE_ONNX_MODEL_DATA_1234567890"
         fake_cfg = b'{"sample_rate": 22050}'
         expected_sha = hashlib.sha256(fake_onnx).hexdigest()
+        expected_cfg_sha = hashlib.sha256(fake_cfg).hexdigest()
 
         class _FakeResp:
             def __init__(self, payload: bytes):
@@ -512,6 +513,7 @@ class TestTtsAudiobook(unittest.TestCase):
                     "ru_RU-dmitri-medium",
                     voices_dir,
                     expected_sha256=expected_sha,
+                    expected_config_sha256=expected_cfg_sha,
                     progress_callback=lambda cur, tot, _lbl: progress_hits.append((cur, tot)),
                 )
             self.assertTrue(installed.onnx_path.is_file())
