@@ -214,17 +214,26 @@ def _run_subprocess_cancellable(
     t_out.start()
     t_err.start()
 
-    try:
-        if stdin_bytes is not None and proc.stdin is not None:
+    t_in: threading.Thread | None = None
+    if stdin_bytes is not None and proc.stdin is not None:
+        def _write_stdin() -> None:
             try:
-                proc.stdin.write(stdin_bytes)
-            except (BrokenPipeError, OSError):
+                if proc.stdin is not None and stdin_bytes is not None:
+                    proc.stdin.write(stdin_bytes)
+                    proc.stdin.flush()
+            except (BrokenPipeError, OSError, ValueError):
                 pass
             finally:
                 try:
-                    proc.stdin.close()
+                    if proc.stdin is not None:
+                        proc.stdin.close()
                 except OSError:
                     pass
+
+        t_in = threading.Thread(target=_write_stdin, daemon=True)
+        t_in.start()
+
+    try:
         deadline = time.monotonic() + float(timeout)
         step = 0.15
         while proc.poll() is None:
@@ -240,11 +249,15 @@ def _run_subprocess_cancellable(
                 cancel_event.wait(wait_for)
             else:
                 time.sleep(wait_for)
+        if t_in is not None:
+            t_in.join(timeout=1.0)
         t_out.join(timeout=2.0)
         t_err.join(timeout=2.0)
         return subprocess.CompletedProcess(cmd, proc.returncode or 0, b"".join(out_chunks), b"".join(err_chunks))
     finally:
         terminate_process_tree(proc, timeout=2.0)
+        if t_in is not None:
+            t_in.join(timeout=1.0)
         t_out.join(timeout=1.0)
         t_err.join(timeout=1.0)
         for stream in (proc.stdin, proc.stdout, proc.stderr):
