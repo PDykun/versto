@@ -272,6 +272,7 @@ class TestTtsSubprocessAndWindowsSecurity(unittest.TestCase):
                     voice=malicious_voice,
                     speed=1.25,
                 )
+            self.assertTrue(out_wav.is_file())
 
         cmd_joined = " ".join(captured["cmd"])
         self.assertNotIn("Start-Process", cmd_joined)
@@ -280,7 +281,10 @@ class TestTtsSubprocessAndWindowsSecurity(unittest.TestCase):
         self.assertIn("$env:FBC_TTS_OUT", cmd_joined)
         self.assertIn("$env:FBC_TTS_TXT", cmd_joined)
         self.assertEqual(captured["env"]["FBC_TTS_VOICE"], malicious_voice)
-        self.assertEqual(captured["env"]["FBC_TTS_OUT"], str(out_wav))
+        part_out = Path(captured["env"]["FBC_TTS_OUT"])
+        self.assertEqual(part_out.parent, out_wav.parent)
+        self.assertEqual(part_out.suffix, ".wav")
+        self.assertIn(".part.", part_out.name)
 
 
 class TestMobiPalmDbBounds(unittest.TestCase):

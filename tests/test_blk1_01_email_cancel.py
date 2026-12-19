@@ -15,9 +15,10 @@ from core.email_sender import EmailCancelledError, send_converted_files_via_emai
 
 class TestBlk101EmailCancel(unittest.TestCase):
     def test_cancel_interrupts_blackhole_smtp_send_fast(self) -> None:
-        # Используем socketpair как blackhole-канал (не требует bind(), работает в любом sandbox)
+        # Используем блокирующий socketpair как blackhole-канал (без settimeout, чтобы на macOS
+        # shutdown(SHUT_RDWR) немедленно пробуждал recv(), а не ждал poll()-таймаута ядра Darwin).
         client_sock, server_sock = socket.socketpair()
-        client_sock.settimeout(30.0)
+        client_sock.settimeout(None)
 
         class _BlackholeSMTP:
             def __init__(self, *_args, **_kwargs):
