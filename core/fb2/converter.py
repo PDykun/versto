@@ -498,8 +498,17 @@ def convert_book_file(
         or not isinstance(orig_meta, dict)
         or data.get("meta") != orig_meta
     )
+    is_win_long_source = bool(
+        os.name == "nt" and src_path and len(os.path.abspath(src_path)) > WIN_SAFE_PATH_LIMIT
+    )
+    src_io_path = (
+        prepare_windows_io_path(src_path, platform_name="win32" if os.name == "nt" else None)
+        if src_path
+        else ""
+    )
     can_use_source_directly = (
-        not has_img_opt
+        not is_win_long_source
+        and not has_img_opt
         and not meta_or_cover_changed
         and not data.get("cleaned_xml_path")
         and not data.get("content_modified")
@@ -507,7 +516,7 @@ def convert_book_file(
         and not data.get("xml")
         and bool(src_path)
         and src_path.lower().endswith(".fb2")
-        and os.path.isfile(src_path)
+        and os.path.isfile(src_io_path)
     )
 
     created_tmp_fb2_dir = None

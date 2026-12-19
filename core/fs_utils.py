@@ -199,14 +199,21 @@ def atomic_write_text(
         raise
 
 
+def strip_windows_extended_prefix(path: str | PathLike[str]) -> str:
+    """Снимает Windows extended-length префикс ``\\\\?\\`` / ``\\\\?\\UNC\\`` для отображения и возврата путей."""
+    raw = os.fspath(path)
+    if raw.startswith("\\\\?\\UNC\\") or raw.startswith("\\\\?\\unc\\"):
+        return "\\\\" + raw[8:]
+    if raw.startswith("\\\\?\\"):
+        return raw[4:]
+    return raw
+
+
 def _strip_win_extended_prefix(path: Path) -> Path:
     """Снимает Windows extended-length префикс ``\\\\?\\`` / ``\\\\?\\UNC\\`` для корректного сравнения путей."""
     raw = str(path)
-    if raw.startswith("\\\\?\\UNC\\") or raw.startswith("\\\\?\\unc\\"):
-        return Path("\\\\" + raw[8:])
-    if raw.startswith("\\\\?\\"):
-        return Path(raw[4:])
-    return path
+    stripped = strip_windows_extended_prefix(raw)
+    return Path(stripped) if stripped != raw else path
 
 
 def ensure_within_dir(

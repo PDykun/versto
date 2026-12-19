@@ -201,5 +201,123 @@ class TestSafeWhichCwdHijacking(unittest.TestCase):
                 self.assertEqual(safe_which("7z"), real_7z)
 
 
+class TestWindowsLongPathFb2Io(unittest.TestCase):
+    def test_strip_windows_extended_prefix_drive_and_unc(self):
+        from core.fs_utils import strip_windows_extended_prefix
+
+        self.assertEqual(strip_windows_extended_prefix(r"\\?\C:\Books\a.fb2"), r"C:\Books\a.fb2")
+        self.assertEqual(strip_windows_extended_prefix(r"\\?\UNC\srv\share\a.fb2"), r"\\srv\share\a.fb2")
+        self.assertEqual(strip_windows_extended_prefix(r"\\?\unc\srv\share\a.fb2"), r"\\srv\share\a.fb2")
+        self.assertEqual(strip_windows_extended_prefix("/Users/demo/a.fb2"), "/Users/demo/a.fb2")
+
+    def test_xml_io_and_collect_book_paths_use_prepare_windows_io_path(self):
+        import io as _io
+
+        from core.fb2.xml_io import _read_plain_file_limited, collect_book_paths, fit_image_to_cover_size
+
+        long_dir = "C:\\" + ("very_long_folder_segment\\" * 11) + "books"
+        long_file = long_dir + "\\novel.fb2"
+        extended_dir = "\\\\?\\" + long_dir.rstrip("\\")
+        extended_file = "\\\\?\\" + long_file
+
+        seen_getsize: list[str] = []
+        seen_open: list[str] = []
+
+        def _fake_getsize(p):
+            seen_getsize.append(p)
+            return 16
+
+        def _fake_open(p, mode="r", *args, **kwargs):
+            seen_open.append(p)
+            return _io.BytesIO(b"<FictionBook/>")
+
+        with (
+            patch("core.fb2.xml_io.os.name", "nt"),
+            patch("core.fb2.xml_io.os.path.getsize", side_effect=_fake_getsize),
+            patch("builtins.open", side_effect=_fake_open),
+        ):
+            data = _read_plain_file_limited(long_file)
+            self.assertEqual(data, b"<FictionBook/>")
+            self.assertEqual(seen_getsize[-1], extended_file)
+            self.assertEqual(seen_open[-1], extended_file)
+
+            with patch("core.fb2.xml_io.get_facade_attr", return_value=False):
+                raw_cov, mime = fit_image_to_cover_size(long_dir + "\\cover.jpg")
+            self.assertEqual(raw_cov, b"<FictionBook/>")
+            self.assertEqual(mime, "image/jpeg")
+            self.assertTrue(seen_getsize[-1].startswith("\\\\?\\C:\\"))
+
+        walk_inputs: list[str] = []
+
+        def _fake_walk(p):
+            walk_inputs.append(p)
+            yield (extended_dir, [], ["novel.fb2"])
+
+        with (
+            patch("core.fb2.xml_io.os.name", "nt"),
+            patch("core.fb2.xml_io.os.path.isdir", side_effect=lambda p: p == extended_dir),
+            patch("core.fb2.xml_io.os.walk", side_effect=_fake_walk),
+        ):
+            collected = collect_book_paths([long_dir])
+
+        self.assertEqual(walk_inputs, [extended_dir])
+        self.assertEqual(len(collected), 1)
+        self.assertFalse(collected[0].startswith("\\\\?\\"))
+        self.assertTrue(collected[0].endswith("novel.fb2"))
+
+    def test_convert_book_file_disables_direct_source_for_long_windows_path(self):
+        from core.fb2.converter import convert_book_file
+
+        long_src = "C:\\" + ("very_long_folder_segment\\" * 11) + "novel.fb2"
+        captured_cmds: list[list[str]] = []
+
+        def _fake_run(cmd, cwd, cancel_event=None, timeout_sec=None):
+            captured_cmds.append(list(cmd))
+            out_dir = cmd[-1]
+            with open(os.path.join(out_dir, "novel.epub"), "wb") as fh:
+                fh.write(b"EPUB")
+            return "", ""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = os.path.join(tmp, "config.yaml")
+            with open(cfg, "w", encoding="utf-8") as fh:
+                fh.write("version: 1\n")
+            dest = os.path.join(tmp, "out")
+            os.makedirs(dest, exist_ok=True)
+            data = {
+                "path": long_src,
+                "display_name": "novel.fb2",
+                "meta": {"title": "Novel"},
+                "orig_meta": {"title": "Novel"},
+                "cover_modified": False,
+                "archive_entry": None,
+            }
+
+            with (
+                patch("core.fb2.converter.os.name", "nt"),
+                patch("core.fb2.converter.os.path.abspath", side_effect=lambda p: p if str(p).startswith("C:\\") else os.path.normpath(p)),
+                patch("core.fb2.converter.os.path.isfile", side_effect=lambda p: str(p).startswith("\\\\?\\C:\\") or os.path.exists(p)),
+                patch("core.fb2.converter.get_book_xml", return_value=b"<FictionBook/>"),
+                patch("core.fb2.converter.get_facade_attr", return_value=_fake_run),
+                patch("core.fb2.converter.prepare_windows_io_path", side_effect=lambda p, **_kw: p),
+                patch("core.fb2.converter.fit_windows_path", side_effect=lambda root, parts, stem, ext, **_kw: (list(parts), stem, False)),
+            ):
+                created = convert_book_file(
+                    "fbc",
+                    cfg,
+                    tmp,
+                    data,
+                    dest,
+                    "epub3",
+                    {},
+                )
+
+        self.assertEqual(len(created), 1)
+        self.assertEqual(len(captured_cmds), 1)
+        passed_src = captured_cmds[0][-2]
+        self.assertNotEqual(passed_src, long_src)
+        self.assertIn("fbc_src_", passed_src)
+
+
 if __name__ == "__main__":
     unittest.main()

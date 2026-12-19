@@ -21,7 +21,11 @@ from core.fb2.common import (
     logger,
     normalize_isbn,
 )
-from core.fs_utils import decode_bytes_with_fallback
+from core.fs_utils import (
+    decode_bytes_with_fallback,
+    prepare_windows_io_path,
+    strip_windows_extended_prefix,
+)
 from core.zip_security import (
     ZipReadBudget,
     ZipSecurityError,
@@ -47,11 +51,18 @@ def _read_zip_entry_limited(zf, member_name, max_bytes=MAX_FB2_XML_BYTES, budget
     return read_zip_entry_streaming(zf, member_name, max_bytes=max_bytes, budget=budget)
 
 
+def _win_io_path(filepath):
+    if not filepath:
+        return filepath
+    return prepare_windows_io_path(filepath, platform_name="win32" if os.name == "nt" else None)
+
+
 def _read_plain_file_limited(filepath, max_bytes=MAX_FB2_XML_BYTES):
     """Безопасно читает обычный .fb2-файл с ограничением максимального размера."""
-    if os.path.getsize(filepath) > max_bytes:
+    io_path = _win_io_path(filepath)
+    if os.path.getsize(io_path) > max_bytes:
         raise ValueError(f"FB2 file exceeds size limit ({max_bytes} bytes): {filepath}")
-    with open(filepath, 'rb') as f:
+    with open(io_path, 'rb') as f:
         data = f.read(max_bytes + 1)
     if len(data) > max_bytes:
         raise ValueError(f"FB2 file exceeds size limit ({max_bytes} bytes): {filepath}")
@@ -64,7 +75,7 @@ def extract_fb2_xml(filepath):
         from core.fb3_importer import fb3_file_to_fb2_bytes
         return fb3_file_to_fb2_bytes(filepath)
     if low.endswith('.zip'):
-        with zipfile.ZipFile(filepath, 'r') as z:
+        with zipfile.ZipFile(_win_io_path(filepath), 'r') as z:
             for info in validate_zip_entries_count(z):
                 if info.is_dir():
                     continue
@@ -119,23 +130,25 @@ def collect_book_paths(paths):
     seen = set()
 
     def _add(fp):
-        norm = os.path.abspath(fp)
+        clean_fp = strip_windows_extended_prefix(fp)
+        norm = os.path.abspath(clean_fp)
         if norm not in seen:
             seen.add(norm)
-            collected.append(fp)
+            collected.append(clean_fp)
 
     for raw_path in paths:
         if not raw_path:
             continue
-        if os.path.isdir(raw_path):
-            for root_dir, dirs, files in os.walk(raw_path):
+        io_raw = _win_io_path(raw_path)
+        if os.path.isdir(io_raw):
+            for root_dir, dirs, files in os.walk(io_raw):
                 dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d != '__MACOSX')
                 for fname in sorted(files):
                     if fname.startswith('._'):
                         continue
                     if fname.lower().endswith(SUPPORTED_BOOK_EXTENSIONS):
                         _add(os.path.join(root_dir, fname))
-        elif os.path.isfile(raw_path):
+        elif os.path.isfile(io_raw):
             bname = os.path.basename(raw_path)
             if not bname.startswith('._') and raw_path.lower().endswith(SUPPORTED_BOOK_EXTENSIONS):
                 _add(raw_path)
@@ -294,7 +307,7 @@ def iter_fb2_from_file(filepath, *, on_error=None):
         from core.fb3_importer import Fb3DrmError, fb3_bytes_to_fb2_bytes
 
         try:
-            with zipfile.ZipFile(filepath, 'r') as z:
+            with zipfile.ZipFile(_win_io_path(filepath), 'r') as z:
                 fb2_infos = []
                 for info in validate_zip_entries_count(z):
                     if info.is_dir():
@@ -358,11 +371,12 @@ def extract_all_fb2_from_file(filepath):
 
 def load_book_xml(filepath, archive_entry=None):
     """Лениво загружает сырые байты FB2 с диска, из ZIP-архива или преобразует FB3/EPUB/документы в FB2."""
-    if not filepath or not os.path.isfile(filepath):
+    io_path = _win_io_path(filepath) if filepath else ""
+    if not filepath or not os.path.isfile(io_path):
         return None
     try:
         if archive_entry is not None:
-            with zipfile.ZipFile(filepath, 'r') as z:
+            with zipfile.ZipFile(io_path, 'r') as z:
                 raw = _read_zip_entry_limited(z, archive_entry)
             if raw and str(archive_entry).lower().endswith('.fb3'):
                 from core.fb3_importer import fb3_bytes_to_fb2_bytes
@@ -403,7 +417,7 @@ def get_book_xml(data):
     if not isinstance(data, dict):
         return None
     cleaned_path = data.get("cleaned_xml_path")
-    if cleaned_path and os.path.isfile(cleaned_path):
+    if cleaned_path and os.path.isfile(_win_io_path(cleaned_path)):
         try:
             return _read_plain_file_limited(cleaned_path)
         except Exception as e:
@@ -737,9 +751,10 @@ MAX_COVER_FILE_BYTES = 32 * 1024 * 1024  # 32 МБ лимит для файла 
 
 def fit_image_to_cover_size(image_path, target_size=COVER_TARGET_SIZE, max_file_bytes=MAX_COVER_FILE_BYTES):
     target_w, target_h = target_size
-    if max_file_bytes and os.path.getsize(image_path) > max_file_bytes:
+    io_path = _win_io_path(image_path)
+    if max_file_bytes and os.path.getsize(io_path) > max_file_bytes:
         raise ValueError(f"Cover image exceeds size limit ({max_file_bytes} bytes): {image_path}")
-    with open(image_path, "rb") as f:
+    with open(io_path, "rb") as f:
         raw_bytes = f.read(max_file_bytes + 1) if max_file_bytes else f.read()
     if max_file_bytes and len(raw_bytes) > max_file_bytes:
         raise ValueError(f"Cover image exceeds size limit ({max_file_bytes} bytes): {image_path}")
