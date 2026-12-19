@@ -29,6 +29,7 @@ from core.fb2.xml_io import (
 from core.fs_utils import (
     WIN_SAFE_PATH_LIMIT,
     atomic_replace,
+    decode_cli_output,
     fit_windows_path,
     prepare_windows_io_path,
     subprocess_process_group_kwargs,
@@ -196,23 +197,20 @@ def _run_cancellable_process(cmd, cwd, cancel_event=None, on_output_line=None, t
         "stdin": subprocess.DEVNULL,
         "stdout": subprocess.PIPE,
         "stderr": subprocess.PIPE,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "replace",
     }
     popen_kwargs.update(subprocess_process_group_kwargs())
 
     proc = subprocess.Popen(cmd, **popen_kwargs)
     if on_output_line is not None:
-        out_lines = []
-        err_lines = []
+        out_chunks: list[bytes] = []
+        err_chunks: list[bytes] = []
 
         def _drain(stream, bucket):
             try:
-                for line in iter(stream.readline, ""):
-                    bucket.append(line)
+                for raw_line in iter(stream.readline, b""):
+                    bucket.append(raw_line)
                     try:
-                        on_output_line(line.rstrip("\r\n"))
+                        on_output_line(decode_cli_output(raw_line).rstrip("\r\n"))
                     except Exception:
                         pass
             finally:
@@ -221,8 +219,8 @@ def _run_cancellable_process(cmd, cwd, cancel_event=None, on_output_line=None, t
                 except Exception:
                     pass
 
-        t_out = threading.Thread(target=_drain, args=(proc.stdout, out_lines), daemon=True)
-        t_err = threading.Thread(target=_drain, args=(proc.stderr, err_lines), daemon=True)
+        t_out = threading.Thread(target=_drain, args=(proc.stdout, out_chunks), daemon=True)
+        t_err = threading.Thread(target=_drain, args=(proc.stderr, err_chunks), daemon=True)
         t_out.start()
         t_err.start()
         try:
@@ -232,7 +230,12 @@ def _run_cancellable_process(cmd, cwd, cancel_event=None, on_output_line=None, t
                     raise ConversionCancelledError("Conversion cancelled")
                 if deadline is not None and time.monotonic() >= deadline:
                     terminate_process_tree(proc, timeout=1.5)
-                    raise subprocess.TimeoutExpired(cmd, timeout_sec, output="".join(out_lines), stderr="".join(err_lines))
+                    raise subprocess.TimeoutExpired(
+                        cmd,
+                        timeout_sec,
+                        output=decode_cli_output(b"".join(out_chunks)),
+                        stderr=decode_cli_output(b"".join(err_chunks)),
+                    )
                 try:
                     proc.wait(timeout=0.1)
                 except subprocess.TimeoutExpired:
@@ -252,8 +255,8 @@ def _run_cancellable_process(cmd, cwd, cancel_event=None, on_output_line=None, t
                         pass
             t_out.join(timeout=1.0)
             t_err.join(timeout=1.0)
-        stdout = "".join(out_lines)
-        stderr = "".join(err_lines)
+        stdout = decode_cli_output(b"".join(out_chunks))
+        stderr = decode_cli_output(b"".join(err_chunks))
     else:
         try:
             while True:
@@ -262,14 +265,21 @@ def _run_cancellable_process(cmd, cwd, cancel_event=None, on_output_line=None, t
                     raise ConversionCancelledError("Conversion cancelled")
                 if deadline is not None and time.monotonic() >= deadline:
                     terminate_process_tree(proc, timeout=1.5)
-                    out_t = err_t = ""
+                    out_t = err_t = b""
                     try:
                         out_t, err_t = proc.communicate(timeout=0.5)
                     except Exception:
                         pass
-                    raise subprocess.TimeoutExpired(cmd, timeout_sec, output=out_t, stderr=err_t)
+                    raise subprocess.TimeoutExpired(
+                        cmd,
+                        timeout_sec,
+                        output=decode_cli_output(out_t),
+                        stderr=decode_cli_output(err_t),
+                    )
                 try:
-                    stdout, stderr = proc.communicate(timeout=0.1)
+                    stdout_b, stderr_b = proc.communicate(timeout=0.1)
+                    stdout = decode_cli_output(stdout_b)
+                    stderr = decode_cli_output(stderr_b)
                     break
                 except subprocess.TimeoutExpired:
                     continue

@@ -191,13 +191,10 @@ def _is_bsdtar_executable(tar_exe: str) -> bool:
         proc = subprocess.run(
             [tar_exe, "--version"],
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             timeout=5,
             creationflags=_subprocess_creationflags(),
         )
-        out = f"{proc.stdout or ''}\n{proc.stderr or ''}".lower()
+        out = f"{decode_cli_output(proc.stdout)}\n{decode_cli_output(proc.stderr)}".lower()
         return "bsdtar" in out or "libarchive" in out
     except Exception:
         return False

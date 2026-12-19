@@ -33,7 +33,7 @@ import xml.etree.ElementTree as ET
 
 from core.device_sync import EBOOK_SYNC_EXTENSIONS, collect_sync_book_files
 from core.fb2_processor import ConversionCancelledError
-from core.fs_utils import safe_which, subprocess_process_group_kwargs, terminate_process_tree
+from core.fs_utils import decode_cli_output, safe_which, subprocess_process_group_kwargs, terminate_process_tree
 from core.logger import get_logger, redact_url_credentials
 from core.updater import (
     _ORIG_URLOPEN,
@@ -754,18 +754,15 @@ def sync_books_to_sftp(
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
         **subprocess_process_group_kwargs(),
     )
 
-    out_chunks: list[str] = []
-    err_chunks: list[str] = []
+    out_chunks: list[bytes] = []
+    err_chunks: list[bytes] = []
     start_ts = time.monotonic()
     last_activity = [start_ts]
 
-    def _drain_stream(stream, sink: list[str]) -> None:
+    def _drain_stream(stream, sink: list[bytes]) -> None:
         if stream is None:
             return
         try:
@@ -783,7 +780,7 @@ def sync_books_to_sftp(
             except Exception:
                 pass
 
-    def _feed_stdin(stream, payload: str) -> None:
+    def _feed_stdin(stream, payload: bytes) -> None:
         if stream is None:
             return
         try:
@@ -802,7 +799,7 @@ def sync_books_to_sftp(
 
     t_out = threading.Thread(target=_drain_stream, args=(proc.stdout, out_chunks), daemon=True)
     t_err = threading.Thread(target=_drain_stream, args=(proc.stderr, err_chunks), daemon=True)
-    t_in = threading.Thread(target=_feed_stdin, args=(proc.stdin, batch_script), daemon=True)
+    t_in = threading.Thread(target=_feed_stdin, args=(proc.stdin, batch_script.encode("utf-8")), daemon=True)
     t_out.start()
     t_err.start()
     t_in.start()
@@ -831,8 +828,8 @@ def sync_books_to_sftp(
                 except Exception:
                     pass
 
-    stdout_txt = "".join(out_chunks)
-    stderr_txt = "".join(err_chunks)
+    stdout_txt = decode_cli_output(b"".join(out_chunks))
+    stderr_txt = decode_cli_output(b"".join(err_chunks))
     if proc.returncode != 0:
         err_msg = (stderr_txt or stdout_txt).strip() or f"sftp exit code {proc.returncode}"
         raise RuntimeError(f"Ошибка SFTP ({target_spec}): {err_msg}")
@@ -1304,17 +1301,16 @@ def test_network_delivery_connection(mode: str, settings: dict | None = None, ti
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
             proc = subprocess.run(
                 cmd,
-                input="pwd\n",
+                input=b"pwd\n",
                 capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 creationflags=creationflags,
                 timeout=timeout + 5,
             )
             if proc.returncode == 0:
                 return True, f"SFTP {target_spec}:{port} — OK"
-            return False, (proc.stderr or proc.stdout or f"sftp exit {proc.returncode}").strip()
+            stderr_txt = decode_cli_output(proc.stderr)
+            stdout_txt = decode_cli_output(proc.stdout)
+            return False, (stderr_txt or stdout_txt or f"sftp exit {proc.returncode}").strip()
 
         if norm_mode == "koreader":
             host = str(cfg.get("koreader_host") or "").strip()
