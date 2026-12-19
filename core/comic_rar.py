@@ -326,7 +326,7 @@ def _parse_7z_slt_entries(stdout_text: str) -> list[tuple[str, int, bool]]:
 _SEVEN_ZIP_POSIX_LINK_RE = re.compile(r"(?:^|\s)l[rwxstST\-]{9}")
 _SEVEN_ZIP_DOS_LINK_RE = re.compile(r"(?:^|\s)[A-Z._\-]*L[A-Z._\-]*(?:\s|$)")
 _BSDTAR_LS_RE = re.compile(
-    r"^([dlcbps\-][rwxstST\-]{9}[+@.]?)\s+\S+\s+\S+\s+\S+\s+(\d+)\s+"
+    r"^([dlhcbps\-][rwxstST\-]{9}[+@.]?)\s+\S+\s+\S+\s+\S+\s+(\d+)\s+"
     r"(?:\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}|\S+\s+\S+\s+\S+)\s+(.+)$"
 )
 
@@ -343,16 +343,21 @@ def _parse_bsdtar_tvf_entries(stdout_text: str) -> list[tuple[str, int, bool]]:
             raise CbrSecurityError(f"Не удалось безопасно разобрать строку оглавления bsdtar: {line!r}")
         mode, size_str, name = m.group(1), m.group(2), m.group(3)
         kind = mode[:1]
+        if " link to " in name:
+            raise CbrSecurityError(f"Архив .cbr содержит жёсткую ссылку (hardlink): {name!r}")
         if kind == "d":
             continue
-        is_sym = kind == "l"
-        if is_sym and " -> " in name:
-            name = name.split(" -> ", 1)[0]
+        if kind == "l":
+            link_name = name.split(" -> ", 1)[0] if " -> " in name else name
+            entries.append((link_name, 0, True))
+            continue
+        if kind != "-":
+            raise CbrSecurityError(f"Архив .cbr содержит небезопасный тип записи ({kind!r}): {name!r}")
         try:
             size_val = int(size_str)
         except ValueError:
             size_val = 0
-        entries.append((name, max(0, size_val), is_sym))
+        entries.append((name, max(0, size_val), False))
     return entries
 
 
@@ -576,19 +581,32 @@ def _scan_and_validate_extracted_tree(
     for cur_dir, dirnames, filenames in os.walk(abs_root, followlinks=False):
         for dname in dirnames:
             dfull = os.path.join(cur_dir, dname)
-            if os.path.islink(dfull):
+            try:
+                dst = os.lstat(dfull)
+            except OSError as exc:
+                raise CbrSecurityError(f"Не удалось проверить каталог {dname!r} в распакованном .cbr: {exc}") from exc
+            if stat.S_ISLNK(dst.st_mode):
                 raise CbrSecurityError(f"Распакованный архив .cbr содержит символическую ссылку: {dname!r}")
+            if not stat.S_ISDIR(dst.st_mode):
+                raise CbrSecurityError(f"Распакованный архив .cbr содержит нестандартный каталог: {dname!r}")
         for fname in filenames:
             ffull = os.path.join(cur_dir, fname)
-            if os.path.islink(ffull):
+            try:
+                st = os.lstat(ffull)
+            except OSError as exc:
+                raise CbrSecurityError(f"Не удалось проверить файл {fname!r} в распакованном .cbr: {exc}") from exc
+            if stat.S_ISLNK(st.st_mode):
                 raise CbrSecurityError(f"Распакованный архив .cbr содержит символическую ссылку: {fname!r}")
+            if not stat.S_ISREG(st.st_mode):
+                raise CbrSecurityError(f"Распакованный архив .cbr содержит спецфайл: {fname!r}")
+            if st.st_nlink != 1:
+                raise CbrSecurityError(
+                    f"Распакованный архив .cbr содержит жёсткую ссылку (st_nlink={st.st_nlink}): {fname!r}"
+                )
             real_f = os.path.realpath(ffull)
             if os.path.commonpath([abs_root, real_f]) != abs_root:
                 raise CbrSecurityError(f"Файл выходит за пределы каталога распаковки: {fname!r}")
-            try:
-                fsize = os.path.getsize(real_f)
-            except OSError:
-                fsize = 0
+            fsize = max(0, st.st_size)
             if fsize > max_entry_bytes:
                 raise CbrSecurityError(
                     f"Файл {fname!r} превышает лимит размера ({fsize} > {max_entry_bytes} байт)."
@@ -660,7 +678,10 @@ def extract_cbr_to_dir(
     abs_dest = os.path.abspath(dest_dir)
 
     if backend == "bsdtar":
-        cmd = [exe_path, "-xf", abs_cbr, "-C", abs_dest]
+        cmd = [exe_path, "--no-same-permissions"]
+        if os.name != "nt":
+            cmd.append("--no-same-owner")
+        cmd.extend(["-xf", abs_cbr, "-C", abs_dest])
     elif backend == "unar":
         cmd = [exe_path, "-quiet", "-no-directory", "-force-overwrite", "-output-directory", abs_dest, abs_cbr]
     elif backend == "7z":
