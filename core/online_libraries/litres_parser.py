@@ -276,18 +276,34 @@ class _LitresParserMixin:
         series_index = ""
         raw_series = art.get("series")
         if isinstance(raw_series, list) and raw_series:
-            first_ser = raw_series[0]
-            if isinstance(first_ser, dict):
-                series = str(first_ser.get("name") or first_ser.get("title") or "").strip()
-                pos = first_ser.get("art_order")
+            chosen_ser: Any = None
+            for item in raw_series:
+                if not isinstance(item, dict):
+                    continue
+                cand_name = str(item.get("name") or item.get("title") or "").strip()
+                if not cand_name:
+                    continue
+                pos_cand = item.get("art_order")
+                if pos_cand is None:
+                    pos_cand = item.get("number")
+                if pos_cand is None:
+                    pos_cand = item.get("position")
+                if pos_cand is not None and str(pos_cand).strip():
+                    chosen_ser = item
+                    break
+            if chosen_ser is None:
+                chosen_ser = raw_series[0]
+            if isinstance(chosen_ser, dict):
+                series = str(chosen_ser.get("name") or chosen_ser.get("title") or "").strip()
+                pos = chosen_ser.get("art_order")
                 if pos is None:
-                    pos = first_ser.get("number")
+                    pos = chosen_ser.get("number")
                 if pos is None:
-                    pos = first_ser.get("position")
+                    pos = chosen_ser.get("position")
                 if pos is not None and str(pos).strip():
                     series_index = str(pos).strip()
-            elif isinstance(first_ser, str):
-                series = first_ser.strip()
+            elif isinstance(chosen_ser, str):
+                series = chosen_ser.strip()
         elif isinstance(raw_series, dict):
             series = str(raw_series.get("name") or raw_series.get("title") or "").strip()
             pos = raw_series.get("art_order") or raw_series.get("number") or raw_series.get("position")
@@ -304,13 +320,29 @@ class _LitresParserMixin:
                 raw_genres.append(g.strip())
 
         lang = normalize_lang_code(str(art.get("language_code") or art.get("lang") or ""))
-        annotation = clean_annotation_text(str(art.get("annotation") or art.get("description") or ""))
+        raw_annotation = (
+            art.get("annotation")
+            or art.get("html_annotation")
+            or art.get("html_annotation_litres")
+            or art.get("original_html_annotation")
+            or art.get("description")
+            or ""
+        )
+        annotation = clean_annotation_text(str(raw_annotation))
 
         raw_cover = str(art.get("cover_url") or art.get("cover") or "").strip()
         cover_url = self._resolve_trusted_url(raw_cover, self.web_base_url) if raw_cover else ""
 
         year = ""
-        for date_key in ("year", "date_written", "release_date", "published_at"):
+        for date_key in (
+            "year",
+            "date_written",
+            "date_written_at",
+            "publication_date",
+            "release_date",
+            "published_at",
+            "last_released_at",
+        ):
             m_yr = _YEAR_RE.search(str(art.get(date_key) or ""))
             if m_yr:
                 year = m_yr.group(1)

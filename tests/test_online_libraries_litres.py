@@ -1645,6 +1645,159 @@ class TestLitresCatalogAndDownload(unittest.TestCase):
             painter.end()
         tree.deleteLater()
 
+    def test_parse_art_item_html_annotation_date_written_and_author_series_priority(self):
+        prov = self._make_authed_provider()
+        raw_art = {
+            "id": 29641575,
+            "title": "Багряная империя. Клинок из черной стали",
+            "art_type": 0,
+            "language_code": "ru",
+            "annotation": None,
+            "html_annotation": "<p>Пятьсот лет Джекс-Тот оставался Затонувшим королевством.</p>",
+            "date_written_at": "2016-01-01",
+            "cover_url": "/pub/c/cover/29641575.jpg",
+            "persons": [{"full_name": "Алекс Маршалл", "role": "author"}],
+            "series": [
+                {"id": 235348, "name": "Звезды новой фэнтези", "arts_count": 40, "art_order": None},
+                {"id": 454760, "name": "Багряная империя", "arts_count": 3, "art_order": 2},
+            ],
+            "genres": [
+                {"id": 5218, "name": "зарубежное фэнтези"},
+                {"id": 5232, "name": "боевое фэнтези"},
+            ],
+        }
+        book = prov._parse_art_item(raw_art)
+        self.assertIsNotNone(book)
+        self.assertEqual(book.annotation, "Пятьсот лет Джекс-Тот оставался Затонувшим королевством.")
+        self.assertEqual(book.year, "2016")
+        self.assertEqual(book.series, "Багряная империя")
+        self.assertEqual(book.series_index, "2")
+        self.assertIn("sf_fantasy", book.genres)
+        self.assertEqual(book.cover_url, "https://www.lr.test/pub/c/cover/29641575.jpg")
+
+    def test_fetch_book_details_enriches_metadata_and_preserves_local_state(self):
+        prov = self._make_authed_provider()
+        light_book = RemoteBook(
+            source_id="litres_main",
+            remote_id="29641575",
+            title="Багряная империя. Клинок из черной стали",
+            authors=("Алекс Маршалл",),
+            series="Звезды новой фэнтези",
+            series_index="",
+            local_path="/tmp/existing.fb2.zip",
+            local_format="fb2.zip",
+            extra_json=json.dumps({"file_ids": {"fb2.zip": "777"}}, ensure_ascii=False),
+        )
+        full_art_payload = {
+            "payload": {
+                "data": {
+                    "id": 29641575,
+                    "title": "Багряная империя. Клинок из черной стали",
+                    "art_type": 0,
+                    "language_code": "ru",
+                    "html_annotation": "<p>Полная аннотация книги.</p>",
+                    "date_written_at": "2016-05-01",
+                    "cover_url": "/pub/c/cover/29641575.jpg",
+                    "persons": [{"full_name": "Алекс Маршалл", "role": "author"}],
+                    "series": [{"id": 454760, "name": "Багряная империя", "art_order": 2}],
+                    "genres": [{"id": 5218, "name": "Зарубежное фэнтези"}],
+                }
+            }
+        }
+        seen_urls: list[str] = []
+
+        def _fake_open(req, **_kw):
+            seen_urls.append(req.full_url)
+            return _FakeResponse(json.dumps(full_art_payload).encode("utf-8"))
+
+        with patch("core.online_libraries.litres_provider.safe_urlopen", side_effect=_fake_open):
+            enriched = prov.fetch_book_details(light_book)
+
+        self.assertIsNotNone(enriched)
+        self.assertEqual(seen_urls, ["https://api.lr.test/foundation/api/arts/29641575"])
+        self.assertEqual(enriched.annotation, "Полная аннотация книги.")
+        self.assertEqual(enriched.genres, ("sf_fantasy",))
+        self.assertEqual(enriched.series, "Багряная империя")
+        self.assertEqual(enriched.series_index, "2")
+        self.assertEqual(enriched.year, "2016")
+        self.assertEqual(enriched.cover_url, "https://www.lr.test/pub/c/cover/29641575.jpg")
+        # Локальные поля и file_ids сохранены
+        self.assertEqual(enriched.local_path, "/tmp/existing.fb2.zip")
+        self.assertEqual(enriched.local_format, "fb2.zip")
+        extra = json.loads(enriched.extra_json)
+        self.assertTrue(extra.get("details_fetched"))
+        self.assertEqual(extra.get("file_ids"), {"fb2.zip": "777"})
+
+    def test_fetch_cover_bytes_validates_host_and_image_signature(self):
+        prov = self._make_authed_provider()
+        jpeg_bytes = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+
+        with patch(
+            "core.online_libraries.base.safe_urlopen",
+            return_value=_FakeResponse(jpeg_bytes, content_type="image/jpeg"),
+        ):
+            data = prov.fetch_cover_bytes("https://www.lr.test/pub/c/cover/29641575.jpg")
+        self.assertEqual(data, jpeg_bytes)
+
+        # Чужой хост отклоняется без сетевого запроса
+        with patch("core.online_libraries.base.safe_urlopen") as mock_open:
+            self.assertIsNone(prov.fetch_cover_bytes("https://evil.test/cover.jpg"))
+            mock_open.assert_not_called()
+
+        # HTML-заглушка вместо картинки отклоняется
+        with patch(
+            "core.online_libraries.base.safe_urlopen",
+            return_value=_FakeResponse(b"<html>Not Found</html>", content_type="text/html"),
+        ):
+            self.assertIsNone(prov.fetch_cover_bytes("https://www.lr.test/pub/c/cover/missing.jpg"))
+
+    def test_catalog_upsert_preserves_cached_cloud_details_on_resync(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = OnlineLibraryCatalogIndex(os.path.join(tmp, "online.sqlite"))
+            enriched = RemoteBook(
+                source_id="litres_main",
+                remote_id="29641575",
+                title="Багряная империя. Клинок из черной стали",
+                authors=("Алекс Маршалл",),
+                series="Багряная империя",
+                series_index="2",
+                genres=("sf_fantasy",),
+                annotation="Полная аннотация книги.",
+                year="2016",
+                lang="ru",
+                cover_url="https://www.lr.test/pub/c/cover/29641575.jpg",
+                extra_json=json.dumps({"details_fetched": True}, ensure_ascii=False),
+            )
+            idx.upsert_books("litres_main", [enriched])
+
+            # Повторная синхронизация каталога приносит «лёгкую» запись без аннотации/жанров/номера серии
+            lightweight_resync = RemoteBook(
+                source_id="litres_main",
+                remote_id="29641575",
+                title="Багряная империя. Клинок из черной стали",
+                authors=("Алекс Маршалл",),
+                series="Звезды новой фэнтези",
+                series_index="",
+                genres=(),
+                annotation="",
+                year="",
+                lang="",
+                cover_url="",
+                extra_json="{}",
+            )
+            idx.upsert_books("litres_main", [lightweight_resync])
+
+            restored = idx.get_book("litres_main", "29641575")
+            self.assertIsNotNone(restored)
+            self.assertEqual(restored.annotation, "Полная аннотация книги.")
+            self.assertEqual(restored.genres, ("sf_fantasy",))
+            self.assertEqual(restored.series, "Багряная империя")
+            self.assertEqual(restored.series_index, "2")
+            self.assertEqual(restored.year, "2016")
+            self.assertEqual(restored.lang, "ru")
+            self.assertEqual(restored.cover_url, "https://www.lr.test/pub/c/cover/29641575.jpg")
+            self.assertTrue(json.loads(restored.extra_json).get("details_fetched"))
+
 
 if __name__ == "__main__":
     unittest.main()

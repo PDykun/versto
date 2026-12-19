@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import os
 import threading
+import urllib.error
+import urllib.parse
+import urllib.request
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 
+from core.logger import get_logger
 from core.online_libraries.credentials import OnlineLibraryCredentials
 from core.online_libraries.models import (
     DEFAULT_FORMAT_PRIORITY,
@@ -14,6 +18,22 @@ from core.online_libraries.models import (
     RemoteBook,
     SyncResult,
 )
+from core.updater import _build_ssl_context, is_safe_http_url, safe_urlopen
+
+logger = get_logger("online_libraries.base")
+
+MAX_REMOTE_COVER_BYTES = 5 * 1024 * 1024
+DEFAULT_REMOTE_COVER_TIMEOUT_SEC = 10.0
+
+
+def _looks_like_image_bytes(raw: bytes, content_type: str = "") -> bool:
+    if not raw or len(raw) < 12:
+        return False
+    if raw.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"GIF87a", b"GIF89a")):
+        return True
+    if raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
+        return True
+    return "image/" in str(content_type or "").lower()
 
 
 class OnlineLibraryError(RuntimeError):
@@ -92,6 +112,48 @@ class OnlineLibraryProvider(ABC):
     def search_remote(self, query: str, *, limit: int = 100) -> list[RemoteBook]:
         """Опциональный удалённый поиск по каталогу провайдера (для OPDS и др.)."""
         return []
+
+    def fetch_book_details(self, book: RemoteBook) -> RemoteBook | None:
+        """Опциональная ленивая догрузка полной карточки книги (аннотация, жанры, серия)."""
+        return None
+
+    def fetch_cover_bytes(
+        self,
+        cover_url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        allowed_hosts: Sequence[str] | None = None,
+        allow_private_ips: bool = False,
+        timeout: float = DEFAULT_REMOTE_COVER_TIMEOUT_SEC,
+    ) -> bytes | None:
+        """Безопасно загружает байты обложки по URL с проверкой схемы, размера и сигнатуры изображения."""
+        url = str(cover_url or "").strip()
+        if not url or not is_safe_http_url(url, allow_relative=False, require_https=False):
+            return None
+        parsed = urllib.parse.urlsplit(url)
+        is_https = parsed.scheme.lower() == "https"
+        req_headers = {"Accept": "image/*,*/*;q=0.8"}
+        if headers:
+            req_headers.update(headers)
+        req = urllib.request.Request(url, headers=req_headers, method="GET")
+        ctx = _build_ssl_context() if is_https else None
+        try:
+            with safe_urlopen(
+                req,
+                timeout=max(2.0, float(timeout or DEFAULT_REMOTE_COVER_TIMEOUT_SEC)),
+                context=ctx,
+                require_https=is_https,
+                allowed_hosts=tuple(allowed_hosts) if allowed_hosts else None,
+                allow_private_ips=bool(allow_private_ips),
+            ) as resp:
+                ctype = str(resp.headers.get("Content-Type") or "")
+                raw = resp.read(MAX_REMOTE_COVER_BYTES + 1)
+        except (ValueError, urllib.error.HTTPError, urllib.error.URLError, OSError) as exc:
+            logger.debug("Не удалось загрузить обложку %s: %s", url, exc)
+            return None
+        if len(raw) > MAX_REMOTE_COVER_BYTES:
+            return None
+        return raw if _looks_like_image_bytes(raw, ctype) else None
 
     def select_best_format(
         self,

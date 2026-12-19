@@ -1,4 +1,4 @@
-# Versto v3.0.0 (build 472)
+# Versto v3.0.0 (build 473)
 
 ## Русская версия
 
@@ -12,6 +12,7 @@
 - **Обновлённая документация и руководства (RU / EN):** переведены на бренд Versto `README.md`, индекс `docs/README.md`, руководства пользователя (`docs/USER_GUIDE_{RU,EN}.md`) и руководства по AI (`docs/AI_GUIDE_{RU,EN}.md`) с инструкциями по автоматической миграции с FBC GUI v2.x и новыми командами установки.
 
 ### _Исправления ошибок и техническое обслуживание_
+- _Сетевая библиотека Литрес: при выборе облачной книги в списке теперь автоматически подгружаются и сохраняются в локальном кеше аннотация, жанры, обложка, год и авторский цикл (с сохранением этих данных при последующих синхронизациях каталога)._
 - _Сохранена обратная совместимость при чтении ранее сохранённых секретов из системной связки ключей и переменных окружения._
 
 ## English Version
@@ -26,4 +27,5 @@
 - **Updated documentation & guides (EN / RU):** refreshed `README.md`, `docs/README.md`, User Guides (`docs/USER_GUIDE_{EN,RU}.md`), and AI Guides (`docs/AI_GUIDE_{EN,RU}.md`) for Versto with v2.x automatic migration notes and updated installer/package-manager commands.
 
 ### _Bug Fixes & Maintenance_
+- _LitRes online library: selecting a cloud book now automatically loads and caches its annotation, genres, cover image, year, and author series (preserving cached details across subsequent catalog syncs)._
 - _Preserved backward-compatible fallback reads for legacy keychain secrets and environment flags._

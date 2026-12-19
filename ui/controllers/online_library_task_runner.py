@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import threading
+from collections import OrderedDict
 from collections.abc import Callable
 from typing import Any
 
 from PyQt6.QtCore import QObject, QThread, pyqtSignal
 
+from core.logger import get_logger
 from core.online_libraries import (
     LibrarySourceConfig,
     LocalFolderLibraryProvider,
@@ -20,6 +23,99 @@ from core.online_libraries import (
 )
 from core.workers import stop_qthread_safely
 from ui.controllers.library_task_runner import LibraryTaskRunner
+
+logger = get_logger("online_library_task_runner")
+
+_REMOTE_COVER_CACHE_MAX = 64
+_REMOTE_COVER_CACHE_LOCK = threading.Lock()
+_REMOTE_COVER_CACHE: OrderedDict[str, bytes] = OrderedDict()
+
+
+def _get_cached_remote_cover(cover_url: str) -> bytes | None:
+    if not cover_url:
+        return None
+    with _REMOTE_COVER_CACHE_LOCK:
+        data = _REMOTE_COVER_CACHE.get(cover_url)
+        if data is not None:
+            _REMOTE_COVER_CACHE.move_to_end(cover_url)
+        return data
+
+
+def _put_cached_remote_cover(cover_url: str, data: bytes) -> None:
+    if not cover_url or not data:
+        return
+    with _REMOTE_COVER_CACHE_LOCK:
+        _REMOTE_COVER_CACHE[cover_url] = data
+        _REMOTE_COVER_CACHE.move_to_end(cover_url)
+        while len(_REMOTE_COVER_CACHE) > _REMOTE_COVER_CACHE_MAX:
+            _REMOTE_COVER_CACHE.popitem(last=False)
+
+
+def _book_needs_remote_details(book: RemoteBook) -> bool:
+    if book.annotation and book.genres:
+        return False
+    try:
+        extra = json.loads(book.extra_json or "{}")
+        if isinstance(extra, dict) and extra.get("details_fetched"):
+            return False
+    except (ValueError, TypeError):
+        pass
+    return True
+
+
+def _load_remote_book_preview(
+    book: RemoteBook,
+    source: LibrarySourceConfig | None,
+    credentials: OnlineLibraryCredentials | None,
+    db_path: str = "",
+    *,
+    is_cancelled: Callable[[], bool] | None = None,
+) -> tuple[RemoteBook, dict[str, Any]]:
+    """Лениво догружает карточку облачной книги (аннотация/жанры/серия) и обложку по cover_url."""
+    updated_book = book
+    details: dict[str, Any] = {}
+    if source is None:
+        return updated_book, details
+
+    provider = None
+    try:
+        provider = create_provider(source, credentials=credentials)
+    except Exception as exc:
+        logger.debug("Не удалось создать провайдер для превью %s: %s", source.source_id, exc)
+        return updated_book, details
+
+    if _book_needs_remote_details(updated_book) and not (is_cancelled and is_cancelled()):
+        try:
+            enriched = provider.fetch_book_details(updated_book)
+        except Exception as exc:
+            logger.debug("Не удалось догрузить детали книги %s: %s", updated_book.remote_id, exc)
+            enriched = None
+        if enriched is not None:
+            updated_book = enriched
+            if db_path:
+                try:
+                    OnlineLibraryCatalogIndex(db_path).upsert_books(
+                        source.source_id,
+                        [enriched],
+                        prune_missing=False,
+                    )
+                except Exception as exc:
+                    logger.debug("Не удалось закэшировать детали книги %s: %s", enriched.remote_id, exc)
+
+    if updated_book.cover_url and not (is_cancelled and is_cancelled()):
+        cov_bytes = _get_cached_remote_cover(updated_book.cover_url)
+        if cov_bytes is None:
+            try:
+                cov_bytes = provider.fetch_cover_bytes(updated_book.cover_url)
+            except Exception as exc:
+                logger.debug("Не удалось загрузить обложку книги %s: %s", updated_book.remote_id, exc)
+                cov_bytes = None
+            if cov_bytes:
+                _put_cached_remote_cover(updated_book.cover_url, cov_bytes)
+        if cov_bytes:
+            details["cover_bytes"] = cov_bytes
+
+    return updated_book, details
 
 
 class OnlineLibrarySyncWorker(QThread):
@@ -129,19 +225,41 @@ class OnlineLibraryDownloadWorker(QThread):
 
 
 class OnlineBookPreviewWorker(QThread):
-    """Фоновое извлечение обложки и аннотации локального файла для карточки превью."""
+    """Фоновое извлечение обложки и аннотации локального файла или облачной карточки книги."""
 
     finished_preview = pyqtSignal(int, object, dict)
 
-    def __init__(self, req_id: int, book: RemoteBook, parent=None):
+    def __init__(
+        self,
+        req_id: int,
+        book: RemoteBook,
+        parent=None,
+        *,
+        source: LibrarySourceConfig | None = None,
+        credentials: OnlineLibraryCredentials | None = None,
+        db_path: str = "",
+    ):
         super().__init__(parent)
         self.req_id = int(req_id)
         self.book = book
+        self.source = source
+        self.credentials = credentials
+        self.db_path = str(db_path or "")
 
     def run(self) -> None:
-        details = extract_local_file_preview(self.book.local_path, self.book.local_format)
+        if self.book.local_path:
+            updated_book = self.book
+            details = extract_local_file_preview(self.book.local_path, self.book.local_format)
+        else:
+            updated_book, details = _load_remote_book_preview(
+                self.book,
+                self.source,
+                self.credentials,
+                self.db_path,
+                is_cancelled=self.isInterruptionRequested,
+            )
         if not self.isInterruptionRequested():
-            self.finished_preview.emit(self.req_id, self.book, details)
+            self.finished_preview.emit(self.req_id, updated_book, details)
 
 
 class OnlineLibraryBgTaskWorker(QThread):
@@ -315,16 +433,29 @@ class OnlineLibraryTaskRunner:
         req_id: int,
         book: RemoteBook,
         *,
+        source: LibrarySourceConfig | None = None,
+        credentials: OnlineLibraryCredentials | None = None,
+        db_path: str = "",
         on_done: Callable[[int, RemoteBook, dict[str, Any]], None],
     ) -> bool:
-        """Запускает неблокирующее извлечение обложки и аннотации локальной книги."""
+        """Запускает неблокирующее извлечение обложки и аннотации локальной или облачной книги."""
         if self.is_closing():
             return False
         workers = getattr(self._host, "_online_lib_preview_workers", None)
         if workers is None:
             workers = set()
             self._host._online_lib_preview_workers = workers
-        worker = self._preview_worker_factory(req_id, book, parent=self._parent_qobject())
+        if self._preview_worker_factory is OnlineBookPreviewWorker:
+            worker = self._preview_worker_factory(
+                req_id,
+                book,
+                parent=self._parent_qobject(),
+                source=source,
+                credentials=credentials,
+                db_path=db_path,
+            )
+        else:
+            worker = self._preview_worker_factory(req_id, book, parent=self._parent_qobject())
         workers.add(worker)
 
         def _handle_done(rid: int, b: RemoteBook, details: dict[str, Any], w: Any = worker) -> None:

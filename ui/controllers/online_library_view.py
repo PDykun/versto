@@ -422,6 +422,18 @@ class OnlineLibraryViewMixin:
                 preview_book,
                 on_done=self._apply_online_book_preview,
             )
+        elif src is not None and not is_local_folder_source(src) and (
+            src.provider_type == PROVIDER_LITRES or bool(book.cover_url)
+        ):
+            self._render_online_book_details(book, details=None)
+            self._get_online_library_task_runner().start_preview(
+                req_id,
+                book,
+                source=src,
+                credentials=getattr(self, "_online_credentials", None),
+                db_path=self._online_catalog_db_path() if hasattr(self, "_online_catalog_db_path") else "",
+                on_done=self._apply_online_book_preview,
+            )
         else:
             self._render_online_book_details(book, details={})
 
@@ -430,6 +442,17 @@ class OnlineLibraryViewMixin:
             return
         if req_id != getattr(self, "_online_preview_req_id", 0):
             return
+        if book.remote_id in self._online_books_by_rid:
+            self._online_books_by_rid[book.remote_id] = book
+        if self._online_current_book is not None and self._online_current_book.remote_id == book.remote_id:
+            self._online_current_book = book
+        tree = getattr(self, "online_lib_tree", None)
+        if tree is not None:
+            cur_it = tree.currentItem()
+            if cur_it is not None and str(cur_it.data(0, _ROLE_REMOTE_ID) or "") == book.remote_id:
+                new_series = format_book_series(book)
+                if new_series and cur_it.text(2) != new_series:
+                    cur_it.setText(2, new_series)
         self._render_online_book_details(book, details=details)
 
     def _schedule_online_books_search_refresh(self, delay_ms: int = 220) -> None:

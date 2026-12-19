@@ -523,6 +523,114 @@ class LitresLibraryProvider(_LitresParserMixin, OnlineLibraryProvider):
                 results.append(book)
         return results
 
+    def fetch_book_details(self, book: RemoteBook) -> RemoteBook | None:
+        """Догружает полную карточку книги через /foundation/api/arts/<id> (аннотация, жанры, серия, обложка)."""
+        art_id = urllib.parse.quote(str(book.remote_id or "").strip(), safe="")
+        if not art_id:
+            return None
+        url = f"{self.api_base_url}/foundation/api/arts/{art_id}"
+        try:
+            data, _hdrs = self._api_request_json(
+                url,
+                method="GET",
+                include_auth=self.has_saved_session(),
+            )
+        except OnlineLibraryError as exc:
+            logger.debug("Не удалось загрузить карточку Литрес art_id=%s: %s", book.remote_id, exc)
+            return None
+
+        payload = data.get("payload") if isinstance(data.get("payload"), dict) else data
+        art = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+        if not isinstance(art, dict):
+            return None
+        parsed = self._parse_art_item(art)
+        if parsed is None:
+            return None
+
+        try:
+            base_extra = json.loads(book.extra_json or "{}")
+            if not isinstance(base_extra, dict):
+                base_extra = {}
+        except (ValueError, TypeError):
+            base_extra = {}
+        try:
+            parsed_extra = json.loads(parsed.extra_json or "{}")
+            if not isinstance(parsed_extra, dict):
+                parsed_extra = {}
+        except (ValueError, TypeError):
+            parsed_extra = {}
+
+        merged_extra = dict(base_extra)
+        if parsed_extra.get("book_url") and not merged_extra.get("book_url"):
+            merged_extra["book_url"] = parsed_extra["book_url"]
+        if parsed_extra.get("file_ids") and not merged_extra.get("file_ids"):
+            merged_extra["file_ids"] = parsed_extra["file_ids"]
+        merged_extra["details_fetched"] = True
+
+        merged_series = book.series
+        merged_series_index = book.series_index
+        if parsed.series and (
+            not merged_series
+            or (parsed.series_index and not merged_series_index)
+        ):
+            merged_series = parsed.series
+            merged_series_index = parsed.series_index
+
+        merged_formats = book.available_formats or parsed.available_formats
+        merged_dl_urls = dict(book.download_urls or {})
+        if not merged_dl_urls and parsed.download_urls:
+            merged_dl_urls = dict(parsed.download_urls)
+
+        return RemoteBook(
+            source_id=book.source_id,
+            remote_id=book.remote_id,
+            title=book.title or parsed.title,
+            authors=book.authors or parsed.authors,
+            series=merged_series,
+            series_index=merged_series_index,
+            genres=parsed.genres or book.genres,
+            lang=parsed.lang or book.lang,
+            annotation=parsed.annotation or book.annotation,
+            cover_url=parsed.cover_url or book.cover_url,
+            media_type=book.media_type or parsed.media_type,
+            available_formats=merged_formats,
+            download_urls=merged_dl_urls,
+            is_drm_only=book.is_drm_only,
+            size_bytes=book.size_bytes or parsed.size_bytes,
+            purchased_at=book.purchased_at or parsed.purchased_at,
+            year=parsed.year or book.year,
+            local_path=book.local_path,
+            local_format=book.local_format,
+            local_size=book.local_size,
+            local_mtime_ns=book.local_mtime_ns,
+            downloaded_at=book.downloaded_at,
+            extra_json=json.dumps(merged_extra, ensure_ascii=False),
+        )
+
+    def fetch_cover_bytes(
+        self,
+        cover_url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        allowed_hosts: Sequence[str] | None = None,
+        allow_private_ips: bool = False,
+        timeout: float | None = None,
+    ) -> bytes | None:
+        """Безопасно загружает обложку книги Литрес с проверкой доверенных хостов litres.ru."""
+        resolved = self._resolve_trusted_url(cover_url, self.web_base_url)
+        if not resolved:
+            return None
+        req_headers = self._build_headers(resolved, accept="image/*,*/*;q=0.8", include_auth=False)
+        if headers:
+            req_headers.update(headers)
+        return super().fetch_cover_bytes(
+            resolved,
+            headers=req_headers,
+            allowed_hosts=allowed_hosts if allowed_hosts is not None else self.allowed_hosts,
+            allow_private_ips=False,
+            timeout=self.timeout if timeout is None else timeout,
+        )
+
     def _refresh_book_download_urls(
         self,
         book: RemoteBook,

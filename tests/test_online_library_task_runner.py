@@ -263,6 +263,105 @@ class TestOnlineLibraryTaskRunner(unittest.TestCase):
         self.assertEqual(errors, ["network timeout"])
         self.assertTrue(created[0].deleted)
 
+    def test_remote_book_preview_fetches_details_persists_sqlite_and_caches_cover(self) -> None:
+        import json
+        import tempfile
+        from unittest.mock import patch
+
+        from core.online_libraries import (
+            AUTH_WEB_SESSION,
+            PROVIDER_LITRES,
+            OnlineLibraryCatalogIndex,
+        )
+        from ui.controllers.online_library_task_runner import (
+            _REMOTE_COVER_CACHE,
+            _load_remote_book_preview,
+        )
+
+        _REMOTE_COVER_CACHE.clear()
+        src = LibrarySourceConfig(
+            source_id="litres_demo",
+            provider_type=PROVIDER_LITRES,
+            name="Литрес",
+            url="https://www.lr.test",
+            auth_type=AUTH_WEB_SESSION,
+        )
+        creds = OnlineLibraryCredentials(
+            saver_fn=lambda _a, _v: True,
+            loader_fn=lambda _a: "",
+            availability_fn=lambda: True,
+        )
+        light_book = RemoteBook(
+            source_id="litres_demo",
+            remote_id="29641575",
+            title="Багряная империя",
+            authors=("Алекс Маршалл",),
+            cover_url="https://www.lr.test/pub/c/cover/29641575.jpg",
+        )
+        jpeg_bytes = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+        details_calls = 0
+        cover_calls = 0
+
+        class _StubProvider:
+            def fetch_book_details(self, b: RemoteBook) -> RemoteBook:
+                nonlocal details_calls
+                details_calls += 1
+                return RemoteBook(
+                    source_id=b.source_id,
+                    remote_id=b.remote_id,
+                    title=b.title,
+                    authors=b.authors,
+                    series="Багряная империя",
+                    series_index="2",
+                    genres=("Зарубежное фэнтези",),
+                    annotation="Аннотация из API.",
+                    cover_url=b.cover_url,
+                    extra_json=json.dumps({"details_fetched": True}, ensure_ascii=False),
+                )
+
+            def fetch_cover_bytes(self, _url: str) -> bytes:
+                nonlocal cover_calls
+                cover_calls += 1
+                return jpeg_bytes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "online_cache.sqlite")
+            idx = OnlineLibraryCatalogIndex(db_path)
+            idx.upsert_books("litres_demo", [light_book])
+
+            with patch(
+                "ui.controllers.online_library_task_runner.create_provider",
+                return_value=_StubProvider(),
+            ):
+                updated1, details1 = _load_remote_book_preview(
+                    light_book,
+                    source=src,
+                    credentials=creds,
+                    db_path=db_path,
+                )
+                # Повторный запрос для уже обогащённой книги берёт обложку из LRU-кеша и не ходит в сеть
+                updated2, details2 = _load_remote_book_preview(
+                    updated1,
+                    source=src,
+                    credentials=creds,
+                    db_path=db_path,
+                )
+
+            self.assertEqual(details_calls, 1)
+            self.assertEqual(cover_calls, 1)
+            self.assertEqual(updated1.annotation, "Аннотация из API.")
+            self.assertEqual(updated1.genres, ("зарубежное фэнтези",))
+            self.assertEqual(details1.get("cover_bytes"), jpeg_bytes)
+            self.assertEqual(details2.get("cover_bytes"), jpeg_bytes)
+            self.assertEqual(updated2.annotation, "Аннотация из API.")
+            self.assertEqual(updated2.series, "Багряная империя")
+
+            persisted = idx.get_book("litres_demo", "29641575")
+            self.assertIsNotNone(persisted)
+            self.assertEqual(persisted.annotation, "Аннотация из API.")
+            self.assertEqual(persisted.genres, ("зарубежное фэнтези",))
+            self.assertTrue(json.loads(persisted.extra_json).get("details_fetched"))
+
 
 if __name__ == "__main__":
     unittest.main()

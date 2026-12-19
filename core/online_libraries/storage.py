@@ -247,7 +247,8 @@ class OnlineLibraryCatalogIndex(CatalogLocalSyncMixin, CatalogSearchMixin):
         with self._connect() as conn:
             existing_rows = conn.execute(
                 "SELECT remote_id, local_path, local_format, local_size, local_mtime_ns, "
-                "downloaded_at, extra_json, available_formats_json "
+                "downloaded_at, extra_json, available_formats_json, "
+                "annotation, genres_json, cover_url, year, lang, series, series_index "
                 "FROM remote_books WHERE source_id = ?",
                 (sid,),
             ).fetchall()
@@ -263,11 +264,19 @@ class OnlineLibraryCatalogIndex(CatalogLocalSyncMixin, CatalogSearchMixin):
                 downloaded_at = book.downloaded_at or (float(prev["downloaded_at"]) if prev else 0.0)
                 merged_extra_json = book.extra_json
                 merged_avail_fmts = list(book.available_formats)
+                merged_annotation = book.annotation
+                merged_genres = list(book.genres)
+                merged_cover_url = book.cover_url
+                merged_year = book.year
+                merged_lang = book.lang
+                merged_series = book.series
+                merged_series_index = book.series_index
                 if prev is not None:
                     prev_extra = _parse_extra_dict(prev.get("extra_json"))
+                    new_extra = _parse_extra_dict(book.extra_json)
+                    extra_changed = False
                     prev_lf = prev_extra.get("local_files")
                     if isinstance(prev_lf, dict) and prev_lf:
-                        new_extra = _parse_extra_dict(book.extra_json)
                         new_lf = new_extra.get("local_files")
                         if isinstance(new_lf, dict) and new_lf:
                             combined_lf = dict(prev_lf)
@@ -275,6 +284,30 @@ class OnlineLibraryCatalogIndex(CatalogLocalSyncMixin, CatalogSearchMixin):
                             new_extra["local_files"] = combined_lf
                         else:
                             new_extra["local_files"] = dict(prev_lf)
+                        extra_changed = True
+                    if not book.local_path:
+                        if prev_extra.get("details_fetched") and not new_extra.get("details_fetched"):
+                            new_extra["details_fetched"] = True
+                            extra_changed = True
+                        if not merged_annotation and prev.get("annotation"):
+                            merged_annotation = str(prev["annotation"])
+                        if not merged_genres:
+                            try:
+                                prev_genres = json.loads(prev.get("genres_json") or "[]")
+                                if isinstance(prev_genres, list) and prev_genres:
+                                    merged_genres = list(prev_genres)
+                            except (ValueError, TypeError):
+                                pass
+                        if not merged_cover_url and prev.get("cover_url"):
+                            merged_cover_url = str(prev["cover_url"])
+                        if not merged_year and prev.get("year"):
+                            merged_year = str(prev["year"])
+                        if not merged_lang and prev.get("lang"):
+                            merged_lang = str(prev["lang"])
+                        if not merged_series_index and prev.get("series_index") and prev.get("series"):
+                            merged_series = str(prev["series"])
+                            merged_series_index = str(prev["series_index"])
+                    if extra_changed:
                         merged_extra_json = json.dumps(new_extra, ensure_ascii=False)
                     if not merged_avail_fmts:
                         try:
@@ -285,7 +318,7 @@ class OnlineLibraryCatalogIndex(CatalogLocalSyncMixin, CatalogSearchMixin):
                             pass
 
                 author_disp = book.author_display
-                genres_text = ", ".join(book.genres)
+                genres_text = ", ".join(merged_genres)
                 params = (
                     sid,
                     book.remote_id,
@@ -294,22 +327,22 @@ class OnlineLibraryCatalogIndex(CatalogLocalSyncMixin, CatalogSearchMixin):
                     author_disp,
                     author_disp.lower(),
                     json.dumps(list(book.authors), ensure_ascii=False),
-                    book.series,
-                    book.series.lower(),
-                    book.series_index,
-                    parse_series_index_int(book.series_index),
-                    json.dumps(list(book.genres), ensure_ascii=False),
+                    merged_series,
+                    merged_series.lower(),
+                    merged_series_index,
+                    parse_series_index_int(merged_series_index),
+                    json.dumps(merged_genres, ensure_ascii=False),
                     genres_text,
-                    book.lang,
-                    book.annotation,
-                    book.cover_url,
+                    merged_lang,
+                    merged_annotation,
+                    merged_cover_url,
                     book.media_type,
                     json.dumps(merged_avail_fmts, ensure_ascii=False),
                     json.dumps(book.download_urls, ensure_ascii=False),
                     1 if book.is_drm_only else 0,
                     int(book.size_bytes or 0),
                     book.purchased_at,
-                    book.year,
+                    merged_year,
                     local_path,
                     local_format,
                     local_size,

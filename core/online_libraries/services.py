@@ -399,7 +399,7 @@ def build_online_book_details_html(
     is_rtl = manga_flag in ("yes", "yesandrighttoleft")
 
     annotation = str((details or {}).get("annotation") or book.annotation or "").strip()
-    if details is None and book.local_path:
+    if details is None and not annotation:
         anno_html = f'<p style="opacity:0.65;">{_html.escape(tr_fn("library.details_loading"))}</p>'
     elif annotation:
         paras = [_html.escape(p.strip()) for p in annotation.splitlines() if p.strip()]
