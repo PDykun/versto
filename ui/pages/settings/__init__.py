@@ -41,6 +41,7 @@ from ui.pages.settings.general import (
 )
 from ui.pages.settings.images import _build_images_section
 from ui.pages.settings.library import _build_library_toggle_section
+from ui.pages.settings.plugins import _build_plugins_section
 from ui.theme import NavTabButton
 
 __all__ = [
@@ -153,6 +154,7 @@ def build_settings_page(win, parent):
 
     # AI и плагины
     _build_ai_section(win, s_layout)
+    _build_plugins_section(win, s_layout)
 
     s_layout.addStretch()
     scroll.setWidget(scroll_content)

@@ -165,16 +165,18 @@ def _build_watch_folder_section(win, s_layout):
     if hasattr(win, "refresh_watch_folders_table"):
         win.refresh_watch_folders_table()
 
-def _build_metadata_lookup_section(win, s_layout):
-    title = tr("settings.sec_metadata_lookup")
-    card_lookup, l_lookup = create_section_card(title)
-    _register_card(win, card_lookup, "automation", title)
+def refresh_metadata_provider_checks(win):
+    """Перестраивает сетку чекбоксов провайдеров метаданных (включая плагины)."""
+    prov_layout = getattr(win, "_lookup_providers_layout", None)
+    if prov_layout is None:
+        return
+    while prov_layout.count():
+        item = prov_layout.takeAt(0)
+        w = item.widget()
+        if w is not None:
+            w.setParent(None)
+            w.deleteLater()
 
-    prov_widget = QWidget()
-    prov_layout = QGridLayout(prov_widget)
-    prov_layout.setContentsMargins(0, 0, 0, 0)
-    prov_layout.setHorizontalSpacing(14)
-    prov_layout.setVerticalSpacing(4)
     active_provs = _active_metadata_providers(win)
     prov_labels = get_metadata_provider_labels()
     ordered_provs = list(DEFAULT_PROVIDER_ORDER) + [
@@ -191,6 +193,21 @@ def _build_metadata_lookup_section(win, s_layout):
         chk.toggled.connect(lambda checked, p=pid: win.on_metadata_provider_toggled(p, checked))
         prov_layout.addWidget(chk, idx // cols_per_row, idx % cols_per_row)
         win.lookup_provider_checks[pid] = chk
+
+
+def _build_metadata_lookup_section(win, s_layout):
+    title = tr("settings.sec_metadata_lookup")
+    card_lookup, l_lookup = create_section_card(title)
+    _register_card(win, card_lookup, "automation", title)
+
+    prov_widget = QWidget()
+    prov_layout = QGridLayout(prov_widget)
+    prov_layout.setContentsMargins(0, 0, 0, 0)
+    prov_layout.setHorizontalSpacing(14)
+    prov_layout.setVerticalSpacing(4)
+    win._lookup_providers_layout = prov_layout
+    win.lookup_provider_checks = {}
+    refresh_metadata_provider_checks(win)
 
     _register_row(
         win, card_lookup, "automation", l_lookup,

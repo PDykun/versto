@@ -30,6 +30,7 @@ from core.workers import (  # noqa: F401 — точки патчинга тес�
 )
 from ui.controllers.ai_settings_controller import AiSettingsControllerMixin
 from ui.controllers.delivery_settings_controller import DeliverySettingsControllerMixin
+from ui.controllers.plugins_settings_controller import PluginsSettingsControllerMixin
 from ui.dialogs import (  # noqa: F401 — точки патчинга тестов
     ConversionProgressDialog,
     show_themed_confirm,
@@ -39,8 +40,12 @@ from ui.dialogs import (  # noqa: F401 — точки патчинга тест�
 logger = get_logger("app")
 
 
-class SettingsController(DeliverySettingsControllerMixin, AiSettingsControllerMixin):
-    """Тонкий фасад настроек приложения, профилей устройств, доставки (SMTP/ридеры/OPDS) и ИИ."""
+class SettingsController(
+    DeliverySettingsControllerMixin,
+    AiSettingsControllerMixin,
+    PluginsSettingsControllerMixin,
+):
+    """Тонкий фасад настроек приложения, профилей устройств, доставки (SMTP/ридеры/OPDS), ИИ и плагинов."""
 
     def refresh_settings_visibility(self):
         from ui.pages.settings import apply_settings_filter_and_visibility
