@@ -138,6 +138,32 @@ SVG_ICONS: dict[str, str] = {
         '<path d="M14 11v6"/>'
         '<path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>'
     ),
+    "eink_mode": (
+        '<circle cx="12" cy="12" r="8.5"/>'
+        '<path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor" stroke="none"/>'
+    ),
+    "paper_mode": (
+        '<path d="M6 3h9l4 4v14H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/>'
+        '<polyline points="15 3 15 7 19 7"/>'
+        '<line x1="8.5" y1="11.5" x2="15.5" y2="11.5"/>'
+        '<line x1="8.5" y1="15.5" x2="15.5" y2="15.5"/>'
+    ),
+    "night_mode": (
+        '<path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/>'
+    ),
+    "device_frame": (
+        '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/>'
+        '<rect x="6.5" y="5" width="11" height="12.5" rx="0.8"/>'
+        '<line x1="10" y1="19.5" x2="14" y2="19.5"/>'
+    ),
+    "inspect": (
+        '<circle cx="12" cy="12" r="6"/>'
+        '<line x1="12" y1="2.5" x2="12" y2="6"/>'
+        '<line x1="12" y1="18" x2="12" y2="21.5"/>'
+        '<line x1="2.5" y1="12" x2="6" y2="12"/>'
+        '<line x1="18" y1="12" x2="21.5" y2="12"/>'
+        '<circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>'
+    ),
 }
 
 # Обратная совместимость: сопоставление устаревших эмодзи/глифов с именами SVG-иконок

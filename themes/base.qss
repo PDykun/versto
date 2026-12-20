@@ -1556,6 +1556,13 @@ QFrame#SegmentedSwitch[compact="true"] QPushButton#OptionPillActive {
     font-weight: 600;
 }
 
+QFrame#SegmentedSwitch[compact="true"] QPushButton#OptionPill[icon_only="true"],
+QFrame#SegmentedSwitch[compact="true"] QPushButton#OptionPillActive[icon_only="true"] {
+    padding: 0px;
+    min-width: 24px;
+    max-width: 28px;
+}
+
 QPushButton#MicroToggleBtn,
 QPushButton#MicroSecondaryBtn {
     background-color: {{surface_control}};
@@ -1590,7 +1597,7 @@ QPushButton#MicroIconButton {
     color: {{text_secondary}};
     padding: 0px;
     min-width: 24px;
-    max-width: 24px;
+    max-width: 28px;
     min-height: 22px;
     max-height: 24px;
     font-size: 13px;

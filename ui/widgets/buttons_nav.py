@@ -254,8 +254,6 @@ class BadgeButton(QPushButton):
 
     def minimumSizeHint(self) -> QSize:
         base = super().minimumSizeHint()
-        if self._badge_count <= 0:
-            return base
         sh = self.sizeHint()
         return QSize(max(base.width(), sh.width()), max(base.height(), sh.height()))
 
@@ -349,6 +347,8 @@ class PillSelector(QWidget):
         segmented=False,
         compact: bool = False,
         expand: bool = False,
+        icon_map: dict[str, str] | None = None,
+        tooltip_map: dict[str, str] | None = None,
     ):
         super().__init__(parent)
         self._callbacks = [callback] if callback else []
@@ -356,6 +356,8 @@ class PillSelector(QWidget):
         self._current_val = None
         self._compact = bool(compact)
         self._expand = bool(expand)
+        icon_map = icon_map or {}
+        tooltip_map = tooltip_map or {}
 
         outer_layout = QHBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
@@ -379,18 +381,29 @@ class PillSelector(QWidget):
             layout = outer_layout
             layout.setSpacing(4 if self._compact else 6)
 
+        from ui.svg_icons import SvgIconButton
+
         for opt in options:
             label, val = opt if isinstance(opt, tuple) else (str(opt), str(opt))
-            btn = QPushButton(label)
+            icon_name = icon_map.get(val)
+            if icon_name:
+                btn = SvgIconButton(icon_name, icon_size=13 if self._compact else 14)
+                btn.setProperty("icon_only", True)
+                btn.setFixedSize(26 if self._compact else 30, 22 if self._compact else 24)
+                btn.setToolTip(tooltip_map.get(val, label))
+            else:
+                btn = QPushButton(label)
+                if val in tooltip_map:
+                    btn.setToolTip(tooltip_map[val])
             btn.setProperty("pill", True)
             if segmented:
                 btn.setProperty("segmented", True)
             if self._compact:
                 btn.setProperty("compact", True)
-            if self._expand:
+            if self._expand and not icon_name:
                 btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            elif segmented:
-                btn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+            elif not icon_name:
+                btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self._buttons[val] = btn

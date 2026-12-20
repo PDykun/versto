@@ -34,7 +34,7 @@ def build_preview_pane(win, parent=None) -> QWidget:
     """Строит правую E-Ink сцену предпросмотра с микро-панелями и рамкой устройства."""
     pane = QFrame(parent)
     pane.setObjectName("PreviewStagePane")
-    pane.setMinimumWidth(420)
+    pane.setMinimumWidth(490)
     layout = QVBoxLayout(pane)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(0)
@@ -43,8 +43,8 @@ def build_preview_pane(win, parent=None) -> QWidget:
     top_bar_frame = QFrame(pane)
     top_bar_frame.setObjectName("PreviewMicroBar")
     top_bar = QHBoxLayout(top_bar_frame)
-    top_bar.setContentsMargins(8, 5, 8, 5)
-    top_bar.setSpacing(5)
+    top_bar.setContentsMargins(6, 5, 6, 5)
+    top_bar.setSpacing(4)
 
     win.btn_toggle_styles_left = SvgIconButton("sidebar_collapse", icon_size=13)
     win.btn_toggle_styles_left.setObjectName("MicroIconButton")
@@ -62,9 +62,13 @@ def build_preview_pane(win, parent=None) -> QWidget:
     win.preview_device_combo = QComboBox(top_bar_frame)
     win.preview_device_combo.setObjectName("MicroComboBox")
     win.preview_device_combo.setProperty("compact", True)
-    win.preview_device_combo.setMinimumWidth(138)
+    win.preview_device_combo.setSizeAdjustPolicy(
+        QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+    )
+    win.preview_device_combo.setMinimumContentsLength(8)
+    win.preview_device_combo.setMinimumWidth(100)
     win.preview_device_combo.setMaximumWidth(172)
-    win.preview_device_combo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+    win.preview_device_combo.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
     win.preview_device_combo.setToolTip(tr("preview.tooltip_device_frame"))
     for spec in PREVIEW_DEVICE_FRAMES:
         win.preview_device_combo.addItem(spec["label"], spec["id"])
@@ -81,30 +85,34 @@ def build_preview_pane(win, parent=None) -> QWidget:
         callback=win.on_preview_display_mode_changed,
         segmented=True,
         compact=True,
+        icon_map={"eink": "eink_mode", "paper": "paper_mode", "dark": "night_mode"},
+        tooltip_map={
+            "eink": tr("preview.display_eink"),
+            "paper": tr("preview.display_paper"),
+            "dark": tr("preview.display_dark"),
+        },
     )
     top_bar.addWidget(win.preview_display_mode_selector)
 
-    win.btn_preview_frame = QPushButton(tr("preview.btn_frame"), top_bar_frame)
-    win.btn_preview_frame.setObjectName("MicroToggleBtn")
+    win.btn_preview_frame = SvgIconButton("device_frame", icon_size=14, parent=top_bar_frame)
+    win.btn_preview_frame.setObjectName("MicroIconButton")
     win.btn_preview_frame.setProperty("compact", True)
-    win.btn_preview_frame.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+    win.btn_preview_frame.setFixedSize(26, 24)
     win.btn_preview_frame.setCheckable(True)
     win.btn_preview_frame.setChecked(
         str(win.app_settings.get("preview_frame_enabled", "true")).lower() != "false"
     )
-    win.btn_preview_frame.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_preview_frame.setToolTip(tr("preview.tooltip_frame"))
+    win.btn_preview_frame.setToolTip(f"{tr('preview.btn_frame')} — {tr('preview.tooltip_frame')}")
     win.btn_preview_frame.toggled.connect(win.on_preview_frame_toggled)
     top_bar.addWidget(win.btn_preview_frame)
 
-    win.btn_preview_inspect = QPushButton(tr("preview.btn_inspect"), top_bar_frame)
-    win.btn_preview_inspect.setObjectName("MicroToggleBtn")
+    win.btn_preview_inspect = SvgIconButton("inspect", icon_size=14, parent=top_bar_frame)
+    win.btn_preview_inspect.setObjectName("MicroIconButton")
     win.btn_preview_inspect.setProperty("compact", True)
-    win.btn_preview_inspect.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+    win.btn_preview_inspect.setFixedSize(26, 24)
     win.btn_preview_inspect.setCheckable(True)
     win.btn_preview_inspect.setChecked(False)
-    win.btn_preview_inspect.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_preview_inspect.setToolTip(tr("preview.tooltip_inspect"))
+    win.btn_preview_inspect.setToolTip(f"{tr('preview.btn_inspect')} — {tr('preview.tooltip_inspect')}")
     win.btn_preview_inspect.toggled.connect(win.on_preview_inspect_toggled)
     top_bar.addWidget(win.btn_preview_inspect)
 
