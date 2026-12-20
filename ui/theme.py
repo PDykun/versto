@@ -149,6 +149,15 @@ def _ensure_indicator_svg_paths(color_hex: str) -> tuple[str, str]:
     return check_path.replace("\\", "/"), radio_path.replace("\\", "/")
 
 
+def _default_mono_font_family() -> str:
+    """Возвращает гарантированно существующее моноширинное семейство шрифтов для текущей ОС."""
+    if sys.platform == "darwin":
+        return '"Menlo", monospace'
+    if sys.platform == "win32":
+        return '"Consolas", monospace'
+    return "monospace"
+
+
 def render_qss_template(template_text: str, tokens: dict) -> str:
     """Подставляет цветовые токены {{key}} в единый шаблон base.qss за один проход."""
     if not template_text or not isinstance(tokens, dict):
@@ -158,6 +167,7 @@ def render_qss_template(template_text: str, tokens: dict) -> str:
         check_icon, radio_icon = _ensure_indicator_svg_paths(str(merged.get("accent_on_primary", "#FFFFFF")))
         merged.setdefault("checkbox_check_icon", check_icon)
         merged.setdefault("radio_dot_icon", radio_icon)
+    merged.setdefault("mono_font_family", _default_mono_font_family())
     return _TEMPLATE_VAR_RE.sub(lambda m: str(merged.get(m.group(1), m.group(0))), template_text)
 
 
