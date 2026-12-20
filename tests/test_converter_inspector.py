@@ -424,6 +424,38 @@ class TestConverterInspectorUI(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(self.win.pages.currentIndex(), PAGE_STYLES_INDEX)
 
+    def test_cover_buttons_relayout_without_gaps_in_basic_and_studio_modes(self):
+        self._add_two_books()
+        insp = self.win.converter_inspector
+        grid = insp._cover_btn_grid
+
+        # Базовый режим, обложка не изменена -> 2 кнопки в одном верхнем ряду (0,0) и (0,1)
+        self.win.apply_ui_mode("basic", save=False)
+        self.app.processEvents()
+        self.assertTrue(insp.btn_cover_studio.isHidden())
+        self.assertTrue(insp.btn_reset_cover.isHidden())
+        self.assertEqual(grid.getItemPosition(grid.indexOf(insp.btn_replace_cover)), (0, 0, 1, 1))
+        self.assertEqual(grid.getItemPosition(grid.indexOf(insp.btn_lookup_online)), (0, 1, 1, 1))
+
+        # Базовый режим, обложка изменена -> 3 кнопки: (0,0), (0,1) и «Сбросить» во всю ширину (1,0,1,2)
+        self.win.files_data["b1"]["cover_modified"] = True
+        self.win._update_cover_preview_for_rows([0])
+        self.app.processEvents()
+        self.assertFalse(insp.btn_reset_cover.isHidden())
+        self.assertEqual(grid.getItemPosition(grid.indexOf(insp.btn_replace_cover)), (0, 0, 1, 1))
+        self.assertEqual(grid.getItemPosition(grid.indexOf(insp.btn_lookup_online)), (0, 1, 1, 1))
+        self.assertEqual(grid.getItemPosition(grid.indexOf(insp.btn_reset_cover)), (1, 0, 1, 2))
+
+        # Режим «Студия» -> все 4 кнопки в полной сетке 2×2
+        self.win.apply_ui_mode("studio", save=False)
+        self.app.processEvents()
+        self.assertFalse(insp.btn_cover_studio.isHidden())
+        self.assertFalse(insp.btn_reset_cover.isHidden())
+        self.assertEqual(grid.getItemPosition(grid.indexOf(insp.btn_replace_cover)), (0, 0, 1, 1))
+        self.assertEqual(grid.getItemPosition(grid.indexOf(insp.btn_reset_cover)), (0, 1, 1, 1))
+        self.assertEqual(grid.getItemPosition(grid.indexOf(insp.btn_cover_studio)), (1, 0, 1, 1))
+        self.assertEqual(grid.getItemPosition(grid.indexOf(insp.btn_lookup_online)), (1, 1, 1, 1))
+
     def test_inspector_qss_compiles_for_all_themes(self):
         for family in ("Modern", "Neutral"):
             for mode in ("light", "dark"):

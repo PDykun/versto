@@ -464,6 +464,8 @@ class QueueTableMenusMixin:
             if hasattr(self, "btn_cover_studio"):
                 self.btn_cover_studio.setEnabled(False)
             self.render_cover_preview(None)
+            if hasattr(self, "converter_inspector"):
+                self.converter_inspector.relayout_cover_buttons()
             return
         it0 = self.table.item(rows[0], 0)
         if not it0:
@@ -481,6 +483,8 @@ class QueueTableMenusMixin:
             if hasattr(self, "btn_cover_studio"):
                 self.btn_cover_studio.setEnabled(True)
             self.render_cover_preview(data.get("cover_bytes"), modified)
+            if hasattr(self, "converter_inspector"):
+                self.converter_inspector.relayout_cover_buttons()
 
     def on_table_selection_changed(self):
         selected_rows = self._get_selected_visible_rows()

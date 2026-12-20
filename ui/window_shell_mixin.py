@@ -279,6 +279,7 @@ class MainWindowShellMixin:
             btn_reset.setVisible(True)
         if hasattr(self, "converter_inspector"):
             self.converter_inspector.sync_batch_settings()
+            self.converter_inspector.relayout_cover_buttons()
         self._sync_titlebar_panel_toggles()
 
     def apply_ui_mode(self, mode, *, save=True, notify_watch=False):

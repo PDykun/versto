@@ -365,10 +365,12 @@ class ConverterInspectorPanel(QFrame):
         self.cover_info_label.setProperty("mono", True)
         lay.addWidget(self.cover_info_label)
 
-        # Компактные действия с обложкой (2×2)
-        cov_grid = QGridLayout()
-        cov_grid.setContentsMargins(0, 0, 0, 0)
-        cov_grid.setSpacing(6)
+        # Компактные действия с обложкой (динамическая 2-колоночная сетка без пустых ячеек)
+        self._cover_btn_grid = QGridLayout()
+        self._cover_btn_grid.setContentsMargins(0, 0, 0, 0)
+        self._cover_btn_grid.setSpacing(6)
+        self._cover_btn_grid.setColumnStretch(0, 1)
+        self._cover_btn_grid.setColumnStretch(1, 1)
 
         self.btn_replace_cover = QPushButton(tr("inspector_panel.btn_replace_cover_short"), page)
         self.btn_replace_cover.setObjectName("SecondaryButton")
@@ -377,14 +379,12 @@ class ConverterInspectorPanel(QFrame):
         self.btn_replace_cover.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_replace_cover.setEnabled(False)
         self.btn_replace_cover.clicked.connect(self._win.replace_selected_cover)
-        cov_grid.addWidget(self.btn_replace_cover, 0, 0)
 
         self.btn_reset_cover = QPushButton(tr("inspector_panel.btn_reset_cover_short"), page)
         self.btn_reset_cover.setToolTip(tr("converter.btn_reset_cover"))
         self.btn_reset_cover.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_reset_cover.setEnabled(False)
         self.btn_reset_cover.clicked.connect(self._win.reset_selected_cover)
-        cov_grid.addWidget(self.btn_reset_cover, 0, 1)
 
         self.btn_cover_studio = QPushButton(tr("inspector_panel.btn_cover_studio_short"), page)
         self.btn_cover_studio.setObjectName("SecondaryButton")
@@ -393,7 +393,6 @@ class ConverterInspectorPanel(QFrame):
         self.btn_cover_studio.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_cover_studio.setEnabled(False)
         self.btn_cover_studio.clicked.connect(self._win.open_cover_studio_for_selected)
-        cov_grid.addWidget(self.btn_cover_studio, 1, 0)
 
         self.btn_lookup_online = QPushButton(tr("inspector_panel.btn_lookup_short"), page)
         self.btn_lookup_online.setObjectName("SecondaryButton")
@@ -402,8 +401,15 @@ class ConverterInspectorPanel(QFrame):
         self.btn_lookup_online.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_lookup_online.setEnabled(False)
         self.btn_lookup_online.clicked.connect(self._win.lookup_selected_book_metadata)
-        cov_grid.addWidget(self.btn_lookup_online, 1, 1)
-        lay.addLayout(cov_grid)
+
+        self._cover_buttons = (
+            self.btn_replace_cover,
+            self.btn_reset_cover,
+            self.btn_cover_studio,
+            self.btn_lookup_online,
+        )
+        self.relayout_cover_buttons()
+        lay.addLayout(self._cover_btn_grid)
 
         # Метаданные книги
         lay.addWidget(self._make_field_label(tr("inspector_panel.lbl_title"), page))
@@ -623,6 +629,39 @@ class ConverterInspectorPanel(QFrame):
                         ids.append(iid)
         return ids
 
+    def relayout_cover_buttons(self) -> None:
+        """Переупаковывает видимые кнопки действий с обложкой в 2 колонки без пустых «дыр»."""
+        grid = getattr(self, "_cover_btn_grid", None)
+        buttons = getattr(self, "_cover_buttons", ())
+        if grid is None or not buttons:
+            return
+        for btn in buttons:
+            grid.removeWidget(btn)
+
+        visible = [btn for btn in buttons if not btn.isHidden()]
+        if not visible:
+            return
+
+        if len(visible) == 4:
+            grid.addWidget(self.btn_replace_cover, 0, 0)
+            grid.addWidget(self.btn_reset_cover, 0, 1)
+            grid.addWidget(self.btn_cover_studio, 1, 0)
+            grid.addWidget(self.btn_lookup_online, 1, 1)
+        elif visible == [self.btn_replace_cover, self.btn_reset_cover, self.btn_lookup_online]:
+            # Базовый режим с изменённой обложкой: верхний ряд стабилен, «Сбросить» во всю ширину ниже
+            grid.addWidget(self.btn_replace_cover, 0, 0)
+            grid.addWidget(self.btn_lookup_online, 0, 1)
+            grid.addWidget(self.btn_reset_cover, 1, 0, 1, 2)
+        else:
+            for idx, btn in enumerate(visible):
+                row = idx // 2
+                col = idx % 2
+                is_last_odd = (idx == len(visible) - 1) and (len(visible) % 2 == 1)
+                if is_last_odd:
+                    grid.addWidget(btn, row, 0, 1, 2)
+                else:
+                    grid.addWidget(btn, row, col)
+
     def _update_overrides_header(self, has_ovr: bool) -> None:
         arrow = "▾" if self.overrides_body.isVisible() else "▸"
         base = tr("inspector_panel.sec_overrides")
@@ -691,6 +730,7 @@ class ConverterInspectorPanel(QFrame):
             self.overrides_section.setVisible(not basic)
             self.btn_bulk_clean.setVisible(not basic)
             self.btn_bulk_omnibus.setVisible(not basic)
+            self.relayout_cover_buttons()
         finally:
             self._syncing = False
 
@@ -757,6 +797,7 @@ class ConverterInspectorPanel(QFrame):
             self.btn_overrides_toggle.setChecked(should_expand)
             self.overrides_body.setVisible(should_expand)
             self._update_overrides_header(has_ovr)
+            self.relayout_cover_buttons()
         finally:
             self._syncing = False
 
