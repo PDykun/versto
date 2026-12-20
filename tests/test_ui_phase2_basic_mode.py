@@ -165,12 +165,25 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
         self.assertTrue(self.win.css_images_card.isHidden())
         self.assertTrue(self.win.css_vignettes_card.isHidden())
         self.assertTrue(self.win.css_code_card.isHidden())
+        self.assertTrue(self.win.styles_center_tabs._buttons["css"].isHidden())
         self.assertFalse(self.win.css_basic_studio_hint_card.isHidden())
 
-        # Клик по кнопке перехода в Студию открывает все 7 карточек
+        # Если вкладка CSS была активной перед переключением в Базовый — откатываемся на «Базовые»
+        self.win.apply_ui_mode(UI_MODE_STUDIO, save=False)
+        self.assertFalse(self.win.styles_center_tabs._buttons["css"].isHidden())
+        self.win.styles_center_tabs.set("css")
+        self.win.on_styles_center_tab_changed("css")
+        self.assertEqual(self.win.styles_center_stack.currentIndex(), 2)
+        self.win.apply_ui_mode(UI_MODE_BASIC, save=False)
+        self.assertTrue(self.win.styles_center_tabs._buttons["css"].isHidden())
+        self.assertEqual(self.win.styles_center_tabs.get(), "basic")
+        self.assertEqual(self.win.styles_center_stack.currentIndex(), 0)
+
+        # Клик по кнопке перехода в Студию открывает все 7 карточек и возвращает вкладку CSS
         with patch.object(self.win, "save_app_settings"):
             self.win.btn_css_switch_studio.click()
         self.assertEqual(self.win.app_settings["ui_mode"], UI_MODE_STUDIO)
+        self.assertFalse(self.win.styles_center_tabs._buttons["css"].isHidden())
         for attr in (
             "css_fonts_card",
             "css_headings_card",

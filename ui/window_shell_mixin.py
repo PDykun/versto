@@ -313,6 +313,13 @@ class MainWindowShellMixin:
             if w is not None:
                 w.setVisible(basic)
 
+        tabs = getattr(self, "styles_center_tabs", None)
+        if tabs is not None and hasattr(tabs, "set_option_visible"):
+            was_on_css = tabs.get() == "css"
+            tabs.set_option_visible("css", not basic)
+            if basic and was_on_css and hasattr(self, "on_styles_center_tab_changed"):
+                self.on_styles_center_tab_changed("basic")
+
         self._apply_converter_column_visibility()
         self._sync_converter_cover_panel_visibility()
 
