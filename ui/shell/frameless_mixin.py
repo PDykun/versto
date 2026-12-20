@@ -109,6 +109,7 @@ def _configure_macos_unified_titlebar(window) -> bool:
 
 
 _MACOS_RESIZE_EDGE_PX = 4.0
+_MACOS_TRAFFIC_LIGHTS_WIDTH = 76.0
 
 
 class _MacOSTitlebarDragMonitor:
@@ -211,6 +212,13 @@ class _MacOSTitlebarDragMonitor:
             or x > win_w - _MACOS_RESIZE_EDGE_PX
         ):
             return False
+
+        # В Qt 6.10 QMainWindow с ExpandedClientAreaHint смещает centralWidget/UnifiedTitlebar
+        # вниз на высоту системного safe-area (обычно 32 pt), оставляя верхнюю полосу 0..tb_top
+        # под кнопки светофора и пустую область заголовка справа от них.
+        tb_top = float(titlebar.mapTo(win, QPoint(0, 0)).y())
+        if top_y < tb_top:
+            return x >= _MACOS_TRAFFIC_LIGHTS_WIDTH
 
         win_pt = QPoint(int(round(x)), int(round(top_y)))
         tb_pt = titlebar.mapFrom(win, win_pt)

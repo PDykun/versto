@@ -267,6 +267,23 @@ class TestAppShellWidgets(unittest.TestCase):
             self.assertIsNone(mon._handle_event(ev_dbl))
             self.assertEqual(zoomed, [True])
 
+            # 7. Реальный кейс Qt 6.10 QMainWindow + ExpandedClientAreaHint:
+            # UnifiedTitlebar смещён вниз на safe-area inset (32 pt), а верхняя полоса 0..32 pt
+            # правее светофора (x >= 76) также должна перетаскивать окно, но не светофор (x < 76).
+            lay.setContentsMargins(0, 32, 0, 0)
+            self.app.processEvents()
+            self.assertEqual(tb.mapTo(host, QPoint(0, 0)).y(), 32)
+
+            ev_top_traffic = _make_ev(1, 18.0, 18.0, win_obj=ns_win)
+            self.assertIs(mon._handle_event(ev_top_traffic), ev_top_traffic)
+
+            ev_top_right = _make_ev(1, 200.0, 16.0, win_obj=ns_win)
+            self.assertIsNone(mon._handle_event(ev_top_right))
+            self.assertTrue(mon._dragging)
+            ev_top_up = _make_ev(2, 200.0, 16.0, win_obj=ns_win)
+            self.assertIsNone(mon._handle_event(ev_top_up))
+            self.assertFalse(mon._dragging)
+
         host.close()
 
     def test_unified_titlebar_windows_caption_buttons(self):
