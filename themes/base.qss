@@ -1616,6 +1616,12 @@ QPushButton#MicroIconButton:checked {
     color: {{accent_text}};
 }
 
+QPushButton#MicroIconButton:disabled {
+    background-color: {{surface_control_disabled}};
+    border-color: {{border_disabled}};
+    color: {{text_disabled}};
+}
+
 QPushButton#MicroAccentButton {
     background-color: {{accent}};
     border: 1px solid {{accent}};

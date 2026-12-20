@@ -164,6 +164,28 @@ SVG_ICONS: dict[str, str] = {
         '<line x1="18" y1="12" x2="21.5" y2="12"/>'
         '<circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>'
     ),
+    "download_all": (
+        '<path d="M19 16v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3"/>'
+        '<polyline points="7 10 11 14 15 10"/>'
+        '<line x1="11" y1="14" x2="11" y2="3"/>'
+        '<polyline points="14 6 17 9 20 6"/>'
+        '<line x1="17" y1="9" x2="17" y2="3"/>'
+    ),
+    "select_undownloaded": (
+        '<rect x="3" y="3.5" width="7" height="7" rx="1.5"/>'
+        '<path d="M5 7l1.4 1.4L8.8 5.8"/>'
+        '<rect x="3" y="13.5" width="7" height="7" rx="1.5"/>'
+        '<path d="M5 17l1.4 1.4L8.8 15.8"/>'
+        '<line x1="17" y1="5" x2="17" y2="16"/>'
+        '<polyline points="13.5 12.5 17 16 20.5 12.5"/>'
+        '<line x1="13.5" y1="19.5" x2="20.5" y2="19.5"/>'
+    ),
+    "export_html": (
+        '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>'
+        '<polyline points="14 3 14 8 19 8"/>'
+        '<polyline points="10.2 13 8.2 15 10.2 17"/>'
+        '<polyline points="13.8 13 15.8 15 13.8 17"/>'
+    ),
 }
 
 # Обратная совместимость: сопоставление устаревших эмодзи/глифов с именами SVG-иконок

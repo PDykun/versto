@@ -729,9 +729,11 @@ class OnlineLibraryViewMixin:
         count_lbl = getattr(self, "online_lib_count_lbl", None)
         if count_lbl is not None:
             if truncated:
-                count_lbl.setText(tr("library.results_truncated", shown=len(items), total=total))
+                count_lbl.setText(tr("online_lib.results_truncated_compact", shown=len(items), total=total))
+                count_lbl.setToolTip(tr("library.results_truncated", shown=len(items), total=total))
             else:
-                count_lbl.setText(tr("library.results_count", total=total))
+                count_lbl.setText(tr("online_lib.results_count_compact", total=total))
+                count_lbl.setToolTip(tr("library.results_count", total=total))
 
         self._update_online_selection_buttons()
         if target_item is not None:

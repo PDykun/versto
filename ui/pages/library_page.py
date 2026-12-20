@@ -229,6 +229,7 @@ def _build_online_library_view(win):
     win.online_lib_add_conv_btn.setObjectName("SecondaryButton")
     win.online_lib_add_conv_btn.setProperty("variant", "secondary")
     win.online_lib_add_conv_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.online_lib_add_conv_btn.setToolTip(tr("library.btn_add_to_converter_tip"))
     win.online_lib_add_conv_btn.setEnabled(False)
     win.online_lib_add_conv_btn.clicked.connect(win._add_online_books_to_converter)
 
@@ -236,27 +237,26 @@ def _build_online_library_view(win):
     win.online_lib_download_sel_btn.setObjectName("SecondaryButton")
     win.online_lib_download_sel_btn.setProperty("variant", "secondary")
     win.online_lib_download_sel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.online_lib_download_sel_btn.setToolTip(tr("online_lib.tip_download_sel"))
     win.online_lib_download_sel_btn.setEnabled(False)
     win.online_lib_download_sel_btn.clicked.connect(win._download_selected_online_books)
 
-    win.online_lib_download_all_btn = QPushButton(tr("online_lib.btn_download_all"))
-    win.online_lib_download_all_btn.setObjectName("SecondaryButton")
-    win.online_lib_download_all_btn.setProperty("variant", "secondary")
-    win.online_lib_download_all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.online_lib_download_all_btn = SvgIconButton("download_all", icon_size=14)
+    win.online_lib_download_all_btn.setObjectName("MicroIconButton")
+    win.online_lib_download_all_btn.setFixedSize(26, 24)
+    win.online_lib_download_all_btn.setToolTip(tr("online_lib.tip_download_all"))
     win.online_lib_download_all_btn.clicked.connect(win._download_all_online_books)
 
-    win.online_lib_select_undownloaded_btn = QPushButton(tr("online_lib.btn_select_undownloaded"))
-    win.online_lib_select_undownloaded_btn.setObjectName("SecondaryButton")
-    win.online_lib_select_undownloaded_btn.setProperty("variant", "secondary")
-    win.online_lib_select_undownloaded_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.online_lib_select_undownloaded_btn = SvgIconButton("select_undownloaded", icon_size=14)
+    win.online_lib_select_undownloaded_btn.setObjectName("MicroIconButton")
+    win.online_lib_select_undownloaded_btn.setFixedSize(26, 24)
     win.online_lib_select_undownloaded_btn.setToolTip(tr("online_lib.tip_select_undownloaded"))
     win.online_lib_select_undownloaded_btn.setEnabled(False)
     win.online_lib_select_undownloaded_btn.clicked.connect(win._select_all_undownloaded_online_books)
 
-    win.online_lib_export_html_btn = QPushButton(tr("online_lib.btn_export_html"))
-    win.online_lib_export_html_btn.setObjectName("SecondaryButton")
-    win.online_lib_export_html_btn.setProperty("variant", "secondary")
-    win.online_lib_export_html_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.online_lib_export_html_btn = SvgIconButton("export_html", icon_size=14)
+    win.online_lib_export_html_btn.setObjectName("MicroIconButton")
+    win.online_lib_export_html_btn.setFixedSize(26, 24)
     win.online_lib_export_html_btn.setToolTip(tr("online_lib.tip_export_html"))
     win.online_lib_export_html_btn.setEnabled(False)
     win.online_lib_export_html_btn.clicked.connect(win._export_undownloaded_online_books_html)
@@ -294,6 +294,7 @@ def _build_online_library_view(win):
             win.online_lib_clear_checks_btn,
         ],
         info_widget=win.online_lib_count_lbl,
+        spacing=6,
     )
     online_lay.addWidget(win.online_lib_action_bar)
 
@@ -754,6 +755,7 @@ def build_library_page(win, parent):
     win.btn_lib_add_to_converter.setProperty("variant", "secondary")
     win.btn_lib_add_to_converter.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
     win.btn_lib_add_to_converter.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.btn_lib_add_to_converter.setToolTip(tr("library.btn_add_to_converter_tip"))
     win.btn_lib_add_to_converter.setEnabled(False)
     win.btn_lib_add_to_converter.clicked.connect(win.add_selected_library_books_to_converter)
 
