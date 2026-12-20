@@ -705,7 +705,7 @@ class FilenameTemplateBuilder(QWidget):
         for label, val in [("-", " - "), ("—", " — "), ("_", "_"), (".", "."), ("(", "("), (")", ") ")]:
             b = QPushButton(label)
             b.setObjectName("TokenSepPillBtn")
-            b.setFixedSize(28, 28)
+            b.setFixedSize(24, 24)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda checked=False, v=val: self._append_text(v))
             tools_row.addWidget(b)

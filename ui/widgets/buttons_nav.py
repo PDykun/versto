@@ -163,7 +163,7 @@ class AboutIconButton(QPushButton):
         self.setProperty("active", False)
         self.setObjectName("NavPill")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(28, 28)
+        self.setFixedSize(24, 24)
 
     def paintEvent(self, event):
         super().paintEvent(event)
@@ -191,10 +191,10 @@ class AboutIconButton(QPushButton):
 class BadgeButton(QPushButton):
     """Кнопка с опциональным чип-бейджем счётчика справа (как в верхнем меню)."""
 
-    _LEFT_PAD = 14
-    _GAP = 7
-    _RIGHT_PAD = 8
-    _BADGE_H = 18
+    _LEFT_PAD = 12
+    _GAP = 6
+    _RIGHT_PAD = 7
+    _BADGE_H = 16
     _PIN_BADGE_RIGHT = False
 
     def __init__(self, text: str = "", parent=None):
