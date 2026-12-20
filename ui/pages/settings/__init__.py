@@ -6,11 +6,13 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
+from core.config import UI_MODE_STUDIO
 from core.i18n import tr
 from ui.pages.settings.ai import _build_ai_section
 from ui.pages.settings.automation import (
@@ -99,6 +101,17 @@ def build_settings_page(win, parent):
         win.settings_cat_buttons[cat_key] = btn
 
     sb_layout.addStretch(1)
+
+    win.btn_settings_switch_studio = QPushButton(tr("settings.btn_show_all_studio"))
+    win.btn_settings_switch_studio.setObjectName("SecondaryButton")
+    win.btn_settings_switch_studio.setProperty("variant", "secondary")
+    win.btn_settings_switch_studio.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.btn_settings_switch_studio.clicked.connect(
+        lambda: win.apply_ui_mode(UI_MODE_STUDIO, save=True)
+        if hasattr(win, "apply_ui_mode") else None
+    )
+    sb_layout.addWidget(win.btn_settings_switch_studio)
+
     root_layout.addWidget(sidebar, 0)
 
     # Правая область содержимого

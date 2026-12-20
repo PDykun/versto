@@ -487,6 +487,8 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                     shown += 1
         if hasattr(self, "table_empty_overlay"):
             self.table_empty_overlay.setVisible(total == 0)
+        if hasattr(self, "_sync_converter_cover_panel_visibility"):
+            self._sync_converter_cover_panel_visibility()
         if hasattr(self, "lbl_filter_count"):
             self.lbl_filter_count.setText(tr("converter.filter_count", shown=shown, total=total))
         self._sync_select_all_header_state()

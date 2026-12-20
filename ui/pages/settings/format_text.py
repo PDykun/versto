@@ -147,7 +147,7 @@ def _build_format_section(win, s_layout):
 def _build_adv_convert_section(win, s_layout):
     title = tr("settings.sec_adv_convert")
     card_adv, l_adv = create_section_card(title)
-    _register_card(win, card_adv, "format", title)
+    _register_card(win, card_adv, "format", title, studio_only=True)
 
     win.azw3_comp_selector = PillSelector(
         [

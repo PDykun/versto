@@ -17,7 +17,7 @@ SETTINGS_CATEGORIES = (
     ("ai", "settings.cat_ai"),
 )
 
-STUDIO_ONLY_SETTINGS_CATEGORIES = frozenset({"ai"})
+STUDIO_ONLY_SETTINGS_CATEGORIES = frozenset({"text", "images", "automation", "ai"})
 
 
 def _is_true(win, key, default="false"):
@@ -165,6 +165,13 @@ def apply_settings_filter_and_visibility(win, *, reset_scroll=False):
         cat_matches=cat_matches,
         hidden_cats=hidden_cats,
     )
+
+    btn_studio = getattr(win, "btn_settings_switch_studio", None)
+    if btn_studio is not None:
+        try:
+            btn_studio.setVisible(basic_mode)
+        except RuntimeError:
+            pass
 
     if reset_scroll:
         scroll = getattr(win, "settings_scroll", None)

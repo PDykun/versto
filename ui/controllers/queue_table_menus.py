@@ -224,6 +224,7 @@ class QueueTableMenusMixin:
         bar.setVisible(cnt > 0)
         if cnt <= 0:
             return
+        basic = is_basic_ui_mode(getattr(self, "app_settings", None))
         has_comic = self._selection_has_comic(rows)
         all_comics = self._selection_all_comics(rows)
         if hasattr(self, "lbl_sel_count"):
@@ -233,22 +234,25 @@ class QueueTableMenusMixin:
             if hasattr(self.btn_sel_edit, "set_badge_count"):
                 self.btn_sel_edit.set_badge_count(cnt if cnt > 1 else 0)
         if hasattr(self, "btn_sel_inspect"):
-            is_single_comic = cnt == 1 and has_comic
-            self.btn_sel_inspect.setVisible((not has_comic) or is_single_comic)
-            if is_single_comic:
-                self.btn_sel_inspect.setText(tr("converter.sel_comic_preview"))
+            if basic:
+                self.btn_sel_inspect.setVisible(False)
             else:
-                self.btn_sel_inspect.setText(tr("converter.sel_inspect") if cnt == 1 else tr("converter.sel_clean"))
-            if hasattr(self.btn_sel_inspect, "set_badge_count"):
-                self.btn_sel_inspect.set_badge_count(cnt if cnt > 1 else 0)
+                is_single_comic = cnt == 1 and has_comic
+                self.btn_sel_inspect.setVisible((not has_comic) or is_single_comic)
+                if is_single_comic:
+                    self.btn_sel_inspect.setText(tr("converter.sel_comic_preview"))
+                else:
+                    self.btn_sel_inspect.setText(tr("converter.sel_inspect") if cnt == 1 else tr("converter.sel_clean"))
+                if hasattr(self.btn_sel_inspect, "set_badge_count"):
+                    self.btn_sel_inspect.set_badge_count(cnt if cnt > 1 else 0)
         if hasattr(self, "btn_sel_ai"):
-            self.btn_sel_ai.setVisible(
-                cnt == 1 and not has_comic and not is_basic_ui_mode(getattr(self, "app_settings", None))
-            )
+            self.btn_sel_ai.setVisible(cnt == 1 and not has_comic and not basic)
         if hasattr(self, "btn_sel_omnibus"):
-            self.btn_sel_omnibus.setVisible(cnt >= 2 and (not has_comic or all_comics))
+            self.btn_sel_omnibus.setVisible((not basic) and cnt >= 2 and (not has_comic or all_comics))
             if hasattr(self.btn_sel_omnibus, "set_badge_count"):
                 self.btn_sel_omnibus.set_badge_count(cnt if cnt >= 2 else 0)
+        if hasattr(self, "btn_sel_more"):
+            self.btn_sel_more.setVisible(not basic)
 
     def _on_sel_edit_clicked(self):
         rows = self._get_active_visible_rows()
@@ -443,9 +447,14 @@ class QueueTableMenusMixin:
             self.remove_book_rows(rows)
 
     def _update_cover_preview_for_rows(self, rows):
+        basic = is_basic_ui_mode(getattr(self, "app_settings", None))
+        if hasattr(self, "btn_cover_studio") and hasattr(self.btn_cover_studio, "setVisible"):
+            self.btn_cover_studio.setVisible(not basic)
         if not rows:
             self.btn_replace_cover.setEnabled(False)
             self.btn_reset_cover.setEnabled(False)
+            if hasattr(self.btn_reset_cover, "setVisible"):
+                self.btn_reset_cover.setVisible(not basic)
             if hasattr(self, "btn_lookup_online"):
                 self.btn_lookup_online.setEnabled(False)
             if hasattr(self, "btn_cover_studio"):
@@ -458,13 +467,16 @@ class QueueTableMenusMixin:
         item_id = it0.data(Qt.ItemDataRole.UserRole)
         data = self.files_data.get(item_id)
         if data:
+            modified = bool(data.get("cover_modified", False))
             self.btn_replace_cover.setEnabled(True)
-            self.btn_reset_cover.setEnabled(data.get("cover_modified", False))
+            self.btn_reset_cover.setEnabled(modified)
+            if hasattr(self.btn_reset_cover, "setVisible"):
+                self.btn_reset_cover.setVisible((not basic) or modified)
             if hasattr(self, "btn_lookup_online"):
                 self.btn_lookup_online.setEnabled(True)
             if hasattr(self, "btn_cover_studio"):
                 self.btn_cover_studio.setEnabled(True)
-            self.render_cover_preview(data.get("cover_bytes"), data.get("cover_modified", False))
+            self.render_cover_preview(data.get("cover_bytes"), modified)
 
     def on_table_selection_changed(self):
         selected_rows = self._get_selected_visible_rows()

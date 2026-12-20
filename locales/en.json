@@ -438,6 +438,9 @@
     "lbl_custom_css": "Custom CSS:",
     "ph_custom_css": "Additional CSS rules (appended to the end of the stylesheet and saved in presets)...",
     "tooltip_custom_css": "Custom safe CSS rules (e.g. overrides for p, @page, or classes) saved alongside your preset",
+    "basic_studio_hint_title": "Need finer styling controls?",
+    "basic_studio_hint_desc": "Switch to Studio mode for annotations, epigraphs, poems, image styling, vignettes, and custom CSS code.",
+    "btn_switch_to_studio": "Switch to Studio",
     "align": {
       "justify": "Justify",
       "center": "Center",
@@ -1105,7 +1108,8 @@
     "lbl_setup_wizard": "Initial setup:",
     "desc_setup_wizard": "Re-select your e-reader, starter preset, and verify the conversion engine.",
     "btn_run_wizard": "Run setup wizard…",
-    "toast_basic_watch_active": "Basic mode enabled. Active Watch Folders continue running in the background."
+    "toast_basic_watch_active": "Basic mode enabled. Active Watch Folders continue running in the background.",
+    "btn_show_all_studio": "All settings (Studio)"
   },
   "lookup": {
     "title": "Online Cover & Metadata Lookup",

@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QStackedWidget,
     QVBoxLayout,
@@ -231,6 +232,43 @@ class MainWindowShellMixin:
         act_about = help_menu.addAction(tr("menu.about", app=self.app_name))
         act_about.triggered.connect(lambda: self.switch_page(PAGE_ABOUT_INDEX))
 
+    def _apply_converter_column_visibility(self):
+        table = getattr(self, "table", None)
+        if table is None:
+            return
+        from ui.pages.converter_page import BASIC_CONVERTER_HIDDEN_COLUMNS, CONVERTER_COLUMN_KEYS
+
+        basic = is_basic_ui_mode(getattr(self, "app_settings", None))
+        header = table.horizontalHeader()
+        if basic:
+            hidden_set = set(BASIC_CONVERTER_HIDDEN_COLUMNS)
+            for col_idx, col_key in enumerate(CONVERTER_COLUMN_KEYS):
+                table.setColumnHidden(col_idx, col_key in hidden_set)
+            header.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
+        else:
+            raw_hidden = (getattr(self, "app_settings", None) or {}).get("converter_hidden_columns", [])
+            hidden_set = {str(k) for k in raw_hidden} if isinstance(raw_hidden, list) else set()
+            if len(hidden_set & set(CONVERTER_COLUMN_KEYS)) >= len(CONVERTER_COLUMN_KEYS):
+                hidden_set.clear()
+            for col_idx, col_key in enumerate(CONVERTER_COLUMN_KEYS):
+                table.setColumnHidden(col_idx, col_key in hidden_set)
+            header.setSectionResizeMode(6, QHeaderView.ResizeMode.Interactive)
+        table.viewport().update()
+
+    def _sync_converter_cover_panel_visibility(self):
+        panel = getattr(self, "converter_cover_panel", None)
+        table = getattr(self, "table", None)
+        basic = is_basic_ui_mode(getattr(self, "app_settings", None))
+        if panel is not None:
+            has_rows = table.rowCount() > 0 if table is not None else False
+            panel.setVisible((not basic) or has_rows)
+        btn_studio = getattr(self, "btn_cover_studio", None)
+        if btn_studio is not None:
+            btn_studio.setVisible(not basic)
+        btn_reset = getattr(self, "btn_reset_cover", None)
+        if btn_reset is not None and not basic:
+            btn_reset.setVisible(True)
+
     def apply_ui_mode(self, mode, *, save=True, notify_watch=False):
         """Мгновенно и неразрушительно переключает режим интерфейса («Базовый» / «Студия»)."""
         prev_mode = normalize_ui_mode(self.app_settings.get("ui_mode", UI_MODE_STUDIO))
@@ -254,16 +292,36 @@ class MainWindowShellMixin:
                 act.setChecked(is_target)
                 act.blockSignals(False)
 
-        btn_lan = getattr(self, "btn_lan_server", None)
-        if btn_lan is not None:
-            btn_lan.setVisible(not basic)
+        for attr in (
+            "lbl_banner_profile_info",
+            "btn_lan_server",
+            "status_filter_combo",
+            "chk_skip_existing",
+            "btn_undo",
+            "btn_redo",
+            "css_extra_card",
+            "css_images_card",
+            "css_vignettes_card",
+            "css_code_card",
+        ):
+            w = getattr(self, attr, None)
+            if w is not None:
+                w.setVisible(not basic)
 
-        css_code = getattr(self, "css_code_card", None)
-        if css_code is not None:
-            css_code.setVisible(not basic)
+        for attr in ("banner_basic_spacer", "css_basic_studio_hint_card"):
+            w = getattr(self, attr, None)
+            if w is not None:
+                w.setVisible(basic)
+
+        self._apply_converter_column_visibility()
+        self._sync_converter_cover_panel_visibility()
 
         if hasattr(self, "_update_selection_action_bar") and hasattr(self, "_get_active_visible_rows"):
-            self._update_selection_action_bar(self._get_active_visible_rows())
+            active_rows = self._get_active_visible_rows()
+            self._update_selection_action_bar(active_rows)
+            if hasattr(self, "_update_cover_preview_for_rows"):
+                sel_rows = self._get_selected_visible_rows() if hasattr(self, "_get_selected_visible_rows") else []
+                self._update_cover_preview_for_rows(sel_rows or active_rows)
 
         if hasattr(self, "refresh_settings_visibility"):
             self.refresh_settings_visibility()

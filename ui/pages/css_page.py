@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from core.config import UI_MODE_STUDIO
 from core.css_preview import BASE_FONT_SIZE_OPTIONS, VALID_FONT_EXTENSIONS
 from core.i18n import get_align_options, get_note_bg_options, get_note_border_options, get_style_options, tr
 from ui.pages.preview_page import build_preview_pane
@@ -744,6 +745,41 @@ def _build_css_code_section(win):
     return c_code
 
 
+def _build_basic_studio_hint_card(win):
+    card = QFrame()
+    card.setObjectName("SectionCard")
+    lay = QHBoxLayout(card)
+    lay.setContentsMargins(20, 14, 20, 14)
+    lay.setSpacing(12)
+
+    text_col = QVBoxLayout()
+    text_col.setContentsMargins(0, 0, 0, 0)
+    text_col.setSpacing(3)
+    lbl_title = QLabel(tr("styles.basic_studio_hint_title"))
+    lbl_title.setObjectName("RowTitle")
+    lbl_desc = QLabel(tr("styles.basic_studio_hint_desc"))
+    lbl_desc.setObjectName("RowDesc")
+    lbl_desc.setWordWrap(True)
+    text_col.addWidget(lbl_title)
+    text_col.addWidget(lbl_desc)
+    lay.addLayout(text_col, 1)
+
+    btn_studio = QPushButton(tr("styles.btn_switch_to_studio"))
+    btn_studio.setObjectName("SecondaryButton")
+    btn_studio.setProperty("variant", "secondary")
+    btn_studio.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_studio.clicked.connect(
+        lambda: win.apply_ui_mode(UI_MODE_STUDIO, save=True)
+        if hasattr(win, "apply_ui_mode") else None
+    )
+    win.btn_css_switch_studio = btn_studio
+    lay.addWidget(btn_studio, 0, Qt.AlignmentFlag.AlignVCenter)
+
+    card.setVisible(False)
+    win.css_basic_studio_hint_card = card
+    return card
+
+
 def build_visual_css_page(win, parent):
     """Строит объединённую вкладку «Стили» в режиме Split View (редактор слева + WebView справа)."""
     root_layout = QVBoxLayout(parent)
@@ -781,13 +817,22 @@ def build_visual_css_page(win, parent):
     style_options = get_style_options()
     available_fonts = win.get_available_fonts()
 
-    scroll_layout.addWidget(_build_fonts_section(win, available_fonts))
-    scroll_layout.addWidget(_build_headings_section(win, colors_list, sizes_list, align_options, style_options))
-    scroll_layout.addWidget(_build_body_section(win, colors_list, align_options))
-    scroll_layout.addWidget(_build_extra_elements_section(win, colors_list, sizes_list, align_options, style_options))
-    scroll_layout.addWidget(_build_images_section(win, colors_list, sizes_list, style_options))
-    scroll_layout.addWidget(_build_vignettes_section(win))
-    scroll_layout.addWidget(_build_css_code_section(win))
+    win.css_fonts_card = _build_fonts_section(win, available_fonts)
+    win.css_headings_card = _build_headings_section(win, colors_list, sizes_list, align_options, style_options)
+    win.css_body_card = _build_body_section(win, colors_list, align_options)
+    win.css_extra_card = _build_extra_elements_section(win, colors_list, sizes_list, align_options, style_options)
+    win.css_images_card = _build_images_section(win, colors_list, sizes_list, style_options)
+    win.css_vignettes_card = _build_vignettes_section(win)
+    win.css_code_card = _build_css_code_section(win)
+
+    scroll_layout.addWidget(win.css_fonts_card)
+    scroll_layout.addWidget(win.css_headings_card)
+    scroll_layout.addWidget(win.css_body_card)
+    scroll_layout.addWidget(win.css_extra_card)
+    scroll_layout.addWidget(win.css_images_card)
+    scroll_layout.addWidget(win.css_vignettes_card)
+    scroll_layout.addWidget(win.css_code_card)
+    scroll_layout.addWidget(_build_basic_studio_hint_card(win))
 
     scroll.setWidget(scroll_content)
     left_layout.addWidget(scroll, 1)

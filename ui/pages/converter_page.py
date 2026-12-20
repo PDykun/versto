@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
     QTableWidget,
     QVBoxLayout,
+    QWidget,
 )
 
 from core.config import DEFAULT_OUTPUT_FORMAT
@@ -27,6 +28,7 @@ from ui.theme import (
 from ui.widgets import CheckableHeaderView
 
 CONVERTER_COLUMN_KEYS = ("file", "last", "first", "mid", "series", "num", "title", "target", "status")
+BASIC_CONVERTER_HIDDEN_COLUMNS = frozenset({"first", "mid", "series", "num", "target"})
 
 
 def _build_converter_banner(win):
@@ -61,6 +63,11 @@ def _build_converter_banner(win):
     win.lbl_banner_profile_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
     win.lbl_banner_profile_info.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
     b_layout.addWidget(win.lbl_banner_profile_info, 1)
+
+    win.banner_basic_spacer = QWidget()
+    win.banner_basic_spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+    win.banner_basic_spacer.setVisible(False)
+    b_layout.addWidget(win.banner_basic_spacer, 1)
 
     win.converter_preset_combo = FormatComboBox()
     win.converter_preset_combo.setToolTip(tr("converter.preset_quick_tooltip"))
@@ -264,7 +271,9 @@ def _build_queue_table(win):
 
 
 def _build_cover_sidebar(win):
-    cover_box = QVBoxLayout()
+    panel = QWidget()
+    cover_box = QVBoxLayout(panel)
+    cover_box.setContentsMargins(0, 0, 0, 0)
     cover_box.setAlignment(Qt.AlignmentFlag.AlignTop)
     cover_box.setSpacing(8)
 
@@ -316,7 +325,8 @@ def _build_cover_sidebar(win):
     cover_box.addWidget(win.btn_cover_studio)
 
     cover_box.addStretch()
-    return cover_box
+    win.converter_cover_panel = panel
+    return panel
 
 
 def _build_selection_action_bar(win):
@@ -423,5 +433,5 @@ def build_converter_page(win, parent):
     table_col.addWidget(_build_queue_table(win), 1)
     c_layout.addLayout(table_col, 1)
 
-    c_layout.addLayout(_build_cover_sidebar(win))
+    c_layout.addWidget(_build_cover_sidebar(win))
     layout.addWidget(content_card, 1)
