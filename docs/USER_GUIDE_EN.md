@@ -42,10 +42,15 @@ Download the native installer for your platform from the GitHub Releases page (l
 ### First-Run Setup Wizard & Interface Modes (Basic / Studio)
 On a fresh launch, Versto opens a 3-step **First-Run Setup Wizard**:
 1. **Select your e-reader:** pick your device model (Kindle, Kobo, PocketBook, ONYX BOOX, reMarkable, etc.) — Versto automatically sets the target format, display resolution, and E Ink profile.
-2. **Interface mode:** choose **Basic** (streamlined UI for everyday conversion and delivery) or **Studio** (full suite including AI / X-Ray / TTS, raw CSS editor, advanced `--debug` reports, and plugins).
+2. **Interface mode:** choose **Basic** (task-first streamlined UI for everyday conversion and delivery) or **Studio** (full suite including AI / X-Ray / TTS, raw CSS editor, advanced `--debug` reports, and plugins).
 3. **`fb2cng` engine check:** automatic local discovery or verified download of the official release.
 
-You can switch between **Basic** and **Studio** mode anytime in **Settings → General → Interface mode** or re-run the wizard.
+In **Basic** mode, secondary controls stay out of the way without overwriting your **Studio** configuration:
+- **Converter:** 4 core columns (*Source File*, *Last Name*, stretched *Title*, *Status*), simplified banner and search bar, conditional cover panel (hidden when the queue is empty, showing only primary actions), and a compact selection bar (**Edit** and **Delete**).
+- **Styles:** 3 core cards (*Fonts & Page*, *Headings*, *Body Text*) plus a one-click **All style options (Studio)** card.
+- **Settings:** 5 core categories (*General*, *Profile & Format*, *Delivery*, *Browser Extension*, *Library*) plus an **All settings (Studio)** button at the bottom of the sidebar.
+
+You can switch between **Basic** and **Studio** mode anytime via **Settings → General → Interface mode**, **View → Interface Mode**, the one-click Studio upgrade buttons in Settings and Styles, or by re-running the wizard.
 
 ### Automatic `fb2cng` Setup
 The third-party `fb2cng` (`fbc` / `fbc.exe`) converter is not bundled with installers. On first launch, Versto:
@@ -68,14 +73,14 @@ On macOS and Linux, the data directory and sensitive files are created with owne
 
 ### Adding Books, PDFs & Web Articles
 - Drag and drop `.fb2` files, DRM-free `.fb3` files, `.zip` archives (including multi-book archives), DRM-free `.epub` (EPUB 2 / EPUB 3), `.mobi`, `.prc`, `.azw`, `.azw3` books, `.docx`, `.txt`, `.md` documents, input **`.pdf`** files (text-based and scanned/comic), `.cbz` and `.cbr` comics, font files, web shortcut files (`.webloc`, `.url`), dragged URL text from a browser, or entire folders onto the window — a full-window **Drag-and-drop overlay** highlights the drop target and distinguishes books from fonts.
-- Click **Add Files** (`Cmd+O` / `Ctrl+O`) for local files, or **From URL** (`Cmd+Shift+U` / `Ctrl+Shift+U`) to fetch a web article or multi-URL digest (see [Chapter 4](#4-web-to-ebook-articles-by-url-digests--send-to-versto-extension)).
+- Click **Add Files** (`Cmd+O` / `Ctrl+O`) for local files, or **From URL** (`Cmd+Shift+U` / `Ctrl+Shift+U`) to fetch a web article or multi-URL digest (see [Chapter 4](#4-web-to-ebook-articles-by-url-digests--send-to-versto-extension)). These actions and **Clear List** are also available in the top **File** menu (the toolbar **Clear** button is automatically disabled while the queue is empty).
 - Use OS **"Open With Versto"** (macOS Finder / Dock or Windows Explorer context menu) for `.fb2` / `.zip` — books are routed directly into the running window (other input formats are opened inside Versto without registering OS-level file associations).
 - **On-the-fly PDF re-import:** for any queued `.pdf`, switch its import mode (Text Book vs. Comic / Scan) directly from the row's context menu without removing and re-adding the file (see [Chapter 3](#3-comics-manga--input-pdf-studio-cbz-cbr-pdf)).
 
 Importing runs in a background thread with lazy on-demand XML loading so large libraries keep RAM usage low. The **Converter (N)** tab displays a live queue count badge, and the **Reader ●** tab shows a live connection indicator whenever an e-reader is connected.
 
 ### Editing Metadata & Genres
-- **Contextual selection action bar:** selecting one or more rows reveals a compact action bar below the table with quick access to **Edit / Batch Edit (N)**, **Inspector / Clean (N)**, **AI ▾** (X-Ray & `.m4b` audiobook — available in **Studio** interface mode), **Omnibus (N)** for 2+ books, **More ▾**, and quick removal. Routine success operations (cleanup, saving to source, organizing, X-Ray, omnibus merge) show non-blocking **Toast notifications** in the bottom-right corner with a one-click **Undo** action where applicable.
+- **Contextual selection action bar:** selecting one or more rows reveals a compact action bar below the table: in **Basic** mode it shows **Edit / Batch Edit (N)** and **Delete**; in **Studio** mode it also exposes **Inspector / Clean (N)**, **AI ▾** (X-Ray & `.m4b` audiobook), **Omnibus (N)** for 2+ books, and **More ▾**. Routine success operations (cleanup, saving to source, organizing, X-Ray, omnibus merge) show non-blocking **Toast notifications** in the bottom-right corner with a one-click **Undo** action where applicable.
 - **Inline table editing:** double-click any editable cell (Last Name, First Name, Middle Name, Series, #, Title).
 - **Edit Book dialog:** right-click a row → **Edit**.
   - **Basic tab:** author, series, number, title, live output filename preview, and cover management.
@@ -94,9 +99,9 @@ Every metadata edit, online lookup, batch update, cover replacement, row reorder
 
 ### Search, Filters, Deduplication & Skip Existing
 - **Instant search (`Cmd+F` / `Ctrl+F`, `Esc` to reset):** matches filenames, authors, series, titles, genres, language, publisher, ISBN, and output names.
-- **Status filter pills:** **All / Pending / Done / Errors / ⚠ Warnings**.
+- **Status filter pills** *(Studio mode)*: **All / Pending / Done / Errors / ⚠ Warnings** (in **Basic** mode, the filter bar shows only search and the book count; `Cmd+Z` / `Ctrl+Z` keyboard undo/redo remains active).
 - **Queue deduplication:** books sharing normalized author, series, number, and title are flagged **≈ Duplicate**. Click **Remove Duplicates (N)** to clean the queue in one step (Undo supported).
-- **Skip existing:** when enabled, books whose target output file already exists, is at least as new as the source, and have no unsaved metadata/cover edits are marked **↷ Skipped** instead of re-converting.
+- **Skip existing** *(Studio mode)*: when enabled, books whose target output file already exists, is at least as new as the source, and have no unsaved metadata/cover edits are marked **↷ Skipped** instead of re-converting.
 
 ### Covers & Cover Studio
 
@@ -199,7 +204,8 @@ Every setting auto-saves to `ebook_styles.css` and updates the live preview imme
 - **4. Annotation, Epigraphs, Poems & Footnotes:** typography, background fill, and border styling.
 - **5. Illustrations & SVG:** alignment, max width, captions, **Reader Display** optimization profile (`Off`, `B&W E Ink Carta 1200/1300`, `B&W 16 Gray Levels Dithered`, `Color E Ink Kaleido 3`, `Color E Ink Gallery 3 / Canvas Color`), **Grayscale (Luma)**, fit-to-screen, and cover resize mode.
 - **Book Vignettes & Ornaments:** the **Book Vignettes & Ornaments** section lets you decorate book titles, chapter/section headings, and endings for EPUB, KEPUB, AZW3, KFX, and PDF output. Choose between built-in `fb2cng` ornaments, 4 curated monochrome E Ink-ready CC0 vector themes (Classic, Minimal, Vintage, Geometric — 20 SVG elements), or expand **Per-slot configuration** with thumbnail previews in each dropdown. Use **Import Files...** to safely add your own SVG, PNG, JPEG, or WebP ornaments; all vignette settings update the live preview immediately and are preserved in style presets.
-- **Collapsible CSS code, Custom CSS & Copy** *(Studio mode)*: the **Generated CSS Code** section starts collapsed to keep controls clean, expands on click, includes a **Custom CSS** editor for arbitrary CSS rules (saved and restored with user presets), and offers a **Copy CSS** button with toast confirmation. In **Basic** mode, this raw CSS panel is hidden to keep the workspace uncluttered. The right pane runs in **Split View** with live preview and a **Fullscreen** toggle for the two-page book spread.
+- **Collapsible CSS code, Custom CSS & Copy** *(Studio mode)*: the **Generated CSS Code** section starts collapsed to keep controls clean, expands on click, includes a **Custom CSS** editor for arbitrary CSS rules (saved and restored with user presets), and offers a **Copy CSS** button with toast confirmation.
+- **Streamlined Basic mode layout:** displays only the 3 core cards (*Fonts & Page*, *Headings*, *Body Text*) followed by a one-click **All style options (Studio)** card. The right pane runs in **Split View** with live preview and a **Fullscreen** toggle for the two-page book spread.
 
 ## 7. Preview Tab: Live Book Spread
 
@@ -223,7 +229,7 @@ Preview renders either your **currently selected book** (full-bleed cover with s
   <img alt="Versto — Settings Tab (9 Categories & AI & Plugins)" src="https://versto.pashka.eu/assets/images/themes/modern-settings-dark-en.webp" width="850">
 </picture>
 
-The Settings tab is organized into a **9-category sidebar** with an **instant cross-category search bar** matching titles, descriptions, and section headers (during search, sidebar categories display counter chips with the number of matching settings):
+The Settings tab is organized into a **category sidebar** (all **9 categories** in **Studio** mode; **5 core categories** in **Basic** mode — *General*, *Profile & Format*, *Delivery*, *Browser Extension*, and *Library* — with an **All settings (Studio)** button at the bottom of the sidebar) and an **instant cross-category search bar** matching titles, descriptions, and section headers (during search, sidebar categories display counter chips with the number of matching settings). Binary switches are standardized as clear **Off / On** toggles:
 - **General:** interface appearance (theme, language, and **Basic / Studio** interface mode), user presets, and output file saving.
 - **Profile & Format:** device profile, target format, screen/DPI dimensions, filename template builder (*Default*, *Custom*, and *Keep original*), filename transliteration, format-specific options (`AZW3`, `KFX`, `MD`), conversion threads, and legacy ZIP compatibility.
 - **Text & Structure:** three focused cards — *Typography & Footnotes*, *Table of Contents & Annotation*, and *Book Title & Page Map*.
@@ -535,9 +541,9 @@ python3 versto_cli.py convert ./books/ --to kepub --out ./out/ --pdf-mode auto -
 
 ## 13. Troubleshooting & Diagnostics
 
-- **I cannot see the "AI & Plugins" settings category, raw CSS editor, or X-Ray / TTS actions:** **Basic** interface mode may be active. Switch to **Studio** mode under **Settings → General → Interface mode**.
+- **I cannot see the "AI & Plugins" settings category, raw CSS editor, all queue columns, or X-Ray / TTS actions:** streamlined **Basic** interface mode may be active. Switch to **Studio** mode in one click using **All settings (Studio)** in Settings, **All style options (Studio)** in Styles, **View → Interface Mode**, or **Settings → General → Interface mode**.
 - **A PDF imported as images instead of text (or vice versa):** right-click the book in the Converter queue and re-import it as **Text Book** or **Comic / Scan**. You can also change the default under **Settings → Images & Covers → PDF import mode**.
 - **Conversion failure or layout issue:** open **FB2 Inspector...** to check XML (with pinpoint line/column diagnostics) and images, then run **Convert with Debug Report** (Studio mode) to generate `*_fbc-report.zip`.
 - **Corrupted `config.yaml` after manual editing or a crash:** on the next launch, Versto automatically regenerates a valid `config.yaml` and preserves the damaged copy in your data directory.
-- **Application log & build number:** the **About** tab displays both version and build number (`3.0.0 (build 487)`), and **Open Log** opens `versto.log` (with a **Debug** toggle next to it for verbose diagnostics). Secrets, tokens, and sensitive local paths are automatically redacted in UI error messages.
+- **Application log & build number:** the **About** tab displays both version and build number (`3.0.0 (build 490)`), and **Open Log** opens `versto.log` (with a **Debug** toggle next to it for verbose diagnostics). Secrets, tokens, and sensitive local paths are automatically redacted in UI error messages.
 - **Report a bug:** open an issue in the `PDykun/versto` repository on GitHub with your Versto version/build and relevant lines from `versto.log`.
