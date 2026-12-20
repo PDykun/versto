@@ -7,7 +7,7 @@ from collections.abc import Mapping, MutableMapping, Sequence
 from typing import Any
 
 from core.fb2_processor import copy_meta_dict, find_duplicate_item_ids
-from core.queue_models import BookBgSnapshot, BookStateSnapshot, CleanSummary
+from core.queue_models import BookBgSnapshot, BookStateSnapshot, CleanSummary, normalize_book_overrides
 
 BG_BOOK_UPDATE_KEYS: tuple[str, ...] = (
     "orig_meta",
@@ -165,6 +165,8 @@ def prepare_imported_entries(
         next_id += 1
         item_id = str(next_id)
         entry["item_id"] = item_id
+        entry["overrides"] = normalize_book_overrides(entry.get("overrides"))
+        entry.setdefault("progress", 0.0)
         prepared.append((item_id, entry))
     return prepared, next_id
 

@@ -255,16 +255,21 @@ class MainWindowShellMixin:
     def _sync_converter_cover_panel_visibility(self):
         panel = getattr(self, "converter_cover_panel", None)
         table = getattr(self, "table", None)
-        basic = is_basic_ui_mode(getattr(self, "app_settings", None))
+        settings = getattr(self, "app_settings", None) or {}
+        basic = is_basic_ui_mode(settings)
+        collapsed = str(settings.get("converter_inspector_collapsed", "false")).lower() == "true"
         if panel is not None:
             has_rows = table.rowCount() > 0 if table is not None else False
-            panel.setVisible((not basic) or has_rows)
+            panel.setVisible((not collapsed) and ((not basic) or has_rows))
         btn_studio = getattr(self, "btn_cover_studio", None)
         if btn_studio is not None:
             btn_studio.setVisible(not basic)
         btn_reset = getattr(self, "btn_reset_cover", None)
         if btn_reset is not None and not basic:
             btn_reset.setVisible(True)
+        if hasattr(self, "converter_inspector"):
+            self.converter_inspector.sync_batch_settings()
+        self._sync_titlebar_panel_toggles()
 
     def apply_ui_mode(self, mode, *, save=True, notify_watch=False):
         """Мгновенно и неразрушительно переключает режим интерфейса («Базовый» / «Студия»)."""
@@ -724,7 +729,12 @@ class MainWindowShellMixin:
         if idx == PAGE_CONVERTER_INDEX:
             panel = getattr(self, "converter_cover_panel", None)
             if panel is not None:
-                panel.setVisible(panel.isHidden())
+                now_visible = panel.isHidden()
+                panel.setVisible(now_visible)
+                if hasattr(self, "app_settings") and isinstance(self.app_settings, dict):
+                    self.app_settings["converter_inspector_collapsed"] = "false" if now_visible else "true"
+                    if hasattr(self, "save_app_settings"):
+                        self.save_app_settings()
         elif idx == PAGE_STYLES_INDEX:
             panel = getattr(self, "page_preview", None)
             if panel is not None:
@@ -785,6 +795,8 @@ class MainWindowShellMixin:
             self._sync_quick_preset_combos(selected_name=self.app_settings.get("active_user_preset", ""))
         if hasattr(self, "_update_device_mismatch_banners"):
             self._update_device_mismatch_banners()
+        if hasattr(self, "converter_inspector"):
+            self.converter_inspector.sync_batch_settings()
 
     def switch_page(self, idx):
         rail = getattr(self, "activity_rail", None)

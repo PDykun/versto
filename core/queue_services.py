@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import copy
 import os
 from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from core.config import DEFAULT_OUTPUT_FORMAT, DEVICE_PROFILES
 from core.fb2_genres import normalize_genre_list
 from core.fb2_processor import (
     apply_fb2_typography,
@@ -21,15 +23,19 @@ from core.fb2_processor import (
     write_session_cleaned_fb2,
 )
 from core.logger import get_logger
+from core.presets import apply_preset_to_settings, list_presets, load_preset_file
 from core.queue_models import (
+    BOOK_OVERRIDE_KEYS,
     BookChange,
     BookStateSnapshot,
     CleanerRulesPaths,
     CleanSummary,
     CleanTargetAction,
     InspectorCleanRequest,
+    normalize_book_overrides,
 )
 from core.queue_store import apply_bg_book_updates, snapshot_book_for_bg_task, snapshot_book_state
+from core.settings_services import apply_device_profile_to_settings
 
 logger = get_logger("app")
 
@@ -108,6 +114,7 @@ def build_batch_edit_changes(
             cleaned_xml_path=before.cleaned_xml_path,
             content_modified=before.content_modified,
             clean_summary=before.clean_summary,
+            overrides=normalize_book_overrides(before.overrides),
         )
         if before != after:
             changes.append(BookChange(item_id=item_id, before=before, after=after))
@@ -136,6 +143,7 @@ def build_autonumber_changes(
             cleaned_xml_path=before.cleaned_xml_path,
             content_modified=before.content_modified,
             clean_summary=before.clean_summary,
+            overrides=normalize_book_overrides(before.overrides),
         )
         if before != after:
             changes.append(BookChange(item_id=item_id, before=before, after=after))
@@ -201,6 +209,7 @@ def build_library_meta_changes(
             cleaned_xml_path=before.cleaned_xml_path,
             content_modified=before.content_modified,
             clean_summary=before.clean_summary,
+            overrides=normalize_book_overrides(before.overrides),
         )
         if before != after:
             changes.append(BookChange(item_id=item_id, before=before, after=after))
@@ -234,6 +243,7 @@ def split_reload_meta_targets(
                 cleaned_xml_path=before.cleaned_xml_path,
                 content_modified=before.content_modified,
                 clean_summary=before.clean_summary,
+                overrides=normalize_book_overrides(before.overrides),
             )
             if before != after:
                 immediate_changes.append(BookChange(item_id=item_id, before=before, after=after))
@@ -283,6 +293,7 @@ def build_reload_meta_changes_from_parsed(
             cleaned_xml_path=before.cleaned_xml_path,
             content_modified=before.content_modified,
             clean_summary=before.clean_summary,
+            overrides=normalize_book_overrides(before.overrides),
         )
         if before != after:
             changes.append(BookChange(item_id=item_id, before=before, after=after))
@@ -320,6 +331,7 @@ def build_reset_clean_change(
         cleaned_xml_path="",
         content_modified=False,
         clean_summary=None,
+        overrides=normalize_book_overrides(before.overrides),
     )
     return BookChange(item_id=item_id, before=before, after=after) if before != after else None
 
@@ -419,6 +431,7 @@ def build_inspector_queue_clean_change(
         cleaned_xml_path=overlay_path,
         content_modified=True,
         clean_summary=merged_summary,
+        overrides=normalize_book_overrides(before.overrides),
     )
     return BookChange(item_id=item_id, before=before, after=after)
 
@@ -477,3 +490,160 @@ def apply_batch_clean_payload(
         total_orphans=total_orphans,
         save_to_source=save_to_source,
     )
+
+
+def has_book_overrides(data: Mapping[str, Any] | None) -> bool:
+    """Возвращает True, если у книги задано хотя бы одно переопределение."""
+    if not isinstance(data, Mapping):
+        return False
+    ovr = normalize_book_overrides(data.get("overrides"))
+    return any(v is not None for v in ovr.values())
+
+
+def format_author_display(meta: Mapping[str, Any] | None) -> str:
+    """Форматирует имя автора для поля Инспектора («Имя Отчество Фамилия» или «Имя Фамилия»)."""
+    if not isinstance(meta, Mapping):
+        return ""
+    parts = [
+        str(meta.get("first") or "").strip(),
+        str(meta.get("mid") or "").strip(),
+        str(meta.get("last") or "").strip(),
+    ]
+    return " ".join(p for p in parts if p)
+
+
+def parse_author_display(text: str) -> tuple[str, str, str]:
+    """Разбирает строку автора из Инспектора в кортеж ``(first, mid, last)``."""
+    raw = str(text or "").strip()
+    if not raw:
+        return ("", "", "")
+    if "," in raw:
+        last_part, rest_part = raw.split(",", 1)
+        last = last_part.strip()
+        rest_tokens = [t for t in rest_part.strip().split() if t]
+        first = rest_tokens[0] if rest_tokens else ""
+        mid = " ".join(rest_tokens[1:]) if len(rest_tokens) > 1 else ""
+        return (first, mid, last)
+    tokens = [t for t in raw.split() if t]
+    if len(tokens) == 1:
+        return ("", "", tokens[0])
+    if len(tokens) == 2:
+        return (tokens[0], "", tokens[1])
+    return (tokens[0], tokens[1], " ".join(tokens[2:]))
+
+
+def build_book_overrides_changes(
+    files_data: Mapping[str, Mapping[str, Any]],
+    item_ids: Sequence[str],
+    override_updates: Mapping[str, str | None],
+) -> list[BookChange]:
+    """Формирует список Undo-изменений для обновления пер-книжных переопределений."""
+    valid_updates = {k: override_updates[k] for k in BOOK_OVERRIDE_KEYS if k in override_updates}
+    if not valid_updates:
+        return []
+    changes: list[BookChange] = []
+    for item_id in item_ids:
+        data = files_data.get(item_id)
+        if data is None:
+            continue
+        before = snapshot_book_state(data)
+        merged = dict(before.overrides)
+        merged.update(valid_updates)
+        normalized = normalize_book_overrides(merged)
+        after = BookStateSnapshot(
+            meta=copy_meta_dict(before.meta),
+            meta_source=before.meta_source,
+            cover_bytes=before.cover_bytes,
+            cover_mime=before.cover_mime,
+            cover_modified=before.cover_modified,
+            cleaned_xml_path=before.cleaned_xml_path,
+            content_modified=before.content_modified,
+            clean_summary=before.clean_summary,
+            overrides=normalized,
+        )
+        if before != after:
+            changes.append(BookChange(item_id=item_id, before=before, after=after))
+    return changes
+
+
+def resolve_effective_item_profile(
+    item: Mapping[str, Any],
+    app_settings: Mapping[str, Any],
+) -> tuple[str, str, str]:
+    """Вычисляет эффективный кортеж ``(device_profile, output_format, style_preset)`` для книги."""
+    ovr = normalize_book_overrides(item.get("overrides"))
+    base_profile = str(app_settings.get("device_profile", "custom") or "custom").strip().lower()
+    base_format = str(app_settings.get("output_format", DEFAULT_OUTPUT_FORMAT) or DEFAULT_OUTPUT_FORMAT).strip().lower()
+
+    eff_profile = ovr["device_profile"] or base_profile
+    if ovr["output_format"]:
+        eff_format = ovr["output_format"]
+    elif ovr["device_profile"] and ovr["device_profile"] in DEVICE_PROFILES:
+        eff_format = str(DEVICE_PROFILES[ovr["device_profile"]].get("output_format") or base_format).strip().lower()
+    else:
+        eff_format = base_format
+    eff_preset = ovr["style_preset"] or ""
+    return (eff_profile, eff_format, eff_preset)
+
+
+def group_items_by_effective_overrides(
+    items: Sequence[Mapping[str, Any]],
+    app_settings: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Группирует книги по эффективным ``(device_profile, output_format, style_preset)`` с сохранением порядка."""
+    groups: dict[tuple[str, str, str, bool], dict[str, Any]] = {}
+    for item in items:
+        eff_profile, eff_format, eff_preset = resolve_effective_item_profile(item, app_settings)
+        item_has_ovr = has_book_overrides(item)
+        key = (eff_profile, eff_format, eff_preset, item_has_ovr)
+        grp = groups.get(key)
+        if grp is None:
+            grp = {
+                "key": (eff_profile, eff_format, eff_preset),
+                "device_profile": eff_profile,
+                "output_format": eff_format,
+                "style_preset": eff_preset,
+                "has_overrides": item_has_ovr,
+                "items": [],
+            }
+            groups[key] = grp
+        grp["items"].append(item)
+    return list(groups.values())
+
+
+def build_override_app_settings(
+    base_settings: Mapping[str, Any],
+    *,
+    device_profile: str | None = None,
+    output_format: str | None = None,
+    style_preset: str | None = None,
+    presets_dir: str = "",
+) -> tuple[dict[str, Any], str | None]:
+    """Строит временную копию ``app_settings`` и CSS для группы с переопределениями без мутации ``base_settings``."""
+    eff_settings: dict[str, Any] = copy.deepcopy(dict(base_settings))
+    override_css: str | None = None
+
+    clean_preset = str(style_preset or "").strip()
+    if clean_preset and presets_dir and os.path.isdir(presets_dir):
+        target_low = clean_preset.lower()
+        for entry in list_presets(presets_dir):
+            if str(entry.get("name") or "").strip().lower() == target_low:
+                try:
+                    payload = load_preset_file(entry["path"])
+                    apply_preset_to_settings(eff_settings, payload)
+                    css_text = str(payload.get("css_content") or "")
+                    if css_text.strip():
+                        override_css = css_text
+                except Exception as exc:
+                    logger.warning("Не удалось загрузить пресет переопределения '%s': %s", clean_preset, exc)
+                break
+
+    clean_profile = str(device_profile or "").strip().lower()
+    if clean_profile and clean_profile != str(eff_settings.get("device_profile", "custom") or "custom").strip().lower():
+        apply_device_profile_to_settings(eff_settings, clean_profile)
+
+    clean_format = str(output_format or "").strip().lower()
+    if clean_format:
+        eff_settings["output_format"] = clean_format
+
+    return eff_settings, override_css

@@ -47,8 +47,12 @@ class QueueBookItem(TypedDict, total=False):
     warnings: list[str]
     status: str
     status_error: str
+    progress: float
     converted_outputs: list[str]
     is_duplicate: bool
+
+    # Пер-книжные переопределения (device_profile, output_format, style_preset)
+    overrides: dict[str, str | None]
 
     # Комиксы и PDF-сканы
     is_comic: bool

@@ -2054,3 +2054,62 @@ QPushButton#NavPillActive[rail="true"] {
 QWidget#ShellContentHost {
     background: transparent;
 }
+
+/* ============================================================================
+   Converter Right Inspector Panel (320 px, 3 contextual states)
+   ============================================================================ */
+QFrame#ConverterInspectorPanel {
+    background-color: {{surface_card}};
+    border: 1px solid {{border_subtle}};
+    border-top: 1px solid {{border_top}};
+    border-radius: 11px;
+}
+
+QFrame#InspectorHeader {
+    background-color: {{surface_header}};
+    border: none;
+    border-bottom: 1px solid {{divider_subtle}};
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
+}
+
+QLabel#InspectorTitle {
+    color: {{text_strong}};
+    font-size: 14px;
+    font-weight: 600;
+    background: transparent;
+}
+
+QLabel#InspectorSubtitle {
+    color: {{text_secondary}};
+    font-size: 11px;
+    font-weight: 400;
+    background: transparent;
+}
+
+QLabel#InspectorFieldLabel {
+    color: {{text_secondary}};
+    font-size: 11px;
+    font-weight: 500;
+    background: transparent;
+}
+
+QLabel#CoverPanel[dragActive="true"] {
+    background-color: rgba({{accent_rgb}}, 0.14);
+    border: 1.5px dashed {{accent}};
+    color: {{accent_text}};
+}
+
+QPlainTextEdit#InspectorAnnotationEdit {
+    background-color: {{surface_control}};
+    color: {{text_primary}};
+    border: 1px solid {{border_control}};
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 12px;
+}
+
+QPlainTextEdit#InspectorAnnotationEdit:focus {
+    background-color: {{surface_input_focus}};
+    border: 1px solid {{accent}};
+}

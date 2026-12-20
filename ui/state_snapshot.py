@@ -17,6 +17,7 @@ class UiStateSnapshot:
     converter_selected_id: str | None = None
     converter_checked_ids: set[str] = field(default_factory=set)
     converter_scroll: int = 0
+    converter_inspector_visible: bool = True
     settings_category: str = "general"
     settings_search: str = ""
     settings_scroll: int = 0
@@ -62,6 +63,8 @@ def capture_ui_state(win) -> UiStateSnapshot:
         sb = win.table.verticalScrollBar()
         if sb is not None:
             snap.converter_scroll = sb.value()
+    if hasattr(win, "converter_cover_panel"):
+        snap.converter_inspector_visible = not win.converter_cover_panel.isHidden()
 
     snap.settings_category = getattr(win, "_settings_active_category", "general") or "general"
     if hasattr(win, "settings_search_edit"):
@@ -129,6 +132,10 @@ def restore_ui_state(win, snap: UiStateSnapshot) -> None:
         win.search_edit.blockSignals(True)
         win.search_edit.setText(snap.converter_search)
         win.search_edit.blockSignals(False)
+    if hasattr(win, "converter_cover_panel"):
+        win.converter_cover_panel.setVisible(bool(snap.converter_inspector_visible))
+        if hasattr(win, "_sync_titlebar_panel_toggles"):
+            win._sync_titlebar_panel_toggles()
 
     # 2. Ридер
     if snap.reader_scope is not None and hasattr(win, "reader_scope_combo"):

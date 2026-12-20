@@ -31,9 +31,11 @@ from core.fb2_processor import (
 from core.i18n import tr
 from core.logger import get_logger
 from core.models import QueueBookItem
+from core.queue_models import normalize_book_overrides
 from core.queue_services import (
     build_autonumber_changes,
     build_batch_edit_changes,
+    build_book_overrides_changes,
     build_library_meta_changes,
     build_omnibus_default_path,
     build_reload_meta_changes_from_parsed,
@@ -41,6 +43,7 @@ from core.queue_services import (
     can_reload_meta_from_file,
     collect_common_batch_meta,
     read_missing_file_metadata_batch,
+    resolve_effective_item_profile,
     run_inspector_clean_pipeline,  # noqa: F401 (patch-compat facade)
     split_reload_meta_targets,
 )
@@ -51,7 +54,7 @@ from core.queue_store import (
     prepare_imported_entries,
     snapshot_book_for_bg_task,
 )
-from core.undo_commands import UpdateBooksCommand, snapshot_book_state
+from core.undo_commands import RemoveBooksCommand, UpdateBooksCommand, snapshot_book_state
 from core.web_article import (
     build_web_article_fb2,
     build_web_digest_fb2,
@@ -106,9 +109,12 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         if isinstance(data, dict):
             source_name = data.get("display_name") or data.get("path")
             archive_entry = data.get("archive_entry")
+            out_fmt = resolve_effective_item_profile(data, self.app_settings)[1]
+        else:
+            out_fmt = self.app_settings.get("output_format", DEFAULT_OUTPUT_FORMAT)
         return simulate_fbc_target(
             meta,
-            self.app_settings.get("output_format", DEFAULT_OUTPUT_FORMAT),
+            out_fmt,
             self.app_settings.get("filename_mode", "default"),
             self.app_settings.get("filename_tokens"),
             source_name=source_name,
@@ -137,17 +143,8 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             fn, on_done, title=title, initial_status=initial_status, icon=icon
         )
 
-    def replace_selected_cover(self):
-        rows = self.table.selectionModel().selectedRows()
-        if not rows:
-            return
-        item_id = self.table.item(rows[0].row(), 0).data(Qt.ItemDataRole.UserRole)
-        if item_id not in self.files_data:
-            return
-
-        img_path, _ = QFileDialog.getOpenFileName(
-            self, tr("converter.dlg_select_cover"), "", tr("converter.filter_images")
-        )
+    def apply_cover_file_to_item(self, item_id: str, img_path: str) -> None:
+        """Применяет файл изображения как новую обложку книги в очереди с поддержкой Undo/Redo."""
         if not img_path or item_id not in self.files_data:
             return
 
@@ -166,6 +163,112 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             )
 
         self._run_queue_bg_task(lambda: fit_image_to_cover_size(img_path), _done)
+
+    def replace_selected_cover(self):
+        rows = self.table.selectionModel().selectedRows()
+        if not rows:
+            return
+        item_id = self.table.item(rows[0].row(), 0).data(Qt.ItemDataRole.UserRole)
+        if item_id not in self.files_data:
+            return
+
+        img_path, _ = QFileDialog.getOpenFileName(
+            self, tr("converter.dlg_select_cover"), "", tr("converter.filter_images")
+        )
+        self.apply_cover_file_to_item(item_id, img_path)
+
+    def apply_inspector_meta_edit(self, item_id: str, meta_updates: Mapping[str, Any]) -> None:
+        """Применяет встроенное редактирование метаданных из правого инспектора через QUndoStack."""
+        data = self.files_data.get(item_id)
+        if not data or not meta_updates:
+            return
+        before = snapshot_book_state(data)
+        after_meta = copy_meta_dict(before["meta"])
+        changed = False
+        for k, v in meta_updates.items():
+            val = str(v or "").strip()
+            if str(after_meta.get(k) or "") != val:
+                after_meta[k] = val
+                changed = True
+        if not changed:
+            return
+        after = {**before, "meta": after_meta}
+        self.undo_stack.push(
+            UpdateBooksCommand(self, [{"item_id": item_id, "before": before, "after": after}], tr("converter.undo_inspector_meta"))
+        )
+
+    def apply_inspector_overrides(self, item_ids: Sequence[str], override_updates: Mapping[str, Any]) -> None:
+        """Применяет per-book переопределения (профиль, формат, пресет) к выбранным книгам через QUndoStack."""
+        changes = build_book_overrides_changes(self.files_data, item_ids, override_updates)
+        if changes:
+            self.undo_stack.push(
+                UpdateBooksCommand(self, changes, tr("converter.undo_overrides", count=len(changes)))
+            )
+
+    def apply_bulk_inspector_updates(
+        self,
+        item_ids: Sequence[str],
+        meta_updates: Mapping[str, Any],
+        override_updates: Mapping[str, Any],
+    ) -> None:
+        """Применяет массовые правки метаданных и переопределений из правого инспектора одной Undo-командой."""
+        changes = []
+        for item_id in item_ids:
+            data = self.files_data.get(item_id)
+            if not data:
+                continue
+            before = snapshot_book_state(data)
+            after_meta = copy_meta_dict(before["meta"])
+            for k, v in (meta_updates or {}).items():
+                after_meta[k] = str(v or "").strip()
+            after_ovr = normalize_book_overrides(before.get("overrides"))
+            for k, v in (override_updates or {}).items():
+                if k in after_ovr:
+                    after_ovr[k] = v
+            after_ovr = normalize_book_overrides(after_ovr)
+            after = {**before, "meta": after_meta, "overrides": after_ovr}
+            if before != after:
+                changes.append({"item_id": item_id, "before": before, "after": after})
+        if changes:
+            self.undo_stack.push(
+                UpdateBooksCommand(self, changes, tr("converter.undo_batch_edit", count=len(changes)))
+            )
+
+    def clear_completed_books(self) -> None:
+        """Удаляет из очереди книги со статусом 'ok' с поддержкой отмены (Undo)."""
+        if not hasattr(self, "table"):
+            return
+        removed_entries = []
+        for r in range(self.table.rowCount()):
+            it0 = self.table.item(r, 0)
+            if not it0:
+                continue
+            iid = it0.data(Qt.ItemDataRole.UserRole)
+            data = self.files_data.get(iid)
+            if data is not None and data.get("status") == "ok":
+                removed_entries.append((r, iid, data))
+        if removed_entries:
+            self.undo_stack.push(
+                RemoveBooksCommand(
+                    self,
+                    removed_entries,
+                    tr("converter.undo_clear_completed", count=len(removed_entries)),
+                )
+            )
+
+    def open_selected_book_in_eink_preview(self) -> None:
+        """Открывает выбранную книгу в разделе «Стили и E-Ink превью»."""
+        from ui.pages import PAGE_STYLES_INDEX
+
+        if hasattr(self, "preview_mode_selector"):
+            try:
+                self.preview_mode_selector.set("book")
+            except Exception:
+                pass
+        if hasattr(self, "switch_page"):
+            self.switch_page(PAGE_STYLES_INDEX)
+        if hasattr(self, "refresh_preview"):
+            self.refresh_preview(force=True)
 
     def reset_selected_cover(self):
         rows = self.table.selectionModel().selectedRows()

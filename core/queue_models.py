@@ -61,6 +61,27 @@ class CleanSummary:
         }
 
 
+BOOK_OVERRIDE_KEYS: tuple[str, ...] = ("device_profile", "output_format", "style_preset")
+
+
+def normalize_book_overrides(raw: Mapping[str, Any] | None) -> dict[str, str | None]:
+    """Нормализует словарь пер-книжных переопределений (device_profile, output_format, style_preset)."""
+    result: dict[str, str | None] = {k: None for k in BOOK_OVERRIDE_KEYS}
+    if not isinstance(raw, Mapping):
+        return result
+    for key in BOOK_OVERRIDE_KEYS:
+        val = raw.get(key)
+        if val is None:
+            continue
+        cleaned = str(val).strip()
+        if not cleaned:
+            continue
+        if key in ("device_profile", "output_format"):
+            cleaned = cleaned.lower()
+        result[key] = cleaned
+    return result
+
+
 @dataclass(frozen=True, slots=True)
 class BookStateSnapshot:
     """Иммутабельный снимок редактируемого состояния книги для Undo/Redo."""
@@ -73,6 +94,7 @@ class BookStateSnapshot:
     cleaned_xml_path: str = ""
     content_modified: bool = False
     clean_summary: CleanSummary | None = None
+    overrides: dict[str, str | None] = field(default_factory=lambda: normalize_book_overrides(None))
 
     @classmethod
     def from_book_data(cls, data: Mapping[str, Any]) -> BookStateSnapshot:
@@ -85,6 +107,7 @@ class BookStateSnapshot:
             cleaned_xml_path=str(data.get("cleaned_xml_path") or ""),
             content_modified=bool(data.get("content_modified", False)),
             clean_summary=CleanSummary.from_mapping(data.get("clean_summary")),
+            overrides=normalize_book_overrides(data.get("overrides")),
         )
 
     @classmethod
@@ -103,6 +126,7 @@ class BookStateSnapshot:
             cleaned_xml_path=self.cleaned_xml_path,
             content_modified=self.content_modified,
             clean_summary=self.clean_summary,
+            overrides=normalize_book_overrides(self.overrides),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -115,6 +139,7 @@ class BookStateSnapshot:
             "cleaned_xml_path": self.cleaned_xml_path,
             "content_modified": self.content_modified,
             "clean_summary": self.clean_summary.to_dict() if self.clean_summary is not None else None,
+            "overrides": normalize_book_overrides(self.overrides),
         }
 
 
@@ -141,6 +166,7 @@ class BookBgSnapshot:
     cleaned_xml_path: str = ""
     content_modified: bool = False
     clean_summary: CleanSummary | None = None
+    overrides: dict[str, str | None] = field(default_factory=lambda: normalize_book_overrides(None))
     xml: bytes | None = None
     has_xml: bool = False
 
@@ -167,6 +193,7 @@ class BookBgSnapshot:
             cleaned_xml_path=str(data.get("cleaned_xml_path") or ""),
             content_modified=bool(data.get("content_modified", False)),
             clean_summary=CleanSummary.from_mapping(data.get("clean_summary")),
+            overrides=normalize_book_overrides(data.get("overrides")),
             xml=data.get("xml") if has_xml else None,
             has_xml=has_xml,
         )
@@ -191,6 +218,7 @@ class BookBgSnapshot:
             "cleaned_xml_path": self.cleaned_xml_path,
             "content_modified": self.content_modified,
             "clean_summary": self.clean_summary.to_dict() if self.clean_summary is not None else None,
+            "overrides": normalize_book_overrides(self.overrides),
         }
         if self.has_xml:
             snap["xml"] = self.xml

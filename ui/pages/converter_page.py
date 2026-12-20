@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
 )
 
 from core.config import DEFAULT_OUTPUT_FORMAT
-from core.fb2_processor import COVER_PREVIEW_SIZE, FORMAT_EXT_MAP
+from core.fb2_processor import FORMAT_EXT_MAP
 from core.i18n import tr
 from ui.theme import (
     AdaptiveProfileInfoLabel,
@@ -25,7 +25,7 @@ from ui.theme import (
     SvgIconButton,
     SvgIconLabel,
 )
-from ui.widgets import CheckableHeaderView
+from ui.widgets import CheckableHeaderView, ConverterInspectorPanel
 
 CONVERTER_COLUMN_KEYS = ("file", "last", "first", "mid", "series", "num", "title", "target", "status")
 BASIC_CONVERTER_HIDDEN_COLUMNS = frozenset({"first", "mid", "series", "num", "target"})
@@ -272,62 +272,15 @@ def _build_queue_table(win):
 
 
 def _build_cover_sidebar(win):
-    panel = QWidget()
-    cover_box = QVBoxLayout(panel)
-    cover_box.setContentsMargins(0, 0, 0, 0)
-    cover_box.setAlignment(Qt.AlignmentFlag.AlignTop)
-    cover_box.setSpacing(8)
-
-    cov_hdr = QLabel(tr("converter.cover_header"))
-    cov_hdr.setObjectName("SectionHeader")
-    cov_hdr.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    cover_box.addWidget(cov_hdr)
-
-    win.cover_preview_lbl = QLabel(tr("converter.cover_select_prompt"))
-    win.cover_preview_lbl.setObjectName("CoverPanel")
-    win.cover_preview_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    win.cover_preview_lbl.setWordWrap(True)
-    win.cover_preview_lbl.setFixedSize(COVER_PREVIEW_SIZE[0], COVER_PREVIEW_SIZE[1])
-    cover_box.addWidget(win.cover_preview_lbl)
-
-    win.cover_info_label = QLabel(tr("converter.cover_size_empty"))
-    win.cover_info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    win.cover_info_label.setObjectName("RowDesc")
-    win.cover_info_label.setProperty("mono", True)
-    cover_box.addWidget(win.cover_info_label)
-
-    win.btn_replace_cover = QPushButton(tr("converter.btn_replace_cover"))
-    win.btn_replace_cover.setObjectName("SecondaryButton")
-    win.btn_replace_cover.setProperty("variant", "secondary")
-    win.btn_replace_cover.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_replace_cover.setEnabled(False)
-    win.btn_replace_cover.clicked.connect(win.replace_selected_cover)
-    cover_box.addWidget(win.btn_replace_cover)
-
-    win.btn_reset_cover = QPushButton(tr("converter.btn_reset_cover"))
-    win.btn_reset_cover.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_reset_cover.setEnabled(False)
-    win.btn_reset_cover.clicked.connect(win.reset_selected_cover)
-    cover_box.addWidget(win.btn_reset_cover)
-
-    win.btn_lookup_online = QPushButton(tr("converter.btn_lookup_online"))
-    win.btn_lookup_online.setObjectName("SecondaryButton")
-    win.btn_lookup_online.setProperty("variant", "secondary")
-    win.btn_lookup_online.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_lookup_online.setEnabled(False)
-    win.btn_lookup_online.clicked.connect(win.lookup_selected_book_metadata)
-    cover_box.addWidget(win.btn_lookup_online)
-
-    win.btn_cover_studio = QPushButton(tr("converter.btn_cover_studio"))
-    win.btn_cover_studio.setObjectName("SecondaryButton")
-    win.btn_cover_studio.setProperty("variant", "secondary")
-    win.btn_cover_studio.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_cover_studio.setEnabled(False)
-    win.btn_cover_studio.clicked.connect(win.open_cover_studio_for_selected)
-    cover_box.addWidget(win.btn_cover_studio)
-
-    cover_box.addStretch()
+    panel = ConverterInspectorPanel(win)
+    win.converter_inspector = panel
     win.converter_cover_panel = panel
+    win.cover_preview_lbl = panel.cover_preview_lbl
+    win.cover_info_label = panel.cover_info_label
+    win.btn_replace_cover = panel.btn_replace_cover
+    win.btn_reset_cover = panel.btn_reset_cover
+    win.btn_lookup_online = panel.btn_lookup_online
+    win.btn_cover_studio = panel.btn_cover_studio
     return panel
 
 

@@ -21,6 +21,8 @@ from core.fb2_processor import (
     refresh_book_warnings,
 )
 from core.i18n import tr
+from core.queue_models import normalize_book_overrides
+from core.queue_services import resolve_effective_item_profile
 from core.queue_store import compute_reorder, refresh_duplicates
 from core.undo_commands import (
     RemoveBooksCommand,
@@ -57,7 +59,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
 
     def _format_target_cell_text(self, data):
         if is_comic_book_data(data):
-            out_fmt = self.app_settings.get("output_format", DEFAULT_OUTPUT_FORMAT)
+            _prof, out_fmt, _preset = resolve_effective_item_profile(data, self.app_settings)
             if is_comic_convertible_format(out_fmt):
                 return self._call_simulate_fbc_target(data["meta"], data)
             path = str(data.get("path") or "")
@@ -416,7 +418,15 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         if data is not None:
             data["status"] = status_code
             data["status_error"] = error_msg
+            if status_code == "running":
+                data["progress"] = 0.5
+            elif status_code in ("ok", "skipped"):
+                data["progress"] = 1.0
+            else:
+                data["progress"] = 0.0
             warnings = data.get("warnings")
+        if hasattr(self, "converter_inspector"):
+            self.converter_inspector.sync_batch_settings()
         if not hasattr(self, "table"):
             return
         r = self._find_table_row_by_item_id(item_id)
@@ -495,7 +505,10 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             self.lbl_filter_count.setText(tr("converter.filter_count", shown=shown, total=total))
         self._sync_select_all_header_state()
         self._update_convert_selected_button()
-        self._update_selection_action_bar(self._get_active_visible_rows())
+        active_rows = self._get_active_visible_rows()
+        self._update_selection_action_bar(active_rows)
+        if hasattr(self, "converter_inspector"):
+            self.converter_inspector.sync_selection(active_rows)
 
     def _update_undo_redo_ui(self, *_args):
         stack = getattr(self, "undo_stack", None)
@@ -535,6 +548,8 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                 data["cover_bytes"] = snap.get("cover_bytes")
                 data["cover_mime"] = snap.get("cover_mime")
                 data["cover_modified"] = bool(snap.get("cover_modified", False))
+                if "overrides" in snap:
+                    data["overrides"] = normalize_book_overrides(snap.get("overrides"))
                 prev_cleaned = str(data.get("cleaned_xml_path") or "")
                 prev_content_mod = bool(data.get("content_modified", False))
                 if "cleaned_xml_path" in snap:

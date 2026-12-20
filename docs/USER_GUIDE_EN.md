@@ -103,15 +103,20 @@ Every metadata edit, online lookup, batch update, cover replacement, row reorder
 - **Queue deduplication:** books sharing normalized author, series, number, and title are flagged **≈ Duplicate**. Click **Remove Duplicates (N)** to clean the queue in one step (Undo supported).
 - **Skip existing** *(Studio mode)*: when enabled, books whose target output file already exists, is at least as new as the source, and have no unsaved metadata/cover edits are marked **↷ Skipped** instead of re-converting.
 
-### Covers & Cover Studio
+### Right Contextual Inspector, Covers & Cover Studio
+
+The Converter's right sidebar (toggleable via `Cmd+I` / `Ctrl+I`) automatically adapts to your queue selection:
+- **Batch Settings (0 books selected):** quick access to device profile, style preset, output format, output folder, email auto-send, skip existing, **Send to Reader**, and **Clear Completed**.
+- **Book Inspector (1 book selected):** clickable cover preview with image drag-and-drop, inline metadata editing (*Title*, *Author*, *Series*, *#*, *Language*, *Annotation* with Undo/Redo), collapsible **Overrides** (per-book device profile, output format, and style preset executed in isolated temporary configs without mutating global settings), and **Check in E-Ink Preview**.
+- **Bulk Edit (2+ books selected):** batch update author, series, and per-book overrides for selected books alongside quick queue actions (*Cleaner*, *Omnibus*, *Auto-number*, *Remove*).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-dark-en.webp">
   <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-light-en.webp">
   <img alt="Versto — Cover Studio" src="https://versto.pashka.eu/assets/images/crops/crop-cover-studio-v218-dark-en.webp" width="820">
 </picture>
-Select a book to inspect its cover and dimensions in the right panel:
-- **Replace Cover...** — automatically fits the selected image to `600×900 px` (LANCZOS).
+Cover actions in the Book Inspector:
+- **Replace Cover...** (or drag and drop an image directly onto the cover) — automatically fits the image to `600×900 px` (LANCZOS).
 - **Restore Original** — reverts to the embedded cover.
 - **Fetch Online** — opens the online cover & metadata lookup dialog.
 - **Create Cover... (Cover Studio)** — built-in offline typographic cover generator (also available in the queue context menu for single or batch selection, and inside the **Edit Book** dialog). Features 6 templates (*Classic Binding*, *E Ink Minimal*, *Series Edition*, *Modern Poster*, *Chronicle*, *Art Poster*), 6 primary palettes, custom background/accent hex pickers, **Consistent color for all books in the same series**, bundled/user font selection from `fonts/`, live E Ink display simulation (*Color / Carta / Kaleido 3 / Gallery 3*), optional **AI background illustration generation** from book annotations (via ComfyUI with live step-by-step WebSocket progress, Automatic1111/Forge, or OpenAI Images with `ai_cache.sqlite` caching and automatic **E Ink Contrast Guard**), and batch modes (**Apply to All** or **Missing Covers Only**) with full Undo/Redo. The last used style is persisted in settings and exported/imported inside user presets (`.verstopreset.json`).
@@ -547,5 +552,5 @@ python3 versto_cli.py convert ./books/ --to kepub --out ./out/ --pdf-mode auto -
 - **A PDF imported as images instead of text (or vice versa):** right-click the book in the Converter queue and re-import it as **Text Book** or **Comic / Scan**. You can also change the default under **Settings → Images & Covers → PDF import mode**.
 - **Conversion failure or layout issue:** open **FB2 Inspector...** to check XML (with pinpoint line/column diagnostics) and images, then run **Convert with Debug Report** (Studio mode) to generate `*_fbc-report.zip`.
 - **Corrupted `config.yaml` after manual editing or a crash:** on the next launch, Versto automatically regenerates a valid `config.yaml` and preserves the damaged copy in your data directory.
-- **Application log & build number:** the **About** tab displays both version and build number (`3.0.0 (build 500)`), and **Open Log** opens `versto.log` (with a **Debug** toggle next to it for verbose diagnostics). Secrets, tokens, and sensitive local paths are automatically redacted in UI error messages.
+- **Application log & build number:** the **About** tab displays both version and build number (`3.0.0 (build 501)`), and **Open Log** opens `versto.log` (with a **Debug** toggle next to it for verbose diagnostics). Secrets, tokens, and sensitive local paths are automatically redacted in UI error messages.
 - **Report a bug:** open an issue in the `PDykun/versto` repository on GitHub with your Versto version/build and relevant lines from `versto.log`.

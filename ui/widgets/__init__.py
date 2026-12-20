@@ -24,6 +24,10 @@ from ui.widgets.common_ui import (
     create_section_card,
     install_rounded_popup_filter,
 )
+from ui.widgets.converter_inspector import (
+    ConverterInspectorPanel,
+    InspectorCoverDropLabel,
+)
 from ui.widgets.font_preview import (
     _FONT_PREVIEW_FILE_CACHE,
     _NONE_FONT_KEYS,
@@ -69,11 +73,13 @@ __all__ = [
     "BadgeButton",
     "CheckableHeaderView",
     "ColorPickerWidget",
+    "ConverterInspectorPanel",
     "FilenameTemplateBuilder",
     "FlowLayout",
     "FontPreviewDelegate",
     "FormatBadgesColumnDelegate",
     "FormatComboBox",
+    "InspectorCoverDropLabel",
     "NavTabButton",
     "PillSelector",
     "ReaderPaletteDialog",
