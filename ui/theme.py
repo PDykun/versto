@@ -609,35 +609,52 @@ from ui.svg_icons import (  # noqa: E402, F401
     render_svg_pixmap,
     resolve_svg_icon_name,
 )
-from ui.widgets import (  # noqa: E402, F401
-    AboutIconButton,
-    AdaptiveProfileInfoLabel,
-    BadgeButton,
-    ColorPickerWidget,
-    FilenameTemplateBuilder,
-    FlowLayout,
-    FontPreviewDelegate,
-    FormatComboBox,
-    NavTabButton,
-    PillSelector,
-    RoundedPopupEventFilter,
-    RoundedRowDelegate,
-    ThemeModeButton,
-    ThemeToggleWidget,
-    ToastNotification,
-    _ActiveTagChip,
-    _DragGripDots,
-    _make_closed_hand_cursor_pixmap,
-    _make_rounded_drag_pixmap,
-    _PaletteTagButton,
-    _PreviewBookFileIcon,
-    _ResetIconButton,
-    _SeparatorChip,
-    _start_chip_drag,
-    _TokenDropArea,
-    add_setting_row,
-    build_preview_qfont,
-    create_section_card,
-    install_rounded_popup_filter,
-    load_font_preview_info,
+
+_WIDGET_REEXPORTS = frozenset(
+    {
+        "AboutIconButton",
+        "AdaptiveProfileInfoLabel",
+        "BadgeButton",
+        "ColorPickerWidget",
+        "FilenameTemplateBuilder",
+        "FlowLayout",
+        "FontPreviewDelegate",
+        "FormatComboBox",
+        "NavTabButton",
+        "PillSelector",
+        "RoundedPopupEventFilter",
+        "RoundedRowDelegate",
+        "ThemeModeButton",
+        "ThemeToggleWidget",
+        "ToastNotification",
+        "_ActiveTagChip",
+        "_DragGripDots",
+        "_make_closed_hand_cursor_pixmap",
+        "_make_rounded_drag_pixmap",
+        "_PaletteTagButton",
+        "_PreviewBookFileIcon",
+        "_ResetIconButton",
+        "_SeparatorChip",
+        "_start_chip_drag",
+        "_TokenDropArea",
+        "add_setting_row",
+        "build_preview_qfont",
+        "create_section_card",
+        "install_rounded_popup_filter",
+        "load_font_preview_info",
+    }
 )
+
+
+def __getattr__(name: str):
+    if name in _WIDGET_REEXPORTS:
+        import ui.widgets as _widgets
+
+        val = getattr(_widgets, name)
+        globals()[name] = val
+        return val
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__():
+    return sorted(set(globals()) | _WIDGET_REEXPORTS)
