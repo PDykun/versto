@@ -306,8 +306,8 @@ class TestLibraryChrome(unittest.TestCase):
             self.assertEqual(win.btn_convert.objectName(), "AccentButton")
             self.assertEqual(win.btn_sync_device.objectName(), "SecondaryButton")
             self.assertEqual(win.btn_lan_server.objectName(), "SecondaryButton")
-            # Контекстная панель действий над выделенными книгами находится строго выше таблицы очереди
-            self.assertLess(win.selection_action_bar.y(), win.table.y())
+            # Контекстная панель действий над выделенными книгами находится строго выше очереди (карточки/таблица)
+            self.assertLess(win.selection_action_bar.y(), win.converter_queue_stack.y())
         finally:
             page.close()
             page.deleteLater()

@@ -647,3 +647,74 @@ def build_override_app_settings(
         eff_settings["output_format"] = clean_format
 
     return eff_settings, override_css
+
+
+def format_file_size_human(size_bytes: int | None, lang: str = "ru") -> str:
+    """Форматирует размер файла в человекочитаемом виде (КБ/МБ или KB/MB)."""
+    if size_bytes is None:
+        return ""
+    try:
+        n = int(size_bytes)
+    except (TypeError, ValueError):
+        return ""
+    if n <= 0:
+        return ""
+    is_ru = str(lang or "ru").strip().lower().startswith("ru")
+    if n < 1024:
+        return f"{n} Б" if is_ru else f"{n} B"
+    kb = n / 1024.0
+    if kb < 1024.0:
+        val = int(round(kb))
+        return f"{val} КБ" if is_ru else f"{val} KB"
+    mb = kb / 1024.0
+    if mb < 100.0:
+        return f"{mb:.1f} МБ" if is_ru else f"{mb:.1f} MB"
+    return f"{int(round(mb))} МБ" if is_ru else f"{int(round(mb))} MB"
+
+
+def format_group_book_count(count: int, lang: str = "ru") -> str:
+    """Возвращает склоняемую подпись количества книг для заголовка группы (например, «3 книги» / «3 books»)."""
+    n = max(0, int(count or 0))
+    is_ru = str(lang or "ru").strip().lower().startswith("ru")
+    if not is_ru:
+        word = "book" if n == 1 else "books"
+        return f"{n} {word}"
+    mod10 = n % 10
+    mod100 = n % 100
+    if mod10 == 1 and mod100 != 11:
+        word = "книга"
+    elif 2 <= mod10 <= 4 and not (12 <= mod100 <= 14):
+        word = "книги"
+    else:
+        word = "книг"
+    return f"{n} {word}"
+
+
+def build_converter_queue_groups(
+    ordered_items: Sequence[tuple[str, Mapping[str, Any]]],
+    app_settings: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Группирует видимые книги очереди по эффективным ``(device_profile, output_format, style_preset)``.
+
+    Сохраняет порядок первого появления каждой группы и порядок книг внутри группы.
+    """
+    groups: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for item_id, item_data in ordered_items:
+        eff_profile, eff_format, eff_preset = resolve_effective_item_profile(item_data, app_settings)
+        key = (eff_profile, eff_format, eff_preset)
+        grp = groups.get(key)
+        if grp is None:
+            grp = {
+                "key": key,
+                "device_profile": eff_profile,
+                "output_format": eff_format,
+                "style_preset": eff_preset,
+                "item_ids": [],
+                "items": [],
+                "count": 0,
+            }
+            groups[key] = grp
+        grp["item_ids"].append(item_id)
+        grp["items"].append((item_id, item_data))
+        grp["count"] += 1
+    return list(groups.values())

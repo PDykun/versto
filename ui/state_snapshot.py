@@ -17,6 +17,8 @@ class UiStateSnapshot:
     converter_selected_id: str | None = None
     converter_checked_ids: set[str] = field(default_factory=set)
     converter_scroll: int = 0
+    converter_view_mode: str = "cards"
+    converter_cards_scroll: int = 0
     converter_inspector_visible: bool = True
     settings_category: str = "general"
     settings_search: str = ""
@@ -63,6 +65,12 @@ def capture_ui_state(win) -> UiStateSnapshot:
         sb = win.table.verticalScrollBar()
         if sb is not None:
             snap.converter_scroll = sb.value()
+    if hasattr(win, "converter_view_switch"):
+        snap.converter_view_mode = str(win.converter_view_switch.get() or "cards")
+    if hasattr(win, "converter_cards_view"):
+        csb = win.converter_cards_view.verticalScrollBar()
+        if csb is not None:
+            snap.converter_cards_scroll = csb.value()
     if hasattr(win, "converter_cover_panel"):
         snap.converter_inspector_visible = not win.converter_cover_panel.isHidden()
 
@@ -132,6 +140,8 @@ def restore_ui_state(win, snap: UiStateSnapshot) -> None:
         win.search_edit.blockSignals(True)
         win.search_edit.setText(snap.converter_search)
         win.search_edit.blockSignals(False)
+    if hasattr(win, "on_converter_view_mode_changed"):
+        win.on_converter_view_mode_changed(snap.converter_view_mode, save=False)
     if hasattr(win, "converter_cover_panel"):
         win.converter_cover_panel.setVisible(bool(snap.converter_inspector_visible))
         if hasattr(win, "_sync_titlebar_panel_toggles"):
@@ -233,9 +243,14 @@ def restore_ui_state(win, snap: UiStateSnapshot) -> None:
 
 
 def restore_converter_scroll(win, snap: UiStateSnapshot) -> None:
-    """Восстанавливает позицию скролла таблицы Конвертера после перенаполнения строк."""
-    if snap is None or snap.converter_scroll <= 0 or not hasattr(win, "table"):
+    """Восстанавливает позицию скролла таблицы и карточек Конвертера после перенаполнения строк."""
+    if snap is None:
         return
-    sb = win.table.verticalScrollBar()
-    if sb is not None:
-        sb.setValue(snap.converter_scroll)
+    if snap.converter_scroll > 0 and hasattr(win, "table"):
+        sb = win.table.verticalScrollBar()
+        if sb is not None:
+            sb.setValue(snap.converter_scroll)
+    if snap.converter_cards_scroll > 0 and hasattr(win, "converter_cards_view"):
+        csb = win.converter_cards_view.verticalScrollBar()
+        if csb is not None:
+            csb.setValue(snap.converter_cards_scroll)

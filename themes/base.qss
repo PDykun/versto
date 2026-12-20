@@ -2113,3 +2113,18 @@ QPlainTextEdit#InspectorAnnotationEdit:focus {
     background-color: {{surface_input_focus}};
     border: 1px solid {{accent}};
 }
+
+/* ============================================================================
+   Converter Queue — Grouped Book Cards View
+   ============================================================================ */
+QListView#ConverterCardsView {
+    background-color: transparent;
+    border: none;
+    outline: none;
+    padding: 0px 2px 4px 0px;
+}
+
+QListView#ConverterCardsView::item {
+    border: none;
+    background: transparent;
+}

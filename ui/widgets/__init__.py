@@ -28,6 +28,11 @@ from ui.widgets.converter_inspector import (
     ConverterInspectorPanel,
     InspectorCoverDropLabel,
 )
+from ui.widgets.converter_queue_cards import (
+    ConverterQueueCardDelegate,
+    ConverterQueueCardsView,
+    ConverterQueueModel,
+)
 from ui.widgets.font_preview import (
     _FONT_PREVIEW_FILE_CACHE,
     _NONE_FONT_KEYS,
@@ -74,6 +79,9 @@ __all__ = [
     "CheckableHeaderView",
     "ColorPickerWidget",
     "ConverterInspectorPanel",
+    "ConverterQueueCardDelegate",
+    "ConverterQueueCardsView",
+    "ConverterQueueModel",
     "FilenameTemplateBuilder",
     "FlowLayout",
     "FontPreviewDelegate",

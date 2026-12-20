@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 
-from PyQt6.QtCore import QObject, Qt, QTimer
+from PyQt6.QtCore import QItemSelection, QItemSelectionModel, QObject, Qt, QTimer
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import QMenu, QTableWidgetItem
 
@@ -198,6 +198,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                     )
         finally:
             self._updating_table_items = False
+        self._sync_converter_cards_view()
 
     def _refresh_all_target_filenames(self):
         if not hasattr(self, "table"):
@@ -220,6 +221,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             self._row_by_item_id = row_index
         finally:
             self._updating_table_items = False
+        self._sync_converter_cards_view()
 
     def _refresh_filename_builder_preview(self):
         sample_meta = next(iter(self.files_data.values()))["meta"] if self.files_data else None
@@ -351,6 +353,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                         )
         finally:
             self._updating_table_items = False
+        self._sync_converter_cards_view()
 
     def _refresh_duplicates_state(self):
         dup_ids = refresh_duplicates(self.files_data)
@@ -436,6 +439,9 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                 self.table.setItem(r, 8, self._make_status_item(status_code, error_msg, warnings))
             finally:
                 self._updating_table_items = False
+        cards_model = getattr(self, "converter_cards_model", None)
+        if cards_model is not None:
+            cards_model.notify_item_changed(item_id)
         status_filter = getattr(self, "_table_status_filter", "all")
         if status_filter == "all":
             return
@@ -509,6 +515,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         self._update_selection_action_bar(active_rows)
         if hasattr(self, "converter_inspector"):
             self.converter_inspector.sync_selection(active_rows)
+        self._sync_converter_cards_view()
 
     def _update_undo_redo_ui(self, *_args):
         stack = getattr(self, "undo_stack", None)
@@ -824,6 +831,168 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                 tr("converter.undo_edit_cell", col=col_label),
             )
         )
+
+    def _sync_converter_cards_view(self):
+        cards_view = getattr(self, "converter_cards_view", None)
+        cards_model = getattr(self, "converter_cards_model", None)
+        if cards_view is None or cards_model is None or not hasattr(self, "table"):
+            return
+        visible_rows = []
+        total_rows = self.table.rowCount()
+        for r in range(total_rows):
+            if self.table.isRowHidden(r):
+                continue
+            it0 = self.table.item(r, 0)
+            if it0 is None:
+                continue
+            item_id = it0.data(Qt.ItemDataRole.UserRole)
+            data = self.files_data.get(item_id)
+            if data is None:
+                continue
+            checked = it0.checkState() == Qt.CheckState.Checked
+            visible_rows.append((r, item_id, data, checked))
+        checker = self.is_converter_book_on_reader if hasattr(self, "is_converter_book_on_reader") else None
+        settings = self.app_settings if isinstance(getattr(self, "app_settings", None), dict) else {}
+        self._syncing_cards_selection = True
+        try:
+            cards_model.rebuild(visible_rows, settings, on_reader_checker=checker)
+            cards_view.set_empty_state_visible(total_rows == 0)
+        finally:
+            self._syncing_cards_selection = False
+        self._sync_cards_selection_from_table()
+
+    def _sync_cards_checked_states_from_table(self):
+        cards_model = getattr(self, "converter_cards_model", None)
+        if cards_model is None or not hasattr(self, "table"):
+            return
+        for r in range(self.table.rowCount()):
+            it0 = self.table.item(r, 0)
+            if it0 is None:
+                continue
+            item_id = it0.data(Qt.ItemDataRole.UserRole)
+            if item_id is not None:
+                cards_model.set_item_checked(item_id, it0.checkState() == Qt.CheckState.Checked)
+
+    def _sync_cards_selection_from_table(self):
+        if getattr(self, "_syncing_cards_selection", False):
+            return
+        cards_view = getattr(self, "converter_cards_view", None)
+        cards_model = getattr(self, "converter_cards_model", None)
+        if cards_view is None or cards_model is None or not hasattr(self, "table"):
+            return
+        sel_model = cards_view.selectionModel()
+        if sel_model is None:
+            return
+        selected_rows = self._get_selected_visible_rows()
+        selection = QItemSelection()
+        for r in selected_rows:
+            it0 = self.table.item(r, 0)
+            if it0 is None:
+                continue
+            item_id = it0.data(Qt.ItemDataRole.UserRole)
+            card_row = cards_model.row_for_item_id(item_id)
+            if card_row is not None:
+                idx = cards_model.index(card_row, 0)
+                selection.select(idx, idx)
+        self._syncing_cards_selection = True
+        try:
+            sel_model.select(selection, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        finally:
+            self._syncing_cards_selection = False
+
+    def on_cards_selection_changed(self):
+        if getattr(self, "_syncing_cards_selection", False):
+            return
+        cards_view = getattr(self, "converter_cards_view", None)
+        cards_model = getattr(self, "converter_cards_model", None)
+        if cards_view is None or cards_model is None or not hasattr(self, "table"):
+            return
+        sel_model = cards_view.selectionModel()
+        tbl_sel_model = self.table.selectionModel()
+        if sel_model is None or tbl_sel_model is None:
+            return
+        table_rows = []
+        for idx in sel_model.selectedIndexes():
+            entry = cards_model.entry_at(idx.row())
+            if isinstance(entry, dict) and entry.get("kind") == "book":
+                tr_idx = self._find_table_row_by_item_id(entry.get("item_id"))
+                if tr_idx is not None:
+                    table_rows.append(tr_idx)
+        tbl_selection = QItemSelection()
+        col_last = max(0, self.table.columnCount() - 1)
+        tbl_model = self.table.model()
+        for r in sorted(set(table_rows)):
+            tbl_selection.select(tbl_model.index(r, 0), tbl_model.index(r, col_last))
+        self._syncing_cards_selection = True
+        try:
+            tbl_sel_model.select(
+                tbl_selection,
+                QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows,
+            )
+        finally:
+            self._syncing_cards_selection = False
+
+    def on_card_checkbox_toggled(self, item_id: str):
+        row = self._find_table_row_by_item_id(item_id)
+        if row is not None:
+            self.toggle_check_state_for_rows([row])
+
+    def on_card_double_clicked(self, item_id: str):
+        row = self._find_table_row_by_item_id(item_id)
+        if row is None:
+            return
+        self.table.selectRow(row)
+        if hasattr(self, "edit_book_row"):
+            self.edit_book_row(row, item_id)
+
+    def on_card_context_menu(self, item_id: str, global_pos):
+        row = self._find_table_row_by_item_id(item_id)
+        if row is None:
+            return
+        selected_rows = self._get_active_visible_rows()
+        if row not in selected_rows:
+            self.table.selectRow(row)
+            selected_rows = [row]
+        primary_id = item_id if len(selected_rows) == 1 else None
+        specs = self._build_table_context_menu_spec(selected_rows, row, primary_id)
+        self._exec_declarative_menu(specs, global_pos)
+
+    def on_card_quick_action(self, item_id: str, action_name: str, global_pos):
+        row = self._find_table_row_by_item_id(item_id)
+        if row is None:
+            return
+        data = self.files_data.get(item_id)
+        if action_name == "edit":
+            self.table.selectRow(row)
+            if hasattr(self, "edit_book_row"):
+                self.edit_book_row(row, item_id)
+        elif action_name == "preview":
+            self.table.selectRow(row)
+            if data and is_comic_book_data(data) and hasattr(self, "open_comic_preview_row"):
+                self.open_comic_preview_row(row, item_id)
+            elif hasattr(self, "open_selected_book_in_eink_preview"):
+                self.open_selected_book_in_eink_preview()
+        elif action_name == "convert":
+            self.table.selectRow(row)
+            if hasattr(self, "convert_selected"):
+                self.convert_selected()
+        elif action_name == "more":
+            self.on_card_context_menu(item_id, global_pos)
+
+    def on_converter_view_mode_changed(self, mode: str, *, save: bool = True):
+        clean = "table" if str(mode or "").strip().lower() == "table" else "cards"
+        stack = getattr(self, "converter_queue_stack", None)
+        if stack is not None:
+            stack.setCurrentIndex(1 if clean == "table" else 0)
+        switch = getattr(self, "converter_view_switch", None)
+        if switch is not None and switch.get() != clean:
+            switch.set(clean)
+        if isinstance(getattr(self, "app_settings", None), dict):
+            self.app_settings["converter_view_mode"] = clean
+            if save and hasattr(self, "save_app_settings"):
+                self.save_app_settings()
+        if clean == "cards":
+            self._sync_converter_cards_view()
 
 
 __all__ = [

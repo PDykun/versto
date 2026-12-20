@@ -310,7 +310,17 @@
     "drop_mixed_title": "Drop to add books and install fonts",
     "drop_mixed_desc": "Books will be added to the queue and fonts installed into your fonts folder",
     "drop_url_title": "Drop link to save web article",
-    "drop_url_desc": "Opens the web article importer with cleaned text and preview cover"
+    "drop_url_desc": "Opens the web article importer with cleaned text and preview cover",
+    "view_cards": "Cards",
+    "view_table": "Table",
+    "view_cards_tip": "Cards view (grouped by device profile and format)",
+    "view_table_tip": "Table queue view",
+    "card_override_badge": "Custom",
+    "card_status_ready": "Ready to convert",
+    "card_act_edit": "Edit metadata & cover",
+    "card_act_preview": "Open E-Ink preview",
+    "card_act_convert": "Convert this book",
+    "card_act_more": "More actions"
   },
   "styles": {
     "btn_copy_css": "Copy CSS",

@@ -79,6 +79,8 @@ class QueueTableMenusMixin:
 
     def _sync_selection_ui_after_check_change(self):
         self._sync_select_all_header_state()
+        if hasattr(self, "_sync_cards_checked_states_from_table"):
+            self._sync_cards_checked_states_from_table()
         active_rows = self._get_active_visible_rows()
         self._update_convert_selected_button(len(active_rows))
         self._update_selection_action_bar(active_rows)
@@ -488,6 +490,8 @@ class QueueTableMenusMixin:
         self._update_cover_preview_for_rows(selected_rows or active_rows)
         if hasattr(self, "converter_inspector"):
             self.converter_inspector.sync_selection(active_rows)
+        if hasattr(self, "_sync_cards_selection_from_table"):
+            self._sync_cards_selection_from_table()
 
     def set_converter_hidden_columns(self, hidden_keys, *, save=True):
         """Применяет список скрытых колонок к таблице Конвертера и сохраняет в settings.json."""

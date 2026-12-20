@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QSizePolicy,
+    QStackedWidget,
     QTableWidget,
     QVBoxLayout,
     QWidget,
@@ -21,11 +22,12 @@ from ui.theme import (
     AdaptiveProfileInfoLabel,
     BadgeButton,
     FormatComboBox,
+    PillSelector,
     RoundedRowDelegate,
     SvgIconButton,
     SvgIconLabel,
 )
-from ui.widgets import CheckableHeaderView, ConverterInspectorPanel
+from ui.widgets import CheckableHeaderView, ConverterInspectorPanel, ConverterQueueCardsView
 
 CONVERTER_COLUMN_KEYS = ("file", "last", "first", "mid", "series", "num", "title", "target", "status")
 BASIC_CONVERTER_HIDDEN_COLUMNS = frozenset({"first", "mid", "series", "num", "target"})
@@ -175,6 +177,27 @@ def _build_queue_filter_bar(win):
     win.lbl_filter_count.setProperty("mono", True)
     filter_bar.addWidget(win.lbl_filter_count)
 
+    cur_view_mode = str(win.app_settings.get("converter_view_mode", "cards") or "cards").strip().lower()
+    if cur_view_mode not in ("cards", "table"):
+        cur_view_mode = "cards"
+    win.converter_view_switch = PillSelector(
+        [
+            (tr("converter.view_cards"), "cards"),
+            (tr("converter.view_table"), "table"),
+        ],
+        cur_view_mode,
+        callback=lambda val: win.on_converter_view_mode_changed(val)
+        if hasattr(win, "on_converter_view_mode_changed") else None,
+        segmented=True,
+        compact=True,
+        icon_map={"cards": "view_cards", "table": "view_table"},
+        tooltip_map={
+            "cards": tr("converter.view_cards_tip"),
+            "table": tr("converter.view_table_tip"),
+        },
+    )
+    filter_bar.addWidget(win.converter_view_switch)
+
     win.btn_undo = SvgIconButton("undo", icon_size=14)
     win.btn_undo.setObjectName("MicroIconButton")
     win.btn_undo.setFixedSize(26, 24)
@@ -269,6 +292,45 @@ def _build_queue_table(win):
     overlay_layout.addWidget(win.table_empty_overlay)
 
     return win.table
+
+
+def _build_queue_cards_view(win):
+    win.converter_cards_view = ConverterQueueCardsView()
+    win.converter_cards_model = win.converter_cards_view.cards_model
+    win.converter_cards_delegate = win.converter_cards_view.cards_delegate
+    sel_model = win.converter_cards_view.selectionModel()
+    if sel_model is not None:
+        sel_model.selectionChanged.connect(
+            lambda *_a: win.on_cards_selection_changed()
+            if hasattr(win, "on_cards_selection_changed") else None
+        )
+    win.converter_cards_view.checkbox_toggled.connect(
+        lambda iid: win.on_card_checkbox_toggled(iid)
+        if hasattr(win, "on_card_checkbox_toggled") else None
+    )
+    win.converter_cards_view.quick_action_triggered.connect(
+        lambda iid, act, gpos: win.on_card_quick_action(iid, act, gpos)
+        if hasattr(win, "on_card_quick_action") else None
+    )
+    win.converter_cards_view.card_double_clicked.connect(
+        lambda iid: win.on_card_double_clicked(iid)
+        if hasattr(win, "on_card_double_clicked") else None
+    )
+    win.converter_cards_view.card_context_menu_requested.connect(
+        lambda iid, gpos: win.on_card_context_menu(iid, gpos)
+        if hasattr(win, "on_card_context_menu") else None
+    )
+    win.converter_cards_view.delete_requested.connect(
+        lambda: win._on_sel_remove_clicked() if hasattr(win, "_on_sel_remove_clicked") else None
+    )
+    win.converter_cards_view.toggle_check_requested.connect(
+        lambda: win.toggle_check_state_for_rows(win._get_selected_visible_rows())
+        if hasattr(win, "toggle_check_state_for_rows") and hasattr(win, "_get_selected_visible_rows") else None
+    )
+    win.converter_cards_view.reorder_requested.connect(
+        lambda delta: win.move_selected_rows(delta) if hasattr(win, "move_selected_rows") else None
+    )
+    return win.converter_cards_view
 
 
 def _build_cover_sidebar(win):
@@ -387,7 +449,13 @@ def build_converter_page(win, parent):
     table_col.setSpacing(10)
     table_col.addLayout(_build_queue_filter_bar(win))
     table_col.addWidget(_build_selection_action_bar(win))
-    table_col.addWidget(_build_queue_table(win), 1)
+
+    win.converter_queue_stack = QStackedWidget()
+    win.converter_queue_stack.addWidget(_build_queue_cards_view(win))
+    win.converter_queue_stack.addWidget(_build_queue_table(win))
+    cur_view_mode = str(win.app_settings.get("converter_view_mode", "cards") or "cards").strip().lower()
+    win.converter_queue_stack.setCurrentIndex(1 if cur_view_mode == "table" else 0)
+    table_col.addWidget(win.converter_queue_stack, 1)
     c_layout.addLayout(table_col, 1)
 
     c_layout.addWidget(_build_cover_sidebar(win))

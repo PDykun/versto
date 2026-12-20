@@ -103,6 +103,11 @@ Every metadata edit, online lookup, batch update, cover replacement, row reorder
 - **Queue deduplication:** books sharing normalized author, series, number, and title are flagged **≈ Duplicate**. Click **Remove Duplicates (N)** to clean the queue in one step (Undo supported).
 - **Skip existing** *(Studio mode)*: when enabled, books whose target output file already exists, is at least as new as the source, and have no unsaved metadata/cover edits are marked **↷ Skipped** instead of re-converting.
 
+### Queue View Modes: Cards & Table
+A compact **Cards / Table** switcher on the Converter toolbar (available in both Basic and Studio modes, automatically remembered) lets you switch queue views on the fly:
+- **Cards (default):** groups books by their effective device profile, output format, and style preset (e.g., `Kindle Paperwhite • KFX • 3 BOOKS`). Each card shows the cover thumbnail, vector checkbox, metadata, file size, a **Custom** badge when per-book overrides are active, a slim bottom progress bar during conversion, and 4 hover/selected quick actions (*Edit*, *E-Ink Preview*, *Convert*, *More*).
+- **Table:** classic multi-column table with inline cell editing, column customization, and full bidirectional sync of selection, checkboxes, and filters with the Cards view.
+
 ### Right Contextual Inspector, Covers & Cover Studio
 
 The Converter's right sidebar (toggleable via `Cmd+I` / `Ctrl+I`) automatically adapts to your queue selection:
@@ -552,5 +557,5 @@ python3 versto_cli.py convert ./books/ --to kepub --out ./out/ --pdf-mode auto -
 - **A PDF imported as images instead of text (or vice versa):** right-click the book in the Converter queue and re-import it as **Text Book** or **Comic / Scan**. You can also change the default under **Settings → Images & Covers → PDF import mode**.
 - **Conversion failure or layout issue:** open **FB2 Inspector...** to check XML (with pinpoint line/column diagnostics) and images, then run **Convert with Debug Report** (Studio mode) to generate `*_fbc-report.zip`.
 - **Corrupted `config.yaml` after manual editing or a crash:** on the next launch, Versto automatically regenerates a valid `config.yaml` and preserves the damaged copy in your data directory.
-- **Application log & build number:** the **About** tab displays both version and build number (`3.0.0 (build 501)`), and **Open Log** opens `versto.log` (with a **Debug** toggle next to it for verbose diagnostics). Secrets, tokens, and sensitive local paths are automatically redacted in UI error messages.
+- **Application log & build number:** the **About** tab displays both version and build number (`3.0.0 (build 502)`), and **Open Log** opens `versto.log` (with a **Debug** toggle next to it for verbose diagnostics). Secrets, tokens, and sensitive local paths are automatically redacted in UI error messages.
 - **Report a bug:** open an issue in the `PDykun/versto` repository on GitHub with your Versto version/build and relevant lines from `versto.log`.
