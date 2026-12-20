@@ -1622,6 +1622,25 @@ QPushButton#MicroIconButton:disabled {
     color: {{text_disabled}};
 }
 
+QPushButton[icon_only="true"],
+QPushButton#SecondaryButton[icon_only="true"],
+QPushButton#DangerBtn[icon_only="true"],
+QFrame#SelectionBar QPushButton#MicroIconButton,
+QFrame#SelectionBar QPushButton[icon_only="true"] {
+    padding: 0px;
+    min-width: 24px;
+    max-width: 26px;
+    min-height: 22px;
+    max-height: 24px;
+}
+
+QPushButton#SecondaryButton[icon_only="true"][active="true"],
+QPushButton#MicroIconButton[active="true"] {
+    background-color: rgba({{accent_rgb}}, 0.24);
+    border-color: {{accent}};
+    color: {{accent_text_hover}};
+}
+
 QPushButton#MicroAccentButton {
     background-color: {{accent}};
     border: 1px solid {{accent}};

@@ -565,11 +565,42 @@ class LanServerController(ContextAwareController):
         btn_conv = getattr(self, "btn_lan_server", None)
         if btn_conv is not None:
             try:
-                btn_conv.setText(
-                    tr("converter.btn_lan_server_active") if running else tr("converter.btn_lan_server")
-                )
+                is_icon_only = callable(getattr(btn_conv, "property", None)) and bool(btn_conv.property("icon_only"))
+                if is_icon_only:
+                    btn_conv.setProperty("active", bool(running))
+                    btn_conv.setToolTip(
+                        f"{tr('converter.btn_lan_server_active')} — {tr('converter.btn_lan_server_tip')}"
+                        if running
+                        else tr("converter.btn_lan_server_tip")
+                    )
+                    st = btn_conv.style()
+                    if st is not None:
+                        st.unpolish(btn_conv)
+                        st.polish(btn_conv)
+                    btn_conv.update()
+                elif callable(getattr(btn_conv, "setText", None)):
+                    btn_conv.setText(
+                        tr("converter.btn_lan_server_active") if running else tr("converter.btn_lan_server")
+                    )
             except RuntimeError:
                 pass
+
+        for opds_attr in ("online_lib_lan_opds_btn", "btn_lib_lan_opds"):
+            btn_opds = getattr(self, opds_attr, None)
+            if (
+                btn_opds is not None
+                and callable(getattr(btn_opds, "property", None))
+                and bool(btn_opds.property("icon_only"))
+            ):
+                try:
+                    btn_opds.setProperty("active", bool(running))
+                    st = btn_opds.style()
+                    if st is not None:
+                        st.unpolish(btn_opds)
+                        st.polish(btn_opds)
+                    btn_opds.update()
+                except RuntimeError:
+                    pass
 
         lbl_st = getattr(self, "lbl_lan_settings_status", None)
         if lbl_st is not None:

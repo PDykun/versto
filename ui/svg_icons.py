@@ -186,6 +186,49 @@ SVG_ICONS: dict[str, str] = {
         '<polyline points="10.2 13 8.2 15 10.2 17"/>'
         '<polyline points="13.8 13 15.8 15 13.8 17"/>'
     ),
+    "wifi": (
+        '<path d="M5 12.55a11 11 0 0 1 14.08 0"/>'
+        '<path d="M1.42 9a16 16 0 0 1 21.16 0"/>'
+        '<path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>'
+        '<circle cx="12" cy="19.5" r="1.1" fill="currentColor" stroke="none"/>'
+    ),
+    "wifi_qr": (
+        '<rect x="3" y="3" width="7" height="7" rx="1"/>'
+        '<rect x="14" y="3" width="7" height="7" rx="1"/>'
+        '<rect x="3" y="14" width="7" height="7" rx="1"/>'
+        '<rect x="14" y="14" width="3" height="3" fill="currentColor" stroke="none"/>'
+        '<rect x="18" y="18" width="3" height="3" fill="currentColor" stroke="none"/>'
+        '<rect x="18" y="14" width="3" height="2" fill="currentColor" stroke="none"/>'
+        '<rect x="14" y="18" width="2" height="3" fill="currentColor" stroke="none"/>'
+    ),
+    "link_plus": (
+        '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>'
+        '<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'
+        '<line x1="19" y1="16" x2="19" y2="22"/>'
+        '<line x1="16" y1="19" x2="22" y2="19"/>'
+    ),
+    "list_clear": (
+        '<line x1="3" y1="6" x2="21" y2="6"/>'
+        '<line x1="3" y1="12" x2="14" y2="12"/>'
+        '<line x1="3" y1="18" x2="12" y2="18"/>'
+        '<line x1="16" y1="15" x2="21" y2="20"/>'
+        '<line x1="21" y1="15" x2="16" y2="20"/>'
+    ),
+    "more_horizontal": (
+        '<circle cx="5.5" cy="12" r="1.5" fill="currentColor" stroke="none"/>'
+        '<circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>'
+        '<circle cx="18.5" cy="12" r="1.5" fill="currentColor" stroke="none"/>'
+    ),
+    "folder_plus": (
+        '<path d="M3 7a2 2 0 0 1 2-2h4.2l2 2.2H19a2 2 0 0 1 2 2v8.8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>'
+        '<line x1="12" y1="11" x2="12" y2="17"/>'
+        '<line x1="9" y1="14" x2="15" y2="14"/>'
+    ),
+    "upload": (
+        '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>'
+        '<polyline points="17 8 12 3 7 8"/>'
+        '<line x1="12" y1="3" x2="12" y2="15"/>'
+    ),
 }
 
 # Обратная совместимость: сопоставление устаревших эмодзи/глифов с именами SVG-иконок
@@ -304,6 +347,19 @@ class SvgIconButton(QPushButton):
         if resolved != self._icon_name:
             self._icon_name = resolved
             self.update()
+
+    def sizeHint(self) -> QSize:
+        w = (
+            self.minimumWidth()
+            if (self.minimumWidth() > 0 and self.minimumWidth() == self.maximumWidth())
+            else (self._icon_size + 12)
+        )
+        h = (
+            self.minimumHeight()
+            if (self.minimumHeight() > 0 and self.minimumHeight() == self.maximumHeight())
+            else (self._icon_size + 10)
+        )
+        return QSize(w, h)
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)

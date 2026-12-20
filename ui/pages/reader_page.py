@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
 )
 
 from core.i18n import tr
+from ui.svg_icons import SvgIconButton
 from ui.theme import BadgeButton, FormatComboBox, RoundedRowDelegate
 
 READER_BOOKS_MIME_TYPE = "application/x-fbc-reader-books"
@@ -310,11 +311,10 @@ def build_reader_page(win, parent):
     folder_hdr_row.addWidget(lbl_folders)
     folder_hdr_row.addStretch()
 
-    win.btn_reader_new_folder = QPushButton(tr("reader.btn_new_folder"))
-    win.btn_reader_new_folder.setObjectName("SecondaryButton")
-    win.btn_reader_new_folder.setProperty("variant", "secondary")
+    win.btn_reader_new_folder = SvgIconButton("folder_plus", icon_size=14)
+    win.btn_reader_new_folder.setObjectName("MicroIconButton")
+    win.btn_reader_new_folder.setFixedSize(26, 24)
     win.btn_reader_new_folder.setToolTip(tr("reader.tip_new_folder"))
-    win.btn_reader_new_folder.setCursor(Qt.CursorShape.PointingHandCursor)
     win.btn_reader_new_folder.setVisible(False)
     win.btn_reader_new_folder.clicked.connect(lambda: win.create_reader_folder())
     folder_hdr_row.addWidget(win.btn_reader_new_folder)
@@ -371,27 +371,26 @@ def build_reader_page(win, parent):
         win.reader_search_edit.installEventFilter(win)
     tools_row.addWidget(win.reader_search_edit, 1)
 
-    win.btn_reader_upload = QPushButton(tr("reader.btn_upload"))
-    win.btn_reader_upload.setObjectName("SecondaryButton")
-    win.btn_reader_upload.setProperty("variant", "secondary")
+    win.btn_reader_upload = SvgIconButton("upload", icon_size=14)
+    win.btn_reader_upload.setObjectName("MicroIconButton")
+    win.btn_reader_upload.setFixedSize(26, 24)
     win.btn_reader_upload.setToolTip(tr("reader.tip_upload"))
-    win.btn_reader_upload.setCursor(Qt.CursorShape.PointingHandCursor)
     win.btn_reader_upload.setVisible(False)
     win.btn_reader_upload.clicked.connect(lambda: win.upload_books_to_reader_folder())
     tools_row.addWidget(win.btn_reader_upload)
 
-    win.btn_reader_download = QPushButton(tr("reader.btn_download"))
-    win.btn_reader_download.setObjectName("SecondaryButton")
-    win.btn_reader_download.setProperty("variant", "secondary")
-    win.btn_reader_download.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.btn_reader_download = SvgIconButton("download", icon_size=14)
+    win.btn_reader_download.setObjectName("MicroIconButton")
+    win.btn_reader_download.setFixedSize(26, 24)
+    win.btn_reader_download.setToolTip(tr("reader.btn_download"))
     win.btn_reader_download.setEnabled(False)
     win.btn_reader_download.clicked.connect(win.download_selected_reader_books)
     tools_row.addWidget(win.btn_reader_download)
 
-    win.btn_reader_restore = QPushButton(tr("reader.btn_restore"))
-    win.btn_reader_restore.setObjectName("SecondaryButton")
-    win.btn_reader_restore.setProperty("variant", "secondary")
-    win.btn_reader_restore.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.btn_reader_restore = SvgIconButton("undo", icon_size=14)
+    win.btn_reader_restore.setObjectName("MicroIconButton")
+    win.btn_reader_restore.setFixedSize(26, 24)
+    win.btn_reader_restore.setToolTip(tr("reader.btn_restore"))
     win.btn_reader_restore.setVisible(False)
     win.btn_reader_restore.setEnabled(False)
     win.btn_reader_restore.clicked.connect(win.restore_selected_reader_books)
