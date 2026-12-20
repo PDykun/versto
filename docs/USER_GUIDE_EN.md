@@ -73,7 +73,7 @@ On macOS and Linux, the data directory and sensitive files are created with owne
 
 ### Adding Books, PDFs & Web Articles
 - Drag and drop `.fb2` files, DRM-free `.fb3` files, `.zip` archives (including multi-book archives), DRM-free `.epub` (EPUB 2 / EPUB 3), `.mobi`, `.prc`, `.azw`, `.azw3` books, `.docx`, `.txt`, `.md` documents, input **`.pdf`** files (text-based and scanned/comic), `.cbz` and `.cbr` comics, font files, web shortcut files (`.webloc`, `.url`), dragged URL text from a browser, or entire folders onto the window — a full-window **Drag-and-drop overlay** highlights the drop target and distinguishes books from fonts.
-- Click **Add Files** (`Cmd+O` / `Ctrl+O`) for local files, or **From URL** (`Cmd+Shift+U` / `Ctrl+Shift+U`) to fetch a web article or multi-URL digest (see [Chapter 4](#4-web-to-ebook-articles-by-url-digests--send-to-versto-extension)). These actions and **Clear List** are also available in the top **File** menu (the toolbar **Clear** button is automatically disabled while the queue is empty).
+- Click **Add Files** (`Cmd+O` / `Ctrl+O`) for local files, or **Web Clipper** (`Cmd+Shift+U` / `Ctrl+Shift+U`) to fetch a web article or multi-URL digest (see [Chapter 4](#4-web-to-ebook-articles-by-url-digests--send-to-versto-extension)). These actions and **Clear List** are also available in the top **File** menu (the toolbar **Clear** button is automatically disabled while the queue is empty).
 - Use OS **"Open With Versto"** (macOS Finder / Dock or Windows Explorer context menu) for `.fb2` / `.zip` — books are routed directly into the running window (other input formats are opened inside Versto without registering OS-level file associations).
 - **On-the-fly PDF re-import:** for any queued `.pdf`, switch its import mode (Text Book vs. Comic / Scan) directly from the row's context menu without removing and re-adding the file (see [Chapter 3](#3-comics-manga--input-pdf-studio-cbz-cbr-pdf)).
 
@@ -152,7 +152,7 @@ For any comic (`.cbz`, `.cbr`, or graphic `.pdf`) in the queue, open **Comic Pre
 Versto turns web articles, longreads, and curated link lists into clean e-books (complete with images, author/source metadata, and your CSS styles) stripped of navigation chrome, banners, and ads.
 
 ### Fetching by URL: Single Article & Digest / Omnibus
-Click **From URL** on the Converter toolbar (`Cmd+Shift+U` / `Ctrl+Shift+U`) or drag a link, selected list of URLs, or `.webloc` / `.url` shortcut directly into Versto:
+Click **Web Clipper** on the Converter toolbar (`Cmd+Shift+U` / `Ctrl+Shift+U`) or drag a link, selected list of URLs, or `.webloc` / `.url` shortcut directly into Versto:
 - **Single article:** extracts the title, author, publication date, clean body text, and images into an `.fb2` file.
 - **Digest / omnibus (multiple URLs):** click **Paste from Clipboard** to load a newline-separated list of links and compile them into a single omnibus digest with a per-article table of contents.
 - **Actions:** choose **Add to Queue** (for editing, cleaning, or batch conversion) or **Send to Reader** (immediate conversion with your active profile and delivery to the configured e-reader).

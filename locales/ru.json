@@ -51,7 +51,7 @@
     "mismatch_sync_mode": "Подключён ридер «{device}», но выбран несовместимый способ доставки «{mode}».",
     "btn_switch_target": "Переключить на «{target}»",
     "btn_add": "Добавить",
-    "btn_add_url": "По URL",
+    "btn_add_url": "Веб-клиппер",
     "btn_add_url_tip": "Сохранить веб-статью по ссылке в FB2 и добавить в очередь (Ctrl+Shift+U)",
     "btn_clear": "Очистить",
     "format_tooltip": "Быстрый выбор целевого формата конвертации",

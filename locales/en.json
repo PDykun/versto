@@ -51,7 +51,7 @@
     "mismatch_sync_mode": "Connected reader is '{device}', but an incompatible delivery mode '{mode}' is selected.",
     "btn_switch_target": "Switch to '{target}'",
     "btn_add": "Add",
-    "btn_add_url": "From URL",
+    "btn_add_url": "Web Clipper",
     "btn_add_url_tip": "Save a web article by URL and add to queue (Ctrl+Shift+U)",
     "btn_clear": "Clear",
     "format_tooltip": "Quickly switch target conversion format",
