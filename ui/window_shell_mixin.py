@@ -718,6 +718,7 @@ class MainWindowShellMixin:
             btn.setObjectName("NavPillActive" if is_active else "NavPill")
             btn.style().unpolish(btn)
             btn.style().polish(btn)
+            btn.updateGeometry()
             btn.update()
         self.pages.setCurrentIndex(idx)
         if idx == PAGE_STYLES_INDEX:

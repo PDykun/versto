@@ -251,6 +251,8 @@ class ColorPickerWidget(QWidget):
         self.combo.addItems(self._values)
         self.combo.setEditable(True)
         self.combo.setCurrentText(default_color)
+        if self.combo.lineEdit() is not None:
+            self.combo.lineEdit().setCursorPosition(0)
         self.combo.setFixedWidth(width)
         self.combo.currentTextChanged.connect(self._on_combo_changed)
         layout.addWidget(self.combo)
@@ -284,6 +286,8 @@ class ColorPickerWidget(QWidget):
             self.combo.addItems(self._values)
             if cur_text:
                 self.combo.setCurrentText(cur_text)
+                if self.combo.lineEdit() is not None:
+                    self.combo.lineEdit().setCursorPosition(0)
         finally:
             self.combo.blockSignals(False)
 
@@ -367,6 +371,8 @@ class ColorPickerWidget(QWidget):
             self._values.append(val)
             self.combo.addItem(val)
         self.combo.setCurrentText(val)
+        if self.combo.lineEdit() is not None:
+            self.combo.lineEdit().setCursorPosition(0)
 
     def bind(self, event_type, callback):
         if event_type == "<<ComboboxSelected>>":

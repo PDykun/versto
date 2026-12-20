@@ -1,7 +1,7 @@
 """Правая панель живого предпросмотра книги (встраивается в Split View вкладки «Стили»)."""
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from core.i18n import tr
 from ui.native_webview import create_preview_widget
@@ -19,7 +19,7 @@ def build_preview_pane(win, parent=None) -> QWidget:
 
     top_bar = QHBoxLayout()
     top_bar.setContentsMargins(0, 0, 0, 0)
-    top_bar.setSpacing(6)
+    top_bar.setSpacing(5)
 
     win.preview_mode_selector = PillSelector(
         [
@@ -30,11 +30,13 @@ def build_preview_pane(win, parent=None) -> QWidget:
         callback=win.on_preview_mode_changed,
         segmented=True,
     )
+    win.preview_mode_selector.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
     top_bar.addWidget(win.preview_mode_selector)
 
     win.preview_book_combo = FormatComboBox()
-    win.preview_book_combo.setMinimumWidth(140)
-    win.preview_book_combo.setMaximumWidth(240)
+    win.preview_book_combo.setMinimumWidth(84)
+    win.preview_book_combo.setMaximumWidth(185)
+    win.preview_book_combo.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
     win.preview_book_combo.setToolTip(tr("preview.book_selector_tip"))
     win.preview_book_combo.setVisible(False)
     win.preview_book_combo.activated.connect(win.on_preview_book_selected)

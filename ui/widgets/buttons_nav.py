@@ -6,7 +6,7 @@ import math
 
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPalette, QPen
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QStyle, QStyleOptionButton, QWidget
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QSizePolicy, QStyle, QStyleOptionButton, QWidget
 
 from core.i18n import tr
 from ui.theme import parse_qcolor
@@ -210,6 +210,13 @@ class BadgeButton(QPushButton):
         if new_val != self._badge_count:
             self._badge_count = new_val
             self.updateGeometry()
+            parent = self.parentWidget()
+            if parent is not None:
+                parent.updateGeometry()
+                lay = parent.layout()
+                if lay is not None:
+                    lay.invalidate()
+                    lay.activate()
             self.update()
 
     def _badge_font(self) -> QFont:
@@ -228,8 +235,12 @@ class BadgeButton(QPushButton):
         base = super().sizeHint()
         if self._badge_count <= 0:
             return base
-        text_w = QFontMetrics(self.font()).horizontalAdvance(self.text())
-        needed_w = self._LEFT_PAD + text_w + self._GAP + self._badge_width() + self._RIGHT_PAD + 2
+        f = QFont(self.font())
+        if f.weight() < QFont.Weight.DemiBold:
+            f.setWeight(QFont.Weight.DemiBold)
+        fm = QFontMetrics(f)
+        text_w = max(fm.horizontalAdvance(self.text()), fm.boundingRect(self.text()).width())
+        needed_w = self._LEFT_PAD + text_w + self._GAP + self._badge_width() + self._RIGHT_PAD + 8
         return QSize(max(base.width(), needed_w), base.height())
 
     def minimumSizeHint(self) -> QSize:
@@ -333,6 +344,7 @@ class PillSelector(QWidget):
         if segmented:
             container = QFrame(self)
             container.setObjectName("SegmentedSwitch")
+            container.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             layout = QHBoxLayout(container)
             layout.setContentsMargins(3, 3, 3, 3)
             layout.setSpacing(2)
@@ -347,6 +359,7 @@ class PillSelector(QWidget):
             btn.setProperty("pill", True)
             if segmented:
                 btn.setProperty("segmented", True)
+                btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self._buttons[val] = btn

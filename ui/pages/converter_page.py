@@ -53,10 +53,11 @@ def _build_converter_banner(win):
     win.btn_add_url.clicked.connect(lambda: win.open_web_article_dialog())
     b_layout.addWidget(win.btn_add_url)
 
-    btn_clear = QPushButton(tr("converter.btn_clear"))
-    btn_clear.setCursor(Qt.CursorShape.PointingHandCursor)
-    btn_clear.clicked.connect(win.clear_list)
-    b_layout.addWidget(btn_clear)
+    win.btn_clear = QPushButton(tr("converter.btn_clear"))
+    win.btn_clear.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.btn_clear.setEnabled(False)
+    win.btn_clear.clicked.connect(win.clear_list)
+    b_layout.addWidget(win.btn_clear)
 
     win.lbl_banner_profile_info = AdaptiveProfileInfoLabel()
     win.lbl_banner_profile_info.setObjectName("RowDesc")
@@ -285,6 +286,7 @@ def _build_cover_sidebar(win):
     win.cover_preview_lbl = QLabel(tr("converter.cover_select_prompt"))
     win.cover_preview_lbl.setObjectName("CoverPanel")
     win.cover_preview_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    win.cover_preview_lbl.setWordWrap(True)
     win.cover_preview_lbl.setFixedSize(COVER_PREVIEW_SIZE[0], COVER_PREVIEW_SIZE[1])
     cover_box.addWidget(win.cover_preview_lbl)
 

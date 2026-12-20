@@ -283,7 +283,7 @@ def _build_headings_section(win, colors_list, sizes_list, align_options, style_o
     g_hdr.addWidget(_col_header(tr("styles.lbl_style")), 0, 4)
 
     win.h1_sz_cb = _make_size_combo(sizes_list, "150%", win.on_style_param_changed)
-    win.h1_cl_cb = ColorPickerWidget(values=colors_list, default_color="red", width=94)
+    win.h1_cl_cb = ColorPickerWidget(values=colors_list, default_color="red", width=106)
     win.h1_cl_cb.bind("<<ComboboxSelected>>", win.on_style_param_changed)
     win.h1_al_cb = _make_compact_combo(win, align_options, "center", min_chars=8)
 
@@ -293,7 +293,7 @@ def _build_headings_section(win, colors_list, sizes_list, align_options, style_o
     g_hdr.addWidget(win.h1_al_cb, 1, 3)
 
     win.auth_sz_cb = _make_size_combo(sizes_list, "110%", win.on_style_param_changed)
-    win.auth_cl_cb = ColorPickerWidget(values=colors_list, default_color="green", width=94)
+    win.auth_cl_cb = ColorPickerWidget(values=colors_list, default_color="green", width=106)
     win.auth_cl_cb.bind("<<ComboboxSelected>>", win.on_style_param_changed)
     win.auth_al_cb = _make_compact_combo(win, align_options, "center", min_chars=8)
     win.auth_style_cb = _make_compact_combo(win, style_options, "italic", min_chars=6)
@@ -313,7 +313,7 @@ def _build_headings_section(win, colors_list, sizes_list, align_options, style_o
     ]
     for idx, (lbl_text, key, def_sz, def_cl, def_al) in enumerate(h_configs, start=3):
         sz_cb = _make_size_combo(sizes_list, def_sz, win.on_style_param_changed)
-        cl_cb = ColorPickerWidget(values=colors_list, default_color=def_cl, width=94)
+        cl_cb = ColorPickerWidget(values=colors_list, default_color=def_cl, width=106)
         cl_cb.bind("<<ComboboxSelected>>", win.on_style_param_changed)
         al_cb = _make_compact_combo(win, align_options, def_al, min_chars=8)
 
@@ -423,7 +423,7 @@ def _build_extra_elements_section(win, colors_list, sizes_list, align_options, s
     )
     for row_idx, (prefix, lbl_key, def_sz, def_cl, al_opts, def_al, def_st) in enumerate(block_rows, start=1):
         sz_cb = _make_size_combo(sizes_list, def_sz, win.on_style_param_changed)
-        cl_cb = ColorPickerWidget(values=colors_list, default_color=def_cl, width=94)
+        cl_cb = ColorPickerWidget(values=colors_list, default_color=def_cl, width=106)
         cl_cb.bind("<<ComboboxSelected>>", win.on_style_param_changed)
         al_cb = _make_compact_combo(win, al_opts, def_al, min_chars=8)
         st_cb = _make_compact_combo(win, style_options, def_st, min_chars=6)
@@ -440,7 +440,7 @@ def _build_extra_elements_section(win, colors_list, sizes_list, align_options, s
         g_extra.addWidget(st_cb, row_idx, 4)
 
     win.note_size_cb = _make_size_combo(sizes_list, "80%", win.on_style_param_changed)
-    win.note_color_cb = ColorPickerWidget(values=colors_list, default_color="black", width=94)
+    win.note_color_cb = ColorPickerWidget(values=colors_list, default_color="black", width=106)
     win.note_color_cb.bind("<<ComboboxSelected>>", win.on_style_param_changed)
     win.note_bg_cb = _make_compact_combo(win, get_note_bg_options(), "#e6e6fa", min_chars=10)
     win.note_border_cb = _make_compact_combo(win, get_note_border_options(), "1px #505050 solid", min_chars=10)
@@ -842,9 +842,9 @@ def build_visual_css_page(win, parent):
 
     splitter.addWidget(editor_pane)
     splitter.addWidget(win.page_preview)
-    splitter.setStretchFactor(0, 58)
-    splitter.setStretchFactor(1, 42)
-    splitter.setSizes([720, 480])
+    splitter.setStretchFactor(0, 54)
+    splitter.setStretchFactor(1, 46)
+    splitter.setSizes([780, 530])
 
     root_layout.addWidget(splitter, 1)
 

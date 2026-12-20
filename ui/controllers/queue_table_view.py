@@ -229,8 +229,8 @@ class QueueTableViewMixin(QueueTableMenusMixin):
 
     def render_cover_preview(self, img_bytes, is_modified=False):
         if not img_bytes:
-            self.cover_preview_lbl.setText(tr("converter.cover_missing"))
             self.cover_preview_lbl.setPixmap(QPixmap())
+            self.cover_preview_lbl.setText(tr("converter.cover_missing"))
             self.cover_info_label.setText(tr("converter.cover_size_empty"))
             return
 
@@ -487,6 +487,8 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                     shown += 1
         if hasattr(self, "table_empty_overlay"):
             self.table_empty_overlay.setVisible(total == 0)
+        if hasattr(self, "btn_clear"):
+            self.btn_clear.setEnabled(total > 0)
         if hasattr(self, "_sync_converter_cover_panel_visibility"):
             self._sync_converter_cover_panel_visibility()
         if hasattr(self, "lbl_filter_count"):

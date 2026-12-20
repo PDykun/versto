@@ -206,6 +206,55 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
         self.assertEqual(len(visible_cats_studio), 9)
         self.assertFalse(adv_cards[0]["card"].isHidden())
 
+    def test_polish_pass_fixes(self):
+        from ui.pages import PAGE_CONVERTER_INDEX, PAGE_STYLES_INDEX
+
+        self.win.apply_ui_mode(UI_MODE_BASIC, save=False)
+        self.win.show()
+        self.app.processEvents()
+
+        # 1. Кнопка «Очистить» неактивна при пустой очереди и активна при заполненной
+        self.win.files_data.clear()
+        self.win.table.setRowCount(0)
+        self.win.apply_table_filter()
+        self.assertFalse(self.win.btn_clear.isEnabled())
+
+        self.win.files_data["b1"] = _make_sample_book("b1", "Пикник на обочине")
+        self.win.files_data["b2"] = _make_sample_book("b2", "Трудно быть богом")
+        self.win._repopulate_table_from_files_data(selected_id="b1")
+        self.win.apply_table_filter()
+        self.win.update_header_status()
+        self.app.processEvents()
+        self.assertTrue(self.win.btn_clear.isEnabled())
+
+        # 2. Пустая обложка показывает текст-заглушку, а не пустой прямоугольник
+        self.win.table.selectRow(0)
+        self.win.on_table_selection_changed()
+        self.assertTrue(bool(self.win.cover_preview_lbl.text().strip()))
+        self.assertTrue(self.win.cover_preview_lbl.wordWrap())
+
+        # 3. Активная вкладка «Конвертер» с бейджем не обрезает текст
+        nav_btn = self.win.nav_buttons[PAGE_CONVERTER_INDEX]
+        self.assertEqual(nav_btn.badge_count, 2)
+        avail_w = nav_btn.width() - nav_btn._LEFT_PAD - nav_btn._GAP - nav_btn._badge_width() - nav_btn._RIGHT_PAD
+        self.assertGreaterEqual(avail_w, nav_btn.fontMetrics().horizontalAdvance(nav_btn.text()))
+
+        # 4. ColorPickerWidget на вкладке «Стили» шире и сбрасывает курсор в 0
+        self.win.preview_book_combo.clear()
+        self.win.preview_book_combo.addItem("Стругацкий — Пикник на обочине", "b1")
+        self.win.preview_book_combo.setVisible(True)
+        with patch.object(self.win, "refresh_preview"):
+            self.win.switch_page(PAGE_STYLES_INDEX)
+            self.app.processEvents()
+        self.assertGreaterEqual(self.win.h1_cl_cb.combo.minimumWidth(), 106)
+        self.assertEqual(self.win.h1_cl_cb.combo.lineEdit().cursorPosition(), 0)
+
+        # 5. Переключатель «Книга | Образец» не сжимается ниже sizeHint
+        sel = self.win.preview_mode_selector
+        self.assertGreaterEqual(sel.width(), sel.sizeHint().width())
+        for btn in sel._buttons.values():
+            self.assertGreaterEqual(btn.width(), btn.sizeHint().width())
+
 
 if __name__ == "__main__":
     unittest.main()
