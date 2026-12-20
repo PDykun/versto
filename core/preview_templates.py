@@ -220,6 +220,77 @@ _PREVIEW_RICH_CSS_TEMPLATE = """    __FONT_FACES__
         color: #777268;
         margin-top: 2px;
     }
+    body.single-page-mode {
+        background-color: transparent;
+        padding: 0;
+    }
+    body.single-page-mode .book-container {
+        max-width: 100%;
+        gap: 14px;
+    }
+    body.single-page-mode .book-spread {
+        border-radius: 0;
+        box-shadow: none;
+    }
+    body.single-page-mode .title-spread {
+        grid-template-columns: 1fr;
+        min-height: 0;
+    }
+    body.single-page-mode .cover-page {
+        border-right: none;
+        border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+        min-height: 360px;
+    }
+    body.single-page-mode .cover-page::after,
+    body.single-page-mode .text-spread::before {
+        display: none;
+    }
+    body.single-page-mode .book-cover-img,
+    body.single-page-mode .cover-placeholder {
+        min-height: 360px;
+        max-height: 520px;
+    }
+    body.single-page-mode .title-page {
+        box-shadow: none;
+        padding: 18px 24px 16px 24px;
+    }
+    body.single-page-mode .text-spread {
+        padding: 18px 24px 16px 24px;
+    }
+    body.single-page-mode .book-columns {
+        column-count: 1;
+        min-height: 0;
+    }
+    body.single-page-mode .spread-footer {
+        grid-template-columns: 1fr;
+        gap: 0;
+    }
+    body.highlight-margins .title-page,
+    body.highlight-margins .text-spread {
+        outline: 1.5px dashed #3B82F6;
+        outline-offset: -10px;
+    }
+    body.highlight-margins .title-page-body,
+    body.highlight-margins .book-columns {
+        box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.45);
+        background-color: rgba(59, 130, 246, 0.03);
+    }
+    a.inspect-link {
+        color: inherit;
+        text-decoration: none;
+        display: block;
+        border-radius: 4px;
+        transition: outline-color 0.12s ease, background-color 0.12s ease;
+    }
+    body.inspect-mode a.inspect-link {
+        outline: 1px dashed rgba(59, 130, 246, 0.42);
+        outline-offset: 2px;
+        cursor: pointer;
+    }
+    body.inspect-mode a.inspect-link:hover {
+        outline: 1.5px solid #2563EB;
+        background-color: rgba(59, 130, 246, 0.08);
+    }
     @media (max-width: 760px) {
         .title-spread {
             grid-template-columns: 1fr;
@@ -263,14 +334,17 @@ def _sanitize_inline_style_block(css_text: str) -> str:
 
 def _build_preview_stylesheet(ctx):
     """Формирует CSS-стили двухстраничного предпросмотра из шаблона и контекста."""
-    custom_css = _sanitize_inline_style_block((ctx.get("custom_css") or "").strip())
+    custom_enabled = ctx.get("custom_css_enabled", "true") != "false"
+    custom_css = _sanitize_inline_style_block((ctx.get("custom_css") or "").strip()) if custom_enabled else ""
     custom_block = f"\n    /* === CUSTOM CSS === */\n{custom_css}" if custom_css else ""
+    lh_override = ctx.get("preview_line_height_css", "")
     return (
         _PREVIEW_RICH_CSS_TEMPLATE
         .replace("__FONT_FACES__", ctx["font_faces"])
         .replace("__PARA_STACK__", ctx["para_stack"])
         .replace("__BASE_FONT_SIZE__", ctx["preview_base_font_size"])
         .replace("__PAGE_OUTLINE_CSS__", ctx["page_outline_css"])
+        + lh_override
         + ctx.get("eink_override_css", "")
         + custom_block
     )
@@ -387,6 +461,14 @@ def _render_preview_rich_html(
         </div>
     </section>"""
 
+    body_classes = []
+    if ctx.get("single_page_mode"):
+        body_classes.append("single-page-mode")
+    if ctx.get("highlight_margins"):
+        body_classes.append("highlight-margins")
+    if ctx.get("inspect_mode"):
+        body_classes.append("inspect-mode")
+    body_cls_attr = f' class="{" ".join(body_classes)}"' if body_classes else ""
     stylesheet = _build_preview_stylesheet(ctx)
     return f"""<!DOCTYPE html>
 <html>
@@ -398,10 +480,10 @@ def _render_preview_rich_html(
 {stylesheet}
 </style>
 </head>
-<body>
+<body{body_cls_attr}>
 <div class="book-container">
     <section class="book-spread title-spread">
-        <div class="book-page cover-page">
+        <div id="sec-cover" class="book-page cover-page">
             {cover_html}
         </div>
         <div class="book-page title-page">

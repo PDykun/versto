@@ -97,7 +97,9 @@
       "img_cap_sz": "85%",
       "img_cap_cl": "dimgray",
       "img_cap_st": "italic",
-      "custom_css": ""
+      "custom_css": "",
+      "line_height": "default",
+      "custom_css_enabled": "true"
     },
     "image_color_profile": "eink_bw"
   },

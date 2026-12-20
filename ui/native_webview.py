@@ -6,8 +6,8 @@ import tempfile
 import weakref
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QUrl
-from PyQt6.QtWidgets import QApplication, QTextEdit, QVBoxLayout, QWidget
+from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtWidgets import QApplication, QTextBrowser, QVBoxLayout, QWidget
 
 from core.config import atomic_write_text
 from core.css_preview import VALID_FONT_EXTENSIONS
@@ -68,18 +68,47 @@ def _stage_isolated_preview(temp_dir, html_text, base_dir=""):
     return render_path, temp_dir
 
 
-class FallbackTextPreviewWidget(QTextEdit):
-    """Резервный виджет предпросмотра на базе QTextEdit."""
+_INSPECT_ALLOWED_SECTIONS = frozenset({
+    "headings", "body", "dropcap", "vignettes", "extra", "images", "margins", "fonts", "css",
+})
+
+
+def _extract_inspect_section(url_str: str) -> str | None:
+    """Извлекает безопасный идентификатор секции из ссылки versto-inspect://<section>."""
+    raw = str(url_str or "").strip()
+    if not raw.lower().startswith("versto-inspect://"):
+        return None
+    section = raw[len("versto-inspect://"):].strip("/ ").lower()
+    return section if section in _INSPECT_ALLOWED_SECTIONS else None
+
+
+class FallbackTextPreviewWidget(QTextBrowser):
+    """Резервный виджет предпросмотра на базе QTextBrowser (подкласс QTextEdit) без внешней навигации."""
+
+    inspect_element_clicked = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setReadOnly(True)
+        self.setOpenLinks(False)
+        self.setOpenExternalLinks(False)
+        self.anchorClicked.connect(self._on_anchor_clicked)
         self.setStyleSheet(
             "background-color: #FDFBF7; color: #222222; border-radius: 10px; padding: 20px;"
         )
 
+    def _on_anchor_clicked(self, url: QUrl):
+        sec = _extract_inspect_section(url.toString())
+        if sec:
+            self.inspect_element_clicked.emit(sec)
+
     def set_preview_html(self, html_text, base_dir=""):
         self.setHtml(html_text)
+
+    def scroll_to_anchor(self, anchor_id: str):
+        clean = str(anchor_id or "").lstrip("#")
+        if clean:
+            self.scrollToAnchor(clean)
 
 
 _PREVIEW_WK_DELEGATE_CLS = None
@@ -105,6 +134,11 @@ def _get_preview_wk_delegate_class():
                 url = req.URL() if req is not None else None
                 scheme = str(url.scheme() or "").lower() if url is not None else ""
                 abs_str = str(url.absoluteString() or "") if url is not None else ""
+                inspect_sec = _extract_inspect_section(abs_str)
+                if inspect_sec:
+                    QTimer.singleShot(0, lambda w=widget, s=inspect_sec: w.inspect_element_clicked.emit(s))
+                    handler(WKNavigationActionPolicyCancel)
+                    return
                 if abs_str == "about:blank":
                     handler(WKNavigationActionPolicyAllow)
                     return
@@ -126,6 +160,8 @@ def _get_preview_wk_delegate_class():
 
 class MacOSWKWebViewWidget(QWidget):
     """Нативный macOS WKWebView (WebKit) через PyObjC, встроенный как Cocoa subview в QWidget."""
+
+    inspect_element_clicked = pyqtSignal(str)
 
     def __init__(self, parent=None):
         app = QApplication.instance()
@@ -274,6 +310,7 @@ class MacOSWKWebViewWidget(QWidget):
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(0)
             self._fallback_view = FallbackTextPreviewWidget(self)
+            self._fallback_view.inspect_element_clicked.connect(self.inspect_element_clicked.emit)
             layout.addWidget(self._fallback_view)
         self.using_fallback = True
 
@@ -304,9 +341,29 @@ class MacOSWKWebViewWidget(QWidget):
             self._activate_fallback()
             self._fallback_view.set_preview_html(html_text, base_dir)
 
+    def scroll_to_anchor(self, anchor_id: str):
+        clean = str(anchor_id or "").lstrip("#")
+        if not clean:
+            return
+        if getattr(self, "using_fallback", False) and getattr(self, "_fallback_view", None) is not None:
+            self._fallback_view.scroll_to_anchor(clean)
+            return
+        if getattr(self, "_wk_view", None) is None or not self._render_path or not self._preview_temp_dir:
+            return
+        try:
+            uri = Path(os.path.abspath(self._render_path)).as_uri() + f"#{clean}"
+            file_url = self._NSURL.URLWithString_(uri)
+            dir_url = self._NSURL.fileURLWithPath_isDirectory_(os.path.abspath(self._preview_temp_dir), True)
+            if file_url is not None:
+                self._wk_view.loadFileURL_allowingReadAccessToURL_(file_url, dir_url)
+        except Exception as e:
+            logger.debug("Ошибка прокрутки WKWebView к якорю #%s: %s", clean, e)
+
 
 class WindowsWebView2Widget(QWidget):
     """Нативный Windows Microsoft Edge WebView2 через лёгкую обёртку qtwebview2."""
+
+    inspect_element_clicked = pyqtSignal(str)
 
     def __init__(self, parent=None):
         import inspect
@@ -393,7 +450,13 @@ class WindowsWebView2Widget(QWidget):
                 if val:
                     url_obj = val
                     break
-        allowed = self._is_url_allowed(url_obj)
+        raw_url = url_obj.toString() if isinstance(url_obj, QUrl) else str(url_obj or "")
+        inspect_sec = _extract_inspect_section(raw_url)
+        if inspect_sec:
+            QTimer.singleShot(0, lambda s=inspect_sec: self.inspect_element_clicked.emit(s))
+            allowed = False
+        else:
+            allowed = self._is_url_allowed(url_obj)
         if not allowed and not isinstance(event, (str, QUrl)):
             if hasattr(event, "cancel"):
                 try:
@@ -465,6 +528,7 @@ class WindowsWebView2Widget(QWidget):
         self._webview_profile_dir = None
         if self._fallback_view is None:
             self._fallback_view = FallbackTextPreviewWidget(self)
+            self._fallback_view.inspect_element_clicked.connect(self.inspect_element_clicked.emit)
             self._layout.addWidget(self._fallback_view)
         self.using_fallback = True
 
@@ -579,6 +643,27 @@ class WindowsWebView2Widget(QWidget):
         self._activate_fallback()
         self._fallback_view.set_preview_html(html_text, base_dir)
 
+    def scroll_to_anchor(self, anchor_id: str):
+        clean = str(anchor_id or "").lstrip("#")
+        if not clean:
+            return
+        if self.using_fallback and self._fallback_view is not None:
+            self._fallback_view.scroll_to_anchor(clean)
+            return
+        if self._wv is None or not self._render_path:
+            return
+        try:
+            qurl = QUrl.fromLocalFile(os.path.abspath(self._render_path))
+            qurl.setFragment(clean)
+            if hasattr(self._wv, "load"):
+                self._wv.load(qurl)
+            elif hasattr(self._wv, "setUrl"):
+                self._wv.setUrl(qurl)
+            elif hasattr(self._wv, "navigate"):
+                self._wv.navigate(qurl.toString())
+        except Exception as e:
+            logger.debug("Ошибка прокрутки WebView2 к якорю #%s: %s", clean, e)
+
 
 def _is_preview_url_allowed(url_obj, allowed_dir):
     """Разрешает для изолированного превью только data: и file:// внутри allowed_dir."""
@@ -609,6 +694,8 @@ def _is_preview_url_allowed(url_obj, allowed_dir):
 class QtWebEnginePreviewWidget(QWidget):
     """Опциональная обёртка для QWebEngineView, если пакет PyQt6-WebEngine установлен."""
 
+    inspect_element_clicked = pyqtSignal(str)
+
     def __init__(self, parent=None):
         from PyQt6.QtWebEngineCore import (
             QWebEnginePage,
@@ -622,6 +709,7 @@ class QtWebEnginePreviewWidget(QWidget):
         self._detached = False
         self._render_path = None
         self._preview_temp_dir = None
+        owner_ref = weakref.ref(self)
 
         class _PreviewUrlRequestInterceptor(QWebEngineUrlRequestInterceptor):
             def __init__(self, interceptor_parent=None):
@@ -632,7 +720,15 @@ class QtWebEnginePreviewWidget(QWidget):
                 self._allowed_dir = os.path.abspath(path) if path else None
 
             def interceptRequest(self, info):
-                if not _is_preview_url_allowed(info.requestUrl(), self._allowed_dir):
+                req_url = info.requestUrl()
+                inspect_sec = _extract_inspect_section(req_url.toString())
+                if inspect_sec:
+                    owner = owner_ref()
+                    if owner is not None:
+                        QTimer.singleShot(0, lambda o=owner, s=inspect_sec: o.inspect_element_clicked.emit(s))
+                    info.block(True)
+                    return
+                if not _is_preview_url_allowed(req_url, self._allowed_dir):
                     info.block(True)
 
         # Выделенный off-the-record профиль без parent=self, чтобы QWebEnginePage освобождался раньше профиля
@@ -715,6 +811,7 @@ class QtWebEnginePreviewWidget(QWidget):
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(0)
             self._fallback_view = FallbackTextPreviewWidget(self)
+            self._fallback_view.inspect_element_clicked.connect(self.inspect_element_clicked.emit)
             layout.addWidget(self._fallback_view)
         self.using_fallback = True
 
@@ -738,6 +835,22 @@ class QtWebEnginePreviewWidget(QWidget):
             logger.warning("QtWebEngine staging failed; switching to safe fallback (QTextEdit): %s", e)
             self._activate_fallback()
             self._fallback_view.set_preview_html(html_text, base_dir)
+
+    def scroll_to_anchor(self, anchor_id: str):
+        clean = str(anchor_id or "").lstrip("#")
+        if not clean:
+            return
+        if getattr(self, "using_fallback", False) and getattr(self, "_fallback_view", None) is not None:
+            self._fallback_view.scroll_to_anchor(clean)
+            return
+        if getattr(self, "_detached", False) or getattr(self, "_view", None) is None or not self._render_path:
+            return
+        try:
+            qurl = QUrl.fromLocalFile(os.path.abspath(self._render_path))
+            qurl.setFragment(clean)
+            self._view.setUrl(qurl)
+        except Exception as e:
+            logger.debug("Ошибка прокрутки QtWebEngine к якорю #%s: %s", clean, e)
 
 
 def create_preview_widget(parent=None):

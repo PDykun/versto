@@ -329,6 +329,11 @@ def _prepare_preview_style_context(
     image_color_profile="none",
     simulate_eink=False,
     image_color_profile_custom=None,
+    single_page_mode=False,
+    display_mode=None,
+    reader_font_scale=100,
+    highlight_margins=False,
+    inspect_mode=False,
 ):
     """Готовит санитизированный контекст стилей и @font-face для предпросмотра."""
     from core.image_optimizer import get_eink_paper_preview_style, resolve_image_display_profile
@@ -362,15 +367,33 @@ def _prepare_preview_style_context(
     def _disp_font(fname):
         return tr("styles.font_none") if fname in ("__none__", "Нет", "None", "") else fname
 
+    norm_display_mode = str(display_mode or "").strip().lower()
     prof = resolve_image_display_profile(image_color_profile, custom_profile=image_color_profile_custom)
-    effective_gray = bool(grayscale or prof.get("mode") == "grayscale")
+    effective_gray = bool(grayscale or prof.get("mode") == "grayscale" or norm_display_mode == "eink")
     eink_style = get_eink_paper_preview_style(
         image_color_profile,
         simulate_eink=bool(simulate_eink),
         custom_profile=image_color_profile_custom,
     )
     eink_override_css = ""
-    if eink_style:
+    if norm_display_mode == "dark":
+        eink_override_css = (
+            "\n    body { background-color: #14161B; color: #E2E4E9; }"
+            "\n    .book-spread, .book-meta-card { background-color: #1B1E24; color: #E2E4E9; }"
+            "\n    .cover-page, .title-page { background: #1B1E24; border-color: #2C313C; }"
+            "\n    .running-header, .spread-header, .page-num, .preview-footer { color: #8B93A3; }"
+            "\n    .cover-placeholder { background: linear-gradient(155deg, #22262E 0%, #171A20 100%); }"
+            "\n    .cover-ph-title { color: #F1F3F7; } .cover-ph-author, .cover-ph-series { color: #A6AEBE; }"
+            "\n    .book-meta-card table { color: #D9DDE5 !important; border-color: #353B47 !important; }"
+            "\n    .book-meta-card tr:first-child { background-color: #252A34 !important; }"
+        )
+    elif norm_display_mode == "eink" and not eink_style:
+        eink_override_css = (
+            "\n    .book-spread, .book-meta-card { background-color: #ECEAE2; color: #20201E; }"
+            "\n    .cover-page, .title-page { background: #ECEAE2; }"
+            "\n    .title-page-body, .book-columns, .cover-placeholder { filter: grayscale(100%) contrast(1.06); }"
+        )
+    elif eink_style:
         bg = _sanitize_css_value(eink_style.get("paper_bg"), "#ECEAE2")
         fg = _sanitize_css_value(eink_style.get("paper_text"), "#242422")
         pfilt = _sanitize_css_value(eink_style.get("page_filter"), "grayscale(100%)")
@@ -381,8 +404,23 @@ def _prepare_preview_style_context(
         )
 
     base_fs_val = st.get("base_font_size", "default")
-    preview_base_fs = "15px" if base_fs_val == "default" else base_fs_val
     base_fs_px = _base_font_size_to_px(base_fs_val, default_px=15.0)
+    try:
+        scale_pct = max(75, min(150, int(reader_font_scale))) if reader_font_scale is not None else 100
+    except (TypeError, ValueError):
+        scale_pct = 100
+    if scale_pct != 100:
+        scaled_px = max(8.0, min(72.0, base_fs_px * (scale_pct / 100.0)))
+        preview_base_fs = f"{scaled_px:.1f}px"
+        base_fs_px = scaled_px
+    else:
+        preview_base_fs = "15px" if base_fs_val == "default" else base_fs_val
+    lh_val = st.get("line_height", "default")
+    preview_line_height_css = (
+        f"\n    body, .book-columns p {{ line-height: {lh_val}; }}"
+        if lh_val and lh_val != "default"
+        else ""
+    )
     base_fs_disp = tr("styles.base_font_default") if base_fs_val == "default" else base_fs_val
     pf_val = st.get("pdf_frame", "0")
     note_bg = st["note_bg"]
@@ -400,6 +438,7 @@ def _prepare_preview_style_context(
         "preview_base_font_size": preview_base_fs,
         "base_font_size_px": base_fs_px,
         "base_font_size_disp": base_fs_disp,
+        "preview_line_height_css": preview_line_height_css,
         "note_bg_css": note_bg if note_bg != "transparent" else "#FDFBF7",
         "page_outline_css": f"outline: {pf_val} solid #EBE8E0;" if pf_val != "0" else "",
         "gray_css": "filter: grayscale(100%);" if effective_gray else "",
@@ -407,6 +446,9 @@ def _prepare_preview_style_context(
         "simulate_eink": bool(simulate_eink),
         "image_color_profile_custom": image_color_profile_custom,
         "eink_override_css": eink_override_css,
+        "single_page_mode": bool(single_page_mode),
+        "highlight_margins": bool(highlight_margins),
+        "inspect_mode": bool(inspect_mode),
     }
 
 
@@ -557,8 +599,12 @@ def _build_book_mode_preview_parts(book_preview, ctx, dropcaps_enable):
     if book_preview.get("epigraph_lines"):
         epi_html = "<br>".join(_sanitize_preview_inline_html(ln) for ln in book_preview["epigraph_lines"])
         right_parts.append(
-            f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["epi_size"]}; color: {ctx["epi_color"]}; text-align: {ctx["epi_align"]}; '
-            f'font-style: {ctx["epi_style"]}; margin-left: 22%; margin-top: 14px; margin-bottom: 4px;">{epi_html}</div>'
+            _wrap_inspect_block(
+                f'<div id="sec-epigraph" style="font-family: {ctx["para_stack"]}; font-size: {ctx["epi_size"]}; color: {ctx["epi_color"]}; text-align: {ctx["epi_align"]}; '
+                f'font-style: {ctx["epi_style"]}; margin-left: 22%; margin-top: 14px; margin-bottom: 4px;">{epi_html}</div>',
+                "extra",
+                ctx,
+            )
         )
         if book_preview.get("epigraph_author"):
             epi_auth = _sanitize_preview_inline_html(book_preview["epigraph_author"])
@@ -571,12 +617,16 @@ def _build_book_mode_preview_parts(book_preview, ctx, dropcaps_enable):
     body_parts = []
     if book_preview.get("chapter_title"):
         if vig_html.get("chapter.title_top"):
-            body_parts.append(vig_html["chapter.title_top"])
+            body_parts.append(_wrap_inspect_block(vig_html["chapter.title_top"], "vignettes", ctx))
         safe_chap_title = _sanitize_preview_inline_html(book_preview["chapter_title"])
         body_parts.append(
-            f'<div class="chapter-heading" style="font-family: {ctx["para_stack"]}; font-size: {ctx["h2_sz"]}; color: {ctx["h2_cl"]}; '
-            f'text-align: {ctx["h2_al"]}; font-weight: bold; font-style: normal; margin: 0 0 12px 0;">'
-            f'{safe_chap_title}</div>'
+            _wrap_inspect_block(
+                f'<div id="sec-chapter" class="chapter-heading" style="font-family: {ctx["para_stack"]}; font-size: {ctx["h2_sz"]}; color: {ctx["h2_cl"]}; '
+                f'text-align: {ctx["h2_al"]}; font-weight: bold; font-style: normal; margin: 0 0 12px 0;">'
+                f'{safe_chap_title}</div>',
+                "headings",
+                ctx,
+            )
         )
         if vig_html.get("chapter.title_bottom"):
             body_parts.append(vig_html["chapter.title_bottom"])
@@ -615,13 +665,21 @@ def _build_book_mode_preview_parts(book_preview, ctx, dropcaps_enable):
             body_parts.append('<div style="height: 0.8em;"></div>')
         elif btype == "poem":
             body_parts.append(
-                f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["poem_size"]}; color: {ctx["poem_color"]}; text-align: {ctx["poem_align"]}; '
-                f'font-style: {ctx["poem_style"]}; margin: 10px 1.8em; break-inside: avoid;">{safe_bcontent}</div>'
+                _wrap_inspect_block(
+                    f'<div id="sec-poem" style="font-family: {ctx["para_stack"]}; font-size: {ctx["poem_size"]}; color: {ctx["poem_color"]}; text-align: {ctx["poem_align"]}; '
+                    f'font-style: {ctx["poem_style"]}; margin: 10px 1.8em; break-inside: avoid;">{safe_bcontent}</div>',
+                    "extra",
+                    ctx,
+                )
             )
         elif btype == "cite":
             body_parts.append(
-                f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["epi_size"]}; color: {ctx["epi_color"]}; font-style: italic; '
-                f'margin: 10px 1.2em; padding-left: 10px; border-left: 2px solid #cbd5e1; break-inside: avoid;">{safe_bcontent}</div>'
+                _wrap_inspect_block(
+                    f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["epi_size"]}; color: {ctx["epi_color"]}; font-style: italic; '
+                    f'margin: 10px 1.2em; padding-left: 10px; border-left: 2px solid #cbd5e1; break-inside: avoid;">{safe_bcontent}</div>',
+                    "extra",
+                    ctx,
+                )
             )
 
     if book_preview.get("footnote_paras"):
@@ -633,10 +691,14 @@ def _build_book_mode_preview_parts(book_preview, ctx, dropcaps_enable):
         )
         fn_body = "<br>".join(_sanitize_preview_inline_html(p) for p in book_preview["footnote_paras"])
         body_parts.append(
-            f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["note_size"]}; color: {ctx["note_color"]}; '
-            f'background-color: {ctx["note_bg_css"]}; border: {ctx["note_border"]}; font-style: {ctx["note_style"]}; '
-            f'padding: 8px 12px; border-radius: 4px; margin: 12px 0; break-inside: avoid;">'
-            f'{fn_hdr}{fn_body}</div>'
+            _wrap_inspect_block(
+                f'<div id="sec-footnote" style="font-family: {ctx["para_stack"]}; font-size: {ctx["note_size"]}; color: {ctx["note_color"]}; '
+                f'background-color: {ctx["note_bg_css"]}; border: {ctx["note_border"]}; font-style: {ctx["note_style"]}; '
+                f'padding: 8px 12px; border-radius: 4px; margin: 12px 0; break-inside: avoid;">'
+                f'{fn_hdr}{fn_body}</div>',
+                "extra",
+                ctx,
+            )
         )
     if vig_html.get("chapter.end"):
         body_parts.append(vig_html["chapter.end"])
@@ -686,74 +748,122 @@ def _build_sample_mode_preview_parts(ctx, svg_mode, p_al_lbl, img_al_lbl):
     )
     vig_html = ctx.get("vignette_html") or {}
     right_parts = [
-        f'<div class="book-author" style="font-family: {ctx["author_stack"]}; font-size: {ctx["auth_sz"]}; color: {ctx["auth_cl"]}; '
-        f'text-align: {ctx["auth_al"]}; font-style: {ctx["auth_style"]}; font-weight: bold; margin: 4px 0 6px 0;">'
-        f'{tr("preview.sample_author")}</div>',
-        vig_html.get("book.title_top", ""),
-        f'<div class="book-title" style="font-family: {ctx["title_stack"]}; font-size: {ctx["h1_sz"]}; color: {ctx["h1_cl"]}; '
-        f'text-align: {ctx["h1_al"]}; font-weight: bold; font-style: normal; margin: 4px 0 10px 0;">'
-        f'{tr("preview.sample_title")}</div>',
-        vig_html.get("book.title_bottom", ""),
+        _wrap_inspect_block(
+            f'<div class="book-author" style="font-family: {ctx["author_stack"]}; font-size: {ctx["auth_sz"]}; color: {ctx["auth_cl"]}; '
+            f'text-align: {ctx["auth_al"]}; font-style: {ctx["auth_style"]}; font-weight: bold; margin: 4px 0 6px 0;">'
+            f'{tr("preview.sample_author")}</div>',
+            "headings",
+            ctx,
+        ),
+        _wrap_inspect_block(vig_html.get("book.title_top", ""), "vignettes", ctx),
+        _wrap_inspect_block(
+            f'<div class="book-title" style="font-family: {ctx["title_stack"]}; font-size: {ctx["h1_sz"]}; color: {ctx["h1_cl"]}; '
+            f'text-align: {ctx["h1_al"]}; font-weight: bold; font-style: normal; margin: 4px 0 10px 0;">'
+            f'{tr("preview.sample_title")}</div>',
+            "headings",
+            ctx,
+        ),
+        _wrap_inspect_block(vig_html.get("book.title_bottom", ""), "vignettes", ctx),
         f'<div style="font-family: {ctx["para_stack"]}; text-align: {ctx["sub_align"]}; font-style: italic; font-weight: bold; '
         f'color: #555555; margin-bottom: 14px;">{tr("preview.sample_subtitle")}</div>',
-        f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["anno_size"]}; color: {ctx["anno_color"]}; text-align: {ctx["anno_align"]}; '
-        f'font-style: {ctx["anno_style"]}; font-weight: normal; margin: 14px 12px;">'
-        f'<b>{tr("preview.sample_anno_lbl")}</b> {tr("preview.sample_anno_txt")}</div>',
-        f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["epi_size"]}; color: {ctx["epi_color"]}; text-align: {ctx["epi_align"]}; '
-        f'font-style: {ctx["epi_style"]}; margin-left: 22%; margin-top: 14px; margin-bottom: 4px;">'
-        f'{tr("preview.sample_epi_txt")}</div>',
+        _wrap_inspect_block(
+            f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["anno_size"]}; color: {ctx["anno_color"]}; text-align: {ctx["anno_align"]}; '
+            f'font-style: {ctx["anno_style"]}; font-weight: normal; margin: 14px 12px;">'
+            f'<b>{tr("preview.sample_anno_lbl")}</b> {tr("preview.sample_anno_txt")}</div>',
+            "extra",
+            ctx,
+        ),
+        _wrap_inspect_block(
+            f'<div id="sec-epigraph" style="font-family: {ctx["para_stack"]}; font-size: {ctx["epi_size"]}; color: {ctx["epi_color"]}; text-align: {ctx["epi_align"]}; '
+            f'font-style: {ctx["epi_style"]}; margin-left: 22%; margin-top: 14px; margin-bottom: 4px;">'
+            f'{tr("preview.sample_epi_txt")}</div>',
+            "extra",
+            ctx,
+        ),
         f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["epi_size"]}; color: {ctx["epi_color"]}; text-align: {ctx["epi_align"]}; '
         f'font-weight: bold; font-style: normal; margin-left: 22%; margin-bottom: 10px;">'
         f'{tr("preview.sample_epi_auth")}</div>',
         '<hr class="divider">',
-        vig_html.get("chapter.title_top", ""),
-        f'<div class="chapter-heading" style="font-family: {ctx["para_stack"]}; font-size: {ctx["h2_sz"]}; color: {ctx["h2_cl"]}; '
-        f'text-align: {ctx["h2_al"]}; font-weight: bold; font-style: normal; margin: 0 0 10px 0;">'
-        f'{tr("preview.sample_h2")}</div>',
-        vig_html.get("chapter.title_bottom", ""),
-        f'<p class="has-dropcap" style="font-family: {ctx["para_stack"]}; font-weight: normal; font-style: normal; '
-        f'text-indent: 0; text-align: {ctx["p_align"]}; margin: 0;">'
-        f'<span class="dropcap" style="font-family: {ctx["drop_stack"]}; font-size: {ctx["drop_size"]}; color: {ctx["drop_color"]}; '
-        f'font-weight: bold; font-style: normal; float: left; line-height: 0.82; margin: 2px 6px 0 0;">'
-        f'{tr("preview.sample_drop_letter")}</span>{tr("preview.sample_p1")}</p>',
-        f'<p style="font-family: {ctx["para_stack"]}; font-weight: normal; font-style: normal; '
-        f'text-indent: {ctx["text_indent"]}; text-align: {ctx["p_align"]}; '
-        f'margin: {ctx["p_margin_top"]} {ctx["p_margin_right"]} {ctx["p_margin_bottom"]} {ctx["p_margin_left"]};">'
-        f'{tr("preview.sample_p2", indent=ctx["text_indent"])}</p>',
+        _wrap_inspect_block(vig_html.get("chapter.title_top", ""), "vignettes", ctx),
+        _wrap_inspect_block(
+            f'<div id="sec-chapter" class="chapter-heading" style="font-family: {ctx["para_stack"]}; font-size: {ctx["h2_sz"]}; color: {ctx["h2_cl"]}; '
+            f'text-align: {ctx["h2_al"]}; font-weight: bold; font-style: normal; margin: 0 0 10px 0;">'
+            f'{tr("preview.sample_h2")}</div>',
+            "headings",
+            ctx,
+        ),
+        _wrap_inspect_block(vig_html.get("chapter.title_bottom", ""), "vignettes", ctx),
+        _wrap_inspect_block(
+            f'<p class="has-dropcap" style="font-family: {ctx["para_stack"]}; font-weight: normal; font-style: normal; '
+            f'text-indent: 0; text-align: {ctx["p_align"]}; margin: 0;">'
+            f'<span class="dropcap" style="font-family: {ctx["drop_stack"]}; font-size: {ctx["drop_size"]}; color: {ctx["drop_color"]}; '
+            f'font-weight: bold; font-style: normal; float: left; line-height: 0.82; margin: 2px 6px 0 0;">'
+            f'{tr("preview.sample_drop_letter")}</span>{tr("preview.sample_p1")}</p>',
+            "dropcap",
+            ctx,
+        ),
+        _wrap_inspect_block(
+            f'<p style="font-family: {ctx["para_stack"]}; font-weight: normal; font-style: normal; '
+            f'text-indent: {ctx["text_indent"]}; text-align: {ctx["p_align"]}; '
+            f'margin: {ctx["p_margin_top"]} {ctx["p_margin_right"]} {ctx["p_margin_bottom"]} {ctx["p_margin_left"]};">'
+            f'{tr("preview.sample_p2", indent=ctx["text_indent"])}</p>',
+            "body",
+            ctx,
+        ),
     ]
     body_parts = [
-        f'<div style="text-align: {ctx["img_align"]}; margin: 12px 0; break-inside: avoid;">'
-        f'  <div style="display: inline-block; width: {ctx["img_width"]}; max-width: 100%; box-sizing: border-box; border: 1px solid #d5cfc2; '
-        f'border-radius: 6px; padding: 8px 10px; background-color: #FAF7F0;">'
-        f'    <svg width="160" height="32" viewBox="0 0 180 36" xmlns="http://www.w3.org/2000/svg" style="{ctx["gray_css"]}">'
-        f'      <line x1="10" y1="18" x2="68" y2="18" stroke="{ctx["h2_cl"]}" stroke-width="1.5"/>'
-        f'      <polygon points="90,6 98,18 90,30 82,18" fill="{ctx["h1_cl"]}"/>'
-        f'      <line x1="112" y1="18" x2="170" y2="18" stroke="{ctx["h2_cl"]}" stroke-width="1.5"/>'
-        f'    </svg>'
-        f'    <div style="font-family: {ctx["para_stack"]}; font-size: {ctx["img_cap_sz"]}; color: {ctx["img_cap_cl"]}; '
-        f'font-style: {ctx["img_cap_st"]}; margin-top: 4px;">'
-        f'{tr("preview.sample_img_cap", w=ctx["img_width"], svg_mode=svg_mode)}</div>'
-        f'  </div>'
-        f'</div>',
+        _wrap_inspect_block(
+            f'<div style="text-align: {ctx["img_align"]}; margin: 12px 0; break-inside: avoid;">'
+            f'  <div style="display: inline-block; width: {ctx["img_width"]}; max-width: 100%; box-sizing: border-box; border: 1px solid #d5cfc2; '
+            f'border-radius: 6px; padding: 8px 10px; background-color: #FAF7F0;">'
+            f'    <svg width="160" height="32" viewBox="0 0 180 36" xmlns="http://www.w3.org/2000/svg" style="{ctx["gray_css"]}">'
+            f'      <line x1="10" y1="18" x2="68" y2="18" stroke="{ctx["h2_cl"]}" stroke-width="1.5"/>'
+            f'      <polygon points="90,6 98,18 90,30 82,18" fill="{ctx["h1_cl"]}"/>'
+            f'      <line x1="112" y1="18" x2="170" y2="18" stroke="{ctx["h2_cl"]}" stroke-width="1.5"/>'
+            f'    </svg>'
+            f'    <div style="font-family: {ctx["para_stack"]}; font-size: {ctx["img_cap_sz"]}; color: {ctx["img_cap_cl"]}; '
+            f'font-style: {ctx["img_cap_st"]}; margin-top: 4px;">'
+            f'{tr("preview.sample_img_cap", w=ctx["img_width"], svg_mode=svg_mode)}</div>'
+            f'  </div>'
+            f'</div>',
+            "images",
+            ctx,
+        ),
         f'<div style="font-family: {ctx["para_stack"]}; text-align: {ctx["sub_align"]}; font-style: italic; font-weight: bold; '
         f'color: #555555; margin: 10px 0; break-after: avoid;">{tr("preview.sample_scene_sub")}</div>',
-        vig_html.get("section.title_top", ""),
-        f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["h3_sz"]}; color: {ctx["h3_cl"]}; text-align: {ctx["h3_al"]}; '
-        f'font-weight: bold; font-style: normal; margin: 12px 0 6px 0; break-after: avoid;">{tr("preview.sample_h3")}</div>',
-        vig_html.get("section.title_bottom", ""),
-        f'<p style="font-family: {ctx["para_stack"]}; font-weight: normal; font-style: normal; '
-        f'text-indent: {ctx["text_indent"]}; text-align: {ctx["p_align"]}; '
-        f'margin: {ctx["p_margin_top"]} {ctx["p_margin_right"]} {ctx["p_margin_bottom"]} {ctx["p_margin_left"]};">{tr("preview.sample_p3")}</p>',
-        vig_html.get("section.end", ""),
-        f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["poem_size"]}; color: {ctx["poem_color"]}; text-align: {ctx["poem_align"]}; '
-        f'font-style: {ctx["poem_style"]}; margin: 10px 1.8em; break-inside: avoid;">{tr("preview.sample_poem")}</div>',
+        _wrap_inspect_block(vig_html.get("section.title_top", ""), "vignettes", ctx),
+        _wrap_inspect_block(
+            f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["h3_sz"]}; color: {ctx["h3_cl"]}; text-align: {ctx["h3_al"]}; '
+            f'font-weight: bold; font-style: normal; margin: 12px 0 6px 0; break-after: avoid;">{tr("preview.sample_h3")}</div>',
+            "headings",
+            ctx,
+        ),
+        _wrap_inspect_block(vig_html.get("section.title_bottom", ""), "vignettes", ctx),
+        _wrap_inspect_block(
+            f'<p style="font-family: {ctx["para_stack"]}; font-weight: normal; font-style: normal; '
+            f'text-indent: {ctx["text_indent"]}; text-align: {ctx["p_align"]}; '
+            f'margin: {ctx["p_margin_top"]} {ctx["p_margin_right"]} {ctx["p_margin_bottom"]} {ctx["p_margin_left"]};">{tr("preview.sample_p3")}</p>',
+            "body",
+            ctx,
+        ),
+        _wrap_inspect_block(vig_html.get("section.end", ""), "vignettes", ctx),
+        _wrap_inspect_block(
+            f'<div id="sec-poem" style="font-family: {ctx["para_stack"]}; font-size: {ctx["poem_size"]}; color: {ctx["poem_color"]}; text-align: {ctx["poem_align"]}; '
+            f'font-style: {ctx["poem_style"]}; margin: 10px 1.8em; break-inside: avoid;">{tr("preview.sample_poem")}</div>',
+            "extra",
+            ctx,
+        ),
         f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["h4_sz"]}; color: {ctx["h4_cl"]}; text-align: {ctx["h4_al"]}; '
         f'font-weight: bold; font-style: normal; margin: 12px 0 6px 0; break-after: avoid;">{tr("preview.sample_h4")}</div>',
-        f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["note_size"]}; color: {ctx["note_color"]}; '
-        f'background-color: {ctx["note_bg_css"]}; border: {ctx["note_border"]}; font-style: {ctx["note_style"]}; '
-        f'padding: 8px 12px; border-radius: 4px; margin: 10px 0; break-inside: avoid;">'
-        f'<div style="font-weight: bold; margin-bottom: 4px;">{tr("preview.sample_note_hdr")}</div>'
-        f'{tr("preview.sample_note_txt", sz=ctx["note_size"], cl=ctx["note_color"], bg=ctx["note_bg"], brd=ctx["note_border"])}</div>',
+        _wrap_inspect_block(
+            f'<div id="sec-footnote" style="font-family: {ctx["para_stack"]}; font-size: {ctx["note_size"]}; color: {ctx["note_color"]}; '
+            f'background-color: {ctx["note_bg_css"]}; border: {ctx["note_border"]}; font-style: {ctx["note_style"]}; '
+            f'padding: 8px 12px; border-radius: 4px; margin: 10px 0; break-inside: avoid;">'
+            f'<div style="font-weight: bold; margin-bottom: 4px;">{tr("preview.sample_note_hdr")}</div>'
+            f'{tr("preview.sample_note_txt", sz=ctx["note_size"], cl=ctx["note_color"], bg=ctx["note_bg"], brd=ctx["note_border"])}</div>',
+            "extra",
+            ctx,
+        ),
         f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["h5_sz"]}; color: {ctx["h5_cl"]}; text-align: {ctx["h5_al"]}; '
         f'font-weight: bold; font-style: normal; margin: 12px 0 6px 0; break-after: avoid;">{tr("preview.sample_h5")}</div>',
         vig_html.get("chapter.end", ""),
@@ -798,6 +908,13 @@ def _build_sample_mode_preview_parts(ctx, svg_mode, p_al_lbl, img_al_lbl):
     return running_title, cover_html, right_parts, body_parts, extra_table_html
 
 
+def _wrap_inspect_block(html_chunk, section_id, ctx):
+    """Оборачивает блок превью в JS-free ссылку versto-inspect://<section> при включённом инспекторе."""
+    if not html_chunk or not ctx.get("inspect_mode"):
+        return html_chunk
+    return f'<a class="inspect-link" href="versto-inspect://{section_id}">{html_chunk}</a>'
+
+
 def build_full_preview_html(
     st,
     font_families,
@@ -818,6 +935,11 @@ def build_full_preview_html(
     vignettes_enabled=False,
     vignettes_slots=None,
     vignettes_base_dir=None,
+    single_page_mode=False,
+    display_mode=None,
+    reader_font_scale=100,
+    highlight_margins=False,
+    inspect_mode=False,
 ):
     """Собирает HTML-страницу для встроенного превью (WKWebView / WebView2 / QWebEngineView / QTextEdit) или браузера."""
     import html as _html
@@ -832,6 +954,11 @@ def build_full_preview_html(
         image_color_profile=image_color_profile,
         simulate_eink=simulate_eink,
         image_color_profile_custom=image_color_profile_custom,
+        single_page_mode=single_page_mode,
+        display_mode=display_mode,
+        reader_font_scale=reader_font_scale,
+        highlight_margins=highlight_margins,
+        inspect_mode=inspect_mode,
     )
     vig_html = {}
     if vignettes_enabled and isinstance(vignettes_slots, dict):

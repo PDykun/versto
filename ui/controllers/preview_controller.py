@@ -32,6 +32,7 @@ from core.i18n import (
 )
 from core.logger import get_logger
 from core.workers import BackgroundTaskWorker
+from ui.controllers.styles_studio_mixin import StylesStudioMixin
 from ui.dialogs import show_themed_message
 from ui.pages import PAGE_STYLES_INDEX
 from ui.theme import load_font_preview_info
@@ -40,7 +41,7 @@ logger = get_logger("app")
 _MAX_VIGNETTE_ICON_CACHE = 128
 
 
-class PreviewController:
+class PreviewController(StylesStudioMixin):
     """Контроллер шрифтов, визуального редактора CSS и предпросмотра книги."""
 
     def register_all_fonts(self):
@@ -418,6 +419,8 @@ class PreviewController:
     def on_custom_css_changed(self, *args):
         if getattr(self, '_loading_css', False) or getattr(self, '_closing', False):
             return
+        if hasattr(self, "update_custom_css_validation_badge"):
+            self.update_custom_css_validation_badge()
         timer = getattr(self, '_custom_css_save_timer', None)
         if timer is None:
             parent = self if isinstance(self, QObject) else None
@@ -454,6 +457,13 @@ class PreviewController:
         editor = getattr(self, "styles_editor_pane", None)
         if editor is not None:
             editor.setVisible(not flag)
+        left_pane = getattr(self, "styles_left_pane", None)
+        if left_pane is not None:
+            if flag:
+                left_pane.setVisible(False)
+            else:
+                collapsed = str(self.app_settings.get("styles_left_panel_collapsed", "false")).lower() == "true"
+                left_pane.setVisible(not collapsed)
         btn = getattr(self, "btn_preview_fullscreen", None)
         if btn is not None:
             btn.blockSignals(True)
@@ -677,6 +687,12 @@ class PreviewController:
         vig_enabled = str(self.app_settings.get("vignettes_enabled", "false")).strip().lower() == "true"
         vig_slots = self.app_settings.get("vignettes_slots") if vig_enabled else None
         vig_base = os.path.dirname(os.path.abspath(self._get_vignettes_dir()))
+        frame_enabled = str(self.app_settings.get("preview_frame_enabled", "true")).lower() != "false"
+        display_mode = str(self.app_settings.get("preview_display_mode", "eink") or "eink").lower()
+        try:
+            reader_scale = int(self.app_settings.get("preview_font_scale", 100))
+        except (TypeError, ValueError):
+            reader_scale = 100
         return render_preview_html(
             st, font_families, svg_mode, self.fonts_dir,
             self.app_name, self.app_version,
@@ -692,6 +708,11 @@ class PreviewController:
             vignettes_enabled=vig_enabled,
             vignettes_slots=vig_slots,
             vignettes_base_dir=vig_base,
+            single_page_mode=(frame_enabled and not for_browser),
+            display_mode=(None if for_browser else display_mode),
+            reader_font_scale=(100 if for_browser else reader_scale),
+            highlight_margins=(bool(getattr(self, "_preview_highlight_margins", False)) and not for_browser),
+            inspect_mode=(bool(getattr(self, "_preview_inspect_mode", False)) and not for_browser),
         )
 
     def refresh_preview(self, force: bool = False):
@@ -733,12 +754,20 @@ class PreviewController:
         self._write_and_open_browser_preview()
 
     def _get_css_ui_state(self):
+        lh_slider = getattr(self, "line_height_slider", None)
+        if lh_slider is not None:
+            lh_val = "default" if lh_slider.value() <= 100 else f"{lh_slider.value() / 100.0:.2f}"
+        else:
+            lh_val = "default"
+        chk_custom_en = getattr(self, "chk_custom_css_enabled", None)
+        custom_en = "true" if (chk_custom_en is None or chk_custom_en.isChecked()) else "false"
         return {
             "font_para": self._get_combo_data(self.font_para_cb, "__none__"),
             "font_drop": self._get_combo_data(self.font_drop_cb, "__none__"),
             "font_title": self._get_combo_data(self.font_title_cb, "__none__"),
             "font_author": self._get_combo_data(self.font_author_cb, "__none__"),
             "base_font_size": self._get_combo_data(self.base_font_size_cb, "default"),
+            "line_height": lh_val,
             "pdf_frame": self._get_combo_data(self.pdf_frame_cb, "0"),
             "page_margin_top": self.page_margin_top_cb.currentText() if hasattr(self, "page_margin_top_cb") else "10px",
             "page_margin_bottom": self.page_margin_bottom_cb.currentText() if hasattr(self, "page_margin_bottom_cb") else "5px",
@@ -795,6 +824,7 @@ class PreviewController:
             "img_cap_cl": self.img_cap_cl_cb.get(),
             "img_cap_st": self._get_combo_data(self.img_cap_st_cb, "italic"),
             "custom_css": self.custom_css_edit.toPlainText() if hasattr(self, "custom_css_edit") else "",
+            "custom_css_enabled": custom_en,
         }
 
     def _apply_css_ui_state(self, st):
@@ -863,6 +893,32 @@ class PreviewController:
                 finally:
                     cb.blockSignals(False)
 
+        lh_slider = getattr(self, "line_height_slider", None)
+        if lh_slider is not None and "line_height" in st:
+            lh_raw = str(st.get("line_height") or "default").strip()
+            lh_slider.blockSignals(True)
+            try:
+                if lh_raw == "default":
+                    lh_slider.setValue(100)
+                else:
+                    try:
+                        num = float(lh_raw.rstrip("%em"))
+                        lh_slider.setValue(max(100, min(200, int(round(num if lh_raw.endswith("%") else num * 100)))))
+                    except ValueError:
+                        lh_slider.setValue(100)
+            finally:
+                lh_slider.blockSignals(False)
+            if hasattr(self, "on_line_height_slider_changed"):
+                self.on_line_height_slider_changed(lh_slider.value())
+
+        chk_custom_en = getattr(self, "chk_custom_css_enabled", None)
+        if chk_custom_en is not None and "custom_css_enabled" in st:
+            chk_custom_en.blockSignals(True)
+            try:
+                chk_custom_en.setChecked(str(st.get("custom_css_enabled")).lower() != "false")
+            finally:
+                chk_custom_en.blockSignals(False)
+
         custom_edit = getattr(self, "custom_css_edit", None)
         if custom_edit is not None and "custom_css" in st:
             custom_edit.blockSignals(True)
@@ -930,6 +986,8 @@ class PreviewController:
             logger.warning("Ошибка при разборе CSS: %s", e)
         finally:
             self._loading_css = False
+        if hasattr(self, "sync_styles_studio_controls_from_state"):
+            self.sync_styles_studio_controls_from_state()
 
     def generate_css_content(self):
         return build_css_content(self._get_css_ui_state(), self.fonts_dir)

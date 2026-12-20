@@ -19,6 +19,7 @@ BASE_FONT_SIZE_OPTIONS = (
 )
 
 _BASE_FONT_SIZE_RE = re.compile(r"^(\d+(?:\.\d+)?)(pt|px|em|rem|%|mm|cm|in)$", re.IGNORECASE)
+_LINE_HEIGHT_RE = re.compile(r"^(\d+(?:\.\d+)?)(%|em)?$", re.IGNORECASE)
 _CSS_MARGIN_RE = re.compile(r"^(?:-?\d+(?:\.\d+)?(?:pt|px|em|rem|%|mm|cm|in)|0|auto)$", re.IGNORECASE)
 CUSTOM_CSS_MARKER = "/* === CUSTOM CSS === */"
 
@@ -28,6 +29,7 @@ DEFAULT_CSS_UI_STATE = {
     "font_title": "PT-Astra-Serif_Regular.ttf",
     "font_author": "PT-Astra-Serif_Regular.ttf",
     "base_font_size": "default",
+    "line_height": "default",
     "pdf_frame": "0",
     "page_margin_left": "10px",
     "page_margin_right": "10px",
@@ -84,6 +86,7 @@ DEFAULT_CSS_UI_STATE = {
     "img_cap_cl": "dimgray",
     "img_cap_st": "italic",
     "custom_css": "",
+    "custom_css_enabled": "true",
 }
 
 MONOCHROME_CSS_UI_STATE = {
@@ -279,11 +282,16 @@ def parse_css_file_to_state(css_path):
                 st[st_key] = v
 
     st["base_font_size"] = "default"
+    st["line_height"] = "default"
     body_m = re.search(r'(?:^|\n)\s*body\s*\{([^}]+)\}', content)
     if body_m:
         bfs = parse_prop(body_m.group(1), 'font-size')
         if bfs:
             st["base_font_size"] = _normalize_base_font_size(bfs)
+        lh = parse_prop(body_m.group(1), 'line-height')
+        if lh:
+            norm_lh = _normalize_line_height(lh)
+            st["line_height"] = "default" if norm_lh in ("100%", "1", "1.0", "1.00") else norm_lh
 
     st["pdf_frame"] = "0"
     st["page_margin_left"] = DEFAULT_CSS_UI_STATE["page_margin_left"]
@@ -508,6 +516,30 @@ def _base_font_size_to_px(val, default_px=15.0):
     return max(6.0, min(72.0, px))
 
 
+def _normalize_line_height(val):
+    """Нормализует межстрочный интервал (default, unitless 1.0..2.5 или 100%..250%)."""
+    if val is None:
+        return "default"
+    s = _sanitize_css_value(val, "").strip()
+    if not s or s.lower() in ("default", "normal", "auto", "inherit", "initial"):
+        return "default"
+    m = _LINE_HEIGHT_RE.fullmatch(s)
+    if not m:
+        return "default"
+    try:
+        num = float(m.group(1))
+    except ValueError:
+        return "default"
+    unit = (m.group(2) or "").lower()
+    if unit == "%":
+        if not (80.0 <= num <= 300.0):
+            return "default"
+        return f"{num:g}%"
+    if not (0.9 <= num <= 3.0):
+        return "default"
+    return f"{num:.2f}{unit}" if unit else f"{num:.2f}"
+
+
 def _normalize_css_margin(val, fallback="0pt"):
     """Нормализует и проверяет значение отступа CSS (поддерживает отрицательные значения)."""
     if val is None:
@@ -659,6 +691,13 @@ def _sanitize_css_state(st):
             clean[key] = _sanitize_font_filename(raw, default_val)
         elif key == "base_font_size":
             clean[key] = _normalize_base_font_size(raw)
+        elif key == "line_height":
+            clean[key] = _normalize_line_height(raw)
+        elif key == "custom_css_enabled":
+            if isinstance(raw, bool):
+                clean[key] = "true" if raw else "false"
+            else:
+                clean[key] = "false" if str(raw).strip().lower() in ("false", "0", "no", "off") else "true"
         elif key.startswith("page_margin_") or key.startswith("p_margin_"):
             clean[key] = _normalize_css_margin(raw, default_val)
         elif key == "custom_css":
@@ -799,13 +838,15 @@ def generate_css_content(st, fonts_dir):
 
     base_fs_val = st.get("base_font_size", "default")
     base_fs_decl = f'font-size: {base_fs_val}; ' if base_fs_val != "default" else ''
+    lh_val = st.get("line_height", "default")
+    lh_css = "100%" if lh_val == "default" else lh_val
     pdf_frame_val = st.get("pdf_frame", "0")
     pg_ml = st["page_margin_left"]
     pg_mr = st["page_margin_right"]
     pg_mt = st["page_margin_top"]
     pg_mb = st["page_margin_bottom"]
     css_lines = [
-        f'body {{ {para_decl}{base_fs_decl}font-weight: normal; font-style: normal; line-height: 100%; }}',
+        f'body {{ {para_decl}{base_fs_decl}font-weight: normal; font-style: normal; line-height: {lh_css}; }}',
         f'@page {{ margin-left: {pg_ml}; margin-right: {pg_mr}; margin-top: {pg_mt}; margin-bottom: {pg_mb}; '
         f'{f"-fbc-page-frame: {pdf_frame_val}; " if pdf_frame_val != "0" else ""} }}',
     ]
@@ -886,7 +927,8 @@ def generate_css_content(st, fonts_dir):
         f'.image-caption, p.image-caption {{ {para_decl}font-size: {img_cap_sz}; color: {img_cap_cl}; font-style: {img_cap_st}; text-align: {img_al}; text-indent: 0; margin-top: 0.3em; margin-bottom: 0.8em; }}',
     ])
     custom_css = st.get("custom_css", "")
-    if custom_css:
+    custom_css_enabled = st.get("custom_css_enabled", "true") != "false"
+    if custom_css and custom_css_enabled:
         css_lines.extend(["", CUSTOM_CSS_MARKER, custom_css])
     return '\n'.join(css_lines) + '\n'
 

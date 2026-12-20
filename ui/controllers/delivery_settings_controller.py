@@ -106,6 +106,11 @@ class DeliverySettingsControllerMixin:
         btn_sync = getattr(self, "btn_sync_device", None)
         if btn_sync is not None and hasattr(btn_sync, "set_badge_count"):
             btn_sync.set_badge_count(badge_count)
+        btn_styles_conv = getattr(self, "btn_styles_convert", None)
+        if btn_styles_conv is not None:
+            btn_styles_conv.setText(tr("converter.btn_convert_send") if email_ready else tr("converter.btn_convert"))
+            if hasattr(btn_styles_conv, "set_badge_count"):
+                btn_styles_conv.set_badge_count(badge_count)
         if hasattr(self, "is_lan_server_running") and self.is_lan_server_running():
             self.sync_lan_server_queue_snapshot()
 

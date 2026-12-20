@@ -1428,3 +1428,385 @@ QPushButton#DeviceMismatchBtn:hover {
     border-color: {{status_warn}};
     color: {{text_strong}};
 }
+
+/* ============================================================================
+   Styles & E-Ink Preview Studio (Vellum-inspired 3-pane compact layout)
+   ============================================================================ */
+QFrame#StylesLeftPane,
+QFrame#StylesCenterPane,
+QFrame#PreviewStagePane {
+    background-color: {{surface_card}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 10px;
+}
+
+QFrame#PreviewStageCanvas {
+    background-color: {{surface_alt}};
+    border: none;
+}
+
+QFrame#StylesSourceFooter,
+QFrame#StylesEditorFooter {
+    background-color: {{surface_header}};
+    border-top: 1px solid {{divider_subtle}};
+    border-bottom-left-radius: 10px;
+    border-bottom-right-radius: 10px;
+}
+
+QFrame#PreviewMicroBar {
+    background-color: {{surface_header}};
+    border-bottom: 1px solid {{divider_subtle}};
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
+}
+
+QFrame#PreviewBottomBar {
+    background-color: {{surface_header}};
+    border-top: 1px solid {{divider_subtle}};
+    border-bottom-left-radius: 10px;
+    border-bottom-right-radius: 10px;
+}
+
+/* Compact micro-labels */
+QLabel#MicroSectionTitle {
+    color: {{text_secondary}};
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    background: transparent;
+}
+
+QLabel#MicroMutedLabel {
+    color: {{text_muted}};
+    font-size: 11px;
+    font-weight: 500;
+    background: transparent;
+}
+
+/* Narrower, compact controls in Styles Studio */
+QComboBox#MicroComboBox {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_control}};
+    border-radius: 6px;
+    color: {{text_primary}};
+    padding: 2px 22px 2px 8px;
+    min-height: 24px;
+    max-height: 26px;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+QComboBox#MicroComboBox:hover {
+    background-color: {{surface_control_hover}};
+    border-color: {{border_strong}};
+}
+
+QComboBox#MicroComboBox:focus {
+    border-color: {{border_focus}};
+}
+
+QFrame#MicroPillSelector {
+    background-color: {{surface_control}};
+    border: 1px solid {{tab_track_border}};
+    border-radius: 7px;
+    padding: 2px;
+}
+
+QFrame#MicroPillSelector QPushButton {
+    background-color: transparent;
+    border: none;
+    border-radius: 5px;
+    color: {{text_secondary}};
+    padding: 2px 8px;
+    min-height: 20px;
+    max-height: 22px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+QFrame#MicroPillSelector QPushButton:hover {
+    color: {{text_primary}};
+    background-color: {{hover_overlay}};
+}
+
+QFrame#MicroPillSelector QPushButton:checked {
+    background-color: {{accent}};
+    color: {{accent_on_primary}};
+}
+
+QPushButton#MicroToggleBtn,
+QPushButton#MicroSecondaryBtn {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_control}};
+    border-radius: 6px;
+    color: {{text_primary}};
+    padding: 2px 9px;
+    min-height: 24px;
+    max-height: 26px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+QPushButton#MicroToggleBtn:hover,
+QPushButton#MicroSecondaryBtn:hover {
+    background-color: {{surface_control_hover}};
+    border-color: {{border_strong}};
+}
+
+QPushButton#MicroToggleBtn:checked {
+    background-color: rgba({{accent_rgb}}, 0.16);
+    border-color: {{accent}};
+    color: {{accent_text}};
+}
+
+QPushButton#MicroIconButton {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_control}};
+    border-radius: 6px;
+    color: {{text_secondary}};
+    padding: 0px;
+    min-width: 26px;
+    max-width: 26px;
+    min-height: 24px;
+    max-height: 26px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QPushButton#MicroIconButton:hover {
+    background-color: {{surface_control_hover}};
+    border-color: {{border_strong}};
+    color: {{text_primary}};
+}
+
+QPushButton#MicroIconButton:checked {
+    background-color: rgba({{accent_rgb}}, 0.16);
+    border-color: {{accent}};
+    color: {{accent_text}};
+}
+
+QPushButton#MicroAccentButton {
+    background-color: {{accent}};
+    border: 1px solid {{accent}};
+    border-radius: 6px;
+    color: {{accent_on_primary}};
+    padding: 2px 12px;
+    min-height: 26px;
+    max-height: 28px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+QPushButton#MicroAccentButton:hover {
+    background-color: {{accent_hover}};
+    border-color: {{accent_hover}};
+    color: {{accent_on_primary_hover}};
+}
+
+QPushButton#MicroAccentButton:pressed {
+    background-color: {{accent_pressed}};
+    border-color: {{accent_pressed}};
+}
+
+/* Anchor pills in bottom preview micro-bar */
+QPushButton#AnchorPillBtn {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    color: {{text_secondary}};
+    padding: 2px 7px;
+    min-height: 20px;
+    max-height: 22px;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+QPushButton#AnchorPillBtn:hover {
+    background-color: {{hover_overlay}};
+    border-color: {{border_subtle}};
+    color: {{text_primary}};
+}
+
+QPushButton#AnchorPillBtn:checked {
+    background-color: rgba({{accent_rgb}}, 0.14);
+    border-color: rgba({{accent_rgb}}, 0.40);
+    color: {{accent_text}};
+    font-weight: 600;
+}
+
+/* Compact font scale slider */
+QSlider#MicroSlider::groove:horizontal {
+    height: 4px;
+    background: {{border_control}};
+    border-radius: 2px;
+}
+
+QSlider#MicroSlider::sub-page:horizontal {
+    background: {{accent}};
+    border-radius: 2px;
+}
+
+QSlider#MicroSlider::handle:horizontal {
+    width: 12px;
+    height: 12px;
+    margin: -4px 0;
+    border-radius: 6px;
+    background: {{accent}};
+    border: 1px solid {{surface_card}};
+}
+
+/* Left-column lightweight Style Theme Cards */
+QFrame#StyleThemeCard {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 8px;
+}
+
+QFrame#StyleThemeCard:hover {
+    background-color: {{surface_control_hover}};
+    border-color: {{border_strong}};
+}
+
+QFrame#StyleThemeCard[active="true"] {
+    background-color: rgba({{accent_rgb}}, 0.14);
+    border: 1px solid {{accent}};
+}
+
+QLabel#StyleThemeCardTitle {
+    color: {{text_primary}};
+    font-size: 12px;
+    font-weight: 600;
+    background: transparent;
+}
+
+QFrame#StyleThemeCard[active="true"] QLabel#StyleThemeCardTitle {
+    color: {{accent_text}};
+}
+
+QLabel#StyleThemeCardSub {
+    color: {{text_muted}};
+    font-size: 10px;
+    background: transparent;
+}
+
+QPushButton#StyleThemeDeleteBtn {
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    color: {{text_muted}};
+    font-size: 12px;
+    padding: 0px;
+    min-width: 18px;
+    max-width: 18px;
+    min-height: 18px;
+    max-height: 18px;
+}
+
+QPushButton#StyleThemeDeleteBtn:hover {
+    background-color: rgba({{status_err_rgb}}, 0.16);
+    color: {{status_err}};
+}
+
+/* Visual preset mini-cards (Chapter / Dropcap / Vignette) */
+QPushButton#VisualMiniCard {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 8px;
+    color: {{text_primary}};
+    padding: 4px 6px;
+}
+
+QPushButton#VisualMiniCard:hover {
+    background-color: {{surface_control_hover}};
+    border-color: {{border_strong}};
+}
+
+QPushButton#VisualMiniCard:checked {
+    background-color: rgba({{accent_rgb}}, 0.14);
+    border: 1.5px solid {{accent}};
+    color: {{accent_text}};
+}
+
+QLabel#VisualMiniCardGlyph {
+    color: {{text_primary}};
+    background: transparent;
+}
+
+QLabel#VisualMiniCardLabel {
+    color: {{text_secondary}};
+    font-size: 10px;
+    font-weight: 600;
+    background: transparent;
+}
+
+/* Page margin interactive diagram */
+QFrame#PageMarginDiagram {
+    background-color: {{surface_alt}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 8px;
+}
+
+QFrame#PageMarginInnerSheet {
+    background-color: {{surface_card}};
+    border: 1px dashed {{border_strong}};
+    border-radius: 4px;
+}
+
+QLabel#PageMarginInnerLabel {
+    color: {{text_muted}};
+    font-size: 10px;
+    font-weight: 600;
+    background: transparent;
+}
+
+/* Elements tab accordion sections */
+QFrame#AccordionSection {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 8px;
+}
+
+QPushButton#AccordionHeaderBtn {
+    background-color: transparent;
+    border: none;
+    border-radius: 7px;
+    color: {{text_primary}};
+    text-align: left;
+    padding: 6px 10px;
+    min-height: 26px;
+    max-height: 28px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QPushButton#AccordionHeaderBtn:hover {
+    background-color: {{hover_overlay}};
+}
+
+/* CSS Pro validation badge */
+QLabel#CssValidationBadge {
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    background-color: {{surface_control}};
+    color: {{text_muted}};
+    border: 1px solid {{border_subtle}};
+}
+
+QLabel#CssValidationBadge[state="ok"] {
+    color: {{status_ok}};
+    border-color: {{status_ok}};
+    background-color: transparent;
+}
+
+QLabel#CssValidationBadge[state="error"] {
+    color: {{status_err}};
+    border-color: {{status_err}};
+    background-color: rgba({{status_err_rgb}}, 0.12);
+}
+
+QLabel#CssValidationBadge[state="neutral"] {
+    color: {{text_muted}};
+    border-color: {{border_subtle}};
+}
