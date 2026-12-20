@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import sys
 
-from PyQt6.QtCore import QEvent, QPoint
+from PyQt6.QtCore import QEvent, QPoint, Qt
 from PyQt6.QtWidgets import QApplication
 
 from core.logger import get_logger
@@ -229,6 +229,14 @@ class FramelessWindowMixin:
 
     def _init_frameless_state(self) -> None:
         self._native_chrome_applied = False
+        if sys.platform == "darwin" and not is_offscreen_platform():
+            extra = Qt.WindowType(0)
+            if hasattr(Qt.WindowType, "ExpandedClientAreaHint"):
+                extra |= Qt.WindowType.ExpandedClientAreaHint
+            if hasattr(Qt.WindowType, "NoTitleBarBackgroundHint"):
+                extra |= Qt.WindowType.NoTitleBarBackgroundHint
+            if extra:
+                self.setWindowFlags(self.windowFlags() | extra)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)

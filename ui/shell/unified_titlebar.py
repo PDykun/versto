@@ -341,14 +341,15 @@ class UnifiedTitlebar(QFrame):
             if self.is_draggable_at(pos):
                 win = self.window()
                 if win is not None:
-                    # На Windows/X11/Wayland используем системное перетаскивание, если оно реально поддерживается
+                    # Используем нативное системное перетаскивание (в Qt 6.10 на macOS
+                    # QCocoaWindow::startSystemMove() вызывает -[NSWindow performWindowDragWithEvent:]
+                    # прямо на NSEventTypeLeftMouseDown)
                     wh = win.windowHandle()
-                    if sys.platform != "darwin" and wh is not None and wh.startSystemMove():
+                    if wh is not None and wh.startSystemMove():
                         self._clear_drag_state()
                         event.accept()
                         return
-                    # На macOS (и как фолбэк при startSystemMove()==False) начинаем drag в mouseMoveEvent,
-                    # чтобы не перехватывать двойной клик по заголовку
+                    # Фолбэк для платформ/режимов, где startSystemMove() вернул False
                     self._drag_active = True
                     self._drag_press_global = event.globalPosition().toPoint()
                     self._drag_window_origin = win.frameGeometry().topLeft()

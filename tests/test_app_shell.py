@@ -142,7 +142,7 @@ class TestAppShellWidgets(unittest.TestCase):
                 Qt.KeyboardModifier.NoModifier,
             )
 
-        # Перетаскивание за UnifiedTitlebar перемещает окно на delta (в т.ч. на macOS)
+        # Фолбэк-перетаскивание перемещает окно ровно на delta (в offscreen startSystemMove возвращает False)
         with patch("ui.shell.unified_titlebar.sys.platform", "darwin"):
             tb.mousePressEvent(_make_press())
             self.assertTrue(tb._drag_active)
@@ -151,6 +151,14 @@ class TestAppShellWidgets(unittest.TestCase):
             self.assertEqual(host.pos(), QPoint(start_origin.x() + 85, start_origin.y() + 45))
             tb.mouseReleaseEvent(_make_release())
             self.assertFalse(tb._drag_active)
+
+            # При успешном нативном startSystemMove() (Qt 6.10 macOS/Windows/Linux) ручной drag не активируется
+            wh = host.windowHandle()
+            if wh is not None:
+                with patch.object(wh, "startSystemMove", return_value=True) as mock_sys_move:
+                    tb.mousePressEvent(_make_press())
+                    mock_sys_move.assert_called_once_with()
+                    self.assertFalse(tb._drag_active)
 
         host.close()
 
