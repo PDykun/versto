@@ -312,6 +312,16 @@ class ConversionController:
             self, len(items), show_email=params["email_enabled"], secondary_mode=params["secondary_mode"],
         )
         self._convert_progress_dlg = progress_dlg
+        bg_task_id = "convert_batch"
+        total_items = max(1, len(items))
+        if hasattr(self, "begin_bg_task"):
+            self.begin_bg_task(
+                bg_task_id,
+                tr("shell.bg_task_convert", count=len(items)),
+                detail=tr("converter.progress_convert_prep"),
+                progress=0.0,
+                cancel_callback=lambda: _cancel_active_worker(),
+            )
 
         for it in items:
             if it.get("item_id"):
@@ -359,6 +369,8 @@ class ConversionController:
                 if params["sync_enabled"] and not result_box["cancelled"] and (
                     result_box["converted_files"] or skipped_box[0] > 0 or device_sync_params.get("existing_files")
                 ):
+                    if hasattr(self, "update_bg_task"):
+                        self.update_bg_task(bg_task_id, detail=tr("shell.bg_task_sync"), progress=-1.0)
                     current_sync_worker[0] = self._start_device_sync_after_conversion(
                         device_sync_params,
                         params["save_mode"],
@@ -404,6 +416,10 @@ class ConversionController:
                 active_worker_ref[0] = convert_worker
                 self._convert_worker = convert_worker
                 convert_worker.convert_progress.connect(progress_dlg.update_conversion)
+                if hasattr(self, "update_bg_task"):
+                    convert_worker.convert_progress.connect(
+                        lambda cur, txt: self.update_bg_task(bg_task_id, detail=txt, progress=cur / total_items)
+                    )
                 convert_worker.email_progress.connect(progress_dlg.update_email)
                 convert_worker.item_status.connect(self._set_item_status)
                 if hasattr(self, "_set_item_outputs"):
@@ -464,6 +480,12 @@ class ConversionController:
                     w.convert_progress.connect(
                         lambda cur, txt, off=base_offset: progress_dlg.update_conversion(off + cur, txt)
                     )
+                    if hasattr(self, "update_bg_task"):
+                        w.convert_progress.connect(
+                            lambda cur, txt, off=base_offset: self.update_bg_task(
+                                bg_task_id, detail=txt, progress=(off + cur) / total_items
+                            )
+                        )
                     w.email_progress.connect(progress_dlg.update_email)
                     w.item_status.connect(self._set_item_status)
                     if hasattr(self, "_set_item_outputs"):
@@ -554,6 +576,18 @@ class ConversionController:
             for td in ovr_temp_dirs:
                 if td and os.path.isdir(td):
                     shutil.rmtree(td, ignore_errors=True)
+            if hasattr(self, "finish_bg_task"):
+                if result_box.get("cancelled"):
+                    bg_status = "cancelled"
+                elif result_box.get("convert_errors") or (params["sync_enabled"] and sync_box and not sync_box.get("ok")):
+                    bg_status = "error"
+                else:
+                    bg_status = "done"
+                self.finish_bg_task(
+                    bg_task_id,
+                    status=bg_status,
+                    detail=f"{result_box.get('success_count', 0)} / {len(items)}",
+                )
             if hasattr(self, "_flush_table_filter_refresh"):
                 self._flush_table_filter_refresh()
 

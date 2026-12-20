@@ -24,6 +24,10 @@ from core.css_preview import VALID_FONT_EXTENSIONS
 from core.fb2.xml_io import SUPPORTED_BOOK_EXTENSIONS
 from core.i18n import LOCALE, get_theme_choices, tr
 from core.logger import get_logger
+from core.shell_services import (
+    TASK_STATUS_DONE,
+    BackgroundTaskRegistry,
+)
 from core.updater import is_safe_http_url
 from core.version import __author__, __email__, __url__
 from core.web_article import extract_url_from_drop_file
@@ -42,7 +46,13 @@ from ui.pages.css_page import build_visual_css_page
 from ui.pages.library_page import LIB_SOURCE_VIEW_ONLINE, build_library_page
 from ui.pages.reader_page import build_reader_page
 from ui.pages.settings import build_settings_page
-from ui.shell import ActivityRail, UnifiedTitlebar
+from ui.shell import (
+    ActivityRail,
+    BackgroundTasksPopover,
+    CommandPaletteDialog,
+    UnifiedTitlebar,
+    collect_window_commands,
+)
 from ui.state_snapshot import capture_ui_state, restore_converter_scroll, restore_ui_state
 from ui.theme import (
     LEGACY_THEME_MAP,
@@ -641,10 +651,23 @@ class MainWindowShellMixin:
         self._restore_widgets_layout_state()
         self.apply_ui_mode(self.app_settings.get("ui_mode", UI_MODE_STUDIO), save=False)
         self._sync_titlebar_panel_toggles()
+        self._ensure_bg_tasks_registry()
+        self._sync_bg_tasks_ui()
 
     def open_command_palette(self):
-        """Открывает командную палитру (заглушка Этапа 1 до реализации Этапа 4)."""
-        self.show_toast(tr("shell.cmd_palette_stub"), kind="info", timeout_ms=3000)
+        """Открывает модальную палитру команд (Cmd+K / Ctrl+K)."""
+        if getattr(self, "_closing", False):
+            return
+        entries = collect_window_commands(self)
+        dlg = CommandPaletteDialog(entries, parent=self)
+        self._active_command_palette = dlg
+        try:
+            if dlg.exec():
+                dlg.execute_selected()
+        finally:
+            if getattr(self, "_active_command_palette", None) is dlg:
+                self._active_command_palette = None
+            dlg.deleteLater()
 
     def _get_active_library_details_panel(self):
         stack = getattr(self, "lib_source_stack", None)
@@ -745,13 +768,116 @@ class MainWindowShellMixin:
                 panel.setVisible(panel.isHidden())
         self._sync_titlebar_panel_toggles()
 
+    def _ensure_bg_tasks_registry(self) -> BackgroundTaskRegistry:
+        reg = getattr(self, "bg_tasks_registry", None)
+        if reg is None:
+            reg = BackgroundTaskRegistry()
+            reg.subscribe(self._sync_bg_tasks_ui)
+            self.bg_tasks_registry = reg
+        return reg
+
+    def _collect_active_bg_services(self) -> list[tuple[str, str]]:
+        services: list[tuple[str, str]] = []
+        if hasattr(self, "is_lan_server_running") and self.is_lan_server_running():
+            srv = getattr(self, "_lan_server", None)
+            url = str(getattr(srv, "base_url", "") or "")
+            services.append((tr("shell.bg_service_lan_running"), url))
+        watch_rules = (getattr(self, "app_settings", None) or {}).get("watch_folders") or []
+        enabled_watch = [r for r in watch_rules if isinstance(r, dict) and r.get("enabled")]
+        if enabled_watch and not getattr(self, "_watch_paused", False):
+            names = ", ".join(str(r.get("name") or r.get("folder") or "") for r in enabled_watch[:3])
+            services.append((tr("shell.bg_service_watch_running", count=len(enabled_watch)), names))
+        clipper_srv = getattr(self, "_clipper_server", None)
+        if clipper_srv is not None and getattr(clipper_srv, "is_running", False):
+            port = getattr(clipper_srv, "port", "")
+            services.append((tr("shell.bg_service_clipper_running", port=port), "127.0.0.1"))
+        return services
+
+    def _sync_bg_tasks_ui(self) -> None:
+        if getattr(self, "_closing", False):
+            return
+        reg = self._ensure_bg_tasks_registry()
+        count = reg.active_count
+        progress = reg.aggregate_progress()
+        lines = list(reg.summary_lines())
+        tooltip = "\n".join(lines) if lines else ""
+        self.update_bg_tasks_indicator(count, progress=progress, tooltip=tooltip)
+        pop = getattr(self, "_bg_tasks_popover", None)
+        if pop is not None:
+            try:
+                if pop.isVisible():
+                    pop.refresh()
+            except RuntimeError:
+                self._bg_tasks_popover = None
+
+    def begin_bg_task(
+        self,
+        task_id: str,
+        title: str,
+        *,
+        detail: str = "",
+        progress: float = -1.0,
+        cancel_callback=None,
+    ):
+        """Регистрирует новую активную фоновую задачу и обновляет индикатор в Activity Rail."""
+        return self._ensure_bg_tasks_registry().start_task(
+            task_id,
+            title,
+            detail=detail,
+            progress=progress,
+            cancel_callback=cancel_callback,
+        )
+
+    def update_bg_task(
+        self,
+        task_id: str,
+        *,
+        title: str | None = None,
+        detail: str | None = None,
+        progress: float | None = None,
+    ):
+        """Обновляет прогресс/описание активной фоновой задачи."""
+        return self._ensure_bg_tasks_registry().update_task(
+            task_id,
+            title=title,
+            detail=detail,
+            progress=progress,
+        )
+
+    def finish_bg_task(
+        self,
+        task_id: str,
+        *,
+        status: str = TASK_STATUS_DONE,
+        detail: str | None = None,
+    ):
+        """Завершает фоновую задачу и переносит её в историю."""
+        return self._ensure_bg_tasks_registry().finish_task(
+            task_id,
+            status=status,
+            detail=detail,
+        )
+
     def _on_bg_tasks_rail_clicked(self):
         btn = getattr(self, "btn_bg_tasks", None)
-        active = getattr(btn, "active_tasks", 0) if btn is not None else 0
-        if active > 0:
-            self.show_toast(tr("shell.bg_tasks_active", count=active), kind="info", timeout_ms=3500)
-        else:
-            self.show_toast(tr("shell.bg_tasks_idle"), kind="info", timeout_ms=2500)
+        if btn is None:
+            return
+        pop = getattr(self, "_bg_tasks_popover", None)
+        if pop is not None:
+            try:
+                if pop.isVisible():
+                    pop.hide()
+                    return
+            except RuntimeError:
+                pop = None
+        if pop is None:
+            pop = BackgroundTasksPopover(
+                self._ensure_bg_tasks_registry(),
+                services_provider=self._collect_active_bg_services,
+                parent=self,
+            )
+            self._bg_tasks_popover = pop
+        pop.show_anchored_to(btn)
 
     def update_bg_tasks_indicator(self, active_count: int, progress: float = 0.0, tooltip: str = ""):
         """Обновляет индикатор фоновых задач в Activity Rail."""

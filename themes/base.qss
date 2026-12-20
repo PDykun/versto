@@ -2128,3 +2128,177 @@ QListView#ConverterCardsView::item {
     border: none;
     background: transparent;
 }
+
+/* ============================================================================
+   Command Palette (Cmd/Ctrl+K) & Background Tasks Popover
+   ============================================================================ */
+QDialog#CommandPaletteDialog {
+    background: transparent;
+}
+
+QFrame#CommandPaletteSurface {
+    background-color: {{surface_card}};
+    border: 1px solid {{border_strong}};
+    border-radius: 13px;
+}
+
+QFrame#CommandPaletteHeader {
+    background-color: {{surface_header}};
+    border: none;
+    border-bottom: 1px solid {{divider_subtle}};
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+}
+
+QLineEdit#CommandPaletteInput {
+    background: transparent;
+    color: {{text_strong}};
+    border: none;
+    font-size: 14px;
+    font-weight: 500;
+    padding: 6px 4px;
+}
+
+QLineEdit#CommandPaletteInput:focus {
+    background: transparent;
+    border: none;
+}
+
+QListWidget#CommandPaletteList {
+    background: transparent;
+    border: none;
+    outline: none;
+    padding: 6px;
+}
+
+QListWidget#CommandPaletteList::item {
+    padding: 0px;
+    margin: 2px 0px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+}
+
+QListWidget#CommandPaletteList::item:hover {
+    background-color: {{hover_overlay}};
+}
+
+QListWidget#CommandPaletteList::item:selected {
+    background-color: rgba({{accent_rgb}}, 0.16);
+    border: 1px solid rgba({{accent_rgb}}, 0.42);
+}
+
+QFrame#CommandPaletteFooter {
+    background-color: {{surface_header}};
+    border: none;
+    border-top: 1px solid {{divider_subtle}};
+    border-bottom-left-radius: 12px;
+    border-bottom-right-radius: 12px;
+}
+
+QLabel#CommandPaletteHint {
+    color: {{text_muted}};
+    font-size: 11px;
+    background: transparent;
+}
+
+QLabel#CommandPaletteEmpty {
+    color: {{text_secondary}};
+    font-size: 13px;
+    padding: 28px 16px;
+    background: transparent;
+}
+
+QLabel#CommandShortcutPill {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_control}};
+    border-radius: 5px;
+    color: {{text_secondary}};
+    font-family: {{mono_font_family}};
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 6px;
+}
+
+QLabel#CommandCategoryBadge {
+    background-color: {{surface_alt}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 5px;
+    color: {{text_muted}};
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 6px;
+}
+
+QFrame#BgTasksPopover {
+    background-color: {{surface_card}};
+    border: 1px solid {{border_strong}};
+    border-radius: 12px;
+}
+
+QFrame#BgTasksHeader {
+    background-color: {{surface_header}};
+    border: none;
+    border-bottom: 1px solid {{divider_subtle}};
+    border-top-left-radius: 11px;
+    border-top-right-radius: 11px;
+}
+
+QLabel#BgTasksTitle {
+    color: {{text_strong}};
+    font-size: 13px;
+    font-weight: 600;
+    background: transparent;
+}
+
+QFrame#BgTaskCard {
+    background-color: {{surface_alt}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 9px;
+}
+
+QLabel#BgTaskTitle {
+    color: {{text_primary}};
+    font-size: 12px;
+    font-weight: 600;
+    background: transparent;
+}
+
+QLabel#BgTaskDetail {
+    color: {{text_secondary}};
+    font-size: 11px;
+    background: transparent;
+}
+
+QLabel#BgTaskStatusBadge {
+    font-size: 10px;
+    font-weight: 600;
+    border-radius: 5px;
+    padding: 2px 6px;
+    background-color: {{surface_control}};
+    color: {{text_secondary}};
+}
+
+QLabel#BgTaskStatusBadge[state="done"] {
+    color: {{status_ok}};
+}
+
+QLabel#BgTaskStatusBadge[state="error"] {
+    color: {{status_err}};
+}
+
+QLabel#BgTaskStatusBadge[state="cancelled"] {
+    color: {{status_warn}};
+}
+
+QLabel#BgTasksEmptyTitle {
+    color: {{text_primary}};
+    font-size: 13px;
+    font-weight: 600;
+    background: transparent;
+}
+
+QLabel#BgTasksEmptyDesc {
+    color: {{text_secondary}};
+    font-size: 11px;
+    background: transparent;
+}

@@ -98,6 +98,23 @@ class QueueTaskRunner:
         self._host._bg_task_worker = worker
         prog_dlg: ImportProgressDialog | None = None
         dlg_timer: QTimer | None = None
+        bg_task_id = "queue_progress_task"
+        if hasattr(self._host, "begin_bg_task"):
+            self._host.begin_bg_task(
+                bg_task_id,
+                title or tr("shell.bg_task_generic"),
+                detail=initial_status,
+                progress=-1.0,
+                cancel_callback=worker.cancel,
+            )
+        if hasattr(self._host, "update_bg_task"):
+            worker.progress.connect(
+                lambda cur, tot, name="": self._host.update_bg_task(
+                    bg_task_id,
+                    detail=str(name or ""),
+                    progress=(cur / tot) if tot and tot > 0 else -1.0,
+                )
+            )
 
         if parent_w is not None:
             prog_dlg = ImportProgressDialog(
@@ -156,6 +173,9 @@ class QueueTaskRunner:
                     d.deleteLater()
                 except RuntimeError:
                     pass
+            if hasattr(self._host, "finish_bg_task"):
+                st = "cancelled" if cancelled else ("error" if error is not None else "done")
+                self._host.finish_bg_task(bg_task_id, status=st)
             if self.is_closing():
                 return
             on_done(result, bool(cancelled), error)
@@ -232,10 +252,36 @@ class QueueTaskRunner:
             worker_kwargs["library_metadata_policy"] = library_metadata_policy
         worker = FileImportWorker(list(filepaths), existing_keys, **worker_kwargs)
         self._host._import_worker = worker
+        import_task_id = "queue_import"
+        if hasattr(self._host, "begin_bg_task"):
+            self._host.begin_bg_task(
+                import_task_id,
+                tr("shell.bg_task_import"),
+                detail=tr("converter.import_scanning"),
+                progress=-1.0,
+                cancel_callback=self.cancel_import,
+            )
+        if hasattr(self._host, "update_bg_task"):
+            worker.progress.connect(
+                lambda cur, tot, name="": self._host.update_bg_task(
+                    import_task_id,
+                    detail=str(name or ""),
+                    progress=(cur / tot) if tot and tot > 0 else -1.0,
+                )
+            )
+
+        def _on_import_done(added, cancelled, skipped):
+            if hasattr(self._host, "finish_bg_task"):
+                self._host.finish_bg_task(
+                    import_task_id,
+                    status="cancelled" if cancelled else "done",
+                    detail=f"+{len(added)}",
+                )
+            on_finished(added, cancelled, skipped)
 
         worker.progress.connect(dlg.update_progress)
         dlg.cancel_requested.connect(self.cancel_import)
-        worker.finished_import.connect(on_finished)
+        worker.finished_import.connect(_on_import_done)
         worker.finished.connect(worker.deleteLater)
 
         timer = QTimer(parent_w)
