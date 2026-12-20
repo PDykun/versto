@@ -109,6 +109,7 @@ class MainWindowLifecycleMixin:
             ("lib_right_splitter", "library_right_splitter_state"),
             ("online_lib_splitter", "online_library_splitter_state"),
             ("styles_preview_splitter", "styles_preview_splitter_state"),
+            ("styles_editor_pane", "styles_editor_splitter_state"),
             ("reader_splitter", "reader_splitter_state"),
         ):
             sp = getattr(self, attr, None)
@@ -164,6 +165,7 @@ class MainWindowLifecycleMixin:
             ("lib_right_splitter", "library_right_splitter_state"),
             ("online_lib_splitter", "online_library_splitter_state"),
             ("styles_preview_splitter", "styles_preview_splitter_state"),
+            ("styles_editor_pane", "styles_editor_splitter_state"),
             ("reader_splitter", "reader_splitter_state"),
         ):
             sp = getattr(self, attr, None)

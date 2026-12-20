@@ -299,6 +299,7 @@ def get_default_app_settings():
         "library_main_splitter_state": "",
         "library_right_splitter_state": "",
         "styles_preview_splitter_state": "",
+        "styles_editor_splitter_state": "",
         "filename_mode": "default",
         "filename_tokens": [dict(t) for t in DEFAULT_FILENAME_TOKENS],
         "title_template_mode": "filename",

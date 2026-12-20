@@ -194,8 +194,8 @@ def _build_left_styles_pane(win, parent) -> QWidget:
     """Строит сворачиваемую левую колонку: только лёгкие стили оформления + источник образца."""
     pane = QFrame(parent)
     pane.setObjectName("StylesLeftPane")
-    pane.setMinimumWidth(188)
-    pane.setMaximumWidth(250)
+    pane.setMinimumWidth(196)
+    pane.setMaximumWidth(360)
     win.styles_left_pane = pane
 
     lay = QVBoxLayout(pane)
@@ -1123,9 +1123,9 @@ def build_visual_css_page(win, parent):
     center_pane = _build_center_editor_pane(win, editor_splitter)
     editor_splitter.addWidget(left_pane)
     editor_splitter.addWidget(center_pane)
-    editor_splitter.setStretchFactor(0, 34)
-    editor_splitter.setStretchFactor(1, 66)
-    editor_splitter.setSizes([205, 375])
+    editor_splitter.setStretchFactor(0, 38)
+    editor_splitter.setStretchFactor(1, 62)
+    editor_splitter.setSizes([230, 370])
 
     win.page_preview = build_preview_pane(win, splitter)
 
@@ -1133,7 +1133,7 @@ def build_visual_css_page(win, parent):
     splitter.addWidget(win.page_preview)
     splitter.setStretchFactor(0, 48)
     splitter.setStretchFactor(1, 52)
-    splitter.setSizes([580, 680])
+    splitter.setSizes([600, 660])
 
     root_layout.addWidget(splitter, 1)
 

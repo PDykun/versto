@@ -105,6 +105,7 @@ class StyleThemeCard(QFrame):
         self.setObjectName("StyleThemeCard")
         self.setProperty("active", False)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         row = QHBoxLayout(self)
@@ -112,16 +113,20 @@ class StyleThemeCard(QFrame):
         row.setSpacing(8)
 
         self._thumb = _StyleMiniThumb(thumb_cfg, self)
-        row.addWidget(self._thumb)
+        row.addWidget(self._thumb, 0, Qt.AlignmentFlag.AlignTop)
 
         text_col = QVBoxLayout()
         text_col.setContentsMargins(0, 0, 0, 0)
-        text_col.setSpacing(1)
+        text_col.setSpacing(2)
         self._lbl_title = QLabel(title, self)
         self._lbl_title.setObjectName("StyleThemeCardTitle")
+        self._lbl_title.setMinimumWidth(0)
         self._lbl_title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._lbl_sub = QLabel(subtitle, self)
         self._lbl_sub.setObjectName("StyleThemeCardSub")
+        self._lbl_sub.setWordWrap(True)
+        self._lbl_sub.setMinimumWidth(0)
+        self._lbl_sub.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self._lbl_sub.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._lbl_sub.setVisible(bool(subtitle))
         text_col.addWidget(self._lbl_title)
@@ -250,6 +255,9 @@ class PageMarginDiagramWidget(QFrame):
         super().__init__(parent)
         self.setObjectName("PageMarginDiagram")
         self._inputs = (cb_top, cb_bottom, cb_left, cb_right)
+        self._active_focus: set[int] = set()
+        self._active_hover: set[int] = set()
+        self._highlight_emitted = False
 
         grid = QGridLayout(self)
         grid.setContentsMargins(8, 6, 8, 6)
@@ -259,9 +267,11 @@ class PageMarginDiagramWidget(QFrame):
         for w in self._inputs:
             w.setFixedWidth(74)
             w.setProperty("compact", True)
+            w.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
             w.installEventFilter(self)
             le = w.lineEdit() if hasattr(w, "lineEdit") and callable(w.lineEdit) else None
             if le is not None:
+                le.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
                 le.installEventFilter(self)
 
         center_box = QFrame(self)
@@ -280,12 +290,27 @@ class PageMarginDiagramWidget(QFrame):
         grid.addWidget(cb_right, 1, 2, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         grid.addWidget(cb_bottom, 2, 1, Qt.AlignmentFlag.AlignCenter)
 
+    def _sync_highlight_state(self):
+        active = bool(self._active_focus or self._active_hover)
+        if active != self._highlight_emitted:
+            self._highlight_emitted = active
+            self.marginFocusChanged.emit(active)
+
     def eventFilter(self, obj, event):
         etype = event.type()
+        oid = id(obj)
         if etype == QEvent.Type.FocusIn:
-            self.marginFocusChanged.emit(True)
+            self._active_focus.add(oid)
+            self._sync_highlight_state()
         elif etype == QEvent.Type.FocusOut:
-            self.marginFocusChanged.emit(False)
+            self._active_focus.discard(oid)
+            self._sync_highlight_state()
+        elif etype in (QEvent.Type.Enter, QEvent.Type.HoverEnter):
+            self._active_hover.add(oid)
+            self._sync_highlight_state()
+        elif etype in (QEvent.Type.Leave, QEvent.Type.HoverLeave):
+            self._active_hover.discard(oid)
+            self._sync_highlight_state()
         return super().eventFilter(obj, event)
 
 

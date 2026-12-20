@@ -853,6 +853,13 @@ def _build_sample_mode_preview_parts(ctx, svg_mode, p_al_lbl, img_al_lbl):
             "extra",
             ctx,
         ),
+        _wrap_inspect_block(
+            f'<div class="sample-cite" style="font-family: {ctx["para_stack"]}; font-size: {ctx["epi_size"]}; color: {ctx["epi_color"]}; '
+            f'font-style: italic; margin: 10px 1.2em; padding-left: 10px; border-left: 2px solid #cbd5e1; break-inside: avoid;">'
+            f'{tr("preview.sample_cite")}</div>',
+            "extra",
+            ctx,
+        ),
         f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["h4_sz"]}; color: {ctx["h4_cl"]}; text-align: {ctx["h4_al"]}; '
         f'font-weight: bold; font-style: normal; margin: 12px 0 6px 0; break-after: avoid;">{tr("preview.sample_h4")}</div>',
         _wrap_inspect_block(

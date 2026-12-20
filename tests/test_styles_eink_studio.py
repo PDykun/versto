@@ -132,9 +132,10 @@ class TestStylePresetsAndCssCore(unittest.TestCase):
         # Безопасность: строгий CSP (запрет скриптов через default-src 'none') и ровно один </style>
         self.assertIn("default-src 'none'", html)
         self.assertEqual(html.lower().count("</style>"), 1)
-        # Якоря навигации и JS-free ссылки инспектора
+        # Якоря навигации, блок цитаты и JS-free ссылки инспектора
         for anchor in ('id="sec-cover"', 'id="sec-chapter"', 'id="sec-epigraph"', 'id="sec-poem"', 'id="sec-footnote"'):
             self.assertIn(anchor, html)
+        self.assertIn('class="sample-cite"', html)
         self.assertIn('href="versto-inspect://headings"', html)
         self.assertIn('href="versto-inspect://body"', html)
         self.assertIn("single-page-mode", html)
@@ -284,6 +285,19 @@ class TestStylesEinkStudioUI(unittest.TestCase):
                 win.table.selectAll()
                 self._app.processEvents()
                 self.assertEqual(win.btn_styles_convert.badge_count, 2)
+
+                # 8. Левая колонка расширяема (>=320px), подписи карточек переносятся, hover полей работает
+                self.assertGreaterEqual(win.styles_left_pane.maximumWidth(), 320)
+                for card in win._style_theme_cards.values():
+                    self.assertTrue(card._lbl_sub.wordWrap())
+                    self.assertEqual(card.minimumWidth(), 0)
+                from PyQt6.QtCore import QEvent
+
+                hover_events = []
+                win.page_margin_diagram.marginFocusChanged.connect(hover_events.append)
+                win.page_margin_diagram.eventFilter(win.page_margin_top_cb, QEvent(QEvent.Type.Enter))
+                win.page_margin_diagram.eventFilter(win.page_margin_top_cb, QEvent(QEvent.Type.Leave))
+                self.assertEqual(hover_events, [True, False])
             finally:
                 win._force_quit = True
                 win.close()

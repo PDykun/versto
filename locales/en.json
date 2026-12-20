@@ -565,6 +565,7 @@
     "sample_h3": "1.1. Section Subheading (.section-title-h2)",
     "sample_p3": "Below is an example of a poem block (<code>.poem</code>), which has its own color, size, font style, and alignment settings:",
     "sample_poem": "First line of the poem,<br>\nSounding in the midnight hour.<br>\nSecond line flows into verse,<br>\nGuiding the reader along.",
+    "sample_cite": "“Good typography is invisible: it steps aside for the text and lets the reader sink into the book.”",
     "sample_h4": "Level 3 Section (.section-title-h3)",
     "sample_note_hdr": "[1] Footnote and note block (.footnote, .blocknote):",
     "sample_note_txt": "This block demonstrates footnote and callout styling: selected text size ({sz}), font color ({cl}), background fill ({bg}), border style ({brd}), and font style.",
