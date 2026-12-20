@@ -1765,24 +1765,35 @@ QPushButton#StyleThemeDeleteBtn:hover {
 
 /* Visual preset mini-cards (Chapter / Dropcap / Vignette) */
 QPushButton#VisualMiniCard {
-    background-color: {{surface_control}};
-    border: 1px solid {{border_subtle}};
-    border-radius: 8px;
+    background-color: {{surface_alt}};
+    border: 1px solid {{border_control}};
+    border-radius: 9px;
     color: {{text_primary}};
     padding: 0px;
-    min-height: 52px;
-    max-height: 76px;
+    min-height: 56px;
+    max-height: 56px;
+}
+
+QPushButton#VisualMiniCard[cardKind="chapter"],
+QPushButton#VisualMiniCard[cardKind="dropcap"] {
+    min-height: 84px;
+    max-height: 84px;
+}
+
+QPushButton#VisualMiniCard[cardKind="vignette"] {
+    min-height: 72px;
+    max-height: 72px;
 }
 
 QPushButton#VisualMiniCard:hover {
-    background-color: {{surface_control_hover}};
+    background-color: {{surface_control}};
     border-color: {{border_strong}};
 }
 
 QPushButton#VisualMiniCard:checked {
-    background-color: rgba({{accent_rgb}}, 0.14);
+    background-color: {{surface_preview_card}};
     border: 1.5px solid {{accent}};
-    color: {{accent_text}};
+    color: {{accent}};
 }
 
 QLabel#VisualMiniCardGlyph {
@@ -1791,10 +1802,15 @@ QLabel#VisualMiniCardGlyph {
 }
 
 QLabel#VisualMiniCardLabel {
-    color: {{text_secondary}};
-    font-size: 10px;
-    font-weight: 600;
+    color: {{text_primary}};
+    font-size: 12px;
+    font-weight: 500;
     background: transparent;
+}
+
+QLabel#VisualMiniCardLabel[active="true"] {
+    color: {{accent}};
+    font-weight: 600;
 }
 
 /* Page margin interactive diagram */

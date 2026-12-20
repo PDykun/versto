@@ -171,7 +171,7 @@ class _MiniPaperPreview(QWidget):
         self._kind = str(kind)
         self._item_id = str(item_id)
         self._glyph = str(glyph)
-        self.setFixedHeight(32 if self._kind == "vignette" else 42)
+        self.setFixedHeight(32 if self._kind == "vignette" else 44)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
@@ -184,8 +184,8 @@ class _MiniPaperPreview(QWidget):
 
         # Бумажная подложка (#F8F5EE) с мягкой рамкой
         painter.setBrush(QColor("#F8F5EE"))
-        painter.setPen(QPen(QColor(0, 0, 0, 28), 1.0))
-        painter.drawRoundedRect(rect, 5.0, 5.0)
+        painter.setPen(QPen(QColor(0, 0, 0, 26), 1.0))
+        painter.drawRoundedRect(rect, 6.0, 6.0)
 
         ink = QColor("#1F2328")
         muted = QColor("#64748B")
@@ -333,21 +333,27 @@ class VisualMiniCard(QPushButton):
         self.item_id = str(item_id)
         self._kind = str(kind)
         self.setObjectName("VisualMiniCard")
+        self.setProperty("cardKind", self._kind)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         if self._kind in ("chapter", "dropcap"):
-            self.setFixedHeight(72)
+            self._target_height = 86
         elif self._kind == "vignette":
-            self.setFixedHeight(58)
+            self._target_height = 74
         else:
-            self.setFixedHeight(52)
+            self._target_height = 58
+        self.setFixedHeight(self._target_height)
         if tooltip:
             self.setToolTip(tooltip)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(5, 5, 5, 4)
-        lay.setSpacing(4 if self._kind != "glyph" else 2)
+        if self._kind != "glyph":
+            lay.setContentsMargins(8, 8, 8, 7)
+            lay.setSpacing(6)
+        else:
+            lay.setContentsMargins(6, 6, 6, 5)
+            lay.setSpacing(3)
 
         if self._kind in ("chapter", "dropcap", "vignette"):
             self._paper_preview = _MiniPaperPreview(self._kind, self.item_id, glyph=glyph, parent=self)
@@ -361,9 +367,23 @@ class VisualMiniCard(QPushButton):
 
         self._text_lbl = QLabel(label, self)
         self._text_lbl.setObjectName("VisualMiniCardLabel")
+        self._text_lbl.setProperty("active", False)
+        self._text_lbl.setFixedHeight(18)
         self._text_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._text_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         lay.addWidget(self._text_lbl)
+        self.toggled.connect(self._sync_checked_style)
+
+    def sizeHint(self) -> QSize:
+        return QSize(max(120, super().sizeHint().width()), self._target_height)
+
+    def _sync_checked_style(self, checked: bool) -> None:
+        self._text_lbl.setProperty("active", bool(checked))
+        st = self._text_lbl.style()
+        if st is not None:
+            st.unpolish(self._text_lbl)
+            st.polish(self._text_lbl)
+        self._text_lbl.update()
 
 
 class VisualPresetGrid(QWidget):
