@@ -371,17 +371,6 @@ def build_reader_page(win, parent):
         win.reader_search_edit.installEventFilter(win)
     tools_row.addWidget(win.reader_search_edit, 1)
 
-    win.chk_reader_highlight = QCheckBox(tr("reader.chk_highlight_existing"))
-    win.chk_reader_highlight.setChecked(win.is_reader_highlight_enabled())
-    win.chk_reader_highlight.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.chk_reader_highlight.toggled.connect(win.on_reader_highlight_toggled)
-    tools_row.addWidget(win.chk_reader_highlight)
-
-    win.chk_reader_delete_sidecars = QCheckBox(tr("reader.chk_delete_sidecars"))
-    win.chk_reader_delete_sidecars.setChecked(True)
-    win.chk_reader_delete_sidecars.setCursor(Qt.CursorShape.PointingHandCursor)
-    tools_row.addWidget(win.chk_reader_delete_sidecars)
-
     win.btn_reader_upload = QPushButton(tr("reader.btn_upload"))
     win.btn_reader_upload.setObjectName("SecondaryButton")
     win.btn_reader_upload.setProperty("variant", "secondary")
@@ -416,6 +405,24 @@ def build_reader_page(win, parent):
     tools_row.addWidget(win.btn_reader_delete)
 
     right_lay.addLayout(tools_row)
+
+    checks_row = QHBoxLayout()
+    checks_row.setContentsMargins(0, 0, 0, 0)
+    checks_row.setSpacing(16)
+
+    win.chk_reader_highlight = QCheckBox(tr("reader.chk_highlight_existing"))
+    win.chk_reader_highlight.setChecked(win.is_reader_highlight_enabled())
+    win.chk_reader_highlight.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.chk_reader_highlight.toggled.connect(win.on_reader_highlight_toggled)
+    checks_row.addWidget(win.chk_reader_highlight)
+
+    win.chk_reader_delete_sidecars = QCheckBox(tr("reader.chk_delete_sidecars"))
+    win.chk_reader_delete_sidecars.setChecked(True)
+    win.chk_reader_delete_sidecars.setCursor(Qt.CursorShape.PointingHandCursor)
+    checks_row.addWidget(win.chk_reader_delete_sidecars)
+    checks_row.addStretch(1)
+
+    right_lay.addLayout(checks_row)
 
     # Таблица книг на ридере в стиле главной таблицы Конвертера (RoundedRowDelegate)
     win.reader_table = ReaderBookTableWidget()

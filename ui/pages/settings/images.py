@@ -54,7 +54,7 @@ def _build_images_section(win, s_layout):
     opt_layout.setSpacing(10)
 
     win.optimize_img_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=win.app_settings.get("optimize_images", "true"),
         callback=win.on_optimize_images_changed,
     )
@@ -127,7 +127,7 @@ def _build_images_section(win, s_layout):
     )
 
     win.comic_fit_screen_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("comic_fit_screen", "true")),
         callback=lambda v: win.on_comic_setting_changed("comic_fit_screen", v),
     )

@@ -197,7 +197,7 @@ class CoverStudioControlsMixin:
             self,
             values=[PALETTES[k].bg for k in _PRIMARY_PALETTE_IDS],
             default_color=self._spec.custom_bg or PALETTES[self._selected_palette_id].bg,
-            width=94,
+            width=112,
         )
         self.picker_bg.bind("<<ComboboxSelected>>", self._on_custom_color_changed)
 
@@ -207,7 +207,7 @@ class CoverStudioControlsMixin:
             self,
             values=[PALETTES[k].accent for k in _PRIMARY_PALETTE_IDS],
             default_color=self._spec.custom_accent or PALETTES[self._selected_palette_id].accent,
-            width=94,
+            width=112,
         )
         self.picker_accent.bind("<<ComboboxSelected>>", self._on_custom_color_changed)
 

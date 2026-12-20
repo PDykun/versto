@@ -26,7 +26,7 @@ from core.version import __build__
 
 logger = get_logger("app")
 
-THIRD_PARTY_NAME = "fbc2ng"
+THIRD_PARTY_NAME = "fb2cng"
 THIRD_PARTY_VERSION = "2.1.1"
 THIRD_PARTY_URL = "https://github.com/rupor-github/fb2cng"
 

@@ -1,4 +1,4 @@
-# Versto v3.0.0 (build 487)
+# Versto v3.0.0 (build 488)
 
 ## Русская версия
 
@@ -13,6 +13,7 @@
 - **Обновлённая документация и руководства (RU / EN):** переведены на бренд Versto `README.md`, индекс `docs/README.md`, руководства пользователя (`docs/USER_GUIDE_{RU,EN}.md`) и руководства по AI (`docs/AI_GUIDE_{RU,EN}.md`) с инструкциями по автоматической миграции с FBC GUI v2.x и новыми командами установки.
 
 ### _Исправления ошибок и техническое обслуживание_
+- _Визуальная полировка интерфейса (Фаза 1): добавлено состояние `:disabled` для главных акцентных кнопок, глобальные тематические SVG-индикаторы для `QCheckBox` и `QRadioButton`, устранены переполнение вкладки «Стили» (Split View при 1380×880), двойная нумерация шагов и обрезка карточек в Мастере первого запуска, перенос чекбоксов на вкладке «Ридер», сужение HEX-полей в Студии обложек и обрезка кнопки «⋯» пресетов; все 15 булевых тумблеров Настроек стандартизированы в порядок «Выкл / Вкл»; дополнено меню «Файл» («Добавить файлы…», «Очистить список») и исправлены опечатки на экране «О программе» (`fb2cng`, «Сайт проекта»)._
 - _Настройки браузерного расширения («Send to Versto») вынесены в отдельную вкладку «Расширение браузера» в левой боковой панели Настроек (доступна в Базовом режиме и режиме «Студия»)._
 - _Браузерное расширение «Send to Versto» (Chrome / Firefox / Safari, MV3): добавлена кроссбраузерная кодовая база в `extensions/send-to-versto/` с минимальными правами (`activeTab`, `scripting`, `optional_permissions: ["tabs"]`), отправкой текущей страницы (с захватом DOM и inline-изображений), выделенного фрагмента и дайджеста из нескольких вкладок, проверкой дубликатов, быстрым переключением действия («Библиотека + очередь» / «Только библиотека»), локальной офлайн-очередью, RU/EN интерфейсом и скриптом упаковки `scripts/package.py`._
 - _Настройки и системный трей для веб-клиппера («Браузерное расширение (Send to Versto)»): добавлена карточка настроек во вкладке «Доставка» (доступна в Базовом режиме и режиме «Студия») с включением локального приёмника, выбором действия по умолчанию («Библиотека + очередь» / «Только библиотека»), переключением иллюстраций, безопасным копированием и перегенерацией токена (`keyring`), а также отображением статуса активного веб-клиппера в меню трея и подсказке иконки (RU / EN)._
@@ -36,6 +37,7 @@
 - **Updated documentation & guides (EN / RU):** refreshed `README.md`, `docs/README.md`, User Guides (`docs/USER_GUIDE_{EN,RU}.md`), and AI Guides (`docs/AI_GUIDE_{EN,RU}.md`) for Versto with v2.x automatic migration notes and updated installer/package-manager commands.
 
 ### _Bug Fixes & Maintenance_
+- _UI polish & layout fixes (Phase 1): added `:disabled` styling for primary accent buttons, global themed SVG indicators for `QCheckBox` and `QRadioButton`, eliminated horizontal overflow on the Styles tab (Split View at 1380×880), fixed duplicate step numbering and clipped reader cards in the First-Run Wizard, moved Reader checkboxes to a dedicated row, widened Cover Studio color pickers (`112px`), fixed preset overflow button (`⋯`) padding, standardized all 15 reversed boolean toggles in Settings to `Off / On`, expanded the File menu (`Add Files…`, `Clear Queue`), and fixed About screen copy (`fb2cng`, RU `Сайт проекта`)._
 - _Moved «Browser Extension (Send to Versto)» settings into a dedicated «Browser Extension» tab in the left Settings sidebar (available in both Basic and Studio modes)._
 - _«Send to Versto» cross-browser extension (Chrome / Firefox / Safari, MV3): added the shared extension codebase in `extensions/send-to-versto/` with minimal permissions (`activeTab`, `scripting`, `optional_permissions: ["tabs"]`), one-click page capture (rendered DOM + bounded inline images), selection clipping, multi-tab WebDigest picker, duplicate detection banner, quick Library + Queue / Library Only toggle, local offline queue, RU/EN UI, and `scripts/package.py` bundler._
 - _Web clipper Settings UI & system tray («Browser Extension (Send to Versto)»): added a dedicated card under Delivery settings (visible in both Basic and Studio modes) with receiver toggle, default action selector (Library + Queue / Library Only), image embedding toggle, masked keychain token copy/regenerate controls, and active clipper status in the tray menu and tooltip (EN / RU)._

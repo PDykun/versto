@@ -323,6 +323,12 @@ QPushButton[variant="primary"]:pressed, QPushButton#AccentButton:pressed {
     border-color: {{accent_pressed}};
 }
 
+QPushButton[variant="primary"]:disabled, QPushButton#AccentButton:disabled {
+    background-color: {{surface_control_disabled}};
+    border-color: {{border_disabled}};
+    color: {{text_disabled}};
+}
+
 QPushButton#DangerBtn {
     background-color: rgba({{status_err_rgb}}, 0.14);
     border: 1px solid rgba({{status_err_rgb}}, 0.30);
@@ -363,6 +369,16 @@ QPushButton[pill="true"]:checked, QPushButton#OptionPillActive {
     color: {{accent_text}};
     font-weight: 600;
     font-size: 12px;
+}
+
+QPushButton[wizardCard="true"],
+QPushButton[wizardCard="true"]:checked,
+QPushButton#OptionPill[wizardCard="true"],
+QPushButton#OptionPillActive[wizardCard="true"] {
+    min-height: 76px;
+    max-height: 112px;
+    padding: 0px;
+    text-align: left;
 }
 
 /* Поля ввода и выпадающие списки */
@@ -892,15 +908,75 @@ QTabBar#SegmentedTabBar QToolButton:hover {
     color: {{text_strong}};
 }
 
-/* Чекбоксы и карточки шаблонов Cover Studio */
-QCheckBox {
+/* Чекбоксы, радио-кнопки и карточки шаблонов Cover Studio */
+QCheckBox, QRadioButton {
     color: {{text_primary}};
     spacing: 8px;
     background: transparent;
 }
 
-QCheckBox:disabled {
+QCheckBox:disabled, QRadioButton:disabled {
     color: {{text_disabled}};
+}
+
+QCheckBox::indicator {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1.5px solid {{border_strong}};
+    background-color: {{surface_control}};
+}
+
+QCheckBox::indicator:hover {
+    border-color: {{accent}};
+    background-color: {{surface_control_hover}};
+}
+
+QCheckBox::indicator:checked {
+    background-color: {{accent}};
+    border: 1.5px solid {{accent}};
+    image: url("{{checkbox_check_icon}}");
+}
+
+QCheckBox::indicator:disabled {
+    background-color: {{surface_control_disabled}};
+    border-color: {{border_disabled}};
+}
+
+QCheckBox::indicator:checked:disabled {
+    background-color: rgba({{accent_rgb}}, 0.35);
+    border-color: rgba({{accent_rgb}}, 0.35);
+    image: url("{{checkbox_check_icon}}");
+}
+
+QRadioButton::indicator {
+    width: 16px;
+    height: 16px;
+    border-radius: 8px;
+    border: 1.5px solid {{border_strong}};
+    background-color: {{surface_control}};
+}
+
+QRadioButton::indicator:hover {
+    border-color: {{accent}};
+    background-color: {{surface_control_hover}};
+}
+
+QRadioButton::indicator:checked {
+    background-color: {{accent}};
+    border: 1.5px solid {{accent}};
+    image: url("{{radio_dot_icon}}");
+}
+
+QRadioButton::indicator:disabled {
+    background-color: {{surface_control_disabled}};
+    border-color: {{border_disabled}};
+}
+
+QRadioButton::indicator:checked:disabled {
+    background-color: rgba({{accent_rgb}}, 0.35);
+    border-color: rgba({{accent_rgb}}, 0.35);
+    image: url("{{radio_dot_icon}}");
 }
 
 QCheckBox#VignettesToggle {
@@ -932,6 +1008,7 @@ QCheckBox#VignettesToggle::indicator {
     height: 16px;
     background: transparent;
     border: none;
+    image: none;
 }
 
 QToolButton#TemplateCardBtn {
@@ -963,7 +1040,7 @@ QWidget {
     font-weight: 400;
 }
 
-QMenuBar, QMenu, QCheckBox, QLineEdit, QComboBox, QSpinBox, QTableWidget, QTreeWidget, QListWidget {
+QMenuBar, QMenu, QCheckBox, QRadioButton, QLineEdit, QComboBox, QSpinBox, QTableWidget, QTreeWidget, QListWidget {
     font-size: 13px;
     font-weight: 400;
 }

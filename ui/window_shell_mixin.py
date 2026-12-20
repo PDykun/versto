@@ -179,9 +179,15 @@ class MainWindowShellMixin:
         menubar = self.menuBar()
         menubar.clear()
         file_menu = menubar.addMenu(tr("menu.file"))
+        act_add_files = file_menu.addAction(tr("menu.add_files"))
+        act_add_files.setShortcut(QKeySequence.StandardKey.Open)
+        act_add_files.triggered.connect(self.load_files)
         act_add_url = file_menu.addAction(tr("menu.add_url"))
         act_add_url.setShortcut(QKeySequence("Ctrl+Shift+U"))
         act_add_url.triggered.connect(lambda: self.open_web_article_dialog())
+        file_menu.addSeparator()
+        act_clear = file_menu.addAction(tr("menu.clear_queue"))
+        act_clear.triggered.connect(self.clear_list)
 
         edit_menu = menubar.addMenu(tr("menu.edit"))
         if hasattr(self, "undo_stack"):

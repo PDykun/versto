@@ -48,7 +48,7 @@ def _build_ai_section(win, s_layout):
     )
 
     win.ai_allow_local_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("ai_allow_local_endpoints", "true")),
         callback=lambda v: win.on_ai_setting_changed("ai_allow_local_endpoints", v),
     )
@@ -538,7 +538,7 @@ def _build_ai_section(win, s_layout):
     )
 
     win.ai_tts_norm_ru_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("ai_tts_normalize_ru", "true")),
         callback=lambda v: win.on_ai_setting_changed("ai_tts_normalize_ru", v),
     )
@@ -564,7 +564,7 @@ def _build_ai_section(win, s_layout):
     )
 
     win.ai_tts_loudnorm_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("ai_tts_loudnorm", "true")),
         callback=lambda v: win.on_ai_setting_changed("ai_tts_loudnorm", v),
     )
@@ -577,7 +577,7 @@ def _build_ai_section(win, s_layout):
     )
 
     win.ai_tts_resume_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("ai_tts_resume_enabled", "true")),
         callback=lambda v: win.on_ai_setting_changed("ai_tts_resume_enabled", v),
     )

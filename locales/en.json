@@ -3,7 +3,9 @@
   "_lang_name": "English",
   "menu": {
     "file": "File",
+    "add_files": "Add Files…",
     "add_url": "Add Article from URL…",
+    "clear_queue": "Clear Queue",
     "edit": "Edit",
     "undo": "Undo",
     "redo": "Redo",

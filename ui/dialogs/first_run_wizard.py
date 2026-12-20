@@ -80,6 +80,35 @@ def _discover_wizard_presets(presets_dir: str, bundled_presets_dir: str) -> list
     return entries
 
 
+class _ReaderCardButton(QPushButton):
+    """Карточка выбора семейства ридера с аккуратным переносом заголовка и описания."""
+
+    def __init__(self, title: str, desc: str, parent=None):
+        super().__init__("", parent)
+        self.setCheckable(True)
+        self.setObjectName("OptionPill")
+        self.setProperty("pill", True)
+        self.setProperty("wizardCard", True)
+        self.setMinimumHeight(76)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setSpacing(4)
+
+        self.title_label = QLabel(title, self)
+        self.title_label.setObjectName("RowTitle")
+        self.title_label.setWordWrap(True)
+        self.title_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        lay.addWidget(self.title_label)
+
+        self.desc_label = QLabel(desc, self)
+        self.desc_label.setObjectName("RowDesc")
+        self.desc_label.setWordWrap(True)
+        self.desc_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        lay.addWidget(self.desc_label)
+
+
 class FirstRunWizardDialog(QDialog):
     """Короткий онбординг в 3 шага: ридер → пресет и режим интерфейса → установка fb2cng."""
 
@@ -142,7 +171,7 @@ class FirstRunWizardDialog(QDialog):
         self.setWindowTitle(tr("wizard.title"))
         apply_themed_dialog_style(self, parent)
         self.setModal(True)
-        self.setMinimumSize(640, 520)
+        self.setMinimumSize(680, 540)
 
         self._build_ui()
         self._select_family(self._selected_family, initial_profile=self._selected_profile)
@@ -182,8 +211,8 @@ class FirstRunWizardDialog(QDialog):
 
         step_bar = QHBoxLayout()
         step_bar.setSpacing(8)
-        for idx, key in enumerate(("wizard.step1_short", "wizard.step2_short", "wizard.step3_short")):
-            lbl = QLabel(f"{idx + 1}. {tr(key)}")
+        for key in ("wizard.step1_short", "wizard.step2_short", "wizard.step3_short"):
+            lbl = QLabel(tr(key))
             lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             lbl.setObjectName("NavPill")
             lbl.setProperty("nav", True)
@@ -259,12 +288,7 @@ class FirstRunWizardDialog(QDialog):
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(10)
         for idx, (fam_key, title_key, desc_key) in enumerate(_READER_FAMILIES):
-            btn = QPushButton(f"{tr(title_key)}\n{tr(desc_key)}")
-            btn.setCheckable(True)
-            btn.setObjectName("OptionPill")
-            btn.setProperty("pill", True)
-            btn.setMinimumHeight(58)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn = _ReaderCardButton(tr(title_key), tr(desc_key))
             btn.clicked.connect(lambda checked=False, fk=fam_key: self._select_family(fk))
             self._reader_buttons[fam_key] = btn
             grid.addWidget(btn, idx // 2, idx % 2)

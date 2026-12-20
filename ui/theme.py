@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, Qt
 from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPalette, QPixmap
@@ -114,13 +115,50 @@ def parse_qcolor(val_str, fallback="#5E9BFF"):
 
 
 _TEMPLATE_VAR_RE = re.compile(r"\{\{([a-zA-Z0-9_]+)\}\}")
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+
+
+def _ensure_indicator_svg_paths(color_hex: str) -> tuple[str, str]:
+    """Генерирует и кэширует SVG-иконки галочки QCheckBox и точки QRadioButton под цвет акцента."""
+    clean = str(color_hex or "").strip()
+    if not _HEX_COLOR_RE.match(clean):
+        clean = "#FFFFFF"
+    slug = clean.lstrip("#").lower()
+    icon_dir = os.path.join(tempfile.gettempdir(), "versto_theme_icons")
+    os.makedirs(icon_dir, exist_ok=True)
+
+    check_path = os.path.join(icon_dir, f"check_{slug}.svg")
+    if not os.path.isfile(check_path):
+        check_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">'
+            f'<path d="M2.2 6.3 L4.9 9.0 L9.8 3.2" fill="none" stroke="{clean}" '
+            'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+        )
+        with open(check_path, "w", encoding="utf-8") as f:
+            f.write(check_svg)
+
+    radio_path = os.path.join(icon_dir, f"radio_{slug}.svg")
+    if not os.path.isfile(radio_path):
+        radio_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">'
+            f'<circle cx="6" cy="6" r="3" fill="{clean}"/></svg>'
+        )
+        with open(radio_path, "w", encoding="utf-8") as f:
+            f.write(radio_svg)
+
+    return check_path.replace("\\", "/"), radio_path.replace("\\", "/")
 
 
 def render_qss_template(template_text: str, tokens: dict) -> str:
     """Подставляет цветовые токены {{key}} в единый шаблон base.qss за один проход."""
     if not template_text or not isinstance(tokens, dict):
         return template_text or ""
-    return _TEMPLATE_VAR_RE.sub(lambda m: str(tokens.get(m.group(1), m.group(0))), template_text)
+    merged = dict(tokens)
+    if "checkbox_check_icon" not in merged or "radio_dot_icon" not in merged:
+        check_icon, radio_icon = _ensure_indicator_svg_paths(str(merged.get("accent_on_primary", "#FFFFFF")))
+        merged.setdefault("checkbox_check_icon", check_icon)
+        merged.setdefault("radio_dot_icon", radio_icon)
+    return _TEMPLATE_VAR_RE.sub(lambda m: str(merged.get(m.group(1), m.group(0))), template_text)
 
 
 class ExternalThemeRegistry:

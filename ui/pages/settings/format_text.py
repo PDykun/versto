@@ -280,7 +280,7 @@ def _build_typography_section(win, s_layout):
     )
 
     win.dropcaps_enable_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("dropcaps_enable", "true")),
         callback=win.on_dropcaps_enable_changed,
     )
@@ -334,7 +334,7 @@ def _build_toc_structure_section(win, s_layout):
     _register_card(win, card_toc, "text", title)
 
     win.annotation_enable_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("annotation_enable", "true")),
         callback=lambda v: win.on_fbc_bool_setting_changed("annotation_enable", v),
     )
@@ -403,7 +403,7 @@ def _build_toc_structure_section(win, s_layout):
     )
 
     win.open_from_cover_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("open_from_cover", "true")),
         callback=lambda v: win.on_fbc_bool_setting_changed("open_from_cover", v),
     )
@@ -470,7 +470,7 @@ def _build_title_pagemap_section(win, s_layout):
     pm_layout.setContentsMargins(0, 0, 0, 0)
     pm_layout.setSpacing(8)
     win.page_map_enable_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("page_map_enable", "true")),
         callback=lambda v: win.on_fbc_bool_setting_changed("page_map_enable", v),
     )

@@ -86,7 +86,7 @@ def _build_device_sync_section(win, s_layout):
     kobo_on_cond = lambda: kobo_mode_cond() and _is_true(win, "kobo_db_sync_enabled", "true")  # noqa: E731
 
     win.kobo_db_enabled_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("kobo_db_sync_enabled", "true")),
         callback=lambda v: win.on_kobo_db_field_changed("kobo_db_sync_enabled", v),
     )
@@ -117,7 +117,7 @@ def _build_device_sync_section(win, s_layout):
     )
 
     win.kobo_first_plug_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("kobo_write_series_first_plug", "true")),
         callback=lambda v: win.on_kobo_db_field_changed("kobo_write_series_first_plug", v),
     )
@@ -542,7 +542,7 @@ def _build_lan_server_section(win, s_layout):
     )
 
     win.lan_opds_enabled_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("lan_server_opds_enabled", "true")),
         callback=lambda v: win.on_lan_server_setting_changed("lan_server_opds_enabled", v),
     )
@@ -627,7 +627,7 @@ def _build_lan_server_section(win, s_layout):
     )
 
     win.lan_only_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("lan_server_lan_only", "true")),
         callback=lambda v: win.on_lan_server_setting_changed("lan_server_lan_only", v),
     )
@@ -690,7 +690,7 @@ def _build_clipper_section(win, s_layout):
     )
 
     win.clipper_images_selector = PillSelector(
-        [(tr("settings.opt_on"), "true"), (tr("settings.opt_off"), "false")],
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("clipper_include_images", "true")),
         callback=lambda v: win.on_lan_server_setting_changed("clipper_include_images", v),
     )

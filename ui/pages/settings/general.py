@@ -113,6 +113,7 @@ def _build_presets_section(win, s_layout):
 
     win.btn_preset_more = QPushButton("⋯")
     win.btn_preset_more.setFixedWidth(36)
+    win.btn_preset_more.setStyleSheet("padding: 0px;")
     win.btn_preset_more.setCursor(Qt.CursorShape.PointingHandCursor)
     win.btn_preset_more.setToolTip(tr("settings.btn_preset_more_tip"))
     win.btn_preset_more.clicked.connect(
