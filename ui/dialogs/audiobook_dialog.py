@@ -47,7 +47,7 @@ from ui.dialogs.common import (
     show_themed_confirm,
     show_themed_message,
 )
-from ui.theme import FormatComboBox
+from ui.widgets.common_ui import FormatComboBox
 
 
 class _AudiobookWorker(QThread):

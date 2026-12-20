@@ -20,7 +20,6 @@ from PyQt6.QtWidgets import (
 )
 
 from core.i18n import tr
-from ui.dialogs.common import apply_themed_dialog_style
 from ui.svg_icons import SvgIconButton
 from ui.theme import COLOR_HEX_MAP
 
@@ -76,6 +75,8 @@ class ReaderPaletteDialog(QDialog):
             desc = tr("styles.palette_desc_color_eink")
 
         self.setWindowTitle(title)
+        from ui.dialogs.common import apply_themed_dialog_style
+
         apply_themed_dialog_style(self, parent)
         self.setMinimumWidth(420)
 
@@ -187,6 +188,8 @@ class ReaderPaletteDialog(QDialog):
         dlg = QColorDialog(QColor(self._selected_hex), self)
         dlg.setWindowTitle(tr("common.choose_color"))
         dlg.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog, True)
+        from ui.dialogs.common import apply_themed_dialog_style
+
         apply_themed_dialog_style(dlg, self)
         try:
             if dlg.exec() == QDialog.DialogCode.Accepted:
@@ -349,6 +352,8 @@ class ColorPickerWidget(QWidget):
         dlg = QColorDialog(QColor(cur_hex), win)
         dlg.setWindowTitle(tr("common.choose_color"))
         dlg.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog, True)
+        from ui.dialogs.common import apply_themed_dialog_style
+
         apply_themed_dialog_style(dlg, win)
         try:
             if dlg.exec() == QDialog.DialogCode.Accepted:

@@ -586,6 +586,8 @@
     "tbl_row_img_val": "макс. {w}, выравнивание {align}",
     "sample_footer": "— Конец демонстрационной страницы превью ({app} v{ver}) —",
     "anchor_cover": "Обложка",
+    "anchor_annotation": "Аннотация",
+    "anchor_title": "Титульник",
     "anchor_chapter": "Глава",
     "anchor_epigraph": "Эпиграф",
     "anchor_poem": "Стихи",
@@ -593,6 +595,7 @@
     "btn_browser": "Открыть в браузере",
     "btn_frame": "Рамка",
     "btn_inspect": "Инспектор",
+    "btn_real_render": "Точный рендер (fb2cng)",
     "btn_refresh": "Обновить превью",
     "display_eink": "E-Ink",
     "display_paper": "Бумага",
@@ -601,8 +604,16 @@
     "tooltip_device_frame": "Выберите модель ридера для превью (не меняет профиль конвертации)",
     "tooltip_frame": "Показать или скрыть рамку устройства",
     "tooltip_inspect": "Режим инспектора: кликните по элементу на странице, чтобы открыть его настройки",
+    "tooltip_real_render": "Точный постраничный рендер через fb2cng (PDF → 100% WYSIWYG)",
     "tooltip_more": "Дополнительные действия превью",
-    "tooltip_reader_scale": "Масштаб шрифта ридера в превью"
+    "tooltip_reader_scale": "Масштаб шрифта ридера в превью",
+    "real_rendering": "Рендер fb2cng…",
+    "real_empty": "Нет страниц для отображения",
+    "real_page_counter": "{cur} / {total}",
+    "real_prev_page": "Предыдущая страница",
+    "real_next_page": "Следующая страница",
+    "real_refresh": "Перерисовать рендер fb2cng",
+    "err_fbc_missing": "Движок fb2cng не найден. Проверьте установку fb2cng в Настройках."
   },
   "settings": {
     "ph_search": "Поиск по настройкам...",
@@ -2854,5 +2865,20 @@
     "err_remove": "Не удалось удалить плагин:\n{e}",
     "msg_reloaded": "Плагины перезагружены (загружено: {loaded}, всего: {total}).",
     "err_manager_unavailable": "Менеджер плагинов недоступен."
+  },
+  "shell": {
+    "cmd_palette_placeholder": "Поиск команд, книг и настроек…",
+    "cmd_palette_tooltip": "Открыть палитру команд ({shortcut})",
+    "cmd_palette_stub_toast": "Палитра команд (⌘K / Ctrl+K) будет доступна на Этапе 4.",
+    "toggle_left_panel": "Показать или скрыть левую панель (⌘\\ / Ctrl+\\)",
+    "toggle_right_panel": "Показать или скрыть правую панель (⌘I / Ctrl+I)",
+    "bg_tasks_idle": "Фоновые задачи: нет активных операций",
+    "bg_tasks_active": "Фоновые задачи: активно {count}",
+    "bg_tasks_idle_toast": "Нет активных фоновых задач.",
+    "bg_tasks_active_toast": "Выполняется фоновых задач: {count}.",
+    "win_minimize": "Свернуть",
+    "win_maximize": "Развернуть",
+    "win_restore": "Восстановить",
+    "win_close": "Закрыть"
   }
 }

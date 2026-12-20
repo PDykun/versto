@@ -246,11 +246,12 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
         self.assertTrue(bool(self.win.cover_preview_lbl.text().strip()))
         self.assertTrue(self.win.cover_preview_lbl.wordWrap())
 
-        # 3. Активная вкладка «Конвертер» с бейджем не обрезает текст
+        # 3. Активная кнопка «Конвертер» в Activity Rail показывает бейдж без обрезания
         nav_btn = self.win.nav_buttons[PAGE_CONVERTER_INDEX]
         self.assertEqual(nav_btn.badge_count, 2)
-        avail_w = nav_btn.width() - nav_btn._LEFT_PAD - nav_btn._GAP - nav_btn._badge_width() - nav_btn._RIGHT_PAD
-        self.assertGreaterEqual(avail_w, nav_btn.fontMetrics().horizontalAdvance(nav_btn.text()))
+        self.assertEqual(nav_btn.width(), 44)
+        self.assertEqual(nav_btn.height(), 40)
+        self.assertFalse(nav_btn.grab().isNull())
 
         # 4. ColorPickerWidget на вкладке «Стили» шире и сбрасывает курсор в 0
         self.win.preview_book_combo.clear()

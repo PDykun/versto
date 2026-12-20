@@ -58,6 +58,7 @@ from ui.controllers import (
     UpdatesController,
 )
 from ui.dialogs import show_themed_message as show_themed_message
+from ui.shell import FramelessWindowMixin
 from ui.theme import apply_base_app_font, init_themes, install_rounded_popup_filter
 from ui.window_lifecycle_mixin import MainWindowLifecycleMixin
 from ui.window_shell_mixin import MainWindowShellMixin
@@ -145,6 +146,7 @@ def init_app_runtime() -> AppRuntimePaths:
 
 
 class MainWindow(
+    FramelessWindowMixin,
     MainWindowShellMixin,
     MainWindowLifecycleMixin,
     SettingsController,
@@ -169,10 +171,11 @@ class MainWindow(
                 init_locale(runtime_paths.locales_dir, runtime_paths.bundled_locales_dir)
             init_themes(runtime_paths.themes_dir, runtime_paths.bundled_themes_dir)
         super().__init__()
+        self._init_frameless_state()
         install_rounded_popup_filter(QApplication.instance())
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
-        self.setMinimumSize(1020, 680)
-        self.resize(1380, 880)
+        self.setMinimumSize(1120, 700)
+        self.resize(1440, 900)
 
         # Рабочие пути и метаданные, инкапсулированные в AppRuntimePaths
         self.runtime = runtime_paths

@@ -586,6 +586,8 @@
     "tbl_row_img_val": "max {w}, align {align}",
     "sample_footer": "— End of preview page ({app} v{ver}) —",
     "anchor_cover": "Cover",
+    "anchor_annotation": "Annotation",
+    "anchor_title": "Title page",
     "anchor_chapter": "Chapter",
     "anchor_epigraph": "Epigraph",
     "anchor_poem": "Verse",
@@ -593,6 +595,7 @@
     "btn_browser": "Open in browser",
     "btn_frame": "Frame",
     "btn_inspect": "Inspect",
+    "btn_real_render": "Exact render (fb2cng)",
     "btn_refresh": "Refresh preview",
     "display_eink": "E-Ink",
     "display_paper": "Paper",
@@ -601,8 +604,16 @@
     "tooltip_device_frame": "Choose a reader model for preview (does not change conversion profile)",
     "tooltip_frame": "Show or hide device frame",
     "tooltip_inspect": "Inspector mode: click any element on the page to jump to its settings",
+    "tooltip_real_render": "Exact page-by-page render via fb2cng (PDF → 100% WYSIWYG)",
     "tooltip_more": "More preview actions",
-    "tooltip_reader_scale": "Reader font scale in preview"
+    "tooltip_reader_scale": "Reader font scale in preview",
+    "real_rendering": "Rendering via fb2cng…",
+    "real_empty": "No pages to display",
+    "real_page_counter": "{cur} / {total}",
+    "real_prev_page": "Previous page",
+    "real_next_page": "Next page",
+    "real_refresh": "Re-render via fb2cng",
+    "err_fbc_missing": "fb2cng engine not found. Check fb2cng installation in Settings."
   },
   "settings": {
     "ph_search": "Search settings...",
@@ -2854,5 +2865,20 @@
     "err_remove": "Failed to remove plugin:\n{e}",
     "msg_reloaded": "Plugins reloaded (loaded: {loaded}, total: {total}).",
     "err_manager_unavailable": "Plugin manager is not available."
+  },
+  "shell": {
+    "cmd_palette_placeholder": "Search commands, books & settings…",
+    "cmd_palette_tooltip": "Open Command Palette ({shortcut})",
+    "cmd_palette_stub_toast": "Command Palette (⌘K / Ctrl+K) will be available in Stage 4.",
+    "toggle_left_panel": "Toggle left panel (⌘\\ / Ctrl+\\)",
+    "toggle_right_panel": "Toggle right panel (⌘I / Ctrl+I)",
+    "bg_tasks_idle": "Background tasks: idle",
+    "bg_tasks_active": "Background tasks: {count} running",
+    "bg_tasks_idle_toast": "No background tasks are currently running.",
+    "bg_tasks_active_toast": "Background tasks running: {count}.",
+    "win_minimize": "Minimize",
+    "win_maximize": "Maximize",
+    "win_restore": "Restore",
+    "win_close": "Close"
   }
 }

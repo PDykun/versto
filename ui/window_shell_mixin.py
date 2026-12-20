@@ -7,7 +7,7 @@ import sys
 import webbrowser
 
 from PyQt6.QtCore import QEvent, Qt, QTimer
-from PyQt6.QtGui import QActionGroup, QDragEnterEvent, QDropEvent, QKeySequence, QPixmap
+from PyQt6.QtGui import QActionGroup, QDragEnterEvent, QDropEvent, QKeySequence
 from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
@@ -34,21 +34,18 @@ from ui.pages import (
     PAGE_CONVERTER_INDEX,
     PAGE_LIBRARY_INDEX,
     PAGE_READER_INDEX,
-    PAGE_SETTINGS_INDEX,
     PAGE_STYLES_INDEX,
 )
 from ui.pages.about_page import build_about_page
 from ui.pages.converter_page import build_converter_page
 from ui.pages.css_page import build_visual_css_page
-from ui.pages.library_page import build_library_page
+from ui.pages.library_page import LIB_SOURCE_VIEW_ONLINE, build_library_page
 from ui.pages.reader_page import build_reader_page
 from ui.pages.settings import build_settings_page
+from ui.shell import ActivityRail, UnifiedTitlebar
 from ui.state_snapshot import capture_ui_state, restore_converter_scroll, restore_ui_state
 from ui.theme import (
     LEGACY_THEME_MAP,
-    AboutIconButton,
-    NavTabButton,
-    ThemeToggleWidget,
     ToastNotification,
     build_qpalette_from_qss,
     build_theme_qss,
@@ -554,88 +551,46 @@ class MainWindowShellMixin:
         central.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setCentralWidget(central)
         root_layout = QVBoxLayout(central)
-        root_layout.setContentsMargins(28, 22, 28, 22)
-        root_layout.setSpacing(18)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
 
-        header_layout = QHBoxLayout()
-        header_layout.setContentsMargins(0, 0, 0, 0)
-        header_layout.setSpacing(12)
+        self.unified_titlebar = UnifiedTitlebar(
+            app_name=self.app_name,
+            icons_dir=getattr(self, "icons_dir", ""),
+            on_theme_toggled=self.on_header_day_night_toggled,
+            parent=central,
+        )
+        self.lbl_app_logo = self.unified_titlebar.lbl_app_logo
+        self.lbl_app_title = self.unified_titlebar.lbl_app_title
+        self.theme_toggle = self.unified_titlebar.theme_toggle
+        self.unified_titlebar.command_palette_requested.connect(self.open_command_palette)
+        self.unified_titlebar.toggle_left_panel_requested.connect(self.toggle_active_left_panel)
+        self.unified_titlebar.toggle_right_panel_requested.connect(self.toggle_active_right_panel)
+        root_layout.addWidget(self.unified_titlebar, 0)
 
-        brand_layout = QHBoxLayout()
-        brand_layout.setContentsMargins(0, 0, 0, 0)
-        brand_layout.setSpacing(10)
+        body_layout = QHBoxLayout()
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(0)
 
-        self.lbl_app_logo = QLabel()
-        self.lbl_app_logo.setObjectName("AppLogo")
-        self.lbl_app_logo.setFixedSize(28, 28)
-        self.lbl_app_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        logo_path = os.path.join(getattr(self, "icons_dir", ""), "app_logo.png")
-        if logo_path and os.path.isfile(logo_path):
-            pm = QPixmap(logo_path)
-            if not pm.isNull():
-                pm = pm.scaled(
-                    56,
-                    56,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-                pm.setDevicePixelRatio(2.0)
-                self.lbl_app_logo.setPixmap(pm)
-                brand_layout.addWidget(self.lbl_app_logo, 0, Qt.AlignmentFlag.AlignVCenter)
-            else:
-                self.lbl_app_logo.hide()
-        else:
-            self.lbl_app_logo.hide()
+        self.activity_rail = ActivityRail(parent=central)
+        self.nav_buttons = self.activity_rail.nav_buttons
+        self.btn_about_icon = self.activity_rail.btn_about_icon
+        self.btn_bg_tasks = self.activity_rail.btn_bg_tasks
+        self.activity_rail.page_requested.connect(self.switch_page)
+        self.activity_rail.bg_tasks_requested.connect(self._on_bg_tasks_rail_clicked)
+        body_layout.addWidget(self.activity_rail, 0)
 
-        self.lbl_app_title = QLabel(self.app_name)
-        self.lbl_app_title.setObjectName("AppTitle")
-        brand_layout.addWidget(self.lbl_app_title, 0, Qt.AlignmentFlag.AlignVCenter)
-        header_layout.addLayout(brand_layout)
+        content_host = QWidget(central)
+        content_host.setObjectName("ShellContentHost")
+        content_host.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        content_layout = QVBoxLayout(content_host)
+        content_layout.setContentsMargins(16, 12, 16, 14)
+        content_layout.setSpacing(0)
 
-        header_layout.addStretch(1)
-
-        self.theme_toggle = ThemeToggleWidget(callback=self.on_header_day_night_toggled)
-        header_layout.addWidget(self.theme_toggle, 0, Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter)
-
-        header_layout.addStretch(1)
-
-        nav_frame = QFrame()
-        nav_frame.setObjectName("NavContainer")
-        nav_layout = QHBoxLayout(nav_frame)
-        nav_layout.setContentsMargins(3, 3, 3, 3)
-        nav_layout.setSpacing(2)
-
-        nav_items = [
-            (tr("nav.library"), PAGE_LIBRARY_INDEX),
-            (tr("nav.reader"), PAGE_READER_INDEX),
-            (tr("nav.converter"), PAGE_CONVERTER_INDEX),
-            (tr("nav.styles"), PAGE_STYLES_INDEX),
-            (tr("nav.settings"), PAGE_SETTINGS_INDEX),
-        ]
-        self.nav_buttons = {}
-        for text, idx in nav_items:
-            btn = NavTabButton(text)
-            btn.setProperty("nav", True)
-            btn.setProperty("active", idx == PAGE_CONVERTER_INDEX)
-            btn.setObjectName("NavPillActive" if idx == PAGE_CONVERTER_INDEX else "NavPill")
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            nav_layout.addWidget(btn, 0, Qt.AlignmentFlag.AlignVCenter)
-            self.nav_buttons[idx] = btn
-            btn.clicked.connect(lambda checked=False, i=idx: self.switch_page(i))
-
-        header_layout.addWidget(nav_frame, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-
-        self.btn_about_icon = AboutIconButton()
-        self.btn_about_icon.setToolTip(tr("nav.about"))
-        self.btn_about_icon.setAccessibleName(tr("nav.about"))
-        self.btn_about_icon.clicked.connect(lambda checked=False: self.switch_page(PAGE_ABOUT_INDEX))
-        self.nav_buttons[PAGE_ABOUT_INDEX] = self.btn_about_icon
-        header_layout.addWidget(self.btn_about_icon, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-
-        root_layout.addLayout(header_layout)
-
-        self.pages = QStackedWidget()
-        root_layout.addWidget(self.pages, 1)
+        self.pages = QStackedWidget(content_host)
+        content_layout.addWidget(self.pages, 1)
+        body_layout.addWidget(content_host, 1)
+        root_layout.addLayout(body_layout, 1)
 
         self.page_converter = QWidget()
         build_converter_page(self, self.page_converter)
@@ -680,6 +635,119 @@ class MainWindowShellMixin:
         self.update_header_status()
         self._restore_widgets_layout_state()
         self.apply_ui_mode(self.app_settings.get("ui_mode", UI_MODE_STUDIO), save=False)
+        self._sync_titlebar_panel_toggles()
+
+    def open_command_palette(self):
+        """Открывает командную палитру (заглушка Этапа 1 до реализации Этапа 4)."""
+        self.show_toast(tr("shell.cmd_palette_stub"), kind="info", timeout_ms=3000)
+
+    def _get_active_library_details_panel(self):
+        stack = getattr(self, "lib_source_stack", None)
+        if stack is not None and stack.currentIndex() == LIB_SOURCE_VIEW_ONLINE:
+            return getattr(self, "online_lib_details_frame", None)
+        splitter = getattr(self, "lib_right_splitter", None)
+        if splitter is not None and splitter.count() > 1:
+            return splitter.widget(1)
+        return None
+
+    def _get_active_left_right_panel_state(self) -> tuple[bool, bool, bool, bool]:
+        """Возвращает (left_enabled, left_visible, right_enabled, right_visible) для активного раздела."""
+        pages = getattr(self, "pages", None)
+        idx = pages.currentIndex() if pages is not None else PAGE_CONVERTER_INDEX
+
+        if idx == PAGE_CONVERTER_INDEX:
+            panel = getattr(self, "converter_cover_panel", None)
+            return (False, False, panel is not None, bool(panel is not None and not panel.isHidden()))
+
+        if idx == PAGE_STYLES_INDEX:
+            left_pane = getattr(self, "styles_left_pane", None)
+            left_vis = not bool(getattr(self, "_styles_left_collapsed", False))
+            if left_pane is not None and left_pane.isHidden():
+                left_vis = False
+            right_pane = getattr(self, "page_preview", None)
+            return (
+                left_pane is not None,
+                left_vis,
+                right_pane is not None,
+                bool(right_pane is not None and not right_pane.isHidden()),
+            )
+
+        if idx == PAGE_LIBRARY_INDEX:
+            has_left = hasattr(self, "_toggle_library_source_rail")
+            left_vis = not bool(getattr(self, "_lib_rail_collapsed", False))
+            right_pane = self._get_active_library_details_panel()
+            return (
+                has_left,
+                left_vis,
+                right_pane is not None,
+                bool(right_pane is not None and not right_pane.isHidden()),
+            )
+
+        if idx == PAGE_READER_INDEX:
+            splitter = getattr(self, "reader_splitter", None)
+            left_pane = splitter.widget(0) if splitter is not None and splitter.count() > 1 else None
+            return (left_pane is not None, bool(left_pane is not None and not left_pane.isHidden()), False, False)
+
+        return (False, False, False, False)
+
+    def _sync_titlebar_panel_toggles(self):
+        tb = getattr(self, "unified_titlebar", None)
+        if tb is None:
+            return
+        l_en, l_vis, r_en, r_vis = self._get_active_left_right_panel_state()
+        tb.set_panel_toggle_states(
+            left_enabled=l_en,
+            left_visible=l_vis,
+            right_enabled=r_en,
+            right_visible=r_vis,
+        )
+
+    def toggle_active_left_panel(self):
+        r"""Переключает видимость левой панели активного раздела (Ctrl+\ / Cmd+\)."""
+        pages = getattr(self, "pages", None)
+        idx = pages.currentIndex() if pages is not None else PAGE_CONVERTER_INDEX
+        if idx == PAGE_STYLES_INDEX and hasattr(self, "toggle_styles_left_panel"):
+            self.toggle_styles_left_panel()
+        elif idx == PAGE_LIBRARY_INDEX and hasattr(self, "_toggle_library_source_rail"):
+            self._toggle_library_source_rail()
+        elif idx == PAGE_READER_INDEX:
+            splitter = getattr(self, "reader_splitter", None)
+            if splitter is not None and splitter.count() > 1:
+                pane = splitter.widget(0)
+                pane.setVisible(pane.isHidden())
+        self._sync_titlebar_panel_toggles()
+
+    def toggle_active_right_panel(self):
+        """Переключает видимость правой панели/инспектора активного раздела (Ctrl+I / Cmd+I)."""
+        pages = getattr(self, "pages", None)
+        idx = pages.currentIndex() if pages is not None else PAGE_CONVERTER_INDEX
+        if idx == PAGE_CONVERTER_INDEX:
+            panel = getattr(self, "converter_cover_panel", None)
+            if panel is not None:
+                panel.setVisible(panel.isHidden())
+        elif idx == PAGE_STYLES_INDEX:
+            panel = getattr(self, "page_preview", None)
+            if panel is not None:
+                panel.setVisible(panel.isHidden())
+        elif idx == PAGE_LIBRARY_INDEX:
+            panel = self._get_active_library_details_panel()
+            if panel is not None:
+                panel.setVisible(panel.isHidden())
+        self._sync_titlebar_panel_toggles()
+
+    def _on_bg_tasks_rail_clicked(self):
+        btn = getattr(self, "btn_bg_tasks", None)
+        active = getattr(btn, "active_tasks", 0) if btn is not None else 0
+        if active > 0:
+            self.show_toast(tr("shell.bg_tasks_active", count=active), kind="info", timeout_ms=3500)
+        else:
+            self.show_toast(tr("shell.bg_tasks_idle"), kind="info", timeout_ms=2500)
+
+    def update_bg_tasks_indicator(self, active_count: int, progress: float = 0.0, tooltip: str = ""):
+        """Обновляет индикатор фоновых задач в Activity Rail."""
+        btn = getattr(self, "btn_bg_tasks", None)
+        if btn is not None and hasattr(btn, "set_tasks_state"):
+            btn.set_tasks_state(active_count, progress=progress, tooltip=tooltip)
 
     def _update_converter_nav_badge(self):
         cnt = len(getattr(self, "files_data", None) or {})
@@ -719,14 +787,18 @@ class MainWindowShellMixin:
             self._update_device_mismatch_banners()
 
     def switch_page(self, idx):
-        for i, btn in self.nav_buttons.items():
-            is_active = i == idx
-            btn.setProperty("active", is_active)
-            btn.setObjectName("NavPillActive" if is_active else "NavPill")
-            btn.style().unpolish(btn)
-            btn.style().polish(btn)
-            btn.updateGeometry()
-            btn.update()
+        rail = getattr(self, "activity_rail", None)
+        if rail is not None:
+            rail.set_active_page(idx)
+        else:
+            for i, btn in self.nav_buttons.items():
+                is_active = i == idx
+                btn.setProperty("active", is_active)
+                btn.setObjectName("NavPillActive" if is_active else "NavPill")
+                btn.style().unpolish(btn)
+                btn.style().polish(btn)
+                btn.updateGeometry()
+                btn.update()
         self.pages.setCurrentIndex(idx)
         if idx == PAGE_STYLES_INDEX:
             if getattr(self, "_preview_dirty", False):
@@ -735,6 +807,7 @@ class MainWindowShellMixin:
             self.on_library_page_opened()
         elif idx == PAGE_READER_INDEX:
             self.on_reader_page_opened()
+        self._sync_titlebar_panel_toggles()
 
     def _populate_data_combo(self, cb, options, default_val=None):
         cb.clear()

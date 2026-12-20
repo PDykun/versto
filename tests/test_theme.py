@@ -478,13 +478,14 @@ class TestThemeRegistry(unittest.TestCase):
                 win.show()
                 app.processEvents()
 
-                # AboutIconButton не должен раздуваться от padding #NavPill
-                self.assertLessEqual(win.btn_about_icon.width(), 32)
+                # Кнопка «О программе» в Activity Rail сохраняет компактный размер 44×40
+                self.assertEqual(win.btn_about_icon.width(), 44)
+                self.assertEqual(win.btn_about_icon.height(), 40)
 
-                # Симметричные отступы сверху и снизу в NavContainer, ThemeTogglePill и SegmentedSwitch
-                nf = win.nav_buttons[0].parentWidget()
+                # Симметричные отступы в ActivityRail (по горизонтали), ThemeTogglePill и SegmentedSwitch (по вертикали)
+                rail = win.nav_buttons[0].parentWidget()
                 active_nav = win.nav_buttons[1]
-                self.assertEqual(active_nav.geometry().top(), nf.height() - active_nav.geometry().bottom() - 1)
+                self.assertEqual(active_nav.geometry().left(), rail.width() - active_nav.geometry().right() - 1)
 
                 tt = win.theme_toggle
                 self.assertEqual(tt.btn_light.geometry().top(), tt.height() - tt.btn_light.geometry().bottom() - 1)

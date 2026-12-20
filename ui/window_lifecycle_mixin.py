@@ -37,6 +37,12 @@ class MainWindowLifecycleMixin:
         self._sc_convert_all.activated.connect(self.convert_all)
         self._sc_convert_sel = QShortcut(QKeySequence("Ctrl+Shift+Return"), self)
         self._sc_convert_sel.activated.connect(self.convert_selected)
+        self._sc_cmd_palette = QShortcut(QKeySequence("Ctrl+K"), self)
+        self._sc_cmd_palette.activated.connect(self.open_command_palette)
+        self._sc_toggle_right_panel = QShortcut(QKeySequence("Ctrl+I"), self)
+        self._sc_toggle_right_panel.activated.connect(self.toggle_active_right_panel)
+        self._sc_toggle_left_panel = QShortcut(QKeySequence("Ctrl+\\"), self)
+        self._sc_toggle_left_panel.activated.connect(self.toggle_active_left_panel)
 
     def focus_active_search(self):
         """Фокусирует поле поиска на текущей активной странице (или переключается на Конвертер)."""
@@ -239,12 +245,17 @@ class MainWindowLifecycleMixin:
                 logger.debug("Ошибка отключения нативного предпросмотра: %s", e)
 
     def _stop_background_workers(self, timeout_ms=3000):
+        if hasattr(self, "_cancel_inflight_real_preview"):
+            self._cancel_inflight_real_preview()
+
         for timer_attr in (
             "_startup_fbc_timer",
             "_startup_update_timer",
             "_startup_migration_timer",
             "_settings_save_timer",
             "_preview_refresh_timer",
+            "_real_preview_timer",
+            "_preview_resize_timer",
             "_style_commit_timer",
             "_custom_css_save_timer",
             "_import_dlg_timer",
@@ -300,6 +311,7 @@ class MainWindowLifecycleMixin:
             ("_lib_query_workers", "_lib_query_worker"),
             ("_inspect_workers", "_inspect_worker"),
             ("_book_preview_workers", "_book_preview_worker"),
+            ("_real_preview_workers", "_real_preview_worker"),
         ):
             for pw in list(getattr(self, set_attr, ()) or ()):
                 if pw not in seen_workers:

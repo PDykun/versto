@@ -229,6 +229,85 @@ SVG_ICONS: dict[str, str] = {
         '<polyline points="17 8 12 3 7 8"/>'
         '<line x1="12" y1="3" x2="12" y2="15"/>'
     ),
+    "proof_render": (
+        '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>'
+        '<polyline points="14 2 14 8 20 8"/>'
+        '<path d="M9 15l2 2 4-4"/>'
+    ),
+    "chevron_left": (
+        '<polyline points="15 18 9 12 15 6"/>'
+    ),
+    "chevron_right": (
+        '<polyline points="9 18 15 12 9 6"/>'
+    ),
+    "book_cover": (
+        '<rect x="4" y="3" width="16" height="18" rx="2"/>'
+        '<circle cx="9.5" cy="9.5" r="1.6"/>'
+        '<path d="M20 15.5l-4.2-4.2L9 18"/>'
+    ),
+    "file_text": (
+        '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>'
+        '<polyline points="14 2 14 8 20 8"/>'
+        '<line x1="8" y1="13" x2="16" y2="13"/>'
+        '<line x1="8" y1="17" x2="13" y2="17"/>'
+    ),
+    "heading_title": (
+        '<polyline points="5 6 5 4 19 4 19 6"/>'
+        '<line x1="12" y1="4" x2="12" y2="20"/>'
+        '<line x1="9" y1="20" x2="15" y2="20"/>'
+    ),
+    "bookmark_chapter": (
+        '<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/>'
+    ),
+    "quote": (
+        '<path d="M9 7H5a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h2v2a2 2 0 0 1-2 2"/>'
+        '<path d="M19 7h-4a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h2v2a2 2 0 0 1-2 2"/>'
+    ),
+    "align_poem": (
+        '<line x1="6" y1="6" x2="18" y2="6"/>'
+        '<line x1="8" y1="10" x2="16" y2="10"/>'
+        '<line x1="6" y1="14" x2="18" y2="14"/>'
+        '<line x1="9" y1="18" x2="15" y2="18"/>'
+    ),
+    "footnote": (
+        '<line x1="4" y1="6" x2="20" y2="6"/>'
+        '<line x1="4" y1="10" x2="14" y2="10"/>'
+        '<line x1="4" y1="15" x2="10" y2="15"/>'
+        '<line x1="4" y1="19" x2="18" y2="19"/>'
+        '<circle cx="18" cy="11" r="2.2" fill="currentColor" stroke="none"/>'
+    ),
+    "search": (
+        '<circle cx="11" cy="11" r="7"/>'
+        '<line x1="20" y1="20" x2="16.2" y2="16.2"/>'
+    ),
+    "converter_rail": (
+        '<rect x="3.5" y="4" width="17" height="16" rx="2.5"/>'
+        '<path d="M8 9.5h8"/>'
+        '<polyline points="13.5 7 16 9.5 13.5 12"/>'
+        '<path d="M16 14.5H8"/>'
+        '<polyline points="10.5 12 8 14.5 10.5 17"/>'
+    ),
+    "panel_left": (
+        '<rect x="3" y="4" width="18" height="16" rx="2"/>'
+        '<line x1="9" y1="4" x2="9" y2="20"/>'
+    ),
+    "panel_right": (
+        '<rect x="3" y="4" width="18" height="16" rx="2"/>'
+        '<line x1="15" y1="4" x2="15" y2="20"/>'
+    ),
+    "tasks_activity": (
+        '<polyline points="22 12 18 12 15 20 9 4 6 12 2 12"/>'
+    ),
+    "win_minimize": (
+        '<line x1="5" y1="12" x2="19" y2="12"/>'
+    ),
+    "win_maximize": (
+        '<rect x="5.5" y="5.5" width="13" height="13" rx="1.5"/>'
+    ),
+    "win_restore": (
+        '<rect x="5" y="8" width="11" height="11" rx="1.2"/>'
+        '<path d="M8.5 8V6.2A1.2 1.2 0 0 1 9.7 5h8.1A1.2 1.2 0 0 1 19 6.2v8.1a1.2 1.2 0 0 1-1.2 1.2H16"/>'
+    ),
 }
 
 # Обратная совместимость: сопоставление устаревших эмодзи/глифов с именами SVG-иконок

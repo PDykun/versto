@@ -742,7 +742,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
             PAGE_READER_INDEX,
             PAGE_SETTINGS_INDEX,
         )
-        from ui.widgets import AboutIconButton
+        from ui.shell import ActivityRailButton
 
         with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
             versto.MainWindow, "init_reader_monitor"
@@ -753,10 +753,10 @@ class TestUiDialogsSmoke(unittest.TestCase):
         ):
             win = versto.MainWindow()
             try:
-                # 1. Кнопка «О программе» вынесена из NavContainer в компактный AboutIconButton
-                self.assertIsInstance(win.btn_about_icon, AboutIconButton)
+                # 1. Кнопка «О программе» размещена в нижней системной группе ActivityRail
+                self.assertIsInstance(win.btn_about_icon, ActivityRailButton)
                 self.assertIs(win.nav_buttons[PAGE_ABOUT_INDEX], win.btn_about_icon)
-                self.assertNotEqual(win.btn_about_icon.parentWidget().objectName(), "NavContainer")
+                self.assertEqual(win.btn_about_icon.parentWidget().objectName(), "ActivityRail")
                 self.assertTrue(bool(win.btn_about_icon.accessibleName()))
 
                 # 2. Контекстный Ctrl+F маршрутизируется в поиск активной страницы + Esc очищает поле
@@ -876,10 +876,10 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 win._repopulate_table_from_files_data("1")
                 self._app.processEvents()
 
-                # Живой чип-бейдж на вкладке Конвертер показывает 2 без скобок в тексте
+                # Живой чип-бейдж на кнопке Конвертера в Activity Rail показывает 2 без скобок в тексте
                 self.assertEqual(win.nav_buttons[0].badge_count, 2)
                 self.assertNotIn("(", win.nav_buttons[0].text())
-                self.assertGreater(win.nav_buttons[0].sizeHint().width(), base_conv_w)
+                self.assertEqual(win.nav_buttons[0].sizeHint().width(), base_conv_w)
                 self.assertFalse(win.nav_buttons[0].grab().isNull())
 
                 # При выборе 1 книги: видна панель, кнопка AI видна, Omnibus скрыта

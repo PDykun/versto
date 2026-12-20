@@ -519,6 +519,7 @@ python3 versto_cli.py convert ./books/ --to kepub --out ./out/ --pdf-mode auto -
 
 ## 12. Auto-Updates, Themes & Keyboard Shortcuts
 
+- **Navigation & App Shell:** switch workspaces via the vertical left **Activity Rail** (*Converter*, *Styles*, *Library*, plus a dynamic *Reader* icon with a green status dot that appears whenever an e-reader is connected; at the bottom: *Background Tasks* indicator, *Settings*, and *About*). The top **Unified Titlebar** houses the centered Command Palette trigger (`Cmd+K` / `Ctrl+K`), left/right sidebar toggles (`Cmd+\` / `Ctrl+\` and `Cmd+I` / `Ctrl+I`), and the theme switcher.
 - **Auto-Updates:** checks GitHub Releases automatically (or via **Help → Check for Updates...** / **About**), downloads the exact build for your OS & CPU architecture, and verifies **SHA-256** before installation.
 - **Themes & Languages:** 2 theme families (**Modern** and **Golden**) with **Auto / Light / Dark** modes (header `☀ / ☾` toggle) and instant **English / Russian** switching.
 
@@ -526,6 +527,9 @@ python3 versto_cli.py convert ./books/ --to kepub --out ./out/ --pdf-mode auto -
 
 | Shortcut | Action |
 | :--- | :--- |
+| `Cmd+K` / `Ctrl+K` | Quick jump & actions (Command Palette) |
+| `Cmd+\` / `Ctrl+\` | Toggle the left sidebar on the active workspace |
+| `Cmd+I` / `Ctrl+I` | Toggle the right inspector / cover / details panel |
 | `Cmd+O` / `Ctrl+O` | Add books, comics, and PDFs to the Converter queue |
 | `Cmd+Shift+U` / `Ctrl+Shift+U` | Add a web article or digest from URL |
 | `Cmd+F` / `Ctrl+F` | Context-aware search on the active tab — Converter, Settings, Library, or Reader (`Esc` clears) |
@@ -543,5 +547,5 @@ python3 versto_cli.py convert ./books/ --to kepub --out ./out/ --pdf-mode auto -
 - **A PDF imported as images instead of text (or vice versa):** right-click the book in the Converter queue and re-import it as **Text Book** or **Comic / Scan**. You can also change the default under **Settings → Images & Covers → PDF import mode**.
 - **Conversion failure or layout issue:** open **FB2 Inspector...** to check XML (with pinpoint line/column diagnostics) and images, then run **Convert with Debug Report** (Studio mode) to generate `*_fbc-report.zip`.
 - **Corrupted `config.yaml` after manual editing or a crash:** on the next launch, Versto automatically regenerates a valid `config.yaml` and preserves the damaged copy in your data directory.
-- **Application log & build number:** the **About** tab displays both version and build number (`3.0.0 (build 491)`), and **Open Log** opens `versto.log` (with a **Debug** toggle next to it for verbose diagnostics). Secrets, tokens, and sensitive local paths are automatically redacted in UI error messages.
+- **Application log & build number:** the **About** tab displays both version and build number (`3.0.0 (build 500)`), and **Open Log** opens `versto.log` (with a **Debug** toggle next to it for verbose diagnostics). Secrets, tokens, and sensitive local paths are automatically redacted in UI error messages.
 - **Report a bug:** open an issue in the `PDykun/versto` repository on GitHub with your Versto version/build and relevant lines from `versto.log`.

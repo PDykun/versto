@@ -1905,3 +1905,152 @@ QLabel#CssValidationBadge[state="neutral"] {
     color: {{text_muted}};
     border-color: {{border_subtle}};
 }
+
+/* ============================================================================
+   App Shell: Unified Titlebar (40 px) & Activity Rail (56 px)
+   ============================================================================ */
+QFrame#UnifiedTitlebar {
+    background-color: {{surface_header}};
+    border: none;
+    border-bottom: 1px solid {{divider_subtle}};
+}
+
+QLabel#TitlebarAppTitle {
+    color: {{text_strong}};
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.1px;
+    background: transparent;
+}
+
+QPushButton#CommandPalettePill {
+    background-color: {{surface_control}};
+    color: {{text_secondary}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 8px;
+    min-height: 28px;
+    max-height: 28px;
+    padding: 0px 10px;
+}
+
+QPushButton#CommandPalettePill:hover {
+    background-color: {{surface_control_hover}};
+    border-color: {{border_control}};
+    color: {{text_primary}};
+}
+
+QPushButton#CommandPalettePill:pressed {
+    background-color: {{surface_card}};
+}
+
+QPushButton#TitlebarToggleBtn {
+    background-color: transparent;
+    color: {{text_secondary}};
+    border: 1px solid transparent;
+    border-radius: 6px;
+    min-width: 28px;
+    max-width: 28px;
+    min-height: 28px;
+    max-height: 28px;
+    padding: 0px;
+}
+
+QPushButton#TitlebarToggleBtn:hover {
+    background-color: {{hover_overlay}};
+    color: {{text_primary}};
+}
+
+QPushButton#TitlebarToggleBtn:checked {
+    background-color: rgba({{accent_rgb}}, 0.14);
+    border-color: rgba({{accent_rgb}}, 0.28);
+    color: {{accent_text}};
+}
+
+QPushButton#TitlebarToggleBtn:disabled {
+    background-color: transparent;
+    border-color: transparent;
+    color: {{text_disabled}};
+}
+
+QPushButton#WinCaptionBtn {
+    background-color: transparent;
+    color: {{text_secondary}};
+    border: none;
+    border-radius: 0px;
+    min-width: 46px;
+    max-width: 46px;
+    min-height: 40px;
+    max-height: 40px;
+    padding: 0px;
+}
+
+QPushButton#WinCaptionBtn:hover {
+    background-color: {{hover_overlay_strong}};
+    color: {{text_strong}};
+}
+
+QPushButton#WinCloseBtn {
+    background-color: transparent;
+    color: {{text_secondary}};
+    border: none;
+    border-radius: 0px;
+    min-width: 46px;
+    max-width: 46px;
+    min-height: 40px;
+    max-height: 40px;
+    padding: 0px;
+}
+
+QPushButton#WinCloseBtn:hover {
+    background-color: {{status_err}};
+    color: #FFFFFF;
+}
+
+QFrame#ActivityRail {
+    background-color: {{surface_alt}};
+    border: none;
+    border-right: 1px solid {{divider_subtle}};
+}
+
+QFrame#RailDivider {
+    background-color: {{divider_subtle}};
+    border: none;
+}
+
+QPushButton[rail="true"],
+QPushButton#NavPill[rail="true"],
+QPushButton#NavPillActive[rail="true"],
+QPushButton#BgTasksRailBtn {
+    background-color: transparent;
+    color: {{text_secondary}};
+    border: 1px solid transparent;
+    border-radius: 9px;
+    min-width: 42px;
+    max-width: 42px;
+    min-height: 38px;
+    max-height: 38px;
+    padding: 0px;
+}
+
+QPushButton[rail="true"]:hover,
+QPushButton#NavPill[rail="true"]:hover,
+QPushButton#BgTasksRailBtn:hover {
+    background-color: {{hover_overlay}};
+    color: {{text_primary}};
+}
+
+QPushButton[rail="true"][active="true"],
+QPushButton#NavPillActive[rail="true"] {
+    background-color: {{surface_nav_active}};
+    border: 1px solid {{border_control}};
+    color: {{accent_sidebar_text}};
+    min-width: 42px;
+    max-width: 42px;
+    min-height: 38px;
+    max-height: 38px;
+    padding: 0px;
+}
+
+QWidget#ShellContentHost {
+    background: transparent;
+}

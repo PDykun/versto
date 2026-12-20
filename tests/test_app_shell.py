@@ -1,0 +1,306 @@
+"""Unit- и UI-тесты глобальной оболочки App Shell (Unified Titlebar, Activity Rail, Frameless Mixin)."""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtCore import QPoint
+from PyQt6.QtWidgets import QApplication
+
+from core.i18n import LOCALE, init_locale
+from ui.pages import (
+    PAGE_ABOUT_INDEX,
+    PAGE_CONVERTER_INDEX,
+    PAGE_LIBRARY_INDEX,
+    PAGE_READER_INDEX,
+    PAGE_SETTINGS_INDEX,
+    PAGE_STYLES_INDEX,
+)
+from ui.shell import (
+    ActivityRail,
+    ActivityRailButton,
+    BackgroundTasksRailButton,
+    FramelessWindowMixin,
+    UnifiedTitlebar,
+    is_offscreen_platform,
+)
+from ui.shell.activity_rail import ACTIVITY_RAIL_WIDTH
+from ui.shell.unified_titlebar import TITLEBAR_HEIGHT
+from ui.theme import build_theme_qss, init_themes
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _ensure_qapp():
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication(["test_app_shell"])
+    init_locale(os.path.join(_ROOT, "locales"), os.path.join(_ROOT, "locales"))
+    init_themes(os.path.join(_ROOT, "themes"), os.path.join(_ROOT, "themes"))
+    return app
+
+
+class TestAppShellWidgets(unittest.TestCase):
+    """Изолированные тесты компонентов UnifiedTitlebar и ActivityRail."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = _ensure_qapp()
+
+    def test_offscreen_detection(self):
+        self.assertTrue(is_offscreen_platform())
+
+    def test_unified_titlebar_dimensions_and_controls(self):
+        tb = UnifiedTitlebar(app_name="Versto", show_window_controls=False)
+        tb.resize(1200, TITLEBAR_HEIGHT)
+        tb.show()
+        self.app.processEvents()
+
+        self.assertEqual(tb.height(), TITLEBAR_HEIGHT)
+        self.assertEqual(TITLEBAR_HEIGHT, 40)
+        self.assertIsNone(tb.btn_win_min)
+        self.assertIsNone(tb.btn_win_max)
+        self.assertIsNone(tb.btn_win_close)
+
+        triggered = []
+        tb.command_palette_requested.connect(lambda: triggered.append("cmd"))
+        tb.toggle_left_panel_requested.connect(lambda: triggered.append("left"))
+        tb.toggle_right_panel_requested.connect(lambda: triggered.append("right"))
+
+        tb.btn_command_palette.click()
+        tb.btn_toggle_left_panel.click()
+        tb.btn_toggle_right_panel.click()
+        self.assertEqual(triggered, ["cmd", "left", "right"])
+
+        expected_hint = "⌘K" if sys.platform == "darwin" else "Ctrl+K"
+        self.assertEqual(tb.btn_command_palette.shortcut_hint, expected_hint)
+
+        # Проверка hit-test: интерактивные кнопки не перетаскивают окно
+        pill_center = tb.btn_command_palette.geometry().center()
+        self.assertFalse(tb.is_draggable_at(pill_center))
+        # Пустая зона справа от заголовка — draggable
+        empty_pt = QPoint(tb.lbl_app_title.geometry().right() + 30, TITLEBAR_HEIGHT // 2)
+        if not tb.btn_command_palette.geometry().contains(empty_pt):
+            self.assertTrue(tb.is_draggable_at(empty_pt))
+
+        tb.close()
+
+    def test_unified_titlebar_windows_caption_buttons(self):
+        tb = UnifiedTitlebar(app_name="Versto", show_window_controls=True)
+        tb.resize(1200, TITLEBAR_HEIGHT)
+        tb.show()
+        self.app.processEvents()
+
+        self.assertIsNotNone(tb.btn_win_min)
+        self.assertIsNotNone(tb.btn_win_max)
+        self.assertIsNotNone(tb.btn_win_close)
+        self.assertEqual(tb.btn_win_max.width(), 46)
+        self.assertEqual(tb.btn_win_max.height(), TITLEBAR_HEIGHT)
+
+        max_center = tb.btn_win_max.geometry().center()
+        self.assertTrue(tb.is_max_button_at(max_center))
+        self.assertFalse(tb.is_draggable_at(max_center))
+
+        tb.set_panel_toggle_states(
+            left_enabled=False,
+            left_visible=False,
+            right_enabled=True,
+            right_visible=True,
+        )
+        self.assertFalse(tb.btn_toggle_left_panel.isEnabled())
+        self.assertFalse(tb.btn_toggle_left_panel.isChecked())
+        self.assertTrue(tb.btn_toggle_right_panel.isEnabled())
+        self.assertTrue(tb.btn_toggle_right_panel.isChecked())
+        tb.close()
+
+    def test_activity_rail_layout_and_reader_hidden_by_default(self):
+        rail = ActivityRail()
+        rail.resize(ACTIVITY_RAIL_WIDTH, 700)
+        rail.show()
+        self.app.processEvents()
+
+        self.assertEqual(rail.width(), ACTIVITY_RAIL_WIDTH)
+        self.assertEqual(ACTIVITY_RAIL_WIDTH, 56)
+
+        for idx in (
+            PAGE_CONVERTER_INDEX,
+            PAGE_STYLES_INDEX,
+            PAGE_LIBRARY_INDEX,
+            PAGE_READER_INDEX,
+            PAGE_SETTINGS_INDEX,
+            PAGE_ABOUT_INDEX,
+        ):
+            self.assertIn(idx, rail.nav_buttons)
+            self.assertIsInstance(rail.nav_buttons[idx], ActivityRailButton)
+
+        # Иконка «Ридер» скрыта до подключения устройства
+        self.assertTrue(rail.nav_buttons[PAGE_READER_INDEX].isHidden())
+        self.assertIs(rail.btn_about_icon, rail.nav_buttons[PAGE_ABOUT_INDEX])
+        self.assertIsInstance(rail.btn_bg_tasks, BackgroundTasksRailButton)
+
+        # Переключение активного раздела
+        rail.set_active_page(PAGE_STYLES_INDEX)
+        self.assertTrue(rail.nav_buttons[PAGE_STYLES_INDEX].property("active"))
+        self.assertEqual(rail.nav_buttons[PAGE_STYLES_INDEX].objectName(), "NavPillActive")
+        self.assertFalse(rail.nav_buttons[PAGE_CONVERTER_INDEX].property("active"))
+        self.assertEqual(rail.nav_buttons[PAGE_CONVERTER_INDEX].objectName(), "NavPill")
+
+        # Бейдж и точка подключения
+        rail.nav_buttons[PAGE_CONVERTER_INDEX].set_badge_count(7)
+        self.assertEqual(rail.nav_buttons[PAGE_CONVERTER_INDEX].badge_count, 7)
+        rail.nav_buttons[PAGE_READER_INDEX].set_connected_dot(True)
+        self.assertTrue(rail.nav_buttons[PAGE_READER_INDEX].connected_dot)
+
+        # Индикатор фоновых задач
+        rail.btn_bg_tasks.set_tasks_state(2, progress=0.5)
+        self.assertEqual(rail.btn_bg_tasks.active_tasks, 2)
+        self.assertEqual(rail.btn_bg_tasks.badge_count, 2)
+        rail.close()
+
+    def test_shell_qss_compiles_for_all_themes(self):
+        for family in ("Modern", "Neutral"):
+            for mode in ("light", "dark"):
+                qss = build_theme_qss(family, family, mode)
+                self.assertIn("#UnifiedTitlebar", qss)
+                self.assertIn("#ActivityRail", qss)
+                self.assertIn("#CommandPalettePill", qss)
+                self.assertIn('QPushButton[rail="true"]', qss)
+                self.assertIsNone(re.search(r"\{\{[a-zA-Z0-9_]+\}\}", qss))
+
+
+class TestAppShellMainWindowIntegration(unittest.TestCase):
+    """Интеграционные тесты App Shell в полном MainWindow (offscreen)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = _ensure_qapp()
+
+    def setUp(self):
+        import versto
+        from ui.app_runtime import AppRuntimePaths
+
+        self._tmp = tempfile.TemporaryDirectory()
+        base = self._tmp.name
+        fonts_dir = os.path.join(base, "fonts")
+        presets_dir = os.path.join(base, "presets")
+        os.makedirs(fonts_dir, exist_ok=True)
+        os.makedirs(presets_dir, exist_ok=True)
+
+        self._runtime = AppRuntimePaths(
+            base_dir=base,
+            fbc_cmd="",
+            fbc_detected_version="",
+            fbc_config_path=os.path.join(base, "fbc.toml"),
+            css_path=os.path.join(base, "default.css"),
+            bundled_css_path=os.path.join(_ROOT, "default.css"),
+            fonts_dir=fonts_dir,
+            icons_dir=os.path.join(_ROOT, "icons"),
+            settings_path=os.path.join(base, "settings.json"),
+            locales_dir=os.path.join(_ROOT, "locales"),
+            bundled_locales_dir=os.path.join(_ROOT, "locales"),
+            themes_dir=os.path.join(_ROOT, "themes"),
+            bundled_themes_dir=os.path.join(_ROOT, "themes"),
+            presets_dir=presets_dir,
+            bundled_presets_dir=os.path.join(_ROOT, "presets"),
+            log_path=os.path.join(base, "versto.log"),
+        )
+
+        self._patches = [
+            patch.object(versto.MainWindow, "init_reader_monitor", lambda self: None),
+            patch.object(versto.MainWindow, "init_tray_and_watch", lambda self: None),
+            patch.object(versto.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+            patch.object(versto.MainWindow, "_schedule_startup_update_check", lambda self: None),
+        ]
+        for p in self._patches:
+            p.start()
+
+        self.win = versto.MainWindow(runtime=self._runtime)
+        self.win.show()
+        self.app.processEvents()
+
+    def tearDown(self):
+        try:
+            self.win._force_quit = True
+            self.win.close()
+            self.app.processEvents()
+        finally:
+            for p in self._patches:
+                p.stop()
+            self._tmp.cleanup()
+
+    def test_main_window_shell_geometry_and_inheritance(self):
+        self.assertIsInstance(self.win, FramelessWindowMixin)
+        self.assertEqual(self.win.minimumWidth(), 1120)
+        self.assertEqual(self.win.minimumHeight(), 700)
+        self.assertEqual(self.win.unified_titlebar.height(), TITLEBAR_HEIGHT)
+        self.assertEqual(self.win.activity_rail.width(), ACTIVITY_RAIL_WIDTH)
+
+    def test_reader_rail_icon_appears_only_when_connected(self):
+        reader_btn = self.win.nav_buttons[PAGE_READER_INDEX]
+        # По умолчанию ридер не подключён — иконка скрыта
+        self.assertTrue(reader_btn.isHidden())
+
+        # Имитируем подключение ридера
+        fake_reader = SimpleNamespace(
+            device_id="usb:kobo_test",
+            identity_key="usb:kobo_test",
+            name="Kobo Libra Colour",
+            kind="kobo",
+            transport="usb",
+            mount_path="/Volumes/KOBOeReader",
+            profile_key="kobo",
+        )
+        self.win._connected_readers = [fake_reader]
+        self.win._update_reader_nav_visibility()
+        self.app.processEvents()
+
+        self.assertFalse(reader_btn.isHidden())
+        self.assertTrue(reader_btn.connected_dot)
+        self.assertIn("Kobo Libra Colour", reader_btn.toolTip())
+
+        # Переход на вкладку «Ридер»
+        with patch.object(self.win, "refresh_reader_books", lambda *a, **kw: None):
+            self.win.switch_page(PAGE_READER_INDEX)
+        self.assertEqual(self.win.pages.currentIndex(), PAGE_READER_INDEX)
+
+        # Отключение ридера: иконка скрывается, активная страница возвращается на Конвертер
+        self.win._connected_readers = []
+        self.win._update_reader_nav_visibility()
+        self.app.processEvents()
+
+        self.assertTrue(reader_btn.isHidden())
+        self.assertEqual(self.win.pages.currentIndex(), PAGE_CONVERTER_INDEX)
+
+    def test_sidebar_toggles_and_language_switch(self):
+        # На Конвертере правая панель обложки доступна для переключения
+        self.win.switch_page(PAGE_CONVERTER_INDEX)
+        self.assertFalse(self.win.unified_titlebar.btn_toggle_left_panel.isEnabled())
+        self.assertTrue(self.win.unified_titlebar.btn_toggle_right_panel.isEnabled())
+        was_hidden = self.win.converter_cover_panel.isHidden()
+        self.win.toggle_active_right_panel()
+        self.assertEqual(self.win.converter_cover_panel.isHidden(), not was_hidden)
+
+        # На Стилях доступны обе панели
+        self.win.switch_page(PAGE_STYLES_INDEX)
+        self.assertTrue(self.win.unified_titlebar.btn_toggle_left_panel.isEnabled())
+        self.assertTrue(self.win.unified_titlebar.btn_toggle_right_panel.isEnabled())
+
+        # Смена языка EN -> RU перестраивает оболочку без ошибок
+        self.win.apply_language("en", save=False)
+        self.assertEqual(LOCALE.lang_code, "en")
+        self.assertIn("Search commands", self.win.unified_titlebar.btn_command_palette._placeholder)
+        self.win.apply_language("ru", save=False)
+        self.assertEqual(LOCALE.lang_code, "ru")
+        self.assertIn("Поиск команд", self.win.unified_titlebar.btn_command_palette._placeholder)
+
+
+if __name__ == "__main__":
+    unittest.main()
