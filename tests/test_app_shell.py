@@ -142,9 +142,16 @@ class TestAppShellWidgets(unittest.TestCase):
                 Qt.KeyboardModifier.NoModifier,
             )
 
-        # Фолбэк-перетаскивание перемещает окно ровно на delta (в offscreen startSystemMove возвращает False)
+        # На macOS startSystemMove() не вызывается (обход бага performWindowDragWithEvent: на macOS 27.2+),
+        # и фолбэк-перетаскивание перемещает окно ровно на delta
+        wh = host.windowHandle()
         with patch("ui.shell.unified_titlebar.sys.platform", "darwin"):
-            tb.mousePressEvent(_make_press())
+            if wh is not None:
+                with patch.object(wh, "startSystemMove", return_value=True) as mock_sys_move:
+                    tb.mousePressEvent(_make_press())
+                    mock_sys_move.assert_not_called()
+            else:
+                tb.mousePressEvent(_make_press())
             self.assertTrue(tb._drag_active)
             tb.mouseMoveEvent(_make_move())
             self.app.processEvents()
@@ -152,13 +159,113 @@ class TestAppShellWidgets(unittest.TestCase):
             tb.mouseReleaseEvent(_make_release())
             self.assertFalse(tb._drag_active)
 
-            # При успешном нативном startSystemMove() (Qt 6.10 macOS/Windows/Linux) ручной drag не активируется
-            wh = host.windowHandle()
+        # На Windows/Linux при успешном startSystemMove() ручной drag не активируется
+        with patch("ui.shell.unified_titlebar.sys.platform", "win32"):
             if wh is not None:
                 with patch.object(wh, "startSystemMove", return_value=True) as mock_sys_move:
                     tb.mousePressEvent(_make_press())
                     mock_sys_move.assert_called_once_with()
                     self.assertFalse(tb._drag_active)
+
+        host.close()
+
+    def test_macos_titlebar_drag_monitor_moves_window_and_preserves_controls(self):
+        from ui.shell.frameless_mixin import _MacOSTitlebarDragMonitor
+
+        host = QWidget()
+        lay = QVBoxLayout(host)
+        lay.setContentsMargins(0, 0, 0, 0)
+        tb = UnifiedTitlebar(app_name="Versto", show_window_controls=False, parent=host)
+        host.unified_titlebar = tb
+        lay.addWidget(tb)
+        lay.addStretch(1)
+        host.setGeometry(100, 120, 1000, 600)
+        host.show()
+        self.app.processEvents()
+
+        moved_origins: list[tuple[float, float]] = []
+        zoomed: list[bool] = []
+        mouse_pos = SimpleNamespace(x=300.0, y=700.0)
+        pressed_mask = [1]
+
+        class _FakeNSWindow:
+            def frame(self):
+                return SimpleNamespace(
+                    origin=SimpleNamespace(x=100.0, y=200.0),
+                    size=SimpleNamespace(width=1000.0, height=600.0),
+                )
+
+            def isKeyWindow(self):
+                return True
+
+            def makeKeyAndOrderFront_(self, _sender):
+                pass
+
+            def setFrameOrigin_(self, pt):
+                moved_origins.append(pt)
+
+            def performZoom_(self, _sender):
+                zoomed.append(True)
+
+        class _FakeNSEvent:
+            @staticmethod
+            def mouseLocation():
+                return mouse_pos
+
+            @staticmethod
+            def pressedMouseButtons():
+                return pressed_mask[0]
+
+        def _make_ev(ev_type: int, x: float, top_y: float, *, win_obj, clicks: int = 1):
+            return SimpleNamespace(
+                type=lambda: ev_type,
+                window=lambda: win_obj,
+                locationInWindow=lambda: SimpleNamespace(x=x, y=600.0 - top_y),
+                clickCount=lambda: clicks,
+            )
+
+        ns_win = _FakeNSWindow()
+        mon = _MacOSTitlebarDragMonitor(host)
+        mon._ns_window = ns_win
+        mon._NSEvent = _FakeNSEvent
+        mon._NSMakePoint = lambda x, y: (x, y)
+
+        with patch("ui.shell.unified_titlebar.sys.platform", "darwin"):
+            # 1. Клик в зоне светофора (x=30, top_y=15) пропускается системе
+            ev_traffic = _make_ev(1, 30.0, 15.0, win_obj=ns_win)
+            self.assertIs(mon._handle_event(ev_traffic), ev_traffic)
+
+            # 2. Клик по верхнему краю ресайза (top_y=2) пропускается системе
+            ev_edge = _make_ev(1, 200.0, 2.0, win_obj=ns_win)
+            self.assertIs(mon._handle_event(ev_edge), ev_edge)
+
+            # 3. Клик по Command Palette pill пропускается системе
+            pill_c = tb.btn_command_palette.geometry().center()
+            ev_pill = _make_ev(1, float(pill_c.x()), float(pill_c.y()), win_obj=ns_win)
+            self.assertIs(mon._handle_event(ev_pill), ev_pill)
+
+            # 4. Клик по другому окну (диалогу) пропускается системе
+            ev_other = _make_ev(1, 200.0, 15.0, win_obj=object())
+            self.assertIs(mon._handle_event(ev_other), ev_other)
+
+            # 5. Drag в пустой зоне правее светофора (x=180, top_y=15) перехватывается и двигает окно
+            ev_down = _make_ev(1, 180.0, 15.0, win_obj=ns_win)
+            self.assertIsNone(mon._handle_event(ev_down))
+            self.assertTrue(mon._dragging)
+
+            mouse_pos.x, mouse_pos.y = 375.0, 660.0
+            ev_drag = _make_ev(6, 255.0, 55.0, win_obj=ns_win)
+            self.assertIsNone(mon._handle_event(ev_drag))
+            self.assertEqual(moved_origins, [(175.0, 160.0)])
+
+            ev_up = _make_ev(2, 255.0, 55.0, win_obj=ns_win)
+            self.assertIsNone(mon._handle_event(ev_up))
+            self.assertFalse(mon._dragging)
+
+            # 6. Двойной клик в пустой зоне вызывает performZoom_
+            ev_dbl = _make_ev(1, 180.0, 15.0, win_obj=ns_win, clicks=2)
+            self.assertIsNone(mon._handle_event(ev_dbl))
+            self.assertEqual(zoomed, [True])
 
         host.close()
 

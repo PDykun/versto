@@ -108,68 +108,173 @@ def _configure_macos_unified_titlebar(window) -> bool:
         return False
 
 
-def start_native_macos_window_drag(window) -> bool:
-    """Запускает нативное перетаскивание окна macOS через -[NSWindow performWindowDragWithEvent:].
+_MACOS_RESIZE_EDGE_PX = 4.0
 
-    AppKit требует строго NSEventTypeLeftMouseDown (1); при NSEventTypeLeftMouseDragged (6)
-    метод performWindowDragWithEvent: игнорируется системой.
+
+class _MacOSTitlebarDragMonitor:
+    """AppKit local event monitor для надёжного перетаскивания окна за UnifiedTitlebar на macOS.
+
+    Перехватывает LeftMouseDown / LeftMouseDragged / LeftMouseUp на уровне NSApplication
+    до того, как NSTitlebarContainerView (верхние ~28 pt справа от traffic lights) или
+    сломанный на macOS 27.2/27.3 -[NSWindow performWindowDragWithEvent:] успеют проглотить жест,
+    и перемещает окно напрямую через -[NSWindow setFrameOrigin:].
     """
-    if sys.platform != "darwin" or is_offscreen_platform() or window is None:
-        return False
-    try:
-        import ctypes
 
-        objc = ctypes.cdll.LoadLibrary("/usr/lib/libobjc.A.dylib")
-        objc_get_class = objc.objc_getClass
-        objc_get_class.restype = ctypes.c_void_p
-        objc_get_class.argtypes = [ctypes.c_char_p]
+    def __init__(self, window) -> None:
+        import weakref
 
-        sel_register = objc.sel_registerName
-        sel_register.restype = ctypes.c_void_p
-        sel_register.argtypes = [ctypes.c_char_p]
+        self._window_ref = weakref.ref(window)
+        self._monitor = None
+        self._dragging = False
+        self._start_mouse = None
+        self._start_origin = None
+        self._ns_window = None
+        self._NSEvent = None
+        self._NSMakePoint = None
 
-        msg_id = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(
-            ("objc_msgSend", objc)
-        )
-        msg_ulong = ctypes.CFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p, ctypes.c_void_p)(
-            ("objc_msgSend", objc)
-        )
-        msg_void_id = ctypes.CFUNCTYPE(
-            None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p
-        )(("objc_msgSend", objc))
+    def install(self) -> bool:
+        if sys.platform != "darwin" or is_offscreen_platform():
+            return False
+        if self._monitor is not None:
+            return True
+        win = self._window_ref()
+        if win is None:
+            return False
+        try:
+            import objc
+            from AppKit import (
+                NSEvent,
+                NSEventMaskLeftMouseDown,
+                NSEventMaskLeftMouseDragged,
+                NSEventMaskLeftMouseUp,
+            )
+            from Foundation import NSMakePoint
 
-        ns_view_ptr = int(window.winId())
-        if not ns_view_ptr:
+            wid = int(win.winId())
+            if not wid:
+                return False
+            ns_view = objc.objc_object(c_void_p=wid)
+            ns_window = ns_view.window() if ns_view is not None else None
+            if ns_window is None:
+                return False
+
+            self._ns_window = ns_window
+            self._NSEvent = NSEvent
+            self._NSMakePoint = NSMakePoint
+
+            mask = (
+                NSEventMaskLeftMouseDown
+                | NSEventMaskLeftMouseDragged
+                | NSEventMaskLeftMouseUp
+            )
+            self._monitor = NSEvent.addLocalMonitorForEventsMatchingMask_handler_(
+                mask, self._handle_event
+            )
+            return self._monitor is not None
+        except Exception as exc:
+            logger.debug("Не удалось установить AppKit drag monitor macOS: %s", exc)
+            self._monitor = None
             return False
 
-        ns_window = msg_id(ctypes.c_void_p(ns_view_ptr), sel_register(b"window"))
-        if not ns_window:
+    def uninstall(self) -> None:
+        self._dragging = False
+        self._start_mouse = None
+        self._start_origin = None
+        mon = self._monitor
+        self._monitor = None
+        if mon is not None and self._NSEvent is not None:
+            try:
+                self._NSEvent.removeMonitor_(mon)
+            except Exception as exc:
+                logger.debug("Ошибка снятия AppKit drag monitor macOS: %s", exc)
+        self._ns_window = None
+
+    def _is_point_in_draggable_titlebar(self, win, ns_window, loc) -> bool:
+        if win.isFullScreen():
+            return False
+        if QApplication.activePopupWidget() is not None or QApplication.activeModalWidget() is not None:
+            return False
+        titlebar = getattr(win, "unified_titlebar", None)
+        if titlebar is None or not titlebar.isVisible():
             return False
 
-        ns_app_cls = objc_get_class(b"NSApplication")
-        if not ns_app_cls:
-            return False
-        ns_app = msg_id(ctypes.c_void_p(ns_app_cls), sel_register(b"sharedApplication"))
-        if not ns_app:
-            return False
-        ns_event = msg_id(ctypes.c_void_p(ns_app), sel_register(b"currentEvent"))
-        if not ns_event:
+        frame = ns_window.frame()
+        win_w = float(frame.size.width)
+        win_h = float(frame.size.height)
+        x = float(loc.x)
+        top_y = win_h - float(loc.y)
+
+        # Оставляем системный ресайз по верхнему и боковым краям окна
+        if (
+            top_y < _MACOS_RESIZE_EDGE_PX
+            or x < _MACOS_RESIZE_EDGE_PX
+            or x > win_w - _MACOS_RESIZE_EDGE_PX
+        ):
             return False
 
-        # AppKit performWindowDragWithEvent: принимает только NSEventTypeLeftMouseDown (1)
-        event_type = msg_ulong(ctypes.c_void_p(ns_event), sel_register(b"type"))
-        if event_type != 1:
-            return False
+        win_pt = QPoint(int(round(x)), int(round(top_y)))
+        tb_pt = titlebar.mapFrom(win, win_pt)
+        return bool(titlebar.is_draggable_at(tb_pt))
 
-        msg_void_id(
-            ctypes.c_void_p(ns_window),
-            sel_register(b"performWindowDragWithEvent:"),
-            ctypes.c_void_p(ns_event),
-        )
-        return True
-    except Exception as exc:
-        logger.debug("Не удалось запустить нативное перетаскивание окна macOS: %s", exc)
-        return False
+    def _handle_event(self, event):
+        try:
+            ev_type = int(event.type())
+            # NSEventTypeLeftMouseDown = 1, NSEventTypeLeftMouseUp = 2, NSEventTypeLeftMouseDragged = 6
+            if ev_type == 1:
+                self._dragging = False
+                win = self._window_ref()
+                ns_window = self._ns_window
+                if win is None or ns_window is None:
+                    return event
+                ev_win = event.window()
+                if ev_win is None or ev_win != ns_window:
+                    return event
+                loc = event.locationInWindow()
+                if not self._is_point_in_draggable_titlebar(win, ns_window, loc):
+                    return event
+
+                click_count = int(event.clickCount())
+                if click_count == 2:
+                    ns_window.performZoom_(None)
+                    return None
+                if click_count == 1:
+                    if not ns_window.isKeyWindow():
+                        ns_window.makeKeyAndOrderFront_(None)
+                    m_loc = self._NSEvent.mouseLocation()
+                    f_org = ns_window.frame().origin
+                    self._start_mouse = (float(m_loc.x), float(m_loc.y))
+                    self._start_origin = (float(f_org.x), float(f_org.y))
+                    self._dragging = True
+                    return None
+                return event
+
+            if ev_type == 6:
+                if not self._dragging or self._start_mouse is None or self._start_origin is None:
+                    return event
+                ns_window = self._ns_window
+                if ns_window is None or not (int(self._NSEvent.pressedMouseButtons()) & 1):
+                    self._dragging = False
+                    return event
+                cur = self._NSEvent.mouseLocation()
+                dx = float(cur.x) - self._start_mouse[0]
+                dy = float(cur.y) - self._start_mouse[1]
+                ns_window.setFrameOrigin_(
+                    self._NSMakePoint(
+                        self._start_origin[0] + dx,
+                        self._start_origin[1] + dy,
+                    )
+                )
+                return None
+
+            if ev_type == 2:
+                if self._dragging:
+                    self._dragging = False
+                    return None
+                return event
+        except Exception as exc:
+            self._dragging = False
+            logger.debug("Ошибка в AppKit drag monitor macOS: %s", exc)
+        return event
 
 
 def _configure_windows_dwm_frame(window) -> bool:
@@ -229,6 +334,7 @@ class FramelessWindowMixin:
 
     def _init_frameless_state(self) -> None:
         self._native_chrome_applied = False
+        self._macos_drag_monitor = None
         if sys.platform == "darwin" and not is_offscreen_platform():
             extra = Qt.WindowType(0)
             if hasattr(Qt.WindowType, "ExpandedClientAreaHint"):
@@ -244,11 +350,22 @@ class FramelessWindowMixin:
             self._native_chrome_applied = True
             if sys.platform == "darwin":
                 _configure_macos_unified_titlebar(self)
+                monitor = _MacOSTitlebarDragMonitor(self)
+                if monitor.install():
+                    self._macos_drag_monitor = monitor
             elif sys.platform == "win32":
                 _configure_windows_dwm_frame(self)
         titlebar = getattr(self, "unified_titlebar", None)
         if titlebar is not None and hasattr(titlebar, "sync_window_state"):
             titlebar.sync_window_state()
+
+    def closeEvent(self, event) -> None:
+        super().closeEvent(event)
+        if event.isAccepted():
+            monitor = getattr(self, "_macos_drag_monitor", None)
+            if monitor is not None:
+                monitor.uninstall()
+                self._macos_drag_monitor = None
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
