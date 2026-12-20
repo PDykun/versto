@@ -219,28 +219,37 @@ class BadgeButton(QPushButton):
                     lay.activate()
             self.update()
 
+    def _metrics(self) -> tuple[int, int, int, int]:
+        if bool(self.property("compact")):
+            return (10, 5, 7, 16)
+        return (self._LEFT_PAD, self._GAP, self._RIGHT_PAD, self._BADGE_H)
+
     def _badge_font(self) -> QFont:
         f = QFont(self.font())
-        f.setPixelSize(11)
-        f.setWeight(QFont.Weight.Medium)
+        f.setPixelSize(10 if bool(self.property("compact")) else 11)
+        f.setWeight(QFont.Weight.DemiBold if bool(self.property("compact")) else QFont.Weight.Medium)
         return f
 
     def _badge_width(self) -> int:
         if self._badge_count <= 0:
             return 0
         fm = QFontMetrics(self._badge_font())
-        return max(20, fm.horizontalAdvance(str(self._badge_count)) + 10)
+        min_w = 18 if bool(self.property("compact")) else 20
+        pad = 8 if bool(self.property("compact")) else 10
+        return max(min_w, fm.horizontalAdvance(str(self._badge_count)) + pad)
 
     def sizeHint(self) -> QSize:
         base = super().sizeHint()
         if self._badge_count <= 0:
             return base
+        left_pad, gap, right_pad, _ = self._metrics()
         f = QFont(self.font())
         if f.weight() < QFont.Weight.DemiBold:
             f.setWeight(QFont.Weight.DemiBold)
         fm = QFontMetrics(f)
         text_w = max(fm.horizontalAdvance(self.text()), fm.boundingRect(self.text()).width())
-        needed_w = self._LEFT_PAD + text_w + self._GAP + self._badge_width() + self._RIGHT_PAD + 8
+        extra = 4 if bool(self.property("compact")) else 8
+        needed_w = left_pad + text_w + gap + self._badge_width() + right_pad + extra
         return QSize(max(base.width(), needed_w), base.height())
 
     def minimumSizeHint(self) -> QSize:
@@ -264,23 +273,23 @@ class BadgeButton(QPushButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         self.style().drawControl(QStyle.ControlElement.CE_PushButtonBevel, opt, painter, self)
 
+        left_pad, gap, right_pad, badge_h = self._metrics()
         badge_w = self._badge_width()
-        badge_h = self._BADGE_H
         fm = QFontMetrics(self.font())
-        avail_text_w = max(0.0, self.width() - self._LEFT_PAD - self._GAP - badge_w - self._RIGHT_PAD)
+        avail_text_w = max(0.0, self.width() - left_pad - gap - badge_w - right_pad)
         elided = fm.elidedText(text, Qt.TextElideMode.ElideRight, max(10, int(avail_text_w)))
         drawn_text_w = min(avail_text_w, float(fm.horizontalAdvance(elided)))
 
         if self._PIN_BADGE_RIGHT:
-            text_x = float(self._LEFT_PAD)
+            text_x = float(left_pad)
             text_w = avail_text_w
-            bx = float(self.width() - self._RIGHT_PAD - badge_w)
+            bx = float(self.width() - right_pad - badge_w)
         else:
-            group_w = drawn_text_w + self._GAP + badge_w
-            start_x = max(float(self._LEFT_PAD), (self.width() - group_w) / 2.0)
+            group_w = drawn_text_w + gap + badge_w
+            start_x = max(float(left_pad), (self.width() - group_w) / 2.0)
             text_x = start_x
             text_w = drawn_text_w + 2.0
-            bx = start_x + drawn_text_w + self._GAP
+            bx = start_x + drawn_text_w + gap
 
         text_rect = QRectF(text_x, 0.0, max(0.0, text_w), float(self.height()))
         painter.setFont(self.font())
@@ -331,27 +340,44 @@ class NavTabButton(BadgeButton):
 class PillSelector(QWidget):
     """Горизонтальный переключатель-пилюля."""
 
-    def __init__(self, options, default=None, callback=None, parent=None, segmented=False):
+    def __init__(
+        self,
+        options,
+        default=None,
+        callback=None,
+        parent=None,
+        segmented=False,
+        compact: bool = False,
+        expand: bool = False,
+    ):
         super().__init__(parent)
         self._callbacks = [callback] if callback else []
         self._buttons = {}
         self._current_val = None
+        self._compact = bool(compact)
+        self._expand = bool(expand)
 
         outer_layout = QHBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
         outer_layout.setSpacing(0)
 
+        h_pol = QSizePolicy.Policy.Expanding if self._expand else QSizePolicy.Policy.Fixed
+        self.setSizePolicy(h_pol, QSizePolicy.Policy.Fixed)
+
         if segmented:
             container = QFrame(self)
             container.setObjectName("SegmentedSwitch")
-            container.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            if self._compact:
+                container.setProperty("compact", True)
+            container.setSizePolicy(h_pol, QSizePolicy.Policy.Fixed)
             layout = QHBoxLayout(container)
-            layout.setContentsMargins(3, 3, 3, 3)
+            pad = 2 if self._compact else 3
+            layout.setContentsMargins(pad, pad, pad, pad)
             layout.setSpacing(2)
-            outer_layout.addWidget(container)
+            outer_layout.addWidget(container, 1 if self._expand else 0)
         else:
             layout = outer_layout
-            layout.setSpacing(6)
+            layout.setSpacing(4 if self._compact else 6)
 
         for opt in options:
             label, val = opt if isinstance(opt, tuple) else (str(opt), str(opt))
@@ -359,11 +385,19 @@ class PillSelector(QWidget):
             btn.setProperty("pill", True)
             if segmented:
                 btn.setProperty("segmented", True)
-                btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            if self._compact:
+                btn.setProperty("compact", True)
+            if self._expand:
+                btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            elif segmented:
+                btn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self._buttons[val] = btn
-            layout.addWidget(btn, 0, Qt.AlignmentFlag.AlignVCenter)
+            if self._expand:
+                layout.addWidget(btn, 1)
+            else:
+                layout.addWidget(btn, 0, Qt.AlignmentFlag.AlignVCenter)
             btn.clicked.connect(lambda checked=False, v=val: self._on_clicked(v))
 
         initial = default if default in self._buttons else (next(iter(self._buttons)) if self._buttons else None)

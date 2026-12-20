@@ -238,24 +238,58 @@ _PREVIEW_RICH_CSS_TEMPLATE = """    __FONT_FACES__
     }
     body.single-page-mode .cover-page {
         border-right: none;
-        border-bottom: 1px solid rgba(128, 128, 128, 0.2);
-        min-height: 360px;
+        border-bottom: none;
+        min-height: 0;
+        padding: 14px 18px 4px 18px;
+        background: transparent;
     }
     body.single-page-mode .cover-page::after,
     body.single-page-mode .text-spread::before {
         display: none;
     }
-    body.single-page-mode .book-cover-img,
+    body.single-page-mode .book-cover-img {
+        min-height: 0;
+        max-height: 320px;
+        width: auto;
+        max-width: 100%;
+        object-fit: contain;
+        margin: 0 auto;
+        border-radius: 3px;
+    }
     body.single-page-mode .cover-placeholder {
-        min-height: 360px;
-        max-height: 520px;
+        min-height: 0;
+        height: auto;
+        padding: 0;
+        background: transparent;
+    }
+    body.single-page-mode .cover-ph-inner {
+        border: 1.5px double rgba(128, 128, 128, 0.36);
+        padding: 14px 12px;
+        gap: 6px;
+        border-radius: 2px;
+    }
+    body.single-page-mode .cover-ph-author {
+        font-size: 13px;
+        font-style: italic;
+    }
+    body.single-page-mode .cover-ph-ornament {
+        font-size: 13px;
+    }
+    body.single-page-mode .cover-ph-title {
+        font-size: 18px;
+        line-height: 1.22;
+    }
+    body.single-page-mode .cover-ph-series {
+        font-size: 11px;
+        margin-top: 2px;
     }
     body.single-page-mode .title-page {
         box-shadow: none;
-        padding: 18px 24px 16px 24px;
+        padding: 10px 22px 14px 22px;
+        background: transparent;
     }
     body.single-page-mode .text-spread {
-        padding: 18px 24px 16px 24px;
+        padding: 10px 22px 16px 22px;
     }
     body.single-page-mode .book-columns {
         column-count: 1;
@@ -283,12 +317,12 @@ _PREVIEW_RICH_CSS_TEMPLATE = """    __FONT_FACES__
         transition: outline-color 0.12s ease, background-color 0.12s ease;
     }
     body.inspect-mode a.inspect-link {
-        outline: 1px dashed rgba(59, 130, 246, 0.42);
+        outline: 1.5px dashed transparent;
         outline-offset: 2px;
-        cursor: pointer;
+        cursor: crosshair;
     }
     body.inspect-mode a.inspect-link:hover {
-        outline: 1.5px solid #2563EB;
+        outline-color: #3B82F6;
         background-color: rgba(59, 130, 246, 0.08);
     }
     @media (max-width: 760px) {

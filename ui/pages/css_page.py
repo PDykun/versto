@@ -40,6 +40,7 @@ from ui.widgets.style_preset_cards import (
     AccordionSectionWidget,
     CssSyntaxHighlighter,
     PageMarginDiagramWidget,
+    ToggleSwitchRow,
     VisualPresetGrid,
 )
 
@@ -150,7 +151,13 @@ class VignettesToggleCheckBox(QCheckBox):
 
 def _col_header(text: str) -> QLabel:
     lbl = QLabel(text.rstrip(":"))
-    lbl.setObjectName("RowDesc")
+    lbl.setObjectName("MicroMutedLabel")
+    return lbl
+
+
+def _sec_title(text: str) -> QLabel:
+    lbl = QLabel(text.rstrip(":").upper())
+    lbl.setObjectName("MicroSectionTitle")
     return lbl
 
 
@@ -181,11 +188,11 @@ def _make_scroll_tab(parent=None) -> tuple[QScrollArea, QVBoxLayout]:
     scroll.setFrameShape(QFrame.Shape.NoFrame)
     scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
     content = QWidget()
-    content.setObjectName("ScrollContent")
+    content.setObjectName("StylesScrollContent")
     content.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     lay = QVBoxLayout(content)
-    lay.setContentsMargins(2, 4, 6, 8)
-    lay.setSpacing(8)
+    lay.setContentsMargins(10, 10, 10, 10)
+    lay.setSpacing(10)
     scroll.setWidget(content)
     return scroll, lay
 
@@ -199,36 +206,38 @@ def _build_left_styles_pane(win, parent) -> QWidget:
     win.styles_left_pane = pane
 
     lay = QVBoxLayout(pane)
-    lay.setContentsMargins(6, 6, 6, 6)
-    lay.setSpacing(6)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(0)
 
-    hdr = QHBoxLayout()
-    hdr.setContentsMargins(2, 0, 2, 0)
-    hdr.setSpacing(4)
-    lbl_title = QLabel(tr("styles.left_panel_title"))
-    lbl_title.setObjectName("MicroSectionTitle")
-    hdr.addWidget(lbl_title)
-    hdr.addStretch(1)
+    hdr_frame = QFrame(pane)
+    hdr_frame.setObjectName("StylesPaneHeader")
+    hdr = QHBoxLayout(hdr_frame)
+    hdr.setContentsMargins(10, 7, 8, 7)
+    hdr.setSpacing(6)
+    lbl_title = _sec_title(tr("styles.left_panel_title"))
+    lbl_title.setWordWrap(True)
+    hdr.addWidget(lbl_title, 1)
 
     win.btn_new_style_preset = QPushButton(tr("styles.btn_new_preset"))
     win.btn_new_style_preset.setObjectName("MicroSecondaryBtn")
     win.btn_new_style_preset.setProperty("compact", True)
+    win.btn_new_style_preset.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
     win.btn_new_style_preset.setCursor(Qt.CursorShape.PointingHandCursor)
     win.btn_new_style_preset.setToolTip(tr("styles.tooltip_new_preset"))
     win.btn_new_style_preset.clicked.connect(win.save_new_user_style_preset)
     hdr.addWidget(win.btn_new_style_preset)
-    lay.addLayout(hdr)
+    lay.addWidget(hdr_frame)
 
     scroll = QScrollArea(pane)
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QFrame.Shape.NoFrame)
     scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     cards_host = QWidget()
-    cards_host.setObjectName("ScrollContent")
+    cards_host.setObjectName("StylesScrollContent")
     cards_host.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     win.styles_preset_cards_layout = QVBoxLayout(cards_host)
-    win.styles_preset_cards_layout.setContentsMargins(0, 0, 2, 0)
-    win.styles_preset_cards_layout.setSpacing(5)
+    win.styles_preset_cards_layout.setContentsMargins(8, 8, 8, 8)
+    win.styles_preset_cards_layout.setSpacing(6)
     scroll.setWidget(cards_host)
     lay.addWidget(scroll, 1)
 
@@ -236,11 +245,10 @@ def _build_left_styles_pane(win, parent) -> QWidget:
     src_box = QFrame(pane)
     src_box.setObjectName("StylesSourceFooter")
     src_lay = QVBoxLayout(src_box)
-    src_lay.setContentsMargins(6, 6, 6, 6)
-    src_lay.setSpacing(5)
+    src_lay.setContentsMargins(10, 8, 10, 8)
+    src_lay.setSpacing(6)
 
-    lbl_src = QLabel(tr("styles.lbl_preview_source"))
-    lbl_src.setObjectName("MicroMutedLabel")
+    lbl_src = _sec_title(tr("styles.lbl_preview_source"))
     src_lay.addWidget(lbl_src)
 
     win.preview_mode_selector = PillSelector(
@@ -251,10 +259,10 @@ def _build_left_styles_pane(win, parent) -> QWidget:
         default=getattr(win, "preview_source_mode", "book"),
         callback=win.on_preview_mode_changed,
         segmented=True,
+        compact=True,
+        expand=True,
     )
-    win.preview_mode_selector.setObjectName("MicroPillSelector")
-    win.preview_mode_selector.setProperty("compact", True)
-    win.preview_mode_selector.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+    win.preview_mode_selector.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
     src_lay.addWidget(win.preview_mode_selector)
 
     win.preview_book_combo = FormatComboBox()
@@ -336,52 +344,62 @@ def _init_font_and_margin_widgets(win, available_fonts):
 
 
 def _build_basic_tab(win) -> QWidget:
-    """Строит вкладку «Базовые»: мини-карточки главы/буквицы, типографика, схема полей."""
+    """Строит вкладку «Базовые» по эталонному макету: 2×2 мини-карточки, 2-колоночный шрифт, схема полей и свитч-строки."""
     scroll, lay = _make_scroll_tab()
     win.styles_scroll_area = scroll
 
-    # 1. Стиль главы (4 миниатюры)
-    c_chap, l_chap = create_section_card(tr("styles.sec_chapter_style"))
-    l_chap.setSpacing(6)
-    win.chapter_style_grid = VisualPresetGrid(columns=4)
+    # 1. Стиль главы (2×2 миниатюры бумажной страницы)
+    sec_chap = QVBoxLayout()
+    sec_chap.setContentsMargins(0, 0, 0, 0)
+    sec_chap.setSpacing(6)
+    sec_chap.addWidget(_sec_title(tr("styles.sec_chapter_style")))
+    win.chapter_style_grid = VisualPresetGrid(columns=2)
     for item in CHAPTER_STYLE_PRESETS:
         win.chapter_style_grid.add_card(
-            item["id"], item["glyph"], tr(item["label_key"]), tooltip=tr(item["label_key"])
+            item["id"], item["glyph"], tr(item["label_key"]), tooltip=tr(item["label_key"]), kind="chapter"
         )
     win.chapter_style_grid.selectionChanged.connect(win.on_chapter_style_card_selected)
-    l_chap.addWidget(win.chapter_style_grid)
-    lay.addWidget(c_chap)
+    sec_chap.addWidget(win.chapter_style_grid)
+    lay.addLayout(sec_chap)
 
-    # 2. Буквица (4 миниатюры)
-    c_drop, l_drop = create_section_card(tr("styles.sec_dropcap_style"))
-    l_drop.setSpacing(6)
-    win.dropcap_style_grid = VisualPresetGrid(columns=4)
+    # 2. Буквица (2×2 миниатюры бумажной страницы)
+    sec_drop = QVBoxLayout()
+    sec_drop.setContentsMargins(0, 2, 0, 0)
+    sec_drop.setSpacing(6)
+    sec_drop.addWidget(_sec_title(tr("styles.sec_dropcap_style")))
+    win.dropcap_style_grid = VisualPresetGrid(columns=2)
     for item in DROPCAP_STYLE_PRESETS:
         win.dropcap_style_grid.add_card(
-            item["id"], item["glyph"], tr(item["label_key"]), tooltip=tr(item["label_key"])
+            item["id"], item["glyph"], tr(item["label_key"]), tooltip=tr(item["label_key"]), kind="dropcap"
         )
     win.dropcap_style_grid.selectionChanged.connect(win.on_dropcap_style_card_selected)
-    l_drop.addWidget(win.dropcap_style_grid)
-    lay.addWidget(c_drop)
+    sec_drop.addWidget(win.dropcap_style_grid)
+    lay.addLayout(sec_drop)
 
-    # 3. Типографика (шрифт, кегль, интервал, 3 быстрых тумблера)
-    c_typo, l_typo = create_section_card(tr("styles.sec_typography_basic"))
-    l_typo.setSpacing(6)
-    g_typo = QGridLayout()
-    g_typo.setContentsMargins(0, 0, 0, 0)
-    g_typo.setHorizontalSpacing(8)
-    g_typo.setVerticalSpacing(6)
-    g_typo.setColumnStretch(1, 1)
+    # 3. Основной шрифт: 2-колоночная сетка (Гарнитура | Базовый кегль) + Межстрочный интервал
+    sec_font = QVBoxLayout()
+    sec_font.setContentsMargins(0, 2, 0, 0)
+    sec_font.setSpacing(6)
+    sec_font.addWidget(_sec_title(tr("styles.sec_main_font")))
 
-    g_typo.addWidget(_col_header(tr("styles.lbl_font_para")), 0, 0)
-    g_typo.addWidget(win.font_para_cb, 0, 1)
+    win.font_para_cb.setObjectName("MicroComboBox")
+    win.base_font_size_cb.setObjectName("MicroComboBox")
+    g_font = QGridLayout()
+    g_font.setContentsMargins(0, 0, 0, 0)
+    g_font.setHorizontalSpacing(8)
+    g_font.setVerticalSpacing(4)
+    g_font.setColumnStretch(0, 1)
+    g_font.setColumnStretch(1, 1)
+    g_font.addWidget(_col_header(tr("styles.lbl_font_family_short")), 0, 0)
+    g_font.addWidget(_col_header(tr("styles.lbl_base_size_short")), 0, 1)
+    g_font.addWidget(win.font_para_cb, 1, 0)
+    g_font.addWidget(win.base_font_size_cb, 1, 1)
+    sec_font.addLayout(g_font)
 
-    g_typo.addWidget(_col_header(tr("styles.lbl_base_font_size")), 1, 0)
-    g_typo.addWidget(win.base_font_size_cb, 1, 1)
-
+    sec_font.addWidget(_col_header(tr("styles.lbl_line_height")))
     lh_row = QHBoxLayout()
     lh_row.setContentsMargins(0, 0, 0, 0)
-    lh_row.setSpacing(6)
+    lh_row.setSpacing(8)
     win.line_height_slider = QSlider(Qt.Orientation.Horizontal)
     win.line_height_slider.setObjectName("MicroSlider")
     win.line_height_slider.setRange(100, 200)
@@ -390,35 +408,28 @@ def _build_basic_tab(win) -> QWidget:
     win.line_height_slider.valueChanged.connect(win.on_line_height_slider_changed)
     win.lbl_line_height_val = QLabel(tr("styles.line_height_auto"))
     win.lbl_line_height_val.setObjectName("MicroMutedLabel")
+    win.lbl_line_height_val.setProperty("mono", True)
     win.lbl_line_height_val.setFixedWidth(40)
     win.lbl_line_height_val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
     lh_row.addWidget(win.line_height_slider, 1)
     lh_row.addWidget(win.lbl_line_height_val)
-    g_typo.addWidget(_col_header(tr("styles.lbl_line_height")), 2, 0)
-    g_typo.addLayout(lh_row, 2, 1)
-    l_typo.addLayout(g_typo)
+    sec_font.addLayout(lh_row)
+    lay.addLayout(sec_font)
 
-    toggles_lay = QVBoxLayout()
-    toggles_lay.setContentsMargins(0, 2, 0, 0)
-    toggles_lay.setSpacing(3)
-    win.chk_basic_justify = QCheckBox(tr("styles.chk_justify"))
-    win.chk_basic_justify.setProperty("compact", True)
-    win.chk_basic_justify.toggled.connect(win.on_basic_justify_toggled)
-    win.chk_basic_indent = QCheckBox(tr("styles.chk_indent"))
-    win.chk_basic_indent.setProperty("compact", True)
-    win.chk_basic_indent.toggled.connect(win.on_basic_indent_toggled)
-    win.chk_basic_hyphens = QCheckBox(tr("styles.chk_hyphens"))
-    win.chk_basic_hyphens.setProperty("compact", True)
-    win.chk_basic_hyphens.toggled.connect(win.on_basic_hyphens_toggled)
-    toggles_lay.addWidget(win.chk_basic_justify)
-    toggles_lay.addWidget(win.chk_basic_indent)
-    toggles_lay.addWidget(win.chk_basic_hyphens)
-    l_typo.addLayout(toggles_lay)
-    lay.addWidget(c_typo)
+    # 4. Поля страницы (интерактивная схема + подсказка справа)
+    sec_margins = QVBoxLayout()
+    sec_margins.setContentsMargins(0, 2, 0, 0)
+    sec_margins.setSpacing(6)
+    m_hdr = QHBoxLayout()
+    m_hdr.setContentsMargins(0, 0, 0, 0)
+    m_hdr.setSpacing(6)
+    m_hdr.addWidget(_sec_title(tr("styles.lbl_page_margins")))
+    m_hdr.addStretch(1)
+    lbl_m_hint = QLabel(tr("styles.margin_hover_hint"))
+    lbl_m_hint.setObjectName("MicroMutedLabel")
+    m_hdr.addWidget(lbl_m_hint)
+    sec_margins.addLayout(m_hdr)
 
-    # 4. Визуальная схема полей страницы
-    c_margins, l_margins = create_section_card(tr("styles.lbl_page_margins"))
-    l_margins.setSpacing(4)
     win.page_margin_diagram = PageMarginDiagramWidget(
         win.page_margin_top_cb,
         win.page_margin_bottom_cb,
@@ -426,8 +437,24 @@ def _build_basic_tab(win) -> QWidget:
         win.page_margin_right_cb,
     )
     win.page_margin_diagram.marginFocusChanged.connect(win.on_margin_diagram_focus_changed)
-    l_margins.addWidget(win.page_margin_diagram)
-    lay.addWidget(c_margins)
+    sec_margins.addWidget(win.page_margin_diagram)
+    lay.addLayout(sec_margins)
+
+    # 5. Типографика (3 компактные строки с iOS-тумблерами)
+    sec_typo = QVBoxLayout()
+    sec_typo.setContentsMargins(0, 2, 0, 0)
+    sec_typo.setSpacing(5)
+    sec_typo.addWidget(_sec_title(tr("styles.sec_typography_basic")))
+    win.chk_basic_justify = ToggleSwitchRow(tr("styles.chk_justify"))
+    win.chk_basic_justify.toggled.connect(win.on_basic_justify_toggled)
+    win.chk_basic_indent = ToggleSwitchRow(tr("styles.chk_indent"))
+    win.chk_basic_indent.toggled.connect(win.on_basic_indent_toggled)
+    win.chk_basic_hyphens = ToggleSwitchRow(tr("styles.chk_hyphens"))
+    win.chk_basic_hyphens.toggled.connect(win.on_basic_hyphens_toggled)
+    sec_typo.addWidget(win.chk_basic_justify)
+    sec_typo.addWidget(win.chk_basic_indent)
+    sec_typo.addWidget(win.chk_basic_hyphens)
+    lay.addLayout(sec_typo)
 
     lay.addWidget(_build_basic_studio_hint_card(win))
     lay.addStretch(1)
@@ -793,7 +820,7 @@ def _build_vignettes_section(win):
     win.vignette_card_grid = VisualPresetGrid(columns=3)
     for item in VIGNETTE_CARD_PRESETS:
         win.vignette_card_grid.add_card(
-            item["id"], item["glyph"], tr(item["label_key"]), tooltip=tr(item["label_key"])
+            item["id"], item["glyph"], tr(item["label_key"]), tooltip=tr(item["label_key"]), kind="vignette"
         )
     win.vignette_card_grid.selectionChanged.connect(win.on_vignette_card_selected)
     l_vig.addWidget(win.vignette_card_grid)
@@ -1029,16 +1056,19 @@ def _build_center_editor_pane(win, parent) -> QWidget:
     """Строит центральную колонку редактора с 3 сегментными вкладками и компактным футером."""
     pane = QFrame(parent)
     pane.setObjectName("StylesCenterPane")
-    pane.setMinimumWidth(340)
+    pane.setMinimumWidth(320)
     win.styles_center_pane = pane
 
     lay = QVBoxLayout(pane)
-    lay.setContentsMargins(6, 6, 6, 6)
-    lay.setSpacing(6)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(0)
 
     # Верхние сегментные вкладки: Базовые | Элементы | CSS
-    tabs_row = QHBoxLayout()
-    tabs_row.setContentsMargins(0, 0, 0, 0)
+    tabs_hdr = QFrame(pane)
+    tabs_hdr.setObjectName("StylesPaneHeader")
+    tabs_row = QHBoxLayout(tabs_hdr)
+    tabs_row.setContentsMargins(10, 7, 10, 7)
+    tabs_row.setSpacing(0)
     win.styles_center_tabs = PillSelector(
         [
             (tr("styles.tab_basic"), "basic"),
@@ -1048,11 +1078,12 @@ def _build_center_editor_pane(win, parent) -> QWidget:
         default="basic",
         callback=win.on_styles_center_tab_changed,
         segmented=True,
+        compact=True,
+        expand=True,
     )
-    win.styles_center_tabs.setObjectName("MicroPillSelector")
-    win.styles_center_tabs.setProperty("compact", True)
+    win.styles_center_tabs.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
     tabs_row.addWidget(win.styles_center_tabs, 1)
-    lay.addLayout(tabs_row)
+    lay.addWidget(tabs_hdr)
 
     colors_list = ["red", "blue", "purple", "green", "magenta", "fuchsia", "black", "navy", "darkred", "dimgray"]
     sizes_list = ["70%", "80%", "85%", "90%", "100%", "110%", "120%", "130%", "140%", "150%", "160%", "180%", "200%"]
@@ -1074,13 +1105,13 @@ def _build_center_editor_pane(win, parent) -> QWidget:
     footer = QFrame(pane)
     footer.setObjectName("StylesEditorFooter")
     f_lay = QHBoxLayout(footer)
-    f_lay.setContentsMargins(4, 5, 4, 2)
+    f_lay.setContentsMargins(10, 7, 10, 7)
     f_lay.setSpacing(6)
 
     win.btn_reset_css = QPushButton(tr("styles.btn_reset"))
     win.btn_reset_css.setObjectName("MicroSecondaryBtn")
-    win.btn_reset_css.setProperty("variant", "secondary")
     win.btn_reset_css.setProperty("compact", True)
+    win.btn_reset_css.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
     win.btn_reset_css.setCursor(Qt.CursorShape.PointingHandCursor)
     win.btn_reset_css.clicked.connect(lambda: win.reset_visual_css(show_alert=True))
     f_lay.addWidget(win.btn_reset_css)
@@ -1089,8 +1120,8 @@ def _build_center_editor_pane(win, parent) -> QWidget:
 
     win.btn_save_css = QPushButton(tr("styles.btn_save"))
     win.btn_save_css.setObjectName("MicroSecondaryBtn")
-    win.btn_save_css.setProperty("variant", "secondary")
     win.btn_save_css.setProperty("compact", True)
+    win.btn_save_css.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
     win.btn_save_css.setCursor(Qt.CursorShape.PointingHandCursor)
     win.btn_save_css.clicked.connect(lambda: win.save_visual_css(show_alert=True))
     f_lay.addWidget(win.btn_save_css)

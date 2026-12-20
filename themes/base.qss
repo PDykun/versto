@@ -1440,6 +1440,17 @@ QFrame#PreviewStagePane {
     border-radius: 10px;
 }
 
+QWidget#StylesScrollContent {
+    background: transparent;
+}
+
+QFrame#StylesPaneHeader {
+    background-color: {{surface_header}};
+    border-bottom: 1px solid {{divider_subtle}};
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
+}
+
 QFrame#PreviewStageCanvas {
     background-color: {{surface_alt}};
     border: none;
@@ -1469,10 +1480,10 @@ QFrame#PreviewBottomBar {
 
 /* Compact micro-labels */
 QLabel#MicroSectionTitle {
-    color: {{text_secondary}};
-    font-size: 11px;
+    color: {{text_muted}};
+    font-size: 10px;
     font-weight: 700;
-    letter-spacing: 0.4px;
+    letter-spacing: 0.5px;
     background: transparent;
 }
 
@@ -1489,9 +1500,9 @@ QComboBox#MicroComboBox {
     border: 1px solid {{border_control}};
     border-radius: 6px;
     color: {{text_primary}};
-    padding: 2px 22px 2px 8px;
-    min-height: 24px;
-    max-height: 26px;
+    padding: 1px 18px 1px 8px;
+    min-height: 22px;
+    max-height: 24px;
     font-size: 11px;
     font-weight: 500;
 }
@@ -1505,33 +1516,44 @@ QComboBox#MicroComboBox:focus {
     border-color: {{border_focus}};
 }
 
-QFrame#MicroPillSelector {
-    background-color: {{surface_control}};
-    border: 1px solid {{tab_track_border}};
-    border-radius: 7px;
-    padding: 2px;
+QComboBox#MicroComboBox::drop-down {
+    border: none;
+    width: 16px;
 }
 
-QFrame#MicroPillSelector QPushButton {
+QFrame#SegmentedSwitch[compact="true"] {
+    background-color: {{surface_alt}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 7px;
+}
+
+QFrame#SegmentedSwitch[compact="true"] QPushButton#OptionPill {
     background-color: transparent;
-    border: none;
+    border: 1px solid transparent;
     border-radius: 5px;
     color: {{text_secondary}};
-    padding: 2px 8px;
+    padding: 0px 8px;
     min-height: 20px;
     max-height: 22px;
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 500;
 }
 
-QFrame#MicroPillSelector QPushButton:hover {
+QFrame#SegmentedSwitch[compact="true"] QPushButton#OptionPill:hover {
     color: {{text_primary}};
     background-color: {{hover_overlay}};
 }
 
-QFrame#MicroPillSelector QPushButton:checked {
-    background-color: {{accent}};
-    color: {{accent_on_primary}};
+QFrame#SegmentedSwitch[compact="true"] QPushButton#OptionPillActive {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_control}};
+    border-radius: 5px;
+    color: {{text_strong}};
+    padding: 0px 8px;
+    min-height: 20px;
+    max-height: 22px;
+    font-size: 11px;
+    font-weight: 600;
 }
 
 QPushButton#MicroToggleBtn,
@@ -1540,23 +1562,25 @@ QPushButton#MicroSecondaryBtn {
     border: 1px solid {{border_control}};
     border-radius: 6px;
     color: {{text_primary}};
-    padding: 2px 9px;
-    min-height: 24px;
-    max-height: 26px;
+    padding: 0px 9px;
+    min-height: 22px;
+    max-height: 24px;
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 500;
 }
 
 QPushButton#MicroToggleBtn:hover,
 QPushButton#MicroSecondaryBtn:hover {
     background-color: {{surface_control_hover}};
     border-color: {{border_strong}};
+    color: {{text_bright}};
 }
 
 QPushButton#MicroToggleBtn:checked {
     background-color: rgba({{accent_rgb}}, 0.16);
     border-color: {{accent}};
     color: {{accent_text}};
+    font-weight: 600;
 }
 
 QPushButton#MicroIconButton {
@@ -1565,10 +1589,10 @@ QPushButton#MicroIconButton {
     border-radius: 6px;
     color: {{text_secondary}};
     padding: 0px;
-    min-width: 26px;
-    max-width: 26px;
-    min-height: 24px;
-    max-height: 26px;
+    min-width: 24px;
+    max-width: 24px;
+    min-height: 22px;
+    max-height: 24px;
     font-size: 13px;
     font-weight: 600;
 }
@@ -1590,11 +1614,11 @@ QPushButton#MicroAccentButton {
     border: 1px solid {{accent}};
     border-radius: 6px;
     color: {{accent_on_primary}};
-    padding: 2px 12px;
-    min-height: 26px;
-    max-height: 28px;
+    padding: 0px 10px;
+    min-height: 24px;
+    max-height: 26px;
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
 }
 
 QPushButton#MicroAccentButton:hover {
@@ -1614,7 +1638,7 @@ QPushButton#AnchorPillBtn {
     border: 1px solid transparent;
     border-radius: 5px;
     color: {{text_secondary}};
-    padding: 2px 7px;
+    padding: 0px 7px;
     min-height: 20px;
     max-height: 22px;
     font-size: 11px;
@@ -1713,7 +1737,9 @@ QPushButton#VisualMiniCard {
     border: 1px solid {{border_subtle}};
     border-radius: 8px;
     color: {{text_primary}};
-    padding: 4px 6px;
+    padding: 0px;
+    min-height: 52px;
+    max-height: 76px;
 }
 
 QPushButton#VisualMiniCard:hover {
@@ -1744,6 +1770,27 @@ QFrame#PageMarginDiagram {
     background-color: {{surface_alt}};
     border: 1px solid {{border_subtle}};
     border-radius: 8px;
+}
+
+QFrame#PageMarginDiagram QComboBox {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_control}};
+    border-radius: 6px;
+    padding: 2px 14px 2px 6px;
+    min-height: 22px;
+    max-height: 24px;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+QFrame#PageMarginDiagram QComboBox:hover,
+QFrame#PageMarginDiagram QComboBox:focus {
+    border-color: {{accent}};
+}
+
+QFrame#PageMarginDiagram QComboBox::drop-down {
+    border: none;
+    width: 14px;
 }
 
 QFrame#PageMarginInnerSheet {

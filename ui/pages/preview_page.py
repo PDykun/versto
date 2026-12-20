@@ -32,18 +32,18 @@ from ui.widgets.device_preview_frame import ReaderDeviceFrameWidget
 
 def build_preview_pane(win, parent=None) -> QWidget:
     """Строит правую E-Ink сцену предпросмотра с микро-панелями и рамкой устройства."""
-    pane = QWidget(parent)
+    pane = QFrame(parent)
     pane.setObjectName("PreviewStagePane")
-    pane.setMinimumWidth(380)
+    pane.setMinimumWidth(420)
     layout = QVBoxLayout(pane)
-    layout.setContentsMargins(6, 0, 0, 0)
-    layout.setSpacing(6)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(0)
 
-    # --- Компактная верхняя микро-панель (~34 px) ---
+    # --- Компактная верхняя микро-панель (~36 px) ---
     top_bar_frame = QFrame(pane)
     top_bar_frame.setObjectName("PreviewMicroBar")
     top_bar = QHBoxLayout(top_bar_frame)
-    top_bar.setContentsMargins(6, 4, 6, 4)
+    top_bar.setContentsMargins(8, 5, 8, 5)
     top_bar.setSpacing(5)
 
     win.btn_toggle_styles_left = SvgIconButton("sidebar_collapse", icon_size=13)
@@ -52,7 +52,7 @@ def build_preview_pane(win, parent=None) -> QWidget:
     win.btn_toggle_styles_left.setChecked(
         str(win.app_settings.get("styles_left_panel_collapsed", "false")).lower() != "true"
     )
-    win.btn_toggle_styles_left.setFixedSize(26, 26)
+    win.btn_toggle_styles_left.setFixedSize(24, 24)
     win.btn_toggle_styles_left.setToolTip(tr("styles.tooltip_toggle_left_panel"))
     win.btn_toggle_styles_left.toggled.connect(
         lambda checked: win.toggle_styles_left_panel(collapsed=not checked)
@@ -62,8 +62,9 @@ def build_preview_pane(win, parent=None) -> QWidget:
     win.preview_device_combo = QComboBox(top_bar_frame)
     win.preview_device_combo.setObjectName("MicroComboBox")
     win.preview_device_combo.setProperty("compact", True)
-    win.preview_device_combo.setMinimumWidth(132)
-    win.preview_device_combo.setMaximumWidth(182)
+    win.preview_device_combo.setMinimumWidth(138)
+    win.preview_device_combo.setMaximumWidth(172)
+    win.preview_device_combo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
     win.preview_device_combo.setToolTip(tr("preview.tooltip_device_frame"))
     for spec in PREVIEW_DEVICE_FRAMES:
         win.preview_device_combo.addItem(spec["label"], spec["id"])
@@ -79,15 +80,14 @@ def build_preview_pane(win, parent=None) -> QWidget:
         default=str(win.app_settings.get("preview_display_mode", "eink") or "eink"),
         callback=win.on_preview_display_mode_changed,
         segmented=True,
+        compact=True,
     )
-    win.preview_display_mode_selector.setObjectName("MicroPillSelector")
-    win.preview_display_mode_selector.setProperty("compact", True)
-    win.preview_display_mode_selector.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
     top_bar.addWidget(win.preview_display_mode_selector)
 
     win.btn_preview_frame = QPushButton(tr("preview.btn_frame"), top_bar_frame)
     win.btn_preview_frame.setObjectName("MicroToggleBtn")
     win.btn_preview_frame.setProperty("compact", True)
+    win.btn_preview_frame.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
     win.btn_preview_frame.setCheckable(True)
     win.btn_preview_frame.setChecked(
         str(win.app_settings.get("preview_frame_enabled", "true")).lower() != "false"
@@ -100,6 +100,7 @@ def build_preview_pane(win, parent=None) -> QWidget:
     win.btn_preview_inspect = QPushButton(tr("preview.btn_inspect"), top_bar_frame)
     win.btn_preview_inspect.setObjectName("MicroToggleBtn")
     win.btn_preview_inspect.setProperty("compact", True)
+    win.btn_preview_inspect.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
     win.btn_preview_inspect.setCheckable(True)
     win.btn_preview_inspect.setChecked(False)
     win.btn_preview_inspect.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -107,15 +108,15 @@ def build_preview_pane(win, parent=None) -> QWidget:
     win.btn_preview_inspect.toggled.connect(win.on_preview_inspect_toggled)
     top_bar.addWidget(win.btn_preview_inspect)
 
+    top_bar.addStretch(1)
+
     win.btn_preview_more = QPushButton("⋯", top_bar_frame)
     win.btn_preview_more.setObjectName("MicroIconButton")
-    win.btn_preview_more.setFixedSize(26, 26)
+    win.btn_preview_more.setFixedSize(24, 24)
     win.btn_preview_more.setCursor(Qt.CursorShape.PointingHandCursor)
     win.btn_preview_more.setToolTip(tr("preview.tooltip_more"))
     win.btn_preview_more.clicked.connect(win.open_preview_more_menu)
     top_bar.addWidget(win.btn_preview_more)
-
-    top_bar.addStretch(1)
 
     # Скрытые кнопки обратной совместимости для существующих автотестов и шорткатов
     win.btn_preview_simulate_eink = QPushButton(tr("preview.btn_eink_short"), top_bar_frame)
@@ -135,8 +136,8 @@ def build_preview_pane(win, parent=None) -> QWidget:
     # Единственная главная акцентная кнопка действия в правом верхнем углу
     win.btn_styles_convert = BadgeButton(tr("converter.btn_convert"))
     win.btn_styles_convert.setObjectName("MicroAccentButton")
-    win.btn_styles_convert.setProperty("variant", "primary")
     win.btn_styles_convert.setProperty("compact", True)
+    win.btn_styles_convert.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
     win.btn_styles_convert.setCursor(Qt.CursorShape.PointingHandCursor)
     if hasattr(win, "on_convert_button_clicked"):
         win.btn_styles_convert.clicked.connect(win.on_convert_button_clicked)
