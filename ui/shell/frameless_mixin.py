@@ -43,9 +43,9 @@ def _configure_macos_unified_titlebar(window) -> bool:
         sel_register.restype = ctypes.c_void_p
         sel_register.argtypes = [ctypes.c_char_p]
 
-        msg_id = objc.objc_msgSend
-        msg_id.restype = ctypes.c_void_p
-        msg_id.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        msg_id = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(
+            ("objc_msgSend", objc)
+        )
 
         ns_view_ptr = int(window.winId())
         if not ns_view_ptr:
@@ -91,7 +91,12 @@ def _configure_macos_unified_titlebar(window) -> bool:
             1,
         )
 
-        # Отключаем перетаскивание за фон всего окна — drag работает строго в UnifiedTitlebar
+        # Окно остаётся перемещаемым; drag за фон всего окна отключён (тащим строго за UnifiedTitlebar)
+        msg_set_bool(
+            ctypes.c_void_p(ns_window),
+            sel_register(b"setMovable:"),
+            True,
+        )
         msg_set_bool(
             ctypes.c_void_p(ns_window),
             sel_register(b"setMovableByWindowBackground:"),
@@ -106,9 +111,8 @@ def _configure_macos_unified_titlebar(window) -> bool:
 def start_native_macos_window_drag(window) -> bool:
     """Запускает нативное перетаскивание окна macOS через -[NSWindow performWindowDragWithEvent:].
 
-    В PyQt6/Qt6 на macOS метод QWindow.startSystemMove() не реализован (возвращает False),
-    поэтому при NSWindowStyleMaskFullSizeContentView для плавного нативного перетаскивания
-    (с поддержкой tiling/snapping и Mission Control) используется AppKit API.
+    AppKit требует строго NSEventTypeLeftMouseDown (1); при NSEventTypeLeftMouseDragged (6)
+    метод performWindowDragWithEvent: игнорируется системой.
     """
     if sys.platform != "darwin" or is_offscreen_platform() or window is None:
         return False
@@ -152,9 +156,9 @@ def start_native_macos_window_drag(window) -> bool:
         if not ns_event:
             return False
 
-        # Разрешаем только NSEventTypeLeftMouseDown (1) и NSEventTypeLeftMouseDragged (6)
+        # AppKit performWindowDragWithEvent: принимает только NSEventTypeLeftMouseDown (1)
         event_type = msg_ulong(ctypes.c_void_p(ns_event), sel_register(b"type"))
-        if event_type not in (1, 6):
+        if event_type != 1:
             return False
 
         msg_void_id(

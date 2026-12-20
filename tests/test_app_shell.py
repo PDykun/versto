@@ -142,23 +142,14 @@ class TestAppShellWidgets(unittest.TestCase):
                 Qt.KeyboardModifier.NoModifier,
             )
 
-        # Фолбэк-перетаскивание перемещает окно ровно на delta (в offscreen native drag возвращает False)
-        tb.mousePressEvent(_make_press())
-        self.assertTrue(tb._drag_active)
-        tb.mouseMoveEvent(_make_move())
-        self.app.processEvents()
-        self.assertEqual(host.pos(), QPoint(start_origin.x() + 85, start_origin.y() + 45))
-        tb.mouseReleaseEvent(_make_release())
-        self.assertFalse(tb._drag_active)
-
-        # На macOS при успешном нативном перетаскивании состояние очищается сразу
-        with patch("ui.shell.unified_titlebar.sys.platform", "darwin"), patch(
-            "ui.shell.unified_titlebar.start_native_macos_window_drag", return_value=True
-        ) as mock_native_drag:
+        # Перетаскивание за UnifiedTitlebar перемещает окно на delta (в т.ч. на macOS)
+        with patch("ui.shell.unified_titlebar.sys.platform", "darwin"):
             tb.mousePressEvent(_make_press())
             self.assertTrue(tb._drag_active)
             tb.mouseMoveEvent(_make_move())
-            mock_native_drag.assert_called_once_with(host)
+            self.app.processEvents()
+            self.assertEqual(host.pos(), QPoint(start_origin.x() + 85, start_origin.y() + 45))
+            tb.mouseReleaseEvent(_make_release())
             self.assertFalse(tb._drag_active)
 
         host.close()

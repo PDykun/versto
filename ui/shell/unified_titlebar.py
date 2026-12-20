@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (
 )
 
 from core.i18n import tr
-from ui.shell.frameless_mixin import is_offscreen_platform, start_native_macos_window_drag
+from ui.shell.frameless_mixin import is_offscreen_platform
 from ui.svg_icons import SvgIconButton, render_svg_pixmap
 from ui.theme import ThemeToggleWidget
 
@@ -362,12 +362,13 @@ class UnifiedTitlebar(QFrame):
             if win is None:
                 self._clear_drag_state()
                 return
-            if sys.platform == "darwin" and start_native_macos_window_drag(win):
-                self._clear_drag_state()
-                event.accept()
-                return
+            can_move = (
+                not win.isFullScreen()
+                if sys.platform == "darwin"
+                else (not win.isMaximized() and not win.isFullScreen())
+            )
             if (
-                not win.isMaximized()
+                can_move
                 and self._drag_press_global is not None
                 and self._drag_window_origin is not None
             ):
