@@ -2872,6 +2872,7 @@
     "cmd_palette_stub_toast": "Палитра команд (⌘K / Ctrl+K) будет доступна на Этапе 4.",
     "toggle_left_panel": "Показать или скрыть левую панель (⌘\\ / Ctrl+\\)",
     "toggle_right_panel": "Показать или скрыть правую панель (⌘I / Ctrl+I)",
+    "bg_tasks_label": "Задачи",
     "bg_tasks_idle": "Фоновые задачи: нет активных операций",
     "bg_tasks_active": "Фоновые задачи: активно {count}",
     "bg_tasks_idle_toast": "Нет активных фоновых задач.",

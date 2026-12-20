@@ -128,7 +128,7 @@ class TestAppShellWidgets(unittest.TestCase):
         self.app.processEvents()
 
         self.assertEqual(rail.width(), ACTIVITY_RAIL_WIDTH)
-        self.assertEqual(ACTIVITY_RAIL_WIDTH, 56)
+        self.assertEqual(ACTIVITY_RAIL_WIDTH, 80)
 
         for idx in (
             PAGE_CONVERTER_INDEX,
@@ -139,12 +139,21 @@ class TestAppShellWidgets(unittest.TestCase):
             PAGE_ABOUT_INDEX,
         ):
             self.assertIn(idx, rail.nav_buttons)
-            self.assertIsInstance(rail.nav_buttons[idx], ActivityRailButton)
+            btn = rail.nav_buttons[idx]
+            self.assertIsInstance(btn, ActivityRailButton)
+            self.assertEqual(btn.width(), 68)
+            self.assertEqual(btn.height(), 56)
+            self.assertEqual(btn.icon_size, 24)
+            self.assertTrue(btn.caption_text)
+            self.assertFalse(btn.caption_text[0] in "◫▯▢∿⚙✦●")
 
         # Иконка «Ридер» скрыта до подключения устройства
         self.assertTrue(rail.nav_buttons[PAGE_READER_INDEX].isHidden())
         self.assertIs(rail.btn_about_icon, rail.nav_buttons[PAGE_ABOUT_INDEX])
         self.assertIsInstance(rail.btn_bg_tasks, BackgroundTasksRailButton)
+        self.assertEqual(rail.btn_bg_tasks.width(), 68)
+        self.assertEqual(rail.btn_bg_tasks.height(), 56)
+        self.assertTrue(rail.btn_bg_tasks.caption_text)
 
         # Переключение активного раздела
         rail.set_active_page(PAGE_STYLES_INDEX)

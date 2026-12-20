@@ -249,8 +249,8 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
         # 3. Активная кнопка «Конвертер» в Activity Rail показывает бейдж без обрезания
         nav_btn = self.win.nav_buttons[PAGE_CONVERTER_INDEX]
         self.assertEqual(nav_btn.badge_count, 2)
-        self.assertEqual(nav_btn.width(), 44)
-        self.assertEqual(nav_btn.height(), 40)
+        self.assertEqual(nav_btn.width(), 68)
+        self.assertEqual(nav_btn.height(), 56)
         self.assertFalse(nav_btn.grab().isNull())
 
         # 4. ColorPickerWidget на вкладке «Стили» шире и сбрасывает курсор в 0

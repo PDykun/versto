@@ -2024,11 +2024,11 @@ QPushButton#BgTasksRailBtn {
     background-color: transparent;
     color: {{text_secondary}};
     border: 1px solid transparent;
-    border-radius: 9px;
-    min-width: 42px;
-    max-width: 42px;
-    min-height: 38px;
-    max-height: 38px;
+    border-radius: 10px;
+    min-width: 66px;
+    max-width: 66px;
+    min-height: 54px;
+    max-height: 54px;
     padding: 0px;
 }
 
@@ -2044,10 +2044,10 @@ QPushButton#NavPillActive[rail="true"] {
     background-color: {{surface_nav_active}};
     border: 1px solid {{border_control}};
     color: {{accent_sidebar_text}};
-    min-width: 42px;
-    max-width: 42px;
-    min-height: 38px;
-    max-height: 38px;
+    min-width: 66px;
+    max-width: 66px;
+    min-height: 54px;
+    max-height: 54px;
     padding: 0px;
 }
 

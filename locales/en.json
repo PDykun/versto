@@ -2872,6 +2872,7 @@
     "cmd_palette_stub_toast": "Command Palette (⌘K / Ctrl+K) will be available in Stage 4.",
     "toggle_left_panel": "Toggle left panel (⌘\\ / Ctrl+\\)",
     "toggle_right_panel": "Toggle right panel (⌘I / Ctrl+I)",
+    "bg_tasks_label": "Tasks",
     "bg_tasks_idle": "Background tasks: idle",
     "bg_tasks_active": "Background tasks: {count} running",
     "bg_tasks_idle_toast": "No background tasks are currently running.",

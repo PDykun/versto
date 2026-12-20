@@ -478,9 +478,9 @@ class TestThemeRegistry(unittest.TestCase):
                 win.show()
                 app.processEvents()
 
-                # Кнопка «О программе» в Activity Rail сохраняет компактный размер 44×40
-                self.assertEqual(win.btn_about_icon.width(), 44)
-                self.assertEqual(win.btn_about_icon.height(), 40)
+                # Кнопка «О программе» в Activity Rail имеет размер 68×56 (иконка + подпись)
+                self.assertEqual(win.btn_about_icon.width(), 68)
+                self.assertEqual(win.btn_about_icon.height(), 56)
 
                 # Симметричные отступы в ActivityRail (по горизонтали), ThemeTogglePill и SegmentedSwitch (по вертикали)
                 rail = win.nav_buttons[0].parentWidget()
