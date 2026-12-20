@@ -103,6 +103,71 @@ def _configure_macos_unified_titlebar(window) -> bool:
         return False
 
 
+def start_native_macos_window_drag(window) -> bool:
+    """Запускает нативное перетаскивание окна macOS через -[NSWindow performWindowDragWithEvent:].
+
+    В PyQt6/Qt6 на macOS метод QWindow.startSystemMove() не реализован (возвращает False),
+    поэтому при NSWindowStyleMaskFullSizeContentView для плавного нативного перетаскивания
+    (с поддержкой tiling/snapping и Mission Control) используется AppKit API.
+    """
+    if sys.platform != "darwin" or is_offscreen_platform() or window is None:
+        return False
+    try:
+        import ctypes
+
+        objc = ctypes.cdll.LoadLibrary("/usr/lib/libobjc.A.dylib")
+        objc_get_class = objc.objc_getClass
+        objc_get_class.restype = ctypes.c_void_p
+        objc_get_class.argtypes = [ctypes.c_char_p]
+
+        sel_register = objc.sel_registerName
+        sel_register.restype = ctypes.c_void_p
+        sel_register.argtypes = [ctypes.c_char_p]
+
+        msg_id = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(
+            ("objc_msgSend", objc)
+        )
+        msg_ulong = ctypes.CFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p, ctypes.c_void_p)(
+            ("objc_msgSend", objc)
+        )
+        msg_void_id = ctypes.CFUNCTYPE(
+            None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p
+        )(("objc_msgSend", objc))
+
+        ns_view_ptr = int(window.winId())
+        if not ns_view_ptr:
+            return False
+
+        ns_window = msg_id(ctypes.c_void_p(ns_view_ptr), sel_register(b"window"))
+        if not ns_window:
+            return False
+
+        ns_app_cls = objc_get_class(b"NSApplication")
+        if not ns_app_cls:
+            return False
+        ns_app = msg_id(ctypes.c_void_p(ns_app_cls), sel_register(b"sharedApplication"))
+        if not ns_app:
+            return False
+        ns_event = msg_id(ctypes.c_void_p(ns_app), sel_register(b"currentEvent"))
+        if not ns_event:
+            return False
+
+        # Разрешаем только NSEventTypeLeftMouseDown (1) и NSEventTypeLeftMouseDragged (6)
+        event_type = msg_ulong(ctypes.c_void_p(ns_event), sel_register(b"type"))
+        if event_type not in (1, 6):
+            return False
+
+        msg_void_id(
+            ctypes.c_void_p(ns_window),
+            sel_register(b"performWindowDragWithEvent:"),
+            ctypes.c_void_p(ns_event),
+        )
+        return True
+    except Exception as exc:
+        logger.debug("Не удалось запустить нативное перетаскивание окна macOS: %s", exc)
+        return False
+
+
 def _configure_windows_dwm_frame(window) -> bool:
     """Расширяет DWM-рамку на клиентскую область для сохранения тени и Aero Snap в Windows."""
     if sys.platform != "win32" or is_offscreen_platform():

@@ -12,8 +12,9 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QPoint
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
+from PyQt6.QtGui import QMouseEvent
+from PyQt6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from core.i18n import LOCALE, init_locale
 from ui.pages import (
@@ -92,6 +93,75 @@ class TestAppShellWidgets(unittest.TestCase):
             self.assertTrue(tb.is_draggable_at(empty_pt))
 
         tb.close()
+
+    def test_unified_titlebar_drag_moves_window_and_clears_state(self):
+        host = QWidget()
+        lay = QVBoxLayout(host)
+        lay.setContentsMargins(0, 0, 0, 0)
+        tb = UnifiedTitlebar(app_name="Versto", show_window_controls=False, parent=host)
+        lay.addWidget(tb)
+        host.setGeometry(100, 120, 1000, 600)
+        host.show()
+        self.app.processEvents()
+
+        start_origin = host.frameGeometry().topLeft()
+        drag_local = QPointF(float(tb.lbl_app_title.geometry().right() + 30), float(TITLEBAR_HEIGHT // 2))
+        press_global = QPointF(start_origin.x() + drag_local.x(), start_origin.y() + drag_local.y())
+        move_global = QPointF(press_global.x() + 85.0, press_global.y() + 45.0)
+
+        def _make_press():
+            return QMouseEvent(
+                QEvent.Type.MouseButtonPress,
+                drag_local,
+                drag_local,
+                press_global,
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+
+        def _make_move():
+            return QMouseEvent(
+                QEvent.Type.MouseMove,
+                drag_local,
+                drag_local,
+                move_global,
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+
+        def _make_release():
+            return QMouseEvent(
+                QEvent.Type.MouseButtonRelease,
+                drag_local,
+                drag_local,
+                move_global,
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+
+        # Фолбэк-перетаскивание перемещает окно ровно на delta (в offscreen native drag возвращает False)
+        tb.mousePressEvent(_make_press())
+        self.assertTrue(tb._drag_active)
+        tb.mouseMoveEvent(_make_move())
+        self.app.processEvents()
+        self.assertEqual(host.pos(), QPoint(start_origin.x() + 85, start_origin.y() + 45))
+        tb.mouseReleaseEvent(_make_release())
+        self.assertFalse(tb._drag_active)
+
+        # На macOS при успешном нативном перетаскивании состояние очищается сразу
+        with patch("ui.shell.unified_titlebar.sys.platform", "darwin"), patch(
+            "ui.shell.unified_titlebar.start_native_macos_window_drag", return_value=True
+        ) as mock_native_drag:
+            tb.mousePressEvent(_make_press())
+            self.assertTrue(tb._drag_active)
+            tb.mouseMoveEvent(_make_move())
+            mock_native_drag.assert_called_once_with(host)
+            self.assertFalse(tb._drag_active)
+
+        host.close()
 
     def test_unified_titlebar_windows_caption_buttons(self):
         tb = UnifiedTitlebar(app_name="Versto", show_window_controls=True)

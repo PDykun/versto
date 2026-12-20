@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (
 )
 
 from core.i18n import tr
-from ui.shell.frameless_mixin import is_offscreen_platform
+from ui.shell.frameless_mixin import is_offscreen_platform, start_native_macos_window_drag
 from ui.svg_icons import SvgIconButton, render_svg_pixmap
 from ui.theme import ThemeToggleWidget
 
@@ -131,6 +131,9 @@ class UnifiedTitlebar(QFrame):
         self.setObjectName("UnifiedTitlebar")
         self.setFixedHeight(TITLEBAR_HEIGHT)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._drag_active: bool = False
+        self._drag_press_global: QPoint | None = None
+        self._drag_window_origin: QPoint | None = None
 
         if show_window_controls is None:
             show_window_controls = sys.platform == "win32" and not is_offscreen_platform()
@@ -327,21 +330,65 @@ class UnifiedTitlebar(QFrame):
         if win is not None:
             win.close()
 
+    def _clear_drag_state(self) -> None:
+        self._drag_active = False
+        self._drag_press_global = None
+        self._drag_window_origin = None
+
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             pos = event.position().toPoint()
             if self.is_draggable_at(pos):
                 win = self.window()
-                if win is not None and win.windowHandle() is not None:
-                    win.windowHandle().startSystemMove()
+                if win is not None:
+                    # На Windows/X11/Wayland используем системное перетаскивание, если оно реально поддерживается
+                    wh = win.windowHandle()
+                    if sys.platform != "darwin" and wh is not None and wh.startSystemMove():
+                        self._clear_drag_state()
+                        event.accept()
+                        return
+                    # На macOS (и как фолбэк при startSystemMove()==False) начинаем drag в mouseMoveEvent,
+                    # чтобы не перехватывать двойной клик по заголовку
+                    self._drag_active = True
+                    self._drag_press_global = event.globalPosition().toPoint()
+                    self._drag_window_origin = win.frameGeometry().topLeft()
                     event.accept()
                     return
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag_active and (event.buttons() & Qt.MouseButton.LeftButton):
+            win = self.window()
+            if win is None:
+                self._clear_drag_state()
+                return
+            if sys.platform == "darwin" and start_native_macos_window_drag(win):
+                self._clear_drag_state()
+                event.accept()
+                return
+            if (
+                not win.isMaximized()
+                and self._drag_press_global is not None
+                and self._drag_window_origin is not None
+            ):
+                delta = event.globalPosition().toPoint() - self._drag_press_global
+                win.move(self._drag_window_origin + delta)
+                event.accept()
+                return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self._drag_active:
+            self._clear_drag_state()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def mouseDoubleClickEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             pos = event.position().toPoint()
             if self.is_draggable_at(pos):
+                self._clear_drag_state()
                 self._on_maximize_clicked()
                 event.accept()
                 return
