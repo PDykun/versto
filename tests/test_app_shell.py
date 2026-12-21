@@ -594,6 +594,7 @@ class TestAppShellMainWindowIntegration(unittest.TestCase):
 
     def test_main_window_shell_geometry_and_inheritance(self):
         self.assertIsInstance(self.win, FramelessWindowMixin)
+        self.assertFalse(self.win.windowIcon().isNull())
         self.assertEqual(self.win.minimumWidth(), 1120)
         self.assertEqual(self.win.minimumHeight(), 700)
         self.assertEqual(self.win.unified_titlebar.height(), TITLEBAR_HEIGHT)

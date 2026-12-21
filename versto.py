@@ -7,7 +7,7 @@ if os.name == "nt":
     os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
 
 from PyQt6.QtCore import QTimer, pyqtSignal
-from PyQt6.QtGui import QUndoStack
+from PyQt6.QtGui import QIcon, QUndoStack
 from PyQt6.QtWidgets import QApplication, QMainWindow
 
 from core.config import cleanup_stale_temp_dirs, get_default_app_settings
@@ -145,6 +145,26 @@ def init_app_runtime() -> AppRuntimePaths:
     return RUNTIME_PATHS
 
 
+def _load_app_window_icon(icons_dir: str = "", base_dir: str = "") -> QIcon:
+    """Загружает иконку приложения для заголовка окна, диалогов и панели задач."""
+    root_dir = os.path.dirname(os.path.abspath(__file__))
+    bundle_dir = getattr(sys, "_MEIPASS", "")
+    candidates: list[str] = []
+    if sys.platform == "win32":
+        for folder in (bundle_dir, root_dir, base_dir):
+            if folder:
+                candidates.append(os.path.join(folder, "icon.ico"))
+    for folder in (icons_dir, os.path.join(root_dir, "icons")):
+        if folder:
+            candidates.append(os.path.join(folder, "app_logo.png"))
+    for path in candidates:
+        if path and os.path.isfile(path):
+            icon = QIcon(path)
+            if not icon.isNull():
+                return icon
+    return QIcon()
+
+
 class MainWindow(
     FramelessWindowMixin,
     MainWindowShellMixin,
@@ -173,6 +193,9 @@ class MainWindow(
         super().__init__()
         self._init_frameless_state()
         install_rounded_popup_filter(QApplication.instance())
+        app_icon = _load_app_window_icon(runtime_paths.icons_dir, runtime_paths.base_dir)
+        if not app_icon.isNull():
+            self.setWindowIcon(app_icon)
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
         self.setMinimumSize(1120, 700)
         self.resize(1440, 900)
@@ -498,6 +521,9 @@ def main():
     app.aboutToQuit.connect(lambda: wait_orphaned_threads(3000))
 
     app.setStyle("Fusion")
+    app_icon = _load_app_window_icon(runtime.icons_dir, runtime.base_dir)
+    if not app_icon.isNull():
+        app.setWindowIcon(app_icon)
     apply_base_app_font(app)
     window = MainWindow(runtime=runtime)
     if os.environ.get("QT_QPA_PLATFORM", "").strip().lower() != "offscreen":
