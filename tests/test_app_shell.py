@@ -74,7 +74,7 @@ class TestAppShellWidgets(unittest.TestCase):
             self.assertFalse(is_windows_arm64())
             self.assertFalse(supports_windows_custom_frame())
 
-        # 2. Windows x64: ARM64=False, custom frame разрешён (вне offscreen)
+        # 2. На Windows x64 и ARM64 кастомный DWM-фрейм (nativeEvent) отключён
         with (
             patch.object(fm.sys, "platform", "win32"),
             patch.object(fm.platform, "machine", return_value="AMD64"),
@@ -82,9 +82,8 @@ class TestAppShellWidgets(unittest.TestCase):
             patch.object(fm, "is_offscreen_platform", return_value=False),
         ):
             self.assertFalse(is_windows_arm64())
-            self.assertTrue(supports_windows_custom_frame())
+            self.assertFalse(supports_windows_custom_frame())
 
-        # 3. Windows ARM64 (по platform.machine или PROCESSOR_ARCHITECTURE): custom frame отключён
         for machine, env_arch in (("ARM64", "ARM64"), ("aarch64", ""), ("", "ARM64")):
             with (
                 patch.object(fm.sys, "platform", "win32"),
@@ -99,48 +98,28 @@ class TestAppShellWidgets(unittest.TestCase):
                 self.assertTrue(is_windows_arm64())
                 self.assertFalse(supports_windows_custom_frame())
 
-        # 4. UnifiedTitlebar по умолчанию не рисует дублирующие кнопки окна, когда custom frame отключён
-        with patch("ui.shell.unified_titlebar.supports_windows_custom_frame", return_value=False):
-            tb_arm = UnifiedTitlebar(app_name="Versto")
-            self.assertIsNone(tb_arm.btn_win_min)
-            self.assertIsNone(tb_arm.btn_win_max)
-            self.assertIsNone(tb_arm.btn_win_close)
-            tb_arm.close()
+        # 3. UnifiedTitlebar по умолчанию не рисует дублирующие кнопки окна (используется нативный заголовок ОС)
+        tb_default = UnifiedTitlebar(app_name="Versto")
+        self.assertIsNone(tb_default.btn_win_min)
+        self.assertIsNone(tb_default.btn_win_max)
+        self.assertIsNone(tb_default.btn_win_close)
+        tb_default.close()
 
-        with patch("ui.shell.unified_titlebar.supports_windows_custom_frame", return_value=True):
-            tb_x64 = UnifiedTitlebar(app_name="Versto")
-            self.assertIsNotNone(tb_x64.btn_win_min)
-            self.assertIsNotNone(tb_x64.btn_win_max)
-            self.assertIsNotNone(tb_x64.btn_win_close)
-            tb_x64.close()
-
-        # 5. _bind_windows_dwm_signatures явно задаёт 64-битные argtypes/restype (вкл. HMONITOR)
+        # 4. _bind_windows_dwm_signatures явно задаёт 64-битные argtypes/restype для DwmSetWindowAttribute
         class _FnStub:
             def __init__(self):
                 self.argtypes = None
                 self.restype = None
 
-        fake_user32 = SimpleNamespace(
-            GetWindowLongW=_FnStub(),
-            SetWindowLongW=_FnStub(),
-            SetWindowPos=_FnStub(),
-            IsZoomed=_FnStub(),
-            MonitorFromWindow=_FnStub(),
-            GetMonitorInfoW=_FnStub(),
-        )
-        fake_dwmapi = SimpleNamespace(
-            DwmExtendFrameIntoClientArea=_FnStub(),
-            DwmSetWindowAttribute=_FnStub(),
-        )
-        fm._bind_windows_dwm_signatures(fake_user32, fake_dwmapi)
-        self.assertEqual(fake_user32.MonitorFromWindow.restype, ctypes.c_void_p)
-        self.assertEqual(fake_user32.GetMonitorInfoW.argtypes, [ctypes.c_void_p, ctypes.c_void_p])
+        fake_dwmapi = SimpleNamespace(DwmSetWindowAttribute=_FnStub())
+        fm._bind_windows_dwm_signatures(fake_dwmapi)
         self.assertEqual(
             fake_dwmapi.DwmSetWindowAttribute.argtypes,
             [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32],
         )
+        self.assertEqual(fake_dwmapi.DwmSetWindowAttribute.restype, ctypes.c_int32)
 
-        # 6. apply_windows_immersive_dark_mode пробует attr=20 и падает обратно на attr=19
+        # 5. apply_windows_immersive_dark_mode пробует attr=20 и падает обратно на attr=19
         called_attrs = []
 
         class _DwmSetAttrStub(_FnStub):
@@ -148,10 +127,7 @@ class TestAppShellWidgets(unittest.TestCase):
                 called_attrs.append((hwnd.value, attr, val_size))
                 return 0 if attr == 19 else -2147024809
 
-        fake_dwmapi_call = SimpleNamespace(
-            DwmExtendFrameIntoClientArea=_FnStub(),
-            DwmSetWindowAttribute=_DwmSetAttrStub(),
-        )
+        fake_dwmapi_call = SimpleNamespace(DwmSetWindowAttribute=_DwmSetAttrStub())
         fake_win = SimpleNamespace(winId=lambda: 0x123456)
         with (
             patch.object(fm.sys, "platform", "win32"),
@@ -161,9 +137,8 @@ class TestAppShellWidgets(unittest.TestCase):
             self.assertTrue(apply_windows_immersive_dark_mode(fake_win, True))
         self.assertEqual([a for _, a, _ in called_attrs], [20, 19])
 
-        # 7. На не-Windows / Windows ARM64 FramelessWindowMixin не должен определять nativeEvent
-        if sys.platform != "win32" or is_windows_arm64():
-            self.assertNotIn("nativeEvent", FramelessWindowMixin.__dict__)
+        # 6. FramelessWindowMixin никогда не переопределяет nativeEvent
+        self.assertNotIn("nativeEvent", FramelessWindowMixin.__dict__)
 
     def test_unified_titlebar_dimensions_and_controls(self):
         tb = UnifiedTitlebar(app_name="Versto", show_window_controls=False)
