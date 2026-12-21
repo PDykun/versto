@@ -61,6 +61,14 @@ class TestBuildScripts(unittest.TestCase):
         self.assertIn("_ru.qm", spec_text)
         self.assertIn("_en.qm", spec_text)
 
+    def test_build_sh_auto_detects_local_codesign_identity(self):
+        build_sh = (REPO_ROOT / "build.sh").read_text(encoding="utf-8")
+        self.assertIn('LOCAL_DEV_SIGN_IDENTITY="Versto Local Sign"', build_sh)
+        self.assertIn("security find-identity -v -p codesigning", build_sh)
+        self.assertNotIn('export MACOS_CODESIGN_IDENTITY="$SIGN_IDENTITY"', build_sh)
+        self.assertIn('codesign --force --deep --timestamp=none --sign "$SIGN_IDENTITY"', build_sh)
+        self.assertIn('codesign --force --deep --sign "$SIGN_IDENTITY"', build_sh)
+
 
 if __name__ == "__main__":
     unittest.main()

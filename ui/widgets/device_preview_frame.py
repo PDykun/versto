@@ -7,7 +7,7 @@ Kobo Libra Colour, PocketBook InkPad 4, reMarkable Paper Pro, Apple Books) с с
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QRect, QRectF, Qt
+from PyQt6.QtCore import QRect, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
@@ -17,6 +17,8 @@ from core.style_presets import get_preview_device_frame
 class ReaderDeviceFrameWidget(QWidget):
     """Оборачивает виджет предпросмотра в реалистичный отключаемый силуэт электронного ридера."""
 
+    screenSizeChanged = pyqtSignal(int, int)
+
     def __init__(self, inner_widget: QWidget, parent: QWidget | None = None):
         super().__init__(parent)
         self._inner = inner_widget
@@ -25,14 +27,24 @@ class ReaderDeviceFrameWidget(QWidget):
         self._frame_enabled = True
         self._display_mode = "eink"
         self._spec = get_preview_device_frame(self._device_id)
+        self._last_screen_size: tuple[int, int] = (0, 0)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(280, 320)
         self._layout_inner()
 
+    def screen_size(self) -> tuple[int, int]:
+        """Возвращает текущие логические размеры области экрана (width, height)."""
+        _bezel, screen_rect = self._compute_geometries()
+        return max(1, screen_rect.width()), max(1, screen_rect.height())
+
     def set_device_frame(self, device_id: str):
-        """Устанавливает модель устройства для рамки предпросмотра (только визуально)."""
-        self._spec = get_preview_device_frame(device_id)
-        self._device_id = self._spec["id"]
+        """Устанавливает модель устройства для рамки предпросмотра по ID."""
+        self.set_device_spec(get_preview_device_frame(device_id))
+
+    def set_device_spec(self, spec: dict):
+        """Устанавливает полную спецификацию рамки и экрана из текущего профиля устройства."""
+        self._spec = dict(spec) if isinstance(spec, dict) else get_preview_device_frame("kindle")
+        self._device_id = str(self._spec.get("profile_id") or self._spec.get("id") or "kindle")
         self._layout_inner()
         self.update()
 
@@ -68,7 +80,7 @@ class ReaderDeviceFrameWidget(QWidget):
         side = int(spec.get("side_px", 14))
         bl = int(spec.get("left_grip_px", side))
         br = int(spec.get("right_grip_px", side))
-        ratio = float(spec.get("aspect", 0.74))
+        ratio = float(spec.get("aspect", 0.75))
 
         outer_pad_x = 18
         outer_pad_y = 12
@@ -98,6 +110,10 @@ class ReaderDeviceFrameWidget(QWidget):
             return
         _bezel, screen_rect = self._compute_geometries()
         self._inner.setGeometry(screen_rect)
+        new_sz = (max(1, screen_rect.width()), max(1, screen_rect.height()))
+        if new_sz != self._last_screen_size:
+            self._last_screen_size = new_sz
+            self.screenSizeChanged.emit(new_sz[0], new_sz[1])
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

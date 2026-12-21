@@ -8,7 +8,7 @@ from typing import Any
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QAction, QColor, QFont, QPixmap
-from PyQt6.QtWidgets import QListWidgetItem, QMenu, QTreeWidgetItem, QWidget
+from PyQt6.QtWidgets import QApplication, QListWidgetItem, QMenu, QTreeWidgetItem, QWidget
 
 from core.i18n import tr
 from core.library_models import TrackerFilter
@@ -171,6 +171,114 @@ class LibraryTreeViewMixin:
         sh = self.lib_shelf_filter_combo.currentData() if hasattr(self, "lib_shelf_filter_combo") else None
         return (st or "all"), sh
 
+    def _sync_library_left_panel_width(self) -> None:
+        left_panel = getattr(self, "lib_left_panel", None)
+        sel = getattr(self, "lib_mode_selector", None)
+        if left_panel is None or sel is None:
+            return
+        sel.ensurePolished()
+        for btn in getattr(sel, "_buttons", {}).values():
+            btn.ensurePolished()
+        sel.updateGeometry()
+        req_w = max(242, sel.sizeHint().width() + 8)
+        left_panel.setMinimumWidth(req_w)
+        splitter = getattr(self, "lib_main_splitter", None)
+        if splitter is not None:
+            sizes = splitter.sizes()
+            if len(sizes) == 2:
+                total = sum(sizes)
+                if total > req_w and sizes[0] < req_w:
+                    splitter.setSizes([req_w + 4, max(300, total - req_w - 4)])
+
+    def _count_active_library_filters(self) -> int:
+        count = 0
+        lang_cb = getattr(self, "lib_lang_combo", None)
+        if lang_cb is not None and (lang_cb.currentData() or "all") != "all":
+            count += 1
+        st, sh = self._get_library_tracker_filters()
+        if st != "all":
+            count += 1
+        if sh is not None:
+            count += 1
+        chk_del = getattr(self, "chk_lib_hide_deleted", None)
+        if chk_del is not None and not chk_del.isChecked():
+            count += 1
+        return count
+
+    def _update_library_filters_badge(self) -> None:
+        cnt = self._count_active_library_filters()
+        btn = getattr(self, "btn_lib_filters", None)
+        if btn is not None and hasattr(btn, "set_badge_count"):
+            btn.set_badge_count(cnt)
+        reset_btn = getattr(self, "btn_lib_filters_reset", None)
+        if reset_btn is not None:
+            reset_btn.setEnabled(cnt > 0)
+
+    def _toggle_library_filters_popover(self) -> None:
+        pop = getattr(self, "lib_filters_popover", None)
+        btn = getattr(self, "btn_lib_filters", None)
+        if pop is None or btn is None:
+            return
+        if pop.isVisible():
+            pop.hide()
+            return
+        self._update_library_filters_badge()
+        pop.adjustSize()
+        pos = btn.mapToGlobal(btn.rect().bottomLeft())
+        pos.setY(pos.y() + 4)
+        screen = QApplication.screenAt(pos) or QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            max_x = avail.right() - pop.width() - 8
+            max_y = avail.bottom() - pop.height() - 8
+            if pos.x() > max_x:
+                pos.setX(max(avail.left() + 8, max_x))
+            if pos.y() > max_y:
+                above_y = btn.mapToGlobal(btn.rect().topLeft()).y() - pop.height() - 4
+                pos.setY(max(avail.top() + 8, above_y))
+        pop.move(pos)
+        pop.show()
+        pop.raise_()
+
+    def _reset_library_filters(self) -> None:
+        lang_cb = getattr(self, "lib_lang_combo", None)
+        if lang_cb is not None:
+            lang_cb.blockSignals(True)
+            try:
+                idx = lang_cb.findData("all")
+                lang_cb.setCurrentIndex(idx if idx >= 0 else 0)
+            finally:
+                lang_cb.blockSignals(False)
+        st_cb = getattr(self, "lib_status_filter_combo", None)
+        if st_cb is not None:
+            st_cb.blockSignals(True)
+            try:
+                idx = st_cb.findData("all")
+                st_cb.setCurrentIndex(idx if idx >= 0 else 0)
+            finally:
+                st_cb.blockSignals(False)
+        sh_cb = getattr(self, "lib_shelf_filter_combo", None)
+        if sh_cb is not None:
+            sh_cb.blockSignals(True)
+            try:
+                sh_cb.setCurrentIndex(0)
+            finally:
+                sh_cb.blockSignals(False)
+        chk_del = getattr(self, "chk_lib_hide_deleted", None)
+        if chk_del is not None:
+            chk_del.blockSignals(True)
+            try:
+                chk_del.setChecked(True)
+            finally:
+                chk_del.blockSignals(False)
+        self._update_library_filters_badge()
+        if hasattr(self, "on_library_lang_or_del_changed"):
+            self.on_library_lang_or_del_changed()
+        if getattr(self, "_lib_current_raw_books", None) is not None and hasattr(
+            self, "on_library_tracker_filter_changed"
+        ):
+            self.on_library_tracker_filter_changed()
+
     def _refresh_library_shelves_filter(self) -> None:
         has_local_combo = hasattr(self, "lib_shelf_filter_combo")
         online_combo = getattr(self, "online_lib_shelf_filter", None)
@@ -210,6 +318,7 @@ class LibraryTreeViewMixin:
                 online_combo.setVisible(has_shelves)
             finally:
                 online_combo.blockSignals(False)
+        self._update_library_filters_badge()
 
     def _apply_library_left_rows(self, mode: str, rows: Sequence[Mapping[str, Any]], filter_txt: str) -> None:
         if not hasattr(self, "lib_entity_list"):
@@ -606,6 +715,12 @@ class LibraryTreeViewMixin:
             self.btn_lib_send_to_reader.setText(tr("library.btn_send_to_reader_empty"))
             if hasattr(self.btn_lib_send_to_reader, "set_badge_count"):
                 self.btn_lib_send_to_reader.set_badge_count(cnt)
+        sel_lbl = getattr(self, "lbl_lib_sel_count", None)
+        if sel_lbl is not None:
+            sel_lbl.setText(tr("converter.sel_count", count=cnt))
+        action_bar = getattr(self, "lib_action_bar", None)
+        if action_bar is not None:
+            action_bar.setVisible(cnt > 0)
 
     # --- Карточка трекера, HTML описания и превью обложки ---
 

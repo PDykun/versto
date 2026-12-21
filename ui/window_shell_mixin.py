@@ -43,7 +43,7 @@ from ui.pages import (
 from ui.pages.about_page import build_about_page
 from ui.pages.converter_page import build_converter_page
 from ui.pages.css_page import build_visual_css_page
-from ui.pages.library_page import LIB_SOURCE_VIEW_ONLINE, build_library_page
+from ui.pages.library_page import LIB_SOURCE_VIEW_LOCAL, LIB_SOURCE_VIEW_ONLINE, build_library_page
 from ui.pages.reader_page import build_reader_page
 from ui.pages.settings import build_settings_page
 from ui.shell import (
@@ -169,6 +169,8 @@ class MainWindowShellMixin:
                     self._refresh_reader_highlights_everywhere()
                 if hasattr(self, "_refresh_reader_folder_tree_icons"):
                     self._refresh_reader_folder_tree_icons()
+                if hasattr(self, "_sync_library_source_combos"):
+                    self._sync_library_source_combos()
                 cur_lib_book = getattr(self, "_lib_current_book", None)
                 if cur_lib_book is not None and hasattr(self, "_render_book_details_html"):
                     self._render_book_details_html(
@@ -653,6 +655,7 @@ class MainWindowShellMixin:
         self.update_header_status()
         self._restore_widgets_layout_state()
         self.apply_ui_mode(self.app_settings.get("ui_mode", UI_MODE_STUDIO), save=False)
+        self._sync_library_inspector_panel_visibility()
         self._sync_titlebar_panel_toggles()
         self._ensure_bg_tasks_registry()
         self._sync_bg_tasks_ui()
@@ -672,13 +675,25 @@ class MainWindowShellMixin:
                 self._active_command_palette = None
             dlg.deleteLater()
 
+    def _sync_library_inspector_panel_visibility(self):
+        settings = getattr(self, "app_settings", None) or {}
+        collapsed = str(settings.get("library_inspector_collapsed", "false")).lower() == "true"
+        for attr in ("online_lib_inspector_panel", "lib_inspector_panel"):
+            panel = getattr(self, attr, None)
+            if panel is not None:
+                panel.setVisible(not collapsed)
+
     def _get_active_library_details_panel(self):
         stack = getattr(self, "lib_source_stack", None)
-        if stack is not None and stack.currentIndex() == LIB_SOURCE_VIEW_ONLINE:
-            return getattr(self, "online_lib_details_frame", None)
-        splitter = getattr(self, "lib_right_splitter", None)
-        if splitter is not None and splitter.count() > 1:
-            return splitter.widget(1)
+        if stack is None:
+            return None
+        cur = stack.currentIndex()
+        if cur == LIB_SOURCE_VIEW_ONLINE:
+            return getattr(self, "online_lib_inspector_panel", None) or getattr(
+                self, "online_lib_details_frame", None
+            )
+        if cur == LIB_SOURCE_VIEW_LOCAL:
+            return getattr(self, "lib_inspector_panel", None) or getattr(self, "lib_details_frame", None)
         return None
 
     def _get_active_left_right_panel_state(self) -> tuple[bool, bool, bool, bool]:
@@ -704,12 +719,13 @@ class MainWindowShellMixin:
             )
 
         if idx == PAGE_LIBRARY_INDEX:
-            has_left = hasattr(self, "_toggle_library_source_rail")
-            left_vis = not bool(getattr(self, "_lib_rail_collapsed", False))
+            stack = getattr(self, "lib_source_stack", None)
+            cur_view = stack.currentIndex() if stack is not None else -1
+            left_pane = getattr(self, "lib_left_panel", None) if cur_view == LIB_SOURCE_VIEW_LOCAL else None
             right_pane = self._get_active_library_details_panel()
             return (
-                has_left,
-                left_vis,
+                left_pane is not None,
+                bool(left_pane is not None and not left_pane.isHidden()),
                 right_pane is not None,
                 bool(right_pane is not None and not right_pane.isHidden()),
             )
@@ -739,8 +755,12 @@ class MainWindowShellMixin:
         idx = pages.currentIndex() if pages is not None else PAGE_CONVERTER_INDEX
         if idx == PAGE_STYLES_INDEX and hasattr(self, "toggle_styles_left_panel"):
             self.toggle_styles_left_panel()
-        elif idx == PAGE_LIBRARY_INDEX and hasattr(self, "_toggle_library_source_rail"):
-            self._toggle_library_source_rail()
+        elif idx == PAGE_LIBRARY_INDEX:
+            stack = getattr(self, "lib_source_stack", None)
+            if stack is not None and stack.currentIndex() == LIB_SOURCE_VIEW_LOCAL:
+                pane = getattr(self, "lib_left_panel", None)
+                if pane is not None:
+                    pane.setVisible(pane.isHidden())
         elif idx == PAGE_READER_INDEX:
             splitter = getattr(self, "reader_splitter", None)
             if splitter is not None and splitter.count() > 1:
@@ -768,7 +788,19 @@ class MainWindowShellMixin:
         elif idx == PAGE_LIBRARY_INDEX:
             panel = self._get_active_library_details_panel()
             if panel is not None:
-                panel.setVisible(panel.isHidden())
+                now_visible = panel.isHidden()
+                toggled_any = False
+                for attr in ("online_lib_inspector_panel", "lib_inspector_panel"):
+                    p = getattr(self, attr, None)
+                    if p is not None:
+                        p.setVisible(now_visible)
+                        toggled_any = True
+                if not toggled_any:
+                    panel.setVisible(now_visible)
+                if hasattr(self, "app_settings") and isinstance(self.app_settings, dict):
+                    self.app_settings["library_inspector_collapsed"] = "false" if now_visible else "true"
+                    if hasattr(self, "save_app_settings"):
+                        self.save_app_settings()
         self._sync_titlebar_panel_toggles()
 
     def _ensure_bg_tasks_registry(self) -> BackgroundTaskRegistry:

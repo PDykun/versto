@@ -48,6 +48,7 @@ from core.online_libraries.litres_utils import (  # noqa: F401
     DEFAULT_LITRES_API_URL,
     DEFAULT_LITRES_DOWNLOAD_TIMEOUT_SEC,
     DEFAULT_LITRES_TIMEOUT_SEC,
+    LITRES_BROWSER_USER_AGENT,
     LITRES_USER_AGENT,
     MAX_LITRES_API_BYTES,
     MAX_LITRES_DOWNLOAD_BYTES,
@@ -270,13 +271,16 @@ class LitresLibraryProvider(_LitresParserMixin, OnlineLibraryProvider):
         content_type: str = "",
         include_auth: bool = True,
         extra_headers: dict[str, str] | None = None,
+        user_agent: str = "",
+        include_origin: bool = True,
     ) -> dict[str, str]:
         hdrs = {
-            "User-Agent": LITRES_USER_AGENT,
+            "User-Agent": user_agent or LITRES_USER_AGENT,
             "Accept": accept,
-            "Origin": "https://www.litres.ru",
             "Referer": "https://www.litres.ru/",
         }
+        if include_origin:
+            hdrs["Origin"] = "https://www.litres.ru"
         if content_type:
             hdrs["Content-Type"] = content_type
         if extra_headers:
@@ -713,9 +717,17 @@ class LitresLibraryProvider(_LitresParserMixin, OnlineLibraryProvider):
         progress_callback: Callable[[int, int], None] | None = None,
         cancel_event=None,
     ) -> tuple[int, str]:
+        parsed_dl = urllib.parse.urlsplit(download_url)
+        is_web_host = (parsed_dl.hostname or "").lower() in ("www.litres.ru", "litres.ru")
         req = urllib.request.Request(
             download_url,
-            headers=self._build_headers(download_url, accept="*/*", include_auth=True),
+            headers=self._build_headers(
+                download_url,
+                accept="*/*",
+                include_auth=True,
+                user_agent=LITRES_BROWSER_USER_AGENT,
+                include_origin=not is_web_host,
+            ),
         )
         ctx = _build_ssl_context()
         downloaded = 0
@@ -727,6 +739,7 @@ class LitresLibraryProvider(_LitresParserMixin, OnlineLibraryProvider):
             require_https=True,
             allowed_hosts=self.allowed_hosts or None,
             allow_private_ips=False,
+            preserve_auth_on_allowed_hosts=True,
         ) as resp:
             ctype = str(resp.headers.get("Content-Type") or "").lower()
             cdisp = str(resp.headers.get("Content-Disposition") or "")
@@ -791,8 +804,10 @@ class LitresLibraryProvider(_LitresParserMixin, OnlineLibraryProvider):
         except Exception:
             file_ids = {}
 
+        did_refresh = False
         fmt = self.select_best_format(book, preferred_formats=preferred_formats)
         if not fmt or fmt not in download_urls:
+            did_refresh = True
             refreshed_fmts, refreshed_urls, is_drm_only, refreshed_fids = self._refresh_book_download_urls(book)
             if is_drm_only:
                 raise DrmRestrictedError(
@@ -861,18 +876,71 @@ class LitresLibraryProvider(_LitresParserMixin, OnlineLibraryProvider):
                     )
                     break
                 except urllib.error.HTTPError as exc:
-                    if exc.code == 404:
-                        logger.warning("LitRes download HTTP 404: %s", cur_url)
+                    err_raw = ""
+                    try:
+                        err_raw = exc.read(8192).decode("utf-8", errors="ignore")
+                    except Exception:
+                        err_raw = ""
+                    err_detail = self._extract_litres_error_detail(err_raw)
+                    detail_suffix = f" ({err_detail})" if err_detail else ""
+
+                    if exc.code in (403, 404):
+                        logger.warning("LitRes download HTTP %s: %s%s", exc.code, cur_url, detail_suffix)
                         if fid and not tried_link_api:
                             tried_link_api = True
                             link_url = self._resolve_file_download_link(fid)
                             if link_url and link_url not in candidate_urls:
                                 candidate_urls.insert(idx_u, link_url)
+                        if idx_u >= len(candidate_urls) and not did_refresh:
+                            did_refresh = True
+                            try:
+                                _r_fmts, r_urls, r_drm, r_fids = self._refresh_book_download_urls(book)
+                            except OnlineLibraryError:
+                                r_urls, r_drm, r_fids = {}, False, {}
+                            if r_drm:
+                                raise DrmRestrictedError(
+                                    f"Книга «{book.title}» защищена DRM или доступна только для онлайн-чтения на Литрес"
+                                ) from exc
+                            refreshed_url = r_urls.get(fmt, "")
+                            if refreshed_url and self._is_trusted_url(refreshed_url) and refreshed_url not in candidate_urls:
+                                candidate_urls.append(refreshed_url)
+                            refreshed_fid = r_fids.get(fmt, "")
+                            if refreshed_fid and refreshed_fid != fid:
+                                fid = refreshed_fid
+                                if not tried_link_api:
+                                    tried_link_api = True
+                                    link_url = self._resolve_file_download_link(fid)
+                                    if link_url and link_url not in candidate_urls:
+                                        candidate_urls.append(link_url)
+                                web_dl_ref = (
+                                    f"{self.web_base_url}/download_book/"
+                                    f"{urllib.parse.quote(book.remote_id, safe='')}/{urllib.parse.quote(fid, safe='')}/"
+                                )
+                                if self._is_trusted_url(web_dl_ref) and web_dl_ref not in candidate_urls:
+                                    candidate_urls.append(web_dl_ref)
                         if idx_u < len(candidate_urls):
                             continue
-                    if exc.code in (401, 403):
-                        raise AuthRequiredError(f"Литрес требует повторной авторизации (HTTP {exc.code})") from exc
-                    raise OnlineLibraryError(f"Ошибка HTTP {exc.code} при скачивании «{book.title}»") from exc
+
+                    if exc.code == 401:
+                        raise AuthRequiredError(
+                            f"Литрес требует повторной авторизации (HTTP 401){detail_suffix}"
+                        ) from exc
+                    if exc.code == 403:
+                        low_detail = err_detail.lower()
+                        if any(tok in low_detail for tok in ("drm", "подписк", "subscription", "правообладател", "запрещ")):
+                            raise DrmRestrictedError(
+                                f"Литрес запретил скачивание книги «{book.title}» (HTTP 403){detail_suffix}"
+                            ) from exc
+                        ok_sess, _sess_msg = self.check_session()
+                        if not ok_sess:
+                            raise AuthRequiredError(
+                                f"Литрес требует повторной авторизации (HTTP 403){detail_suffix}"
+                            ) from exc
+                        raise OnlineLibraryError(
+                            f"Литрес отклонил скачивание книги «{book.title}» (HTTP 403){detail_suffix} — "
+                            f"сессия активна, но сервер запретил загрузку файла (возможно, ограничение книги/подписки или защита сайта)"
+                        ) from exc
+                    raise OnlineLibraryError(f"Ошибка HTTP {exc.code} при скачивании «{book.title}»{detail_suffix}") from exc
         except (AuthRequiredError, DrmRestrictedError, OnlineLibraryError):
             raise
         except (ValueError, urllib.error.URLError, OSError) as exc:

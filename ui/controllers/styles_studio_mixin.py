@@ -24,6 +24,7 @@ from core.style_presets import (
     detect_active_dropcap_style,
     make_user_style_preset_id,
     normalize_user_style_presets,
+    resolve_active_preview_device,
     validate_custom_css_syntax,
 )
 from core.vignettes import VIGNETTE_PACK_NONE, get_pack_slot_mapping
@@ -371,34 +372,42 @@ class StylesStudioMixin:
     # --- Правая сцена E-Ink: микро-панель, рамка, инспектор, якоря, кегль ---
 
     def sync_preview_stage_from_settings(self):
-        """Инициализирует состояние правой сцены (рамка, устройство, режим экрана, кегль) из app_settings."""
-        dev_id = str(self.app_settings.get("preview_device_frame", "kindle") or "kindle")
-        frame_en = str(self.app_settings.get("preview_frame_enabled", "true")).lower() != "false"
+        """Синхронизирует правую сцену с текущим профилем устройства, режимом экрана, рендером и кеглем."""
+        active_dev = resolve_active_preview_device(self.app_settings)
         disp_mode = str(self.app_settings.get("preview_display_mode", "eink") or "eink").lower()
+        real_render = str(self.app_settings.get("preview_real_render", "false")).lower() == "true"
         try:
             scale_pct = max(85, min(135, int(self.app_settings.get("preview_font_scale", 100))))
         except (TypeError, ValueError):
             scale_pct = 100
 
-        if hasattr(self, "preview_device_combo"):
-            self.preview_device_combo.blockSignals(True)
-            idx = self.preview_device_combo.findData(dev_id)
-            if idx >= 0:
-                self.preview_device_combo.setCurrentIndex(idx)
-            self.preview_device_combo.blockSignals(False)
+        if hasattr(self, "lbl_preview_active_device"):
+            lbl_text = str(active_dev.get("label") or "")
+            self.lbl_preview_active_device.setText(lbl_text)
+            scr_tip = (
+                f"{lbl_text} — {active_dev['screen_width']}×{active_dev['screen_height']} "
+                f"• {active_dev['screen_dpi']} DPI"
+            )
+            img_prof = str(active_dev.get("image_color_profile") or "none")
+            if img_prof and img_prof != "none":
+                scr_tip += f" • {img_prof}"
+            self.lbl_preview_active_device.setToolTip(scr_tip)
 
         if hasattr(self, "preview_display_mode_selector"):
             self.preview_display_mode_selector.set(disp_mode)
 
-        if hasattr(self, "btn_preview_frame"):
-            self.btn_preview_frame.blockSignals(True)
-            self.btn_preview_frame.setChecked(frame_en)
-            self.btn_preview_frame.blockSignals(False)
+        if hasattr(self, "btn_preview_real_render"):
+            self.btn_preview_real_render.blockSignals(True)
+            self.btn_preview_real_render.setChecked(real_render)
+            self.btn_preview_real_render.blockSignals(False)
 
         if hasattr(self, "reader_device_frame"):
-            self.reader_device_frame.set_device_frame(dev_id)
-            self.reader_device_frame.set_frame_enabled(frame_en)
+            self.reader_device_frame.set_device_spec(active_dev)
+            self.reader_device_frame.set_frame_enabled(True)
             self.reader_device_frame.set_display_mode(disp_mode)
+
+        if hasattr(self, "real_preview_widget"):
+            self.real_preview_widget.set_display_mode(disp_mode)
 
         if hasattr(self, "preview_font_scale_slider"):
             self.preview_font_scale_slider.blockSignals(True)
@@ -416,15 +425,73 @@ class StylesStudioMixin:
             self.btn_toggle_styles_left.setChecked(not collapsed)
             self.btn_toggle_styles_left.blockSignals(False)
 
-    def on_preview_device_frame_changed(self, _idx: int):
-        combo = getattr(self, "preview_device_combo", None)
-        if combo is None:
-            return
-        dev_id = str(combo.currentData() or "kindle")
-        self.app_settings["preview_device_frame"] = dev_id
-        if hasattr(self, "reader_device_frame"):
-            self.reader_device_frame.set_device_frame(dev_id)
+        self._sync_preview_layer_visibility()
+
+    def _is_real_preview_active(self) -> bool:
+        """Возвращает True, когда должен отображаться точный PDF-слой (включён и не перекрыт Инспектором)."""
+        real_on = str(self.app_settings.get("preview_real_render", "false")).lower() == "true"
+        inspect_on = bool(getattr(self, "_preview_inspect_mode", False))
+        return real_on and not inspect_on
+
+    def _sync_preview_layer_visibility(self):
+        """Синхронизирует видимость HTML-слоя, PDF-слоя и нижней панели навигации."""
+        show_real = self._is_real_preview_active()
+        stack = getattr(self, "preview_stage_stack", None)
+        if stack is not None:
+            stack.setCurrentIndex(1 if show_real else 0)
+        anchors_bar = getattr(self, "preview_anchors_bar", None)
+        if anchors_bar is not None:
+            anchors_bar.setVisible(not show_real)
+        real_nav = getattr(self, "preview_real_nav_bar", None)
+        if real_nav is not None:
+            real_nav.setVisible(show_real)
+        scale_box = getattr(self, "preview_scale_box", None)
+        if scale_box is not None:
+            scale_box.setVisible(not show_real)
+
+    def on_preview_real_render_toggled(self, checked: bool):
+        flag = bool(checked)
+        self.app_settings["preview_real_render"] = "true" if flag else "false"
         self.save_app_settings()
+        if not flag and hasattr(self, "_cancel_inflight_real_preview"):
+            self._cancel_inflight_real_preview()
+        self._sync_preview_layer_visibility()
+        self.refresh_preview(force=flag)
+
+    def on_real_preview_page_changed(self, page_idx: int, total_pages: int):
+        lbl = getattr(self, "lbl_real_page_counter", None)
+        if lbl is not None:
+            if total_pages > 0:
+                lbl.setText(tr("preview.real_page_counter", cur=page_idx + 1, total=total_pages))
+            else:
+                lbl.setText("— / —")
+        btn_prev = getattr(self, "btn_real_prev_page", None)
+        if btn_prev is not None:
+            btn_prev.setEnabled(total_pages > 0 and page_idx > 0)
+        btn_next = getattr(self, "btn_real_next_page", None)
+        if btn_next is not None:
+            btn_next.setEnabled(total_pages > 0 and (page_idx + 1) < total_pages)
+
+    def on_preview_screen_size_changed(self, width: int, height: int):
+        if getattr(self, "_closing", False):
+            return
+        w, h = int(width), int(height)
+        prev_w, prev_h = getattr(self, "_last_preview_viewport_size", (0, 0))
+        if abs(w - prev_w) < 4 and abs(h - prev_h) < 4:
+            return
+        self._last_preview_viewport_size = (w, h)
+        if self._is_real_preview_active():
+            return
+        from PyQt6.QtCore import QObject, QTimer
+
+        timer = getattr(self, "_preview_resize_timer", None)
+        if timer is None:
+            parent = self if isinstance(self, QObject) else None
+            timer = QTimer(parent)
+            timer.setSingleShot(True)
+            timer.timeout.connect(self.refresh_preview)
+            self._preview_resize_timer = timer
+        timer.start(140)
 
     def on_preview_display_mode_changed(self, mode: str):
         mode = str(mode or "eink").strip().lower()
@@ -432,19 +499,14 @@ class StylesStudioMixin:
         self.app_settings["preview_simulate_eink"] = "true" if mode == "eink" else "false"
         if hasattr(self, "reader_device_frame"):
             self.reader_device_frame.set_display_mode(mode)
-        self.save_app_settings()
-        self.refresh_preview()
-
-    def on_preview_frame_toggled(self, checked: bool):
-        flag = bool(checked)
-        self.app_settings["preview_frame_enabled"] = "true" if flag else "false"
-        if hasattr(self, "reader_device_frame"):
-            self.reader_device_frame.set_frame_enabled(flag)
+        if hasattr(self, "real_preview_widget"):
+            self.real_preview_widget.set_display_mode(mode)
         self.save_app_settings()
         self.refresh_preview()
 
     def on_preview_inspect_toggled(self, checked: bool):
         self._preview_inspect_mode = bool(checked)
+        self._sync_preview_layer_visibility()
         self.refresh_preview()
 
     def on_preview_inspect_element_clicked(self, section_id: str):

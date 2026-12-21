@@ -123,6 +123,8 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
             except Exception:
                 has_comp = False
         self.lib_mode_selector.set_option_visible("compilations", has_comp)
+        if hasattr(self, "_sync_library_left_panel_width"):
+            self._sync_library_left_panel_width()
 
     def _get_library_db_path(self, source_id: str | None = None):
         sid = source_id
@@ -367,6 +369,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
                 self.lib_lang_combo.setCurrentIndex(idx if idx >= 0 else 0)
             finally:
                 self.lib_lang_combo.blockSignals(False)
+            self._update_library_filters_badge()
 
         self._run_library_bg_query("_lib_lang_req_id", _fetch, _on_done)
 
@@ -506,12 +509,14 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         timer.start(200)
 
     def on_library_lang_or_del_changed(self):
+        self._update_library_filters_badge()
         if self._get_library_mode() == "search":
             self.run_library_advanced_search()
         else:
             self._reload_library_left_list()
 
     def on_library_tracker_filter_changed(self):
+        self._update_library_filters_badge()
         raw_books = getattr(self, "_lib_current_raw_books", None)
         if raw_books is None:
             return

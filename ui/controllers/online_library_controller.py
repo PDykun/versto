@@ -59,6 +59,7 @@ from core.online_libraries.services import (
     summarize_selected_books,
     upsert_online_source,
 )
+from core.web_articles.library_store import migrate_web_articles_library_name
 from ui.controllers.library_subcontrollers import OnlineLibraryController
 from ui.controllers.online_library_task_runner import (
     OnlineLibraryDownloadWorker as OnlineLibraryDownloadWorker,
@@ -225,6 +226,9 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
                     ),
                 )
 
+        if hasattr(self, "_sync_titlebar_panel_toggles"):
+            self._sync_titlebar_panel_toggles()
+
     def _refresh_online_library_view_on_show(self, *, preserve_checks: bool = False) -> None:
         self._ensure_online_library_state()
         app_settings = getattr(self, "app_settings", None)
@@ -233,6 +237,11 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
                 app_settings,
                 default_name=tr("online_lib.default_name_inpx"),
             )
+            if migrate_web_articles_library_name(
+                app_settings,
+                library_name=tr("web_article.library_name"),
+            ):
+                migrated = True
             if migrated and hasattr(self, "save_app_settings"):
                 self.save_app_settings()
             saved_sid = str(app_settings.get("online_libraries_active_source") or "").strip()
@@ -1121,9 +1130,9 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
 
     # --- Экспорт и импорт настроек библиотек ---
 
-    def _show_library_rail_io_menu(self) -> None:
+    def _show_library_rail_io_menu(self, _checked: bool = False, *, anchor_btn=None) -> None:
         self._ensure_online_library_state()
-        btn = getattr(self, "lib_rail_io_btn", None)
+        btn = anchor_btn if anchor_btn is not None else getattr(self, "lib_rail_io_btn", None)
         parent = self if isinstance(self, QWidget) else None
         menu = QMenu(parent)
         try:
@@ -1135,7 +1144,9 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
                 menu.addSeparator()
                 act_hl_md = menu.addAction(tr("library.menu_export_highlights_md"))
                 act_hl_md.triggered.connect(self.export_highlights_markdown_clicked)
-            if btn is not None:
+            if anchor_btn is not None:
+                menu.exec(anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft()))
+            elif btn is not None and btn.isVisible():
                 menu.exec(btn.mapToGlobal(btn.rect().topRight()))
             else:
                 menu.exec()

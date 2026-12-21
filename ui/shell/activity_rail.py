@@ -21,6 +21,7 @@ from ui.pages import (
     PAGE_STYLES_INDEX,
 )
 from ui.svg_icons import render_svg_pixmap, resolve_svg_icon_name
+from ui.widgets.buttons_nav import count_badge_size, draw_count_badge
 
 ACTIVITY_RAIL_WIDTH = 80
 RAIL_BUTTON_WIDTH = 68
@@ -38,7 +39,7 @@ def _clean_rail_caption(text: str) -> str:
 
 
 class ActivityRailButton(QPushButton):
-    """Кнопка в Activity Rail с крупной SVG-иконкой, подписью, акцентным индикатором и бейджем."""
+    """Кнопка в Activity Rail с крупной SVG-иконкой, подписью и бейджем."""
 
     def __init__(
         self,
@@ -46,11 +47,13 @@ class ActivityRailButton(QPushButton):
         label: str = "",
         *,
         icon_size: int = RAIL_ICON_SIZE,
+        show_caption: bool = True,
         parent=None,
     ):
         super().__init__(label, parent)
         self._icon_name = resolve_svg_icon_name(icon_name)
         self._icon_size = max(16, int(icon_size or RAIL_ICON_SIZE))
+        self._show_caption = bool(show_caption)
         self._badge_count = 0
         self._connected_dot = "●" in str(label or "")
         self.setFixedSize(RAIL_BUTTON_WIDTH, RAIL_BUTTON_HEIGHT)
@@ -73,8 +76,12 @@ class ActivityRailButton(QPushButton):
         return self._icon_size
 
     @property
+    def show_caption(self) -> bool:
+        return self._show_caption
+
+    @property
     def caption_text(self) -> str:
-        return _clean_rail_caption(self.text())
+        return _clean_rail_caption(self.text()) if self._show_caption else ""
 
     def set_icon_name(self, icon_name: str) -> None:
         resolved = resolve_svg_icon_name(icon_name)
@@ -117,7 +124,10 @@ class ActivityRailButton(QPushButton):
 
     def _icon_origin(self) -> tuple[int, int]:
         icon_x = int(round((self.width() - self._icon_size) / 2.0))
-        icon_y = int(round(7.0 + (RAIL_ICON_SIZE - self._icon_size) / 2.0))
+        if not self._show_caption:
+            icon_y = int(round((self.height() - self._icon_size) / 2.0))
+        else:
+            icon_y = int(round(9.0 + (RAIL_ICON_SIZE - self._icon_size) / 2.0))
         return icon_x, icon_y
 
     def _resolve_accent_color(self) -> QColor:
@@ -149,15 +159,6 @@ class ActivityRailButton(QPushButton):
         self.style().drawControl(self.style().ControlElement.CE_PushButton, opt, painter, self)
 
         is_active = bool(self.property("active"))
-        accent = self._resolve_accent_color()
-
-        # Левая акцентная вертикальная полоска активного раздела
-        if is_active:
-            bar_h = 26
-            bar_y = (self.height() - bar_h) / 2.0
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(accent)
-            painter.drawRoundedRect(QRectF(1.0, bar_y, 3.0, float(bar_h)), 1.5, 1.5)
 
         # Монохромная SVG-иконка в верхней части кнопки
         fg = QColor(opt.palette.color(QPalette.ColorRole.ButtonText))
@@ -177,36 +178,37 @@ class ActivityRailButton(QPushButton):
             cap_font.setWeight(QFont.Weight.DemiBold if is_active else QFont.Weight.Medium)
             painter.setFont(cap_font)
             fm = painter.fontMetrics()
-            max_w = max(12, self.width() - 6)
+            max_w = max(12, self.width() - 2)
             elided = fm.elidedText(caption, Qt.TextElideMode.ElideRight, max_w)
             painter.setPen(fg)
-            text_rect = QRectF(3.0, 34.0, float(self.width() - 6), float(self.height() - 37))
+            text_rect = QRectF(1.0, 35.0, float(self.width() - 2), float(self.height() - 37))
             painter.drawText(
                 text_rect,
                 Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
                 elided,
             )
 
-        # Бейдж счётчика (правый верхний угол иконки)
+        # Компактный квадратный тонированный бейдж в правом верхнем углу плитки (без наезда на иконку)
         if self._badge_count > 0:
-            label = "99+" if self._badge_count > 99 else str(self._badge_count)
-            badge_font = QFont(self.font())
-            badge_font.setPixelSize(10)
-            badge_font.setWeight(QFont.Weight.Bold)
-            painter.setFont(badge_font)
-            fm = painter.fontMetrics()
-            bh = 16
-            bw = max(bh, fm.horizontalAdvance(label) + 8)
-            bx = min(float(self.width() - bw - 3), float(icon_x + self._icon_size - 5))
-            by = 2.0
+            badge_sz = count_badge_size(self._badge_count, self.font(), micro=True)
+            bw = badge_sz.width()
+            bh = badge_sz.height()
+            bx = float(self.width() - bw - 3)
+            by = 3.0
             badge_rect = QRectF(bx, by, float(bw), float(bh))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(accent)
-            painter.drawRoundedRect(badge_rect, bh / 2.0, bh / 2.0)
-
-            lum = 0.299 * accent.red() + 0.587 * accent.green() + 0.114 * accent.blue()
-            painter.setPen(QColor("#111318") if lum > 155 else QColor("#FFFFFF"))
-            painter.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, label)
+            backdrop = opt.palette.color(
+                QPalette.ColorRole.Button if is_active else QPalette.ColorRole.AlternateBase
+            )
+            draw_count_badge(
+                painter,
+                badge_rect,
+                self._badge_count,
+                self,
+                on_primary=False,
+                micro=True,
+                backdrop_color=backdrop,
+                cutout_width=1.5,
+            )
 
         # Зелёная точка подключения (правый нижний угол иконки — для подключённого Ридера)
         if self._connected_dot:
@@ -327,11 +329,17 @@ class ActivityRail(QFrame):
         layout.addWidget(self.btn_bg_tasks, 0, Qt.AlignmentFlag.AlignHCenter)
 
         bottom_items = [
-            (PAGE_SETTINGS_INDEX, "gear", tr("nav.settings")),
-            (PAGE_ABOUT_INDEX, "info", tr("nav.about")),
+            (PAGE_SETTINGS_INDEX, "gear", tr("nav.settings"), True),
+            (PAGE_ABOUT_INDEX, "info", tr("nav.about"), False),
         ]
-        for idx, icon_name, label in bottom_items:
-            btn = ActivityRailButton(icon_name, label, icon_size=RAIL_ICON_SIZE, parent=self)
+        for idx, icon_name, label, show_caption in bottom_items:
+            btn = ActivityRailButton(
+                icon_name,
+                label,
+                icon_size=RAIL_ICON_SIZE,
+                show_caption=show_caption,
+                parent=self,
+            )
             btn.clicked.connect(lambda checked=False, i=idx: self.page_requested.emit(i))
             layout.addWidget(btn, 0, Qt.AlignmentFlag.AlignHCenter)
             self.nav_buttons[idx] = btn

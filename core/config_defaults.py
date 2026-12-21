@@ -333,6 +333,7 @@ def get_default_app_settings():
         "preview_frame_enabled": "true",
         "preview_display_mode": "eink",
         "preview_font_scale": 100,
+        "preview_real_render": "false",
         "styles_left_panel_collapsed": "false",
         "styles_active_style_preset": "classic",
         "user_style_presets": [],

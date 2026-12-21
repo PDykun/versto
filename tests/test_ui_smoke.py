@@ -657,7 +657,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
     def test_library_lang_combo_does_not_truncate_when_books_selected(self):
         from PyQt6.QtGui import QFontMetrics
-        from PyQt6.QtWidgets import QComboBox, QSizePolicy, QStyle, QStyleOptionComboBox, QWidget
+        from PyQt6.QtWidgets import QStyle, QStyleOptionComboBox, QWidget
 
         from core.i18n import LOCALE, init_locale, tr
         from ui.pages.library_page import build_library_page
@@ -685,19 +685,21 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 page = QWidget()
                 try:
                     build_library_page(win, page)
+                    win.lib_source_stack.setCurrentIndex(0)
                     win.lbl_lib_results_info.setText(tr("library.results_count", total=29))
+                    win.lib_action_bar.setVisible(True)
                     win.btn_lib_add_to_converter.set_badge_count(29)
                     win.btn_lib_send_to_reader.set_badge_count(29)
                     page.resize(960, 680)
                     page.show()
+                    win.lib_filters_popover.show()
                     self._app.processEvents()
 
                     cb = win.lib_lang_combo
-                    self.assertEqual(cb.sizeAdjustPolicy(), QComboBox.SizeAdjustPolicy.AdjustToContents)
-                    self.assertEqual(cb.sizePolicy().horizontalPolicy(), QSizePolicy.Policy.Minimum)
                     self.assertGreaterEqual(cb.width(), cb.sizeHint().width())
 
                     for ctrl in (
+                        win.btn_lib_filters,
                         win.btn_lib_add_to_converter,
                         win.btn_lib_send_to_reader,
                         win.btn_lib_lan_opds,
@@ -721,6 +723,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                     text_w = QFontMetrics(cb.font()).horizontalAdvance(cb.currentText())
                     self.assertGreaterEqual(edit_rect.width(), text_w)
                 finally:
+                    win.lib_filters_popover.close()
                     page.close()
                     page.deleteLater()
                     self._app.processEvents()
@@ -805,13 +808,11 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 win.table.setColumnWidth(1, 175)
                 win.set_converter_hidden_columns(["mid"], save=False)
                 win.lib_main_splitter.setSizes([280, 760])
-                win.lib_right_splitter.setSizes([320, 220])
                 win._save_ui_layout_state()
 
                 self.assertTrue(bool(win.app_settings["window_geometry"]))
                 self.assertTrue(bool(win.app_settings["converter_header_state"]))
                 self.assertTrue(bool(win.app_settings["library_main_splitter_state"]))
-                self.assertTrue(bool(win.app_settings["library_right_splitter_state"]))
 
                 win.table.setColumnWidth(1, 90)
                 win._restore_widgets_layout_state()

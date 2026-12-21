@@ -556,12 +556,14 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         max_redirects=MAX_HTTP_REDIRECTS,
         allowed_hosts=None,
         allow_private_ips=False,
+        preserve_auth_on_allowed_hosts=False,
     ):
         super().__init__()
         self._require_https = bool(require_https)
         self._max_redirects = max(0, int(max_redirects))
         self._allowed_hosts = tuple(allowed_hosts) if allowed_hosts is not None else None
         self._allow_private_ips = bool(allow_private_ips)
+        self._preserve_auth_on_allowed_hosts = bool(preserve_auth_on_allowed_hosts)
 
     # Явно поддерживаем HTTP 308 Permanent Redirect наряду с 301/302/303/307
     http_error_308 = urllib.request.HTTPRedirectHandler.http_error_302
@@ -589,7 +591,13 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
             return None
         new_req._fbc_redirect_count = count + 1
         new_req._fbc_allow_private = next_allow_private
-        if not same_origin:
+        preserve_auth = bool(
+            self._preserve_auth_on_allowed_hosts
+            and self._allowed_hosts
+            and new_p.scheme.lower() == "https"
+            and is_allowed_update_host(resolved, self._allowed_hosts)
+        )
+        if not same_origin and not preserve_auth:
             for hdr_dict in (new_req.headers, new_req.unredirected_hdrs):
                 for k in list(hdr_dict.keys()):
                     if k.lower() in _SENSITIVE_REDIRECT_HEADERS:
@@ -734,6 +742,7 @@ def safe_urlopen(
     max_redirects=MAX_HTTP_REDIRECTS,
     allowed_hosts=None,
     allow_private_ips=False,
+    preserve_auth_on_allowed_hosts=False,
 ):
     """Безопасная обёртка над urllib.request с проверкой URL, SSRF-диапазонов IP, DNS rebinding, редиректов, доверенных хостов и TLS-контекста."""
     url = req.full_url if isinstance(req, urllib.request.Request) else str(req)
@@ -751,6 +760,7 @@ def safe_urlopen(
             max_redirects=max_redirects,
             allowed_hosts=allowed_hosts,
             allow_private_ips=allow_private_ips,
+            preserve_auth_on_allowed_hosts=preserve_auth_on_allowed_hosts,
         ),
         _PinnedIPHTTPHandler(allow_private=allow_private_ips),
         _PinnedIPHTTPSHandler(context=context or _build_ssl_context(), allow_private=allow_private_ips),

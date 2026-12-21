@@ -299,13 +299,117 @@ _PREVIEW_RICH_CSS_TEMPLATE = """    __FONT_FACES__
         grid-template-columns: 1fr;
         gap: 0;
     }
+    .reader-pages-stage {
+        width: 100%;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        padding: 0 0 12px 0;
+    }
+    .reader-page {
+        position: relative;
+        width: __READER_PAGE_W__px;
+        min-height: __READER_PAGE_H__px;
+        zoom: __READER_ZOOM__;
+        background-color: #FDFBF7;
+        color: #1E1E1E;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        border-bottom: 1px solid #DFD9CC;
+        __PAGE_OUTLINE_CSS__
+        overflow: hidden;
+    }
+    .reader-page-cover {
+        height: __READER_PAGE_H__px;
+        padding: 0;
+        align-items: stretch;
+        justify-content: center;
+    }
+    body.single-page-mode .reader-page-cover .book-cover-img,
+    .reader-page-cover .book-cover-img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        max-height: none;
+        max-width: 100%;
+        object-fit: contain;
+        object-position: center;
+        margin: 0;
+        border-radius: 0;
+    }
+    body.single-page-mode .reader-page-cover .cover-placeholder,
+    .reader-page-cover .cover-placeholder {
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        padding: 28px;
+        background: linear-gradient(155deg, #FBF8F1 0%, #EFE8D8 100%);
+    }
+    body.single-page-mode .reader-page-cover .cover-ph-inner,
+    .reader-page-cover .cover-ph-inner {
+        border: 2px double rgba(128, 128, 128, 0.42);
+        padding: 28px 22px;
+        gap: 14px;
+    }
+    body.single-page-mode .reader-page-cover .cover-ph-author,
+    .reader-page-cover .cover-ph-author {
+        font-size: 16px;
+    }
+    body.single-page-mode .reader-page-cover .cover-ph-title,
+    .reader-page-cover .cover-ph-title {
+        font-size: 26px;
+        line-height: 1.24;
+    }
+    body.single-page-mode .reader-page-cover .cover-ph-series,
+    .reader-page-cover .cover-ph-series {
+        font-size: 13px;
+        margin-top: 6px;
+    }
+    .reader-page-inner {
+        flex: 1;
+        padding: __PAGE_M_TOP__ __PAGE_M_RIGHT__ __PAGE_M_BOTTOM__ __PAGE_M_LEFT__;
+        font-size: __BASE_FONT_SIZE__;
+        hyphens: auto;
+        -webkit-hyphens: auto;
+    }
+    .reader-page-inner p {
+        font-style: normal;
+        font-weight: normal;
+        line-height: 1.45;
+        margin: 0;
+    }
+    .reader-page-title .reader-page-inner {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        padding-top: calc(__PAGE_M_TOP__ + 24px);
+    }
+    .reader-anno-heading {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-size: 14pt;
+        font-weight: 600;
+        margin: 0 0 12px 0;
+        color: inherit;
+    }
+    .reader-page-footer {
+        text-align: center;
+        font-size: 10pt;
+        color: #8A857C;
+        padding: 4px 12px 8px 12px;
+    }
     body.highlight-margins .title-page,
-    body.highlight-margins .text-spread {
+    body.highlight-margins .text-spread,
+    body.highlight-margins .reader-page {
         outline: 1.5px dashed #3B82F6;
         outline-offset: -10px;
     }
     body.highlight-margins .title-page-body,
-    body.highlight-margins .book-columns {
+    body.highlight-margins .book-columns,
+    body.highlight-margins .reader-page-inner {
         box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.45);
         background-color: rgba(59, 130, 246, 0.03);
     }
@@ -367,17 +471,27 @@ def _sanitize_inline_style_block(css_text: str) -> str:
 
 
 def _build_preview_stylesheet(ctx):
-    """Формирует CSS-стили двухстраничного предпросмотра из шаблона и контекста."""
+    """Формирует CSS-стили предпросмотра (разворот или постраничный ридер) из шаблона и контекста."""
     custom_enabled = ctx.get("custom_css_enabled", "true") != "false"
     custom_css = _sanitize_inline_style_block((ctx.get("custom_css") or "").strip()) if custom_enabled else ""
     custom_block = f"\n    /* === CUSTOM CSS === */\n{custom_css}" if custom_css else ""
     lh_override = ctx.get("preview_line_height_css", "")
+    reader_w = str(int(ctx.get("reader_page_w", 404)))
+    reader_h = str(int(ctx.get("reader_page_h", 538)))
+    reader_zoom = f"{float(ctx.get('reader_zoom', 1.0)):.4f}"
     return (
         _PREVIEW_RICH_CSS_TEMPLATE
         .replace("__FONT_FACES__", ctx["font_faces"])
         .replace("__PARA_STACK__", ctx["para_stack"])
         .replace("__BASE_FONT_SIZE__", ctx["preview_base_font_size"])
         .replace("__PAGE_OUTLINE_CSS__", ctx["page_outline_css"])
+        .replace("__READER_PAGE_W__", reader_w)
+        .replace("__READER_PAGE_H__", reader_h)
+        .replace("__READER_ZOOM__", reader_zoom)
+        .replace("__PAGE_M_TOP__", str(ctx.get("page_margin_top", "10px")))
+        .replace("__PAGE_M_RIGHT__", str(ctx.get("page_margin_right", "10px")))
+        .replace("__PAGE_M_BOTTOM__", str(ctx.get("page_margin_bottom", "5px")))
+        .replace("__PAGE_M_LEFT__", str(ctx.get("page_margin_left", "10px")))
         + lh_override
         + ctx.get("eink_override_css", "")
         + custom_block
@@ -504,18 +618,43 @@ def _render_preview_rich_html(
         body_classes.append("inspect-mode")
     body_cls_attr = f' class="{" ".join(body_classes)}"' if body_classes else ""
     stylesheet = _build_preview_stylesheet(ctx)
-    return f"""<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:;">
-<title>{tr("preview.html_title", app=app_name)}</title>
-<style>
-{stylesheet}
-</style>
-</head>
-<body{body_cls_attr}>
-<div class="book-container">
+
+    reader_pages = ctx.get("reader_pages") if ctx.get("single_page_mode") else None
+    if reader_pages:
+        page_sections = []
+        for page in reader_pages:
+            p_id = page.get("id", "")
+            id_attr = f' id="{p_id}"' if p_id else ""
+            p_kind = page.get("kind", "body")
+            p_html = page.get("html", "")
+            p_num = page.get("page_num")
+            if p_kind == "cover":
+                page_sections.append(
+                    f'    <section{id_attr} class="reader-page reader-page-cover">\n'
+                    f'        {p_html}\n'
+                    f'    </section>'
+                )
+            else:
+                footer_html = (
+                    f'        <div class="reader-page-footer">{p_num}</div>\n'
+                    if p_num is not None
+                    else ""
+                )
+                page_sections.append(
+                    f'    <section{id_attr} class="reader-page reader-page-{p_kind}">\n'
+                    f'        <div class="reader-page-inner">\n'
+                    f'            {p_html}\n'
+                    f'        </div>\n'
+                    f'{footer_html}'
+                    f'    </section>'
+                )
+        stage_html = "\n".join(page_sections)
+        body_content = f"""<div class="reader-pages-stage">
+{stage_html}
+    <div class="preview-footer">{footer_note}</div>
+</div>"""
+    else:
+        body_content = f"""<div class="book-container">
     <section class="book-spread title-spread">
         <div id="sec-cover" class="book-page cover-page">
             {cover_html}
@@ -531,6 +670,19 @@ def _render_preview_rich_html(
     {text_spread_html}
     {extra_table_html}
     <div class="preview-footer">{footer_note}</div>
-</div>
+</div>"""
+
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:;">
+<title>{tr("preview.html_title", app=app_name)}</title>
+<style>
+{stylesheet}
+</style>
+</head>
+<body{body_cls_attr}>
+{body_content}
 </body>
 </html>"""

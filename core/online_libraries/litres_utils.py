@@ -18,6 +18,10 @@ from core.version import __version__ as _APP_VERSION
 DEFAULT_LITRES_API_URL = "https://api.litres.ru"
 DEFAULT_LITRES_ALLOWED_HOSTS = ("litres.ru",)
 LITRES_USER_AGENT = f"Versto/{_APP_VERSION} (LitRes Library Client)"
+LITRES_BROWSER_USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
+)
 
 DEFAULT_LITRES_TIMEOUT_SEC = 15.0
 DEFAULT_LITRES_DOWNLOAD_TIMEOUT_SEC = 60.0

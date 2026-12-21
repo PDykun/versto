@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 
 try:
@@ -145,25 +146,37 @@ ALL_STATIC_KEYRING_ACCOUNTS = (
     KEYRING_AI_LLM_ACCOUNT,
     KEYRING_AI_IMAGE_ACCOUNT,
 )
+KEYRING_VAULT_ACCOUNT = "versto_secrets_vault"
 _KEYCHAIN_ACCOUNT_RE = re.compile(r"^[a-z0-9_]+$")
 _CLEARED_LEGACY_SECRETS: set[str] = set()
 _LEGACY_FALLBACK_SUPPRESSED = False
+_VAULT_LOCK = threading.RLock()
+_VAULT_CACHE: dict[str, str] | None = None
+_VAULT_LOADED = False
+_VAULT_BACKEND_TOKEN: object = None
+_VAULT_CHECKED_INDIVIDUAL: set[str] = set()
 
 logger = get_logger("config")
 
 
-def _save_secret_secure(account, secret, *, service=None):
-    """Сохраняет секрет в keyring или системной связке ключей macOS (без передачи значения в argv)."""
-    if not isinstance(account, str) or not _KEYCHAIN_ACCOUNT_RE.fullmatch(account):
-        logger.warning("Отклонён некорректный идентификатор аккаунта секрета: %r", account)
-        return False
-    target_service = str(service or KEYRING_SERVICE)
-    if service is None or target_service == KEYRING_SERVICE:
-        if secret:
-            _CLEARED_LEGACY_SECRETS.discard(account)
-        else:
-            _CLEARED_LEGACY_SECRETS.add(account)
-    if HAS_KEYRING:
+def _vault_backend_token() -> tuple[bool, int | None, str]:
+    """Идентификатор текущего бэкенда keyring для автоинвалидации кэша в тестах."""
+    return (bool(HAS_KEYRING), id(keyring) if keyring is not None else None, sys.platform)
+
+
+def _reset_secret_vault_cache() -> None:
+    """Сбрасывает in-memory кэш единого хранилища секретов Keychain."""
+    global _VAULT_CACHE, _VAULT_LOADED, _VAULT_BACKEND_TOKEN
+    with _VAULT_LOCK:
+        _VAULT_CACHE = None
+        _VAULT_LOADED = False
+        _VAULT_BACKEND_TOKEN = None
+        _VAULT_CHECKED_INDIVIDUAL.clear()
+
+
+def _raw_save_secret_to_service(account: str, secret: str, target_service: str) -> bool:
+    """Низкоуровневая запись/удаление одной записи в keyring или системной связке ключей macOS."""
+    if HAS_KEYRING and keyring is not None:
         try:
             if secret:
                 keyring.set_password(target_service, account, secret)
@@ -213,15 +226,12 @@ def _save_secret_secure(account, secret, *, service=None):
     return False
 
 
-def _load_secret_from_service(account, service_name):
-    """Читает секрет из конкретного сервиса keyring / macOS Keychain."""
-    if HAS_KEYRING:
+def _raw_load_secret_from_service(account: str, service_name: str):
+    """Низкоуровневое чтение одной записи из конкретного сервиса keyring / macOS Keychain."""
+    if HAS_KEYRING and keyring is not None:
         try:
             val = keyring.get_password(service_name, account)
-            if val:
-                return val
-            if sys.platform != "darwin":
-                return ""
+            return val or ""
         except Exception:
             if sys.platform != "darwin":
                 return None
@@ -243,15 +253,114 @@ def _load_secret_from_service(account, service_name):
     return None
 
 
+def _load_secret_from_service(account, service_name):
+    """Читает секрет из конкретного сервиса keyring / macOS Keychain."""
+    return _raw_load_secret_from_service(account, service_name)
+
+
+def _ensure_vault_loaded_unlocked() -> tuple[dict[str, str], bool]:
+    """Загружает единый JSON-контейнер секретов из KEYRING_SERVICE (вызывать под _VAULT_LOCK)."""
+    global _VAULT_CACHE, _VAULT_LOADED, _VAULT_BACKEND_TOKEN
+    token = _vault_backend_token()
+    if _VAULT_LOADED and _VAULT_BACKEND_TOKEN == token and _VAULT_CACHE is not None:
+        return _VAULT_CACHE, True
+    if _VAULT_BACKEND_TOKEN != token:
+        _VAULT_CHECKED_INDIVIDUAL.clear()
+
+    raw = _raw_load_secret_from_service(KEYRING_VAULT_ACCOUNT, KEYRING_SERVICE)
+    if raw is None:
+        return {}, False
+    parsed_vault: dict[str, str] = {}
+    if raw:
+        try:
+            obj = json.loads(raw)
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    if isinstance(k, str) and _KEYCHAIN_ACCOUNT_RE.fullmatch(k) and isinstance(v, str) and v:
+                        parsed_vault[k] = v
+            else:
+                logger.warning("Некорректный формат контейнера секретов %s (ожидался JSON-объект)", KEYRING_VAULT_ACCOUNT)
+        except Exception as e:
+            logger.warning("Не удалось разобрать JSON-контейнер секретов %s: %s", KEYRING_VAULT_ACCOUNT, e)
+    _VAULT_CACHE = parsed_vault
+    _VAULT_LOADED = True
+    _VAULT_BACKEND_TOKEN = token
+    return _VAULT_CACHE, True
+
+
+def _persist_secret_vault_unlocked(vault: dict[str, str]) -> bool:
+    """Сохраняет единый JSON-контейнер секретов в KEYRING_SERVICE (вызывать под _VAULT_LOCK)."""
+    global _VAULT_CACHE, _VAULT_LOADED, _VAULT_BACKEND_TOKEN
+    payload = json.dumps(vault, ensure_ascii=False, sort_keys=True, separators=(",", ":")) if vault else ""
+    if not _raw_save_secret_to_service(KEYRING_VAULT_ACCOUNT, payload, KEYRING_SERVICE):
+        return False
+    _VAULT_CACHE = dict(vault)
+    _VAULT_LOADED = True
+    _VAULT_BACKEND_TOKEN = _vault_backend_token()
+    return True
+
+
+def _save_secret_secure(account, secret, *, service=None):
+    """Сохраняет секрет в едином Keychain-контейнере (или напрямую при явном service=)."""
+    if not isinstance(account, str) or not _KEYCHAIN_ACCOUNT_RE.fullmatch(account):
+        logger.warning("Отклонён некорректный идентификатор аккаунта секрета: %r", account)
+        return False
+    target_service = str(service or KEYRING_SERVICE)
+    if service is None or target_service == KEYRING_SERVICE:
+        if secret:
+            _CLEARED_LEGACY_SECRETS.discard(account)
+        else:
+            _CLEARED_LEGACY_SECRETS.add(account)
+
+    if service is not None:
+        ok = _raw_save_secret_to_service(account, str(secret or ""), target_service)
+        if ok and target_service == KEYRING_SERVICE and account == KEYRING_VAULT_ACCOUNT:
+            _reset_secret_vault_cache()
+        return ok
+
+    secret_str = str(secret or "")
+    with _VAULT_LOCK:
+        vault, loaded = _ensure_vault_loaded_unlocked()
+        if not loaded:
+            return False
+        prev_val = vault.get(account, "")
+        if secret_str == prev_val:
+            return True
+        new_vault = dict(vault)
+        if secret_str:
+            new_vault[account] = secret_str
+        else:
+            new_vault.pop(account, None)
+        if not _persist_secret_vault_unlocked(new_vault):
+            return False
+        if not secret_str:
+            _raw_save_secret_to_service(account, "", KEYRING_SERVICE)
+        return True
+
+
 def _load_secret_secure(account, *, service=None, allow_legacy_fallback=True):
-    """Загружает секрет из keyring или Keychain macOS (с безопасным fallback-чтением из FBC_GUI)."""
+    """Загружает секрет из единого Keychain-контейнера с авто-миграцией отдельных записей и fallback из FBC_GUI."""
     if not isinstance(account, str) or not _KEYCHAIN_ACCOUNT_RE.fullmatch(account):
         return None
     if service is not None:
-        return _load_secret_from_service(account, str(service))
-    val = _load_secret_from_service(account, KEYRING_SERVICE)
-    if val:
-        return val
+        return _raw_load_secret_from_service(account, str(service))
+
+    with _VAULT_LOCK:
+        vault, loaded = _ensure_vault_loaded_unlocked()
+        if not loaded:
+            return None
+        if account in vault:
+            return vault[account]
+        if account not in _VAULT_CHECKED_INDIVIDUAL:
+            _VAULT_CHECKED_INDIVIDUAL.add(account)
+            individual_val = _raw_load_secret_from_service(account, KEYRING_SERVICE)
+            if individual_val:
+                new_vault = dict(vault)
+                new_vault[account] = individual_val
+                if _persist_secret_vault_unlocked(new_vault):
+                    _raw_save_secret_to_service(account, "", KEYRING_SERVICE)
+                return individual_val
+
     if (
         allow_legacy_fallback
         and not _LEGACY_FALLBACK_SUPPRESSED
@@ -259,10 +368,10 @@ def _load_secret_secure(account, *, service=None, allow_legacy_fallback=True):
         and LEGACY_KEYRING_SERVICE
         and LEGACY_KEYRING_SERVICE != KEYRING_SERVICE
     ):
-        legacy_val = _load_secret_from_service(account, LEGACY_KEYRING_SERVICE)
+        legacy_val = _raw_load_secret_from_service(account, LEGACY_KEYRING_SERVICE)
         if legacy_val:
             return legacy_val
-    return val
+    return ""
 
 
 def _save_smtp_password_secure(password):

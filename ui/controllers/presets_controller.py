@@ -271,6 +271,8 @@ class PresetsController:
             self.sync_vignettes_ui_from_settings()
         if hasattr(self, "sync_style_color_palettes"):
             self.sync_style_color_palettes()
+        if hasattr(self, "sync_preview_stage_from_settings"):
+            self.sync_preview_stage_from_settings()
         self.save_visual_css(show_alert=False)
         if hasattr(self, "_refresh_halos"):
             self._refresh_halos()

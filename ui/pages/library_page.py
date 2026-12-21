@@ -1,6 +1,6 @@
-"""Страница Библиотеки: сворачиваемая панель источников (INPX + Литрес/OPDS) и рабочие экраны."""
+"""Страница Библиотеки: выбор источника в шапке BannerCard и рабочие экраны (INPX + сетевые/папки)."""
 
-from PyQt6.QtCore import QObject, Qt, pyqtSignal
+from PyQt6.QtCore import QObject, QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSplitter,
     QStackedWidget,
@@ -27,9 +28,7 @@ from ui.dialogs.common import ItemViewCheckboxProxyStyle
 from ui.svg_icons import SvgIconButton, SvgTextButton
 from ui.theme import BadgeButton, FormatComboBox, PillSelector
 from ui.widgets import (
-    FormatBadgesColumnDelegate,
-    create_book_details_card,
-    create_library_action_bar,
+    FormatBadgesStrip,
     create_source_header_card,
 )
 
@@ -95,6 +94,115 @@ class StarRatingWidget(QWidget):
             btn.update()
 
 
+class LibraryInspectorPanel(QFrame):
+    """Правая инспектор-панель книги в Библиотеке (единый язык с ConverterInspectorPanel)."""
+
+    def __init__(
+        self,
+        details_widget: QWidget,
+        *,
+        tracker_bar: QWidget,
+        cover_widget: QLabel,
+        formats_widget: QWidget | None = None,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self.setObjectName("ConverterInspectorPanel")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setFixedWidth(280)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        header = QFrame(self)
+        header.setObjectName("InspectorHeader")
+        hdr_lay = QVBoxLayout(header)
+        hdr_lay.setContentsMargins(12, 10, 12, 8)
+        hdr_lay.setSpacing(2)
+
+        self.lbl_title = QLabel(tr("inspector_panel.single_title"), header)
+        self.lbl_title.setObjectName("InspectorTitle")
+        hdr_lay.addWidget(self.lbl_title)
+
+        self.lbl_subtitle = QLabel(tr("library.inspector_subtitle"), header)
+        self.lbl_subtitle.setObjectName("InspectorSubtitle")
+        self.lbl_subtitle.setWordWrap(True)
+        hdr_lay.addWidget(self.lbl_subtitle)
+        root.addWidget(header)
+
+        scroll = QScrollArea(self)
+        scroll.setObjectName("InspectorScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        body = QWidget()
+        body_lay = QVBoxLayout(body)
+        body_lay.setContentsMargins(12, 10, 12, 12)
+        body_lay.setSpacing(8)
+
+        if formats_widget is not None:
+            body_lay.addWidget(formats_widget)
+
+        cover_widget.setObjectName("CoverPanel")
+        cover_widget.setFixedSize(160, 214)
+        cover_widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        cover_widget.setWordWrap(True)
+        cover_row = QHBoxLayout()
+        cover_row.setContentsMargins(0, 0, 0, 0)
+        cover_row.addStretch(1)
+        cover_row.addWidget(cover_widget)
+        cover_row.addStretch(1)
+        body_lay.addLayout(cover_row)
+
+        body_lay.addWidget(tracker_bar)
+
+        details_widget.setMinimumHeight(180)
+        body_lay.addWidget(details_widget, 1)
+
+        scroll.setWidget(body)
+        root.addWidget(scroll, 1)
+
+
+def _create_banner_source_bar(win, *, combo_attr: str, add_btn_attr: str, io_btn_attr: str) -> QWidget:
+    """Создаёт компактный переключатель источника библиотеки (выпадающий список + «+» + «...») для BannerCard."""
+    bar = QWidget()
+    bar_lay = QHBoxLayout(bar)
+    bar_lay.setContentsMargins(0, 0, 0, 0)
+    bar_lay.setSpacing(6)
+
+    combo = FormatComboBox()
+    combo.setObjectName("LibrarySourceCombo")
+    combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+    combo.setMinimumWidth(210)
+    combo.setMaximumWidth(360)
+    combo.setIconSize(QSize(15, 15))
+    combo.currentIndexChanged.connect(lambda _idx, cb=combo: win._on_library_source_combo_changed(cb))
+    setattr(win, combo_attr, combo)
+    bar_lay.addWidget(combo)
+
+    add_btn = SvgIconButton("plus", icon_size=14)
+    add_btn.setObjectName("MicroIconButton")
+    add_btn.setFixedSize(26, 24)
+    add_btn.setToolTip(tr("online_lib.btn_add_source"))
+    add_btn.clicked.connect(win._add_online_library_source)
+    setattr(win, add_btn_attr, add_btn)
+    bar_lay.addWidget(add_btn)
+
+    io_btn = SvgIconButton("more_horizontal", icon_size=14)
+    io_btn.setObjectName("MicroIconButton")
+    io_btn.setFixedSize(26, 24)
+    io_btn.setToolTip(tr("online_lib.tip_io_menu"))
+    io_btn.clicked.connect(lambda _chk=False, b=io_btn: win._show_library_rail_io_menu(anchor_btn=b))
+    setattr(win, io_btn_attr, io_btn)
+    bar_lay.addWidget(io_btn)
+
+    bar_lay.addStretch(1)
+    return bar
+
+
 _ALPHA_ROW_RU = list("АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ")
 _ALPHA_ROW_EN = ["*", "#"] + list("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
@@ -103,11 +211,15 @@ def _build_online_library_view(win):
     online_page = QWidget()
     online_lay = QVBoxLayout(online_page)
     online_lay.setContentsMargins(0, 0, 0, 0)
-    online_lay.setSpacing(10)
+    online_lay.setSpacing(12)
 
-    # 1. Унифицированная 2-строчная шапка источника (единый порядок кнопок с INPX)
-    win.online_lib_title_lbl = QLabel("")
-    win.online_lib_title_lbl.setObjectName("RowTitle")
+    # 1. Унифицированная 2-строчная шапка источника в стиле BannerCard Конвертера
+    online_source_bar = _create_banner_source_bar(
+        win,
+        combo_attr="online_lib_source_combo",
+        add_btn_attr="online_lib_banner_add_btn",
+        io_btn_attr="online_lib_banner_io_btn",
+    )
 
     win.online_lib_sync_btn = QPushButton(tr("online_lib.btn_sync"))
     win.online_lib_sync_btn.setObjectName("AccentButton")
@@ -156,7 +268,7 @@ def _build_online_library_view(win):
     win.online_lib_cancel_btn.clicked.connect(win._cancel_online_library_task)
 
     hdr_card, _hdr_lay = create_source_header_card(
-        win.online_lib_title_lbl,
+        online_source_bar,
         win.online_lib_status_lbl,
         right_widgets=[
             win.online_lib_sync_btn,
@@ -167,15 +279,34 @@ def _build_online_library_view(win):
         ],
         progress_widget=win.online_lib_progress_bar,
         status_trailing_widgets=[win.online_lib_cancel_btn],
+        margins=(14, 10, 14, 10),
+        object_name="BannerCard",
     )
+    # Скрытая метка заголовка сохраняется для обратной совместимости с тестами и контроллером
+    win.online_lib_title_lbl = QLabel("", hdr_card)
+    win.online_lib_title_lbl.setObjectName("RowTitle")
+    win.online_lib_title_lbl.setVisible(False)
     online_lay.addWidget(hdr_card)
 
-    # 2. Поиск и фильтры статуса/чтения/полок
+    # 2. Единая рабочая карточка SectionCard: слева поиск + таблица, справа Инспектор книги
+    online_card = QFrame()
+    online_card.setObjectName("SectionCard")
+    online_card_lay = QHBoxLayout(online_card)
+    online_card_lay.setContentsMargins(12, 12, 12, 12)
+    online_card_lay.setSpacing(12)
+
+    online_main = QWidget()
+    online_main_lay = QVBoxLayout(online_main)
+    online_main_lay.setContentsMargins(0, 0, 0, 0)
+    online_main_lay.setSpacing(10)
+
+    # 2a. Поиск, фильтры, утилиты источника и счётчик справа
     flt_row = QHBoxLayout()
     flt_row.setContentsMargins(0, 0, 0, 0)
     flt_row.setSpacing(8)
 
     win.online_lib_search_edit = QLineEdit()
+    win.online_lib_search_edit.setMinimumWidth(180)
     win.online_lib_search_edit.setPlaceholderText(tr("online_lib.ph_search"))
     win.online_lib_search_edit.setClearButtonEnabled(True)
     win.online_lib_search_edit.textChanged.connect(lambda _t: win._schedule_online_books_search_refresh())
@@ -218,9 +349,49 @@ def _build_online_library_view(win):
     win.online_lib_shelf_filter.setVisible(False)
     flt_row.addWidget(win.online_lib_shelf_filter)
 
-    online_lay.addLayout(flt_row)
+    win.online_lib_download_all_btn = SvgIconButton("download_all", icon_size=14)
+    win.online_lib_download_all_btn.setObjectName("MicroIconButton")
+    win.online_lib_download_all_btn.setFixedSize(26, 24)
+    win.online_lib_download_all_btn.setToolTip(tr("online_lib.tip_download_all"))
+    win.online_lib_download_all_btn.clicked.connect(win._download_all_online_books)
+    flt_row.addWidget(win.online_lib_download_all_btn)
 
-    # 3. Единая панель действий над таблицей (На ридер → В конвертер → Скачать → ... | счётчик справа)
+    win.online_lib_select_undownloaded_btn = SvgIconButton("select_undownloaded", icon_size=14)
+    win.online_lib_select_undownloaded_btn.setObjectName("MicroIconButton")
+    win.online_lib_select_undownloaded_btn.setFixedSize(26, 24)
+    win.online_lib_select_undownloaded_btn.setToolTip(tr("online_lib.tip_select_undownloaded"))
+    win.online_lib_select_undownloaded_btn.setEnabled(False)
+    win.online_lib_select_undownloaded_btn.clicked.connect(win._select_all_undownloaded_online_books)
+    flt_row.addWidget(win.online_lib_select_undownloaded_btn)
+
+    win.online_lib_export_html_btn = SvgIconButton("export_html", icon_size=14)
+    win.online_lib_export_html_btn.setObjectName("MicroIconButton")
+    win.online_lib_export_html_btn.setFixedSize(26, 24)
+    win.online_lib_export_html_btn.setToolTip(tr("online_lib.tip_export_html"))
+    win.online_lib_export_html_btn.setEnabled(False)
+    win.online_lib_export_html_btn.clicked.connect(win._export_undownloaded_online_books_html)
+    flt_row.addWidget(win.online_lib_export_html_btn)
+
+    win.online_lib_count_lbl = QLabel("")
+    win.online_lib_count_lbl.setObjectName("RowDesc")
+    win.online_lib_count_lbl.setProperty("mono", True)
+    win.online_lib_count_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    flt_row.addWidget(win.online_lib_count_lbl)
+
+    online_main_lay.addLayout(flt_row)
+
+    # 2b. Контекстная панель выделения SelectionBar (показывается только при выборе ≥ 1 книги)
+    win.online_lib_action_bar = QFrame()
+    win.online_lib_action_bar.setObjectName("SelectionBar")
+    win.online_lib_action_bar.setVisible(False)
+    online_sel_lay = QHBoxLayout(win.online_lib_action_bar)
+    online_sel_lay.setContentsMargins(12, 6, 12, 6)
+    online_sel_lay.setSpacing(8)
+
+    win.lbl_online_sel_count = QLabel(tr("converter.sel_count", count=0))
+    win.lbl_online_sel_count.setObjectName("RowDesc")
+    online_sel_lay.addWidget(win.lbl_online_sel_count)
+
     win.online_lib_send_reader_btn = BadgeButton(tr("library.btn_send_to_reader_empty"))
     win.online_lib_send_reader_btn.setObjectName("AccentButton")
     win.online_lib_send_reader_btn.setProperty("variant", "primary")
@@ -228,6 +399,7 @@ def _build_online_library_view(win):
     win.online_lib_send_reader_btn.setToolTip(tr("library.btn_send_to_reader_tip"))
     win.online_lib_send_reader_btn.setEnabled(False)
     win.online_lib_send_reader_btn.clicked.connect(win._send_online_books_to_reader)
+    online_sel_lay.addWidget(win.online_lib_send_reader_btn)
 
     win.online_lib_add_conv_btn = BadgeButton(tr("library.btn_add_to_converter_empty"))
     win.online_lib_add_conv_btn.setObjectName("SecondaryButton")
@@ -236,6 +408,7 @@ def _build_online_library_view(win):
     win.online_lib_add_conv_btn.setToolTip(tr("library.btn_add_to_converter_tip"))
     win.online_lib_add_conv_btn.setEnabled(False)
     win.online_lib_add_conv_btn.clicked.connect(win._add_online_books_to_converter)
+    online_sel_lay.addWidget(win.online_lib_add_conv_btn)
 
     win.online_lib_download_sel_btn = BadgeButton(tr("online_lib.btn_download_sel"))
     win.online_lib_download_sel_btn.setObjectName("SecondaryButton")
@@ -244,26 +417,7 @@ def _build_online_library_view(win):
     win.online_lib_download_sel_btn.setToolTip(tr("online_lib.tip_download_sel"))
     win.online_lib_download_sel_btn.setEnabled(False)
     win.online_lib_download_sel_btn.clicked.connect(win._download_selected_online_books)
-
-    win.online_lib_download_all_btn = SvgIconButton("download_all", icon_size=14)
-    win.online_lib_download_all_btn.setObjectName("MicroIconButton")
-    win.online_lib_download_all_btn.setFixedSize(26, 24)
-    win.online_lib_download_all_btn.setToolTip(tr("online_lib.tip_download_all"))
-    win.online_lib_download_all_btn.clicked.connect(win._download_all_online_books)
-
-    win.online_lib_select_undownloaded_btn = SvgIconButton("select_undownloaded", icon_size=14)
-    win.online_lib_select_undownloaded_btn.setObjectName("MicroIconButton")
-    win.online_lib_select_undownloaded_btn.setFixedSize(26, 24)
-    win.online_lib_select_undownloaded_btn.setToolTip(tr("online_lib.tip_select_undownloaded"))
-    win.online_lib_select_undownloaded_btn.setEnabled(False)
-    win.online_lib_select_undownloaded_btn.clicked.connect(win._select_all_undownloaded_online_books)
-
-    win.online_lib_export_html_btn = SvgIconButton("export_html", icon_size=14)
-    win.online_lib_export_html_btn.setObjectName("MicroIconButton")
-    win.online_lib_export_html_btn.setFixedSize(26, 24)
-    win.online_lib_export_html_btn.setToolTip(tr("online_lib.tip_export_html"))
-    win.online_lib_export_html_btn.setEnabled(False)
-    win.online_lib_export_html_btn.clicked.connect(win._export_undownloaded_online_books_html)
+    online_sel_lay.addWidget(win.online_lib_download_sel_btn)
 
     win.online_lib_delete_books_btn = BadgeButton(tr("online_lib.btn_delete_books"))
     win.online_lib_delete_books_btn.setObjectName("DangerBtn")
@@ -272,6 +426,9 @@ def _build_online_library_view(win):
     win.online_lib_delete_books_btn.setVisible(False)
     win.online_lib_delete_books_btn.setEnabled(False)
     win.online_lib_delete_books_btn.clicked.connect(win._delete_selected_online_local_books)
+    online_sel_lay.addWidget(win.online_lib_delete_books_btn)
+
+    online_sel_lay.addStretch(1)
 
     win.online_lib_clear_checks_btn = BadgeButton(tr("library.btn_clear_checks"))
     win.online_lib_clear_checks_btn.setObjectName("SecondaryButton")
@@ -279,39 +436,16 @@ def _build_online_library_view(win):
     win.online_lib_clear_checks_btn.setCursor(Qt.CursorShape.PointingHandCursor)
     win.online_lib_clear_checks_btn.setVisible(False)
     win.online_lib_clear_checks_btn.clicked.connect(win._clear_online_checked_books)
+    online_sel_lay.addWidget(win.online_lib_clear_checks_btn)
 
-    win.online_lib_count_lbl = QLabel("")
-    win.online_lib_count_lbl.setObjectName("RowDesc")
-    win.online_lib_count_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    online_main_lay.addWidget(win.online_lib_action_bar)
 
-    win.online_lib_action_bar, _online_actions_lay = create_library_action_bar(
-        primary_widgets=[
-            win.online_lib_send_reader_btn,
-            win.online_lib_add_conv_btn,
-            win.online_lib_download_sel_btn,
-        ],
-        secondary_widgets=[
-            win.online_lib_download_all_btn,
-            win.online_lib_select_undownloaded_btn,
-            win.online_lib_export_html_btn,
-            win.online_lib_delete_books_btn,
-            win.online_lib_clear_checks_btn,
-        ],
-        info_widget=win.online_lib_count_lbl,
-        spacing=6,
-    )
-    online_lay.addWidget(win.online_lib_action_bar)
-
-    # 4. Вертикальный сплиттер: сверху таблица книг, снизу карточка описания и обложка
-    win.online_lib_splitter = QSplitter(Qt.Orientation.Vertical)
-    win.online_lib_splitter.setChildrenCollapsible(False)
-    win.online_lib_splitter.setHandleWidth(6)
-
+    # 2c. Таблица книг на всю высоту рабочей области
     win.online_lib_tree = QTreeWidget()
     win.online_lib_tree_style = ItemViewCheckboxProxyStyle("Fusion")
     win.online_lib_tree_style.setParent(win.online_lib_tree)
     win.online_lib_tree.setStyle(win.online_lib_tree_style)
-    win.online_lib_tree.setColumnCount(5)
+    win.online_lib_tree.setColumnCount(4)
     win.online_lib_tree.setHeaderLabels(tr("online_lib.tree_columns"))
     win.online_lib_tree.setRootIsDecorated(False)
     win.online_lib_tree.setAlternatingRowColors(False)
@@ -330,25 +464,26 @@ def _build_online_library_view(win):
     ohdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
     ohdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
     ohdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-    ohdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-    win.online_lib_format_delegate = FormatBadgesColumnDelegate(win.online_lib_tree)
-    win.online_lib_tree.setItemDelegateForColumn(3, win.online_lib_format_delegate)
-    win.online_lib_tree.setColumnWidth(1, 180)
-    win.online_lib_tree.setColumnWidth(2, 170)
-    win.online_lib_splitter.addWidget(win.online_lib_tree)
+    win.online_lib_tree.setColumnWidth(1, 165)
+    win.online_lib_tree.setColumnWidth(2, 155)
+    online_main_lay.addWidget(win.online_lib_tree, 1)
 
-    # Нижняя карточка превью: трекер + описание/аннотация (слева) + обложка (справа)
+    online_card_lay.addWidget(online_main, 1)
+
+    # 3. Правый инспектор книги: обложка + трекер чтения + аннотация
     win.online_lib_tracker_bar = QWidget()
-    otbar_lay = QHBoxLayout(win.online_lib_tracker_bar)
+    otbar_lay = QVBoxLayout(win.online_lib_tracker_bar)
     otbar_lay.setContentsMargins(0, 0, 0, 0)
-    otbar_lay.setSpacing(8)
+    otbar_lay.setSpacing(6)
 
+    otr_row1 = QHBoxLayout()
+    otr_row1.setContentsMargins(0, 0, 0, 0)
+    otr_row1.setSpacing(6)
     lbl_otr_st = QLabel(tr("library.lbl_tracker_status"))
     lbl_otr_st.setObjectName("RowDesc")
-    otbar_lay.addWidget(lbl_otr_st)
+    otr_row1.addWidget(lbl_otr_st)
 
     win.online_lib_tracker_status_combo = FormatComboBox()
-    win.online_lib_tracker_status_combo.setMinimumWidth(140)
     for label_key, val in (
         ("library.status_none", ""),
         ("library.status_want", "want"),
@@ -360,25 +495,31 @@ def _build_online_library_view(win):
     win.online_lib_tracker_status_combo.currentIndexChanged.connect(
         lambda _idx: win._on_online_card_status_changed()
     )
-    otbar_lay.addWidget(win.online_lib_tracker_status_combo)
+    otr_row1.addWidget(win.online_lib_tracker_status_combo, 1)
+    otbar_lay.addLayout(otr_row1)
 
+    otr_row2 = QHBoxLayout()
+    otr_row2.setContentsMargins(0, 0, 0, 0)
+    otr_row2.setSpacing(6)
     win.online_lib_tracker_rating = StarRatingWidget()
     win.online_lib_tracker_rating.rating_changed.connect(win._on_online_card_rating_changed)
-    otbar_lay.addWidget(win.online_lib_tracker_rating)
+    otr_row2.addWidget(win.online_lib_tracker_rating)
+    otr_row2.addStretch(1)
 
     win.online_lib_tracker_shelves_btn = BadgeButton(tr("library.btn_shelves"))
     win.online_lib_tracker_shelves_btn.setObjectName("SecondaryButton")
     win.online_lib_tracker_shelves_btn.setProperty("variant", "secondary")
     win.online_lib_tracker_shelves_btn.setCursor(Qt.CursorShape.PointingHandCursor)
     win.online_lib_tracker_shelves_btn.clicked.connect(win._on_online_card_shelves_clicked)
-    otbar_lay.addWidget(win.online_lib_tracker_shelves_btn)
+    otr_row2.addWidget(win.online_lib_tracker_shelves_btn)
+    otbar_lay.addLayout(otr_row2)
 
     win.online_lib_tracker_note_edit = QLineEdit()
     win.online_lib_tracker_note_edit.setPlaceholderText(tr("library.ph_user_note"))
     win.online_lib_tracker_note_edit.setClearButtonEnabled(True)
     win.online_lib_tracker_note_edit.textEdited.connect(win._on_online_card_note_edited)
     win.online_lib_tracker_note_edit.editingFinished.connect(win._flush_online_card_note_save)
-    otbar_lay.addWidget(win.online_lib_tracker_note_edit, 1)
+    otbar_lay.addWidget(win.online_lib_tracker_note_edit)
 
     win.online_lib_tracker_bar.setEnabled(False)
 
@@ -387,21 +528,19 @@ def _build_online_library_view(win):
     win.online_lib_book_details.setReadOnly(True)
     win.online_lib_book_details.setFrameShape(QFrame.Shape.NoFrame)
 
+    win.online_lib_formats_strip = FormatBadgesStrip()
     win.online_lib_book_cover = QLabel(tr("library.cover_placeholder"))
-    win.online_lib_book_cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    win.online_lib_book_cover.setMinimumWidth(150)
-    win.online_lib_book_cover.setMaximumWidth(220)
-    win.online_lib_book_cover.setWordWrap(True)
-    win.online_lib_book_cover.setObjectName("RowDesc")
 
-    win.online_lib_details_frame, _odet_lay = create_book_details_card(
+    win.online_lib_inspector_panel = LibraryInspectorPanel(
         win.online_lib_book_details,
         tracker_bar=win.online_lib_tracker_bar,
         cover_widget=win.online_lib_book_cover,
+        formats_widget=win.online_lib_formats_strip,
     )
-    win.online_lib_splitter.addWidget(win.online_lib_details_frame)
-    win.online_lib_splitter.setSizes([360, 210])
-    online_lay.addWidget(win.online_lib_splitter, 1)
+    win.online_lib_details_frame = win.online_lib_inspector_panel
+    online_card_lay.addWidget(win.online_lib_inspector_panel)
+
+    online_lay.addWidget(online_card, 1)
     return online_page
 
 
@@ -462,7 +601,7 @@ def _build_empty_library_view(win):
 def build_library_page(win, parent):
     root_layout = QHBoxLayout(parent)
     root_layout.setContentsMargins(0, 0, 0, 0)
-    root_layout.setSpacing(10)
+    root_layout.setSpacing(0)
 
     # --- Сворачиваемое левое меню источников (INPX / FLibrary 7z / Папки / Сетевые библиотеки) ---
     win.lib_source_rail = QFrame()
@@ -506,6 +645,8 @@ def build_library_page(win, parent):
     win.lib_rail_io_btn.clicked.connect(win._show_library_rail_io_menu)
     rail_lay.addWidget(win.lib_rail_io_btn)
 
+    # Скрываем боковую колонку источников по умолчанию (Вариант A: выбор перенесён в BannerCard)
+    win.lib_source_rail.setVisible(False)
     root_layout.addWidget(win.lib_source_rail)
 
     # --- Стек содержимого: 0 = Локальная (INPX/7z), 1 = Сетевая/Папка, 2 = Пусто ---
@@ -515,11 +656,15 @@ def build_library_page(win, parent):
     local_page = QWidget()
     layout = QVBoxLayout(local_page)
     layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(10)
+    layout.setSpacing(12)
 
-    # 1. Унифицированная 2-строчная шапка источника INPX (единый порядок кнопок с сетевыми/локальными библиотеками)
-    win.lbl_lib_source_title = QLabel(tr("online_lib.source_local"))
-    win.lbl_lib_source_title.setObjectName("RowTitle")
+    # 1. Унифицированная 2-строчная шапка источника INPX в стиле BannerCard Конвертера
+    local_source_bar = _create_banner_source_bar(
+        win,
+        combo_attr="lib_source_combo",
+        add_btn_attr="lib_banner_add_btn",
+        io_btn_attr="lib_banner_io_btn",
+    )
 
     win.btn_lib_reindex = QPushButton(tr("library.btn_reindex"))
     win.btn_lib_reindex.setObjectName("AccentButton")
@@ -552,7 +697,7 @@ def build_library_page(win, parent):
     win.lbl_lib_status.setWordWrap(True)
 
     conn_frame, _conn_lay = create_source_header_card(
-        win.lbl_lib_source_title,
+        local_source_bar,
         win.lbl_lib_status,
         right_widgets=[
             win.btn_lib_reindex,
@@ -560,8 +705,13 @@ def build_library_page(win, parent):
             win.btn_lib_edit_inpx,
             win.btn_lib_delete_inpx,
         ],
+        margins=(14, 10, 14, 10),
+        object_name="BannerCard",
     )
-    # Скрытое поле пути сохраняется для обратной совместимости с контроллером и тестами
+    # Скрытые виджеты заголовка и пути сохраняются для обратной совместимости с контроллером и тестами
+    win.lbl_lib_source_title = QLabel(tr("online_lib.source_local"), conn_frame)
+    win.lbl_lib_source_title.setObjectName("RowTitle")
+    win.lbl_lib_source_title.setVisible(False)
     win.lib_inpx_path_edit = QLineEdit(str(win.app_settings.get("library_inpx_path", "")), conn_frame)
     win.lib_inpx_path_edit.setReadOnly(True)
     win.lib_inpx_path_edit.setProperty("mono", True)
@@ -569,13 +719,21 @@ def build_library_page(win, parent):
     win.lib_inpx_path_edit.setVisible(False)
     layout.addWidget(conn_frame)
 
-    # 2. Основной горизонтальный сплиттер в стиле freeLib (Левая навигация | Правое дерево + карточка книги)
+    # 2. Единая рабочая карточка SectionCard: сплиттер каталога + правый Инспектор книги
+    local_card = QFrame()
+    local_card.setObjectName("SectionCard")
+    local_card_lay = QHBoxLayout(local_card)
+    local_card_lay.setContentsMargins(12, 12, 12, 12)
+    local_card_lay.setSpacing(12)
+
     win.lib_main_splitter = QSplitter(Qt.Orientation.Horizontal)
     win.lib_main_splitter.setChildrenCollapsible(False)
     win.lib_main_splitter.setHandleWidth(6)
 
     # --- ЛЕВАЯ ПАНЕЛЬ: Авторы / Серии / Жанры / Поиск ---
     left_panel = QWidget()
+    left_panel.setMinimumWidth(242)
+    win.lib_left_panel = left_panel
     left_lay = QVBoxLayout(left_panel)
     left_lay.setContentsMargins(0, 0, 4, 0)
     left_lay.setSpacing(8)
@@ -591,6 +749,8 @@ def build_library_page(win, parent):
         default="authors",
         callback=win.on_library_mode_changed,
         segmented=True,
+        compact=True,
+        expand=True,
     )
     win.lib_mode_selector.set_option_visible("compilations", False)
     left_lay.addWidget(win.lib_mode_selector)
@@ -685,31 +845,77 @@ def build_library_page(win, parent):
     right_lay.setContentsMargins(4, 0, 0, 0)
     right_lay.setSpacing(6)
 
-    # 1. Строка фильтров (Язык + Статус + Полка + Скрывать удалённые)
+    # 1. Компактная строка фильтров: одна кнопка «Фильтры» с бейджем + поповер + счётчик справа
     filter_row = QHBoxLayout()
     filter_row.setContentsMargins(0, 0, 0, 0)
     filter_row.setSpacing(8)
 
-    lbl_lang = QLabel(tr("library.lbl_lang"))
-    lbl_lang.setObjectName("RowDesc")
-    filter_row.addWidget(lbl_lang)
+    win.btn_lib_filters = BadgeButton(tr("library.btn_filters"))
+    win.btn_lib_filters.setObjectName("SecondaryButton")
+    win.btn_lib_filters.setProperty("variant", "secondary")
+    win.btn_lib_filters.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.btn_lib_filters.setToolTip(tr("library.btn_filters_tip"))
+    win.btn_lib_filters.clicked.connect(win._toggle_library_filters_popover)
+    filter_row.addWidget(win.btn_lib_filters)
 
-    win.lib_lang_combo = FormatComboBox()
-    win.lib_lang_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-    win.lib_lang_combo.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-    win.lib_lang_combo.setMinimumWidth(0)
+    filter_row.addStretch(1)
+
+    win.lbl_lib_results_info = QLabel("")
+    win.lbl_lib_results_info.setObjectName("RowDesc")
+    win.lbl_lib_results_info.setProperty("mono", True)
+    win.lbl_lib_results_info.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+    win.lbl_lib_results_info.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    filter_row.addWidget(win.lbl_lib_results_info)
+
+    right_lay.addLayout(filter_row)
+
+    # Всплывающий поповер всех фильтров каталога INPX (Язык, Статус, Полка, Скрывать удалённые)
+    win.lib_filters_popover = QFrame(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
+    win.lib_filters_popover.setObjectName("LibraryFiltersPopover")
+    win.lib_filters_popover.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    win.lib_filters_popover.setFixedWidth(260)
+    pop_root = QVBoxLayout(win.lib_filters_popover)
+    pop_root.setContentsMargins(0, 0, 0, 0)
+    pop_root.setSpacing(0)
+
+    pop_hdr = QFrame(win.lib_filters_popover)
+    pop_hdr.setObjectName("LibraryFiltersHeader")
+    pop_hdr_lay = QHBoxLayout(pop_hdr)
+    pop_hdr_lay.setContentsMargins(12, 8, 10, 8)
+    pop_hdr_lay.setSpacing(8)
+
+    pop_title = QLabel(tr("library.filters_popover_title"), pop_hdr)
+    pop_title.setObjectName("LibraryFiltersTitle")
+    pop_hdr_lay.addWidget(pop_title, 1)
+
+    win.btn_lib_filters_reset = QPushButton(tr("library.btn_filters_reset"), pop_hdr)
+    win.btn_lib_filters_reset.setObjectName("SecondaryButton")
+    win.btn_lib_filters_reset.setProperty("variant", "secondary")
+    win.btn_lib_filters_reset.setCursor(Qt.CursorShape.PointingHandCursor)
+    win.btn_lib_filters_reset.setEnabled(False)
+    win.btn_lib_filters_reset.clicked.connect(win._reset_library_filters)
+    pop_hdr_lay.addWidget(win.btn_lib_filters_reset)
+    pop_root.addWidget(pop_hdr)
+
+    pop_body = QWidget(win.lib_filters_popover)
+    pop_body_lay = QVBoxLayout(pop_body)
+    pop_body_lay.setContentsMargins(12, 10, 12, 12)
+    pop_body_lay.setSpacing(8)
+
+    lbl_lang = QLabel(tr("library.lbl_lang"), pop_body)
+    lbl_lang.setObjectName("RowDesc")
+    pop_body_lay.addWidget(lbl_lang)
+
+    win.lib_lang_combo = FormatComboBox(pop_body)
     win.lib_lang_combo.addItem(tr("library.lang_all"), "all")
     win.lib_lang_combo.currentIndexChanged.connect(lambda _idx: win.on_library_lang_or_del_changed())
-    filter_row.addWidget(win.lib_lang_combo)
+    pop_body_lay.addWidget(win.lib_lang_combo)
 
-    lbl_st_flt = QLabel(tr("library.lbl_status_filter"))
+    lbl_st_flt = QLabel(tr("library.lbl_status_filter"), pop_body)
     lbl_st_flt.setObjectName("RowDesc")
-    filter_row.addWidget(lbl_st_flt)
+    pop_body_lay.addWidget(lbl_st_flt)
 
-    win.lib_status_filter_combo = FormatComboBox()
-    win.lib_status_filter_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-    win.lib_status_filter_combo.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-    win.lib_status_filter_combo.setMinimumWidth(0)
+    win.lib_status_filter_combo = FormatComboBox(pop_body)
     for label_key, val in (
         ("library.filter_status_all", "all"),
         ("library.filter_status_unread", "unread"),
@@ -720,34 +926,39 @@ def build_library_page(win, parent):
     ):
         win.lib_status_filter_combo.addItem(tr(label_key), val)
     win.lib_status_filter_combo.currentIndexChanged.connect(lambda _idx: win.on_library_tracker_filter_changed())
-    filter_row.addWidget(win.lib_status_filter_combo)
+    pop_body_lay.addWidget(win.lib_status_filter_combo)
 
-    win.lbl_lib_shelf_filter = QLabel(tr("library.lbl_shelf_filter"))
+    win.lbl_lib_shelf_filter = QLabel(tr("library.lbl_shelf_filter"), pop_body)
     win.lbl_lib_shelf_filter.setObjectName("RowDesc")
-    filter_row.addWidget(win.lbl_lib_shelf_filter)
+    pop_body_lay.addWidget(win.lbl_lib_shelf_filter)
 
-    win.lib_shelf_filter_combo = FormatComboBox()
-    win.lib_shelf_filter_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-    win.lib_shelf_filter_combo.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-    win.lib_shelf_filter_combo.setMinimumWidth(0)
-    win.lib_shelf_filter_combo.setMaximumWidth(180)
+    win.lib_shelf_filter_combo = FormatComboBox(pop_body)
     win.lib_shelf_filter_combo.addItem(tr("library.filter_shelf_all"), None)
     win.lib_shelf_filter_combo.currentIndexChanged.connect(lambda _idx: win.on_library_tracker_filter_changed())
-    filter_row.addWidget(win.lib_shelf_filter_combo)
+    pop_body_lay.addWidget(win.lib_shelf_filter_combo)
     win.lbl_lib_shelf_filter.setVisible(False)
     win.lib_shelf_filter_combo.setVisible(False)
 
-    win.chk_lib_hide_deleted = QCheckBox(tr("library.chk_hide_deleted"))
+    win.chk_lib_hide_deleted = QCheckBox(tr("library.chk_hide_deleted"), pop_body)
     win.chk_lib_hide_deleted.setChecked(True)
-    win.chk_lib_hide_deleted.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
     win.chk_lib_hide_deleted.setCursor(Qt.CursorShape.PointingHandCursor)
     win.chk_lib_hide_deleted.toggled.connect(lambda _chk: win.on_library_lang_or_del_changed())
-    filter_row.addWidget(win.chk_lib_hide_deleted)
+    pop_body_lay.addWidget(win.chk_lib_hide_deleted)
 
-    filter_row.addStretch(1)
-    right_lay.addLayout(filter_row)
+    pop_root.addWidget(pop_body)
 
-    # 2. Единая панель действий над таблицей (На ридер → В конвертер → Снять выбор | счётчик справа)
+    # 2. Контекстная панель выделения SelectionBar (показывается только при выборе ≥ 1 книги)
+    win.lib_action_bar = QFrame()
+    win.lib_action_bar.setObjectName("SelectionBar")
+    win.lib_action_bar.setVisible(False)
+    lib_sel_lay = QHBoxLayout(win.lib_action_bar)
+    lib_sel_lay.setContentsMargins(12, 6, 12, 6)
+    lib_sel_lay.setSpacing(8)
+
+    win.lbl_lib_sel_count = QLabel(tr("converter.sel_count", count=0))
+    win.lbl_lib_sel_count.setObjectName("RowDesc")
+    lib_sel_lay.addWidget(win.lbl_lib_sel_count)
+
     win.btn_lib_send_to_reader = BadgeButton(tr("library.btn_send_to_reader_empty"))
     win.btn_lib_send_to_reader.setObjectName("AccentButton")
     win.btn_lib_send_to_reader.setProperty("variant", "primary")
@@ -756,6 +967,7 @@ def build_library_page(win, parent):
     win.btn_lib_send_to_reader.setEnabled(False)
     win.btn_lib_send_to_reader.setToolTip(tr("library.btn_send_to_reader_tip"))
     win.btn_lib_send_to_reader.clicked.connect(win.send_selected_library_books_to_reader)
+    lib_sel_lay.addWidget(win.btn_lib_send_to_reader)
 
     win.btn_lib_add_to_converter = BadgeButton(tr("library.btn_add_to_converter_empty"))
     win.btn_lib_add_to_converter.setObjectName("SecondaryButton")
@@ -765,6 +977,9 @@ def build_library_page(win, parent):
     win.btn_lib_add_to_converter.setToolTip(tr("library.btn_add_to_converter_tip"))
     win.btn_lib_add_to_converter.setEnabled(False)
     win.btn_lib_add_to_converter.clicked.connect(win.add_selected_library_books_to_converter)
+    lib_sel_lay.addWidget(win.btn_lib_add_to_converter)
+
+    lib_sel_lay.addStretch(1)
 
     win.btn_lib_clear_checks = BadgeButton(tr("library.btn_clear_checks"))
     win.btn_lib_clear_checks.setObjectName("SecondaryButton")
@@ -773,17 +988,8 @@ def build_library_page(win, parent):
     win.btn_lib_clear_checks.setCursor(Qt.CursorShape.PointingHandCursor)
     win.btn_lib_clear_checks.setVisible(False)
     win.btn_lib_clear_checks.clicked.connect(win.clear_library_checked_books)
+    lib_sel_lay.addWidget(win.btn_lib_clear_checks)
 
-    win.lbl_lib_results_info = QLabel("")
-    win.lbl_lib_results_info.setObjectName("RowDesc")
-    win.lbl_lib_results_info.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-    win.lbl_lib_results_info.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-
-    win.lib_action_bar, _lib_actions_lay = create_library_action_bar(
-        primary_widgets=[win.btn_lib_send_to_reader, win.btn_lib_add_to_converter],
-        secondary_widgets=[win.btn_lib_clear_checks],
-        info_widget=win.lbl_lib_results_info,
-    )
     right_lay.addWidget(win.lib_action_bar)
 
     # Алфавитная линейка в 2 ряда (RU + * # EN), как в freeLib
@@ -815,13 +1021,9 @@ def build_library_page(win, parent):
 
     right_lay.addWidget(win.lib_alpha_container)
 
-    # Вертикальный сплиттер: сверху дерево книг, снизу карточка описания + обложка
-    win.lib_right_splitter = QSplitter(Qt.Orientation.Vertical)
-    win.lib_right_splitter.setChildrenCollapsible(False)
-    win.lib_right_splitter.setHandleWidth(6)
-
-    # Дерево книг (Автор -> Серия -> Книги)
+    # Дерево книг (Автор -> Серия -> Книги) на всю высоту рабочей области
     win.lib_book_tree = QTreeWidget()
+    win.lib_book_tree.setMinimumWidth(300)
     win.lib_book_tree_style = ItemViewCheckboxProxyStyle("Fusion")
     win.lib_book_tree_style.setParent(win.lib_book_tree)
     win.lib_book_tree.setStyle(win.lib_book_tree_style)
@@ -841,28 +1043,35 @@ def build_library_page(win, parent):
 
     thdr = win.lib_book_tree.header()
     thdr.setStretchLastSection(False)
-    thdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+    thdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
     thdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
     thdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
     thdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
     thdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
     thdr.setSectionResizeMode(5, QHeaderView.ResizeMode.Interactive)
-    win.lib_book_tree.setColumnWidth(5, 160)
+    win.lib_book_tree.setColumnWidth(0, 240)
+    win.lib_book_tree.setColumnWidth(5, 120)
 
-    win.lib_right_splitter.addWidget(win.lib_book_tree)
+    right_lay.addWidget(win.lib_book_tree, 1)
 
-    # Нижняя панель: трекер + описание книги (слева) + обложка (справа)
+    win.lib_main_splitter.addWidget(right_panel)
+    win.lib_main_splitter.setSizes([248, 512])
+    local_card_lay.addWidget(win.lib_main_splitter, 1)
+
+    # 3. Правый инспектор книги: обложка + трекер чтения + аннотация
     win.lib_tracker_bar = QWidget()
-    tbar_lay = QHBoxLayout(win.lib_tracker_bar)
+    tbar_lay = QVBoxLayout(win.lib_tracker_bar)
     tbar_lay.setContentsMargins(0, 0, 0, 0)
-    tbar_lay.setSpacing(8)
+    tbar_lay.setSpacing(6)
 
+    tr_row1 = QHBoxLayout()
+    tr_row1.setContentsMargins(0, 0, 0, 0)
+    tr_row1.setSpacing(6)
     lbl_tr_st = QLabel(tr("library.lbl_tracker_status"))
     lbl_tr_st.setObjectName("RowDesc")
-    tbar_lay.addWidget(lbl_tr_st)
+    tr_row1.addWidget(lbl_tr_st)
 
     win.lib_tracker_status_combo = FormatComboBox()
-    win.lib_tracker_status_combo.setMinimumWidth(140)
     for label_key, val in (
         ("library.status_none", ""),
         ("library.status_want", "want"),
@@ -872,25 +1081,31 @@ def build_library_page(win, parent):
     ):
         win.lib_tracker_status_combo.addItem(tr(label_key), val)
     win.lib_tracker_status_combo.currentIndexChanged.connect(lambda _idx: win.on_library_card_status_changed())
-    tbar_lay.addWidget(win.lib_tracker_status_combo)
+    tr_row1.addWidget(win.lib_tracker_status_combo, 1)
+    tbar_lay.addLayout(tr_row1)
 
+    tr_row2 = QHBoxLayout()
+    tr_row2.setContentsMargins(0, 0, 0, 0)
+    tr_row2.setSpacing(6)
     win.lib_tracker_rating = StarRatingWidget()
     win.lib_tracker_rating.rating_changed.connect(win.on_library_card_rating_changed)
-    tbar_lay.addWidget(win.lib_tracker_rating)
+    tr_row2.addWidget(win.lib_tracker_rating)
+    tr_row2.addStretch(1)
 
     win.btn_lib_tracker_shelves = BadgeButton(tr("library.btn_shelves"))
     win.btn_lib_tracker_shelves.setObjectName("SecondaryButton")
     win.btn_lib_tracker_shelves.setProperty("variant", "secondary")
     win.btn_lib_tracker_shelves.setCursor(Qt.CursorShape.PointingHandCursor)
     win.btn_lib_tracker_shelves.clicked.connect(win.on_library_card_shelves_clicked)
-    tbar_lay.addWidget(win.btn_lib_tracker_shelves)
+    tr_row2.addWidget(win.btn_lib_tracker_shelves)
+    tbar_lay.addLayout(tr_row2)
 
     win.lib_tracker_note_edit = QLineEdit()
     win.lib_tracker_note_edit.setPlaceholderText(tr("library.ph_user_note"))
     win.lib_tracker_note_edit.setClearButtonEnabled(True)
     win.lib_tracker_note_edit.textEdited.connect(win.on_library_card_note_edited)
     win.lib_tracker_note_edit.editingFinished.connect(win.flush_library_card_note_save)
-    tbar_lay.addWidget(win.lib_tracker_note_edit, 1)
+    tbar_lay.addWidget(win.lib_tracker_note_edit)
 
     win.lib_tracker_bar.setEnabled(False)
 
@@ -901,26 +1116,16 @@ def build_library_page(win, parent):
     win.lib_book_details.anchorClicked.connect(win.on_library_detail_link_clicked)
 
     win.lib_book_cover = QLabel(tr("library.cover_placeholder"))
-    win.lib_book_cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    win.lib_book_cover.setMinimumWidth(160)
-    win.lib_book_cover.setMaximumWidth(230)
-    win.lib_book_cover.setWordWrap(True)
-    win.lib_book_cover.setObjectName("RowDesc")
 
-    details_frame, _details_lay = create_book_details_card(
+    win.lib_inspector_panel = LibraryInspectorPanel(
         win.lib_book_details,
         tracker_bar=win.lib_tracker_bar,
         cover_widget=win.lib_book_cover,
     )
-    win.lib_right_splitter.addWidget(details_frame)
-    win.lib_right_splitter.setSizes([380, 250])
+    win.lib_details_frame = win.lib_inspector_panel
+    local_card_lay.addWidget(win.lib_inspector_panel)
 
-    right_lay.addWidget(win.lib_right_splitter, 1)
-
-    win.lib_main_splitter.addWidget(right_panel)
-    win.lib_main_splitter.setSizes([310, 820])
-
-    layout.addWidget(win.lib_main_splitter, 1)
+    layout.addWidget(local_card, 1)
 
     win.lib_source_stack.addWidget(local_page)
     win.lib_source_stack.addWidget(_build_online_library_view(win))

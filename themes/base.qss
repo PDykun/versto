@@ -1532,7 +1532,7 @@ QFrame#SegmentedSwitch[compact="true"] QPushButton#OptionPill {
     border: 1px solid transparent;
     border-radius: 5px;
     color: {{text_secondary}};
-    padding: 0px 8px;
+    padding: 0px 6px;
     min-height: 20px;
     max-height: 22px;
     font-size: 11px;
@@ -1549,7 +1549,7 @@ QFrame#SegmentedSwitch[compact="true"] QPushButton#OptionPillActive {
     border: 1px solid {{border_control}};
     border-radius: 5px;
     color: {{text_strong}};
-    padding: 0px 8px;
+    padding: 0px 6px;
     min-height: 20px;
     max-height: 22px;
     font-size: 11px;
@@ -2041,14 +2041,21 @@ QPushButton#BgTasksRailBtn:hover {
 
 QPushButton[rail="true"][active="true"],
 QPushButton#NavPillActive[rail="true"] {
-    background-color: {{surface_nav_active}};
-    border: 1px solid {{border_control}};
+    background-color: rgba({{accent_rgb}}, 0.16);
+    border: 1px solid rgba({{accent_rgb}}, 0.38);
     color: {{accent_sidebar_text}};
     min-width: 66px;
     max-width: 66px;
     min-height: 54px;
     max-height: 54px;
     padding: 0px;
+}
+
+QPushButton[rail="true"][active="true"]:hover,
+QPushButton#NavPillActive[rail="true"]:hover {
+    background-color: rgba({{accent_rgb}}, 0.20);
+    border: 1px solid rgba({{accent_rgb}}, 0.46);
+    color: {{accent_sidebar_text}};
 }
 
 QWidget#ShellContentHost {
@@ -2300,5 +2307,25 @@ QLabel#BgTasksEmptyTitle {
 QLabel#BgTasksEmptyDesc {
     color: {{text_secondary}};
     font-size: 11px;
+    background: transparent;
+}
+
+QFrame#LibraryFiltersPopover {
+    background-color: {{surface_card}};
+    border: 1px solid {{border_strong}};
+    border-radius: 10px;
+}
+
+QFrame#LibraryFiltersHeader {
+    background-color: {{surface_header}};
+    border-top-left-radius: 9px;
+    border-top-right-radius: 9px;
+    border-bottom: 1px solid {{divider_subtle}};
+}
+
+QLabel#LibraryFiltersTitle {
+    color: {{text_strong}};
+    font-size: 12px;
+    font-weight: 700;
     background: transparent;
 }

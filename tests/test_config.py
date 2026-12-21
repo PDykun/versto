@@ -288,20 +288,28 @@ class TestConfig(unittest.TestCase):
                 self.assertEqual(f.read(), raw_broken)
 
     def test_save_smtp_password_macos_uses_stdin_not_argv(self):
+        import core.config as cfg
+
         secret = 'p@ss "word" \\ тест'
-        fake_res = subprocess.CompletedProcess(["security", "-i"], 0, stdout="", stderr="")
+        fake_find = subprocess.CompletedProcess(["security", "find-generic-password"], 44, stdout="", stderr="")
+        fake_add = subprocess.CompletedProcess(["security", "-i"], 0, stdout="", stderr="")
+        cfg._reset_secret_vault_cache()
         with patch("core.config.HAS_KEYRING", False), patch(
             "core.config.sys.platform", "darwin"
-        ), patch("core.config.subprocess.run", return_value=fake_res) as mock_run:
+        ), patch("core.config.subprocess.run", side_effect=[fake_find, fake_add]) as mock_run:
             ok = _save_smtp_password_secure(secret)
             self.assertTrue(ok)
-            mock_run.assert_called_once()
-            args, kwargs = mock_run.call_args
-            cmd = args[0]
-            self.assertEqual(cmd, ["security", "-i"])
-            self.assertNotIn(secret, cmd)
-            self.assertIn(secret.encode("utf-8").hex(), kwargs.get("input", ""))
-            self.assertIn("-X ", kwargs.get("input", ""))
+            self.assertEqual(mock_run.call_count, 2)
+            for call_args, _ in mock_run.call_args_list:
+                self.assertNotIn(secret, call_args[0])
+            args, kwargs = mock_run.call_args_list[1]
+            self.assertEqual(args[0], ["security", "-i"])
+            stdin_text = kwargs.get("input", "")
+            self.assertIn(f'-a "{cfg.KEYRING_VAULT_ACCOUNT}"', stdin_text)
+            self.assertIn("-X ", stdin_text)
+            hex_payload = stdin_text.split("-X ", 1)[1].strip()
+            decoded = json.loads(bytes.fromhex(hex_payload).decode("utf-8"))
+            self.assertEqual(decoded.get("smtp_password"), secret)
 
     def test_atomic_write_text_preserves_permissions(self):
         if os.name == "nt":
@@ -829,6 +837,145 @@ class TestConfig(unittest.TestCase):
                 bak_text = fh.read()
             self.assertNotIn("leak-me-not", bak_text)
             self.assertIn("[REDACTED]", bak_text)
+
+    def test_single_entry_keychain_vault_consolidates_and_avoids_redundant_writes(self):
+        from unittest.mock import MagicMock
+
+        import core.config as cfg
+
+        store: dict[tuple[str, str], str] = {}
+        get_calls: list[tuple[str, str]] = []
+        set_calls: list[tuple[str, str]] = []
+        del_calls: list[tuple[str, str]] = []
+
+        def fake_get(service, account):
+            get_calls.append((service, account))
+            return store.get((service, account))
+
+        def fake_set(service, account, secret):
+            set_calls.append((service, account))
+            store[(service, account)] = secret
+
+        def fake_del(service, account):
+            del_calls.append((service, account))
+            store.pop((service, account), None)
+
+        fake_kr = MagicMock()
+        fake_kr.get_password.side_effect = fake_get
+        fake_kr.set_password.side_effect = fake_set
+        fake_kr.delete_password.side_effect = fake_del
+
+        cfg._reset_secret_vault_cache()
+        with patch.object(cfg, "HAS_KEYRING", True), patch.object(cfg, "keyring", fake_kr):
+            self.assertTrue(cfg._save_secret_secure(cfg.KEYRING_SMTP_ACCOUNT, "smtp-pw"))
+            self.assertTrue(cfg._save_secret_secure(cfg.KEYRING_AI_LLM_ACCOUNT, "sk-llm-123"))
+            self.assertTrue(cfg._save_secret_secure("onlinelib_litres_session", "litres-tok"))
+
+            # Все 3 секрета лежат в одной-единственной записи versto_secrets_vault
+            self.assertEqual(list(store.keys()), [(cfg.KEYRING_SERVICE, cfg.KEYRING_VAULT_ACCOUNT)])
+            vault_data = json.loads(store[(cfg.KEYRING_SERVICE, cfg.KEYRING_VAULT_ACCOUNT)])
+            self.assertEqual(
+                vault_data,
+                {
+                    cfg.KEYRING_SMTP_ACCOUNT: "smtp-pw",
+                    cfg.KEYRING_AI_LLM_ACCOUNT: "sk-llm-123",
+                    "onlinelib_litres_session": "litres-tok",
+                },
+            )
+
+            # Перезапуск приложения (сброс кэша): чтение всех 3 секретов делает ровно 1 чтение из Keychain
+            cfg._reset_secret_vault_cache()
+            get_calls.clear()
+            self.assertEqual(cfg._load_secret_secure(cfg.KEYRING_SMTP_ACCOUNT), "smtp-pw")
+            self.assertEqual(cfg._load_secret_secure(cfg.KEYRING_AI_LLM_ACCOUNT), "sk-llm-123")
+            self.assertEqual(cfg._load_secret_secure("onlinelib_litres_session"), "litres-tok")
+            self.assertEqual(get_calls, [(cfg.KEYRING_SERVICE, cfg.KEYRING_VAULT_ACCOUNT)])
+
+            # Повторное save_app_settings без изменения секретов не делает ни одной записи в Keychain
+            with tempfile.TemporaryDirectory() as td:
+                sp = os.path.join(td, "settings.json")
+                st = get_default_app_settings()
+                st["smtp_password"] = "smtp-pw"
+                st["ai_llm_api_key"] = "sk-llm-123"
+                set_calls.clear()
+                del_calls.clear()
+                self.assertTrue(save_app_settings(sp, st))
+                self.assertEqual(set_calls, [])
+                self.assertEqual(del_calls, [])
+
+    def test_single_entry_keychain_vault_migrates_legacy_individual_entries(self):
+        from unittest.mock import MagicMock
+
+        import core.config as cfg
+
+        store: dict[tuple[str, str], str] = {
+            (cfg.KEYRING_SERVICE, cfg.KEYRING_SMTP_ACCOUNT): "old-smtp",
+            (cfg.KEYRING_SERVICE, "onlinelib_litres_password"): "old-litres",
+        }
+
+        def fake_get(service, account):
+            return store.get((service, account))
+
+        def fake_set(service, account, secret):
+            store[(service, account)] = secret
+
+        def fake_del(service, account):
+            store.pop((service, account), None)
+
+        fake_kr = MagicMock()
+        fake_kr.get_password.side_effect = fake_get
+        fake_kr.set_password.side_effect = fake_set
+        fake_kr.delete_password.side_effect = fake_del
+
+        cfg._reset_secret_vault_cache()
+        with patch.object(cfg, "HAS_KEYRING", True), patch.object(cfg, "keyring", fake_kr):
+            self.assertEqual(cfg._load_secret_secure(cfg.KEYRING_SMTP_ACCOUNT), "old-smtp")
+            self.assertEqual(cfg._load_secret_secure("onlinelib_litres_password"), "old-litres")
+
+            # Индивидуальные записи перенесены в единый контейнер и удалены
+            self.assertNotIn((cfg.KEYRING_SERVICE, cfg.KEYRING_SMTP_ACCOUNT), store)
+            self.assertNotIn((cfg.KEYRING_SERVICE, "onlinelib_litres_password"), store)
+            self.assertIn((cfg.KEYRING_SERVICE, cfg.KEYRING_VAULT_ACCOUNT), store)
+            vault_data = json.loads(store[(cfg.KEYRING_SERVICE, cfg.KEYRING_VAULT_ACCOUNT)])
+            self.assertEqual(
+                vault_data,
+                {
+                    cfg.KEYRING_SMTP_ACCOUNT: "old-smtp",
+                    "onlinelib_litres_password": "old-litres",
+                },
+            )
+
+
+    def test_keyring_miss_on_macos_does_not_fallback_to_security_cli(self):
+        from unittest.mock import MagicMock
+
+        import core.config as cfg
+
+        fake_kr = MagicMock()
+        fake_kr.get_password.return_value = None
+
+        cfg._reset_secret_vault_cache()
+        with (
+            patch.object(cfg, "HAS_KEYRING", True),
+            patch.object(cfg, "keyring", fake_kr),
+            patch.object(cfg.sys, "platform", "darwin"),
+            patch.object(cfg.subprocess, "run", side_effect=AssertionError("security CLI must not be called")) as mock_run,
+        ):
+            self.assertEqual(cfg._load_secret_secure(cfg.KEYRING_SMTP_ACCOUNT), "")
+            mock_run.assert_not_called()
+
+        # При исключении бэкенда keyring фолбэк на security CLI на macOS сохраняется
+        fake_kr_err = MagicMock()
+        fake_kr_err.get_password.side_effect = RuntimeError("backend failed")
+        fake_res = subprocess.CompletedProcess(["security"], 0, stdout="from-cli\n", stderr="")
+        with (
+            patch.object(cfg, "HAS_KEYRING", True),
+            patch.object(cfg, "keyring", fake_kr_err),
+            patch.object(cfg.sys, "platform", "darwin"),
+            patch.object(cfg.subprocess, "run", return_value=fake_res) as mock_run_err,
+        ):
+            self.assertEqual(cfg._raw_load_secret_from_service(cfg.KEYRING_SMTP_ACCOUNT, cfg.KEYRING_SERVICE), "from-cli")
+            mock_run_err.assert_called_once()
 
 
 if __name__ == "__main__":

@@ -51,6 +51,7 @@ from ui.widgets.table_delegates import (
     ONLINE_FORMAT_BADGES_ROLE,
     CheckableHeaderView,
     FormatBadgesColumnDelegate,
+    FormatBadgesStrip,
     RoundedRowDelegate,
     draw_vector_checkbox,
 )
@@ -86,6 +87,7 @@ __all__ = [
     "FlowLayout",
     "FontPreviewDelegate",
     "FormatBadgesColumnDelegate",
+    "FormatBadgesStrip",
     "FormatComboBox",
     "InspectorCoverDropLabel",
     "NavTabButton",

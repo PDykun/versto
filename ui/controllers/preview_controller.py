@@ -684,11 +684,21 @@ class PreviewController(StylesStudioMixin):
             else:
                 self.lbl_preview_source.setText(tr("preview.info_bar"))
 
+        from core.style_presets import resolve_active_preview_device
+
         vig_enabled = str(self.app_settings.get("vignettes_enabled", "false")).strip().lower() == "true"
         vig_slots = self.app_settings.get("vignettes_slots") if vig_enabled else None
         vig_base = os.path.dirname(os.path.abspath(self._get_vignettes_dir()))
-        frame_enabled = str(self.app_settings.get("preview_frame_enabled", "true")).lower() != "false"
         display_mode = str(self.app_settings.get("preview_display_mode", "eink") or "eink").lower()
+        active_dev = resolve_active_preview_device(self.app_settings)
+        annotation_enable = str(self.app_settings.get("annotation_enable", "true")).lower() != "false"
+        vp_w, vp_h = (0, 0)
+        frame_widget = getattr(self, "reader_device_frame", None)
+        if frame_widget is not None and hasattr(frame_widget, "screen_size"):
+            try:
+                vp_w, vp_h = frame_widget.screen_size()
+            except Exception:
+                vp_w, vp_h = (0, 0)
         try:
             reader_scale = int(self.app_settings.get("preview_font_scale", 100))
         except (TypeError, ValueError):
@@ -708,11 +718,18 @@ class PreviewController(StylesStudioMixin):
             vignettes_enabled=vig_enabled,
             vignettes_slots=vig_slots,
             vignettes_base_dir=vig_base,
-            single_page_mode=(frame_enabled and not for_browser),
+            single_page_mode=(not for_browser),
             display_mode=(None if for_browser else display_mode),
             reader_font_scale=(100 if for_browser else reader_scale),
             highlight_margins=(bool(getattr(self, "_preview_highlight_margins", False)) and not for_browser),
             inspect_mode=(bool(getattr(self, "_preview_inspect_mode", False)) and not for_browser),
+            device_frame_id=active_dev["id"],
+            viewport_width=vp_w,
+            viewport_height=vp_h,
+            annotation_enable=annotation_enable,
+            screen_width=active_dev["screen_width"],
+            screen_height=active_dev["screen_height"],
+            screen_dpi=active_dev["screen_dpi"],
         )
 
     def refresh_preview(self, force: bool = False):
@@ -730,6 +747,181 @@ class PreviewController(StylesStudioMixin):
                 self.preview_browser.setHtml(html)
         except Exception as e:
             logger.warning("Ошибка превью: %s", e)
+
+        if hasattr(self, "_is_real_preview_active") and self._is_real_preview_active():
+            self._schedule_real_preview_render(delay_ms=0 if force else 600, force=force)
+
+    def _cancel_inflight_real_preview(self):
+        """Отменяет текущий фоновый рендер fb2cng и останавливает его debounce-таймер."""
+        timer = getattr(self, "_real_preview_timer", None)
+        if timer is not None:
+            try:
+                if timer.isActive():
+                    timer.stop()
+            except RuntimeError:
+                pass
+        ev = getattr(self, "_real_preview_cancel_event", None)
+        if ev is not None:
+            ev.set()
+            self._real_preview_cancel_event = None
+        self._real_preview_req_id = getattr(self, "_real_preview_req_id", 0) + 1
+
+    def _schedule_real_preview_render(self, delay_ms: int = 600, force: bool = False):
+        if getattr(self, "_closing", False) or not hasattr(self, "real_preview_widget"):
+            return
+        if delay_ms <= 0:
+            self._start_real_preview_render(force=force)
+            return
+        self._real_preview_force_next = bool(force)
+        timer = getattr(self, "_real_preview_timer", None)
+        if timer is None:
+            parent = self if isinstance(self, QObject) else None
+            timer = QTimer(parent)
+            timer.setSingleShot(True)
+            timer.timeout.connect(
+                lambda: self._start_real_preview_render(
+                    force=bool(getattr(self, "_real_preview_force_next", False))
+                )
+            )
+            self._real_preview_timer = timer
+        timer.start(int(delay_ms))
+
+    def _start_real_preview_render(self, force: bool = False):
+        if getattr(self, "_closing", False) or not hasattr(self, "real_preview_widget"):
+            return
+        if hasattr(self, "_is_real_preview_active") and not self._is_real_preview_active():
+            return
+
+        import threading
+
+        from core.fb2.common import ConversionCancelledError
+        from core.fb2cng_preview_renderer import (
+            build_preview_mini_fb2,
+            build_sample_fb2_bytes,
+            compute_real_preview_cache_key,
+            render_fb2cng_pdf_preview,
+        )
+
+        fbc_cmd = str(getattr(self, "fbc_cmd", "") or "")
+        if not fbc_cmd or not os.path.isfile(fbc_cmd):
+            self.real_preview_widget.set_error(tr("preview.err_fbc_missing"))
+            return
+
+        from core.style_presets import resolve_active_preview_device
+
+        css_content = self.generate_css_content()
+        active_dev = resolve_active_preview_device(self.app_settings)
+        device_frame_id = str(active_dev.get("profile_id") or active_dev.get("id") or "custom")
+        display_mode = str(self.app_settings.get("preview_display_mode", "eink") or "eink").lower()
+        mode = getattr(self, "preview_source_mode", "book")
+        selected_data = self._get_selected_book_data() if mode == "book" else None
+        settings_snap = dict(self.app_settings)
+        base_dir = getattr(self, "base_dir", "") or ""
+        app_name = getattr(self, "app_name", "Versto")
+
+        book_snap = None
+        if selected_data is not None:
+            book_snap = {
+                "path": selected_data.get("path", ""),
+                "archive_entry": selected_data.get("archive_entry"),
+                "meta": dict(selected_data.get("meta") or {}),
+                "orig_meta": dict(selected_data.get("orig_meta") or {}),
+                "cover_bytes": selected_data.get("cover_bytes"),
+                "cover_mime": selected_data.get("cover_mime") or "image/jpeg",
+                "cover_modified": bool(selected_data.get("cover_modified", False)),
+            }
+            if "xml" in selected_data:
+                book_snap["xml"] = selected_data["xml"]
+
+        prev_ev = getattr(self, "_real_preview_cancel_event", None)
+        if prev_ev is not None:
+            prev_ev.set()
+        cancel_ev = threading.Event()
+        self._real_preview_cancel_event = cancel_ev
+        req_id = getattr(self, "_real_preview_req_id", 0) + 1
+        self._real_preview_req_id = req_id
+
+        cache = getattr(self, "_real_preview_cache", None)
+        if not isinstance(cache, collections.OrderedDict):
+            cache = collections.OrderedDict()
+            self._real_preview_cache = cache
+
+        if book_snap is None and not force:
+            sample_fb2 = build_sample_fb2_bytes(app_name=app_name)
+            sample_key = compute_real_preview_cache_key(
+                sample_fb2, css_content, settings_snap, device_frame_id, display_mode
+            )
+            if sample_key in cache:
+                cache.move_to_end(sample_key)
+                cached_res = cache[sample_key]
+                self.real_preview_widget.set_pages(cached_res.pages_png, keep_page=True)
+                return
+
+        self.real_preview_widget.set_loading(True, tr("preview.real_rendering"))
+
+        workers_set = getattr(self, "_real_preview_workers", None)
+        if workers_set is None:
+            workers_set = set()
+            self._real_preview_workers = workers_set
+
+        def _work():
+            if cancel_ev.is_set():
+                raise ConversionCancelledError("Cancelled")
+            if book_snap is not None:
+                raw_xml = get_book_xml(book_snap)
+                fb2_bytes = build_preview_mini_fb2(
+                    raw_xml,
+                    meta=book_snap.get("meta"),
+                    cover_bytes=book_snap.get("cover_bytes"),
+                    cover_mime=book_snap.get("cover_mime") or "image/jpeg",
+                    cover_modified=bool(book_snap.get("cover_modified", False)),
+                    orig_meta=book_snap.get("orig_meta"),
+                )
+            else:
+                fb2_bytes = build_sample_fb2_bytes(app_name=app_name)
+
+            cache_key = compute_real_preview_cache_key(
+                fb2_bytes, css_content, settings_snap, device_frame_id, display_mode
+            )
+            if not force and cache_key in cache:
+                return cache_key, cache[cache_key]
+
+            res = render_fb2cng_pdf_preview(
+                fbc_cmd=fbc_cmd,
+                base_dir=base_dir,
+                css_content=css_content,
+                app_settings=settings_snap,
+                device_frame_id=device_frame_id,
+                fb2_bytes=fb2_bytes,
+                display_mode=display_mode,
+                cancel_event=cancel_ev,
+            )
+            return cache_key, res
+
+        parent_obj = self if isinstance(self, QObject) else None
+        worker = BackgroundTaskWorker(_work, parent=parent_obj)
+        workers_set.add(worker)
+
+        def _on_done(payload, err, w=worker, rid=req_id):
+            workers_set.discard(w)
+            if getattr(self, "_closing", False) or rid != getattr(self, "_real_preview_req_id", 0):
+                return
+            if err is not None:
+                if isinstance(err, ConversionCancelledError):
+                    return
+                logger.warning("Ошибка реального рендера превью (fb2cng): %s", err)
+                self.real_preview_widget.set_error(format_user_error(err))
+                return
+            cache_key, res = payload
+            cache[cache_key] = res
+            cache.move_to_end(cache_key)
+            while len(cache) > 8:
+                cache.popitem(last=False)
+            self.real_preview_widget.set_pages(res.pages_png, keep_page=True)
+
+        worker.finished_task.connect(_on_done)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
 
     def _write_and_open_browser_preview(self):
         preview_html_path = os.path.join(os.path.dirname(self.css_path), "preview.html")

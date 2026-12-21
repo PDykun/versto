@@ -37,7 +37,6 @@ from core.online_libraries.services import (
     describe_book_status,
     describe_book_status_tooltip,
     filter_undownloaded_books,
-    format_book_formats,
     format_book_series,
     get_book_web_url,
     is_inpx_source,
@@ -55,8 +54,7 @@ from ui.controllers.library_tree_view import (
 )
 from ui.dialogs import show_themed_message
 from ui.dialogs.library_dialogs import make_color_dot_icon
-from ui.svg_icons import SvgTextButton
-from ui.widgets import ONLINE_FORMAT_BADGES_ROLE
+from ui.svg_icons import SvgTextButton, render_svg_icon
 
 ONLINE_RAIL_WIDTH_EXPANDED = 192
 ONLINE_RAIL_WIDTH_COLLAPSED = 52
@@ -115,6 +113,63 @@ class OnlineLibraryViewMixin:
             io_btn.set_icon_only(is_col)
             io_btn.setToolTip(tr("online_lib.btn_io_menu"))
 
+        if hasattr(self, "_sync_titlebar_panel_toggles"):
+            self._sync_titlebar_panel_toggles()
+
+    @staticmethod
+    def _library_source_icon_and_label(src) -> tuple[str, str]:
+        if src.provider_type == PROVIDER_LITRES:
+            return "litres", "LitRes"
+        if src.provider_type == PROVIDER_AUTHOR_TODAY:
+            return "author_today", "Author.Today"
+        if src.provider_type == PROVIDER_LOCAL_FOLDER:
+            return "folder", tr("online_lib.provider_local_folder_short")
+        if src.provider_type == PROVIDER_INPX:
+            return "books", tr("online_lib.provider_inpx_short")
+        if src.provider_type == PROVIDER_INPX_7Z:
+            return "books", tr("online_lib.provider_inpx_7z_short")
+        if is_plugin_provider_type(src.provider_type):
+            desc = get_provider_descriptor(src.provider_type)
+            label = (
+                desc.display_name
+                if desc is not None
+                else f"{src.provider_type} — {tr('online_lib.plugin_unavailable_short')}"
+            )
+            return "globe", label
+        return "globe", src.provider_type.upper()
+
+    def _sync_library_source_combos(self, sorted_sources=None) -> None:
+        self._ensure_online_library_state()
+        if sorted_sources is None:
+            sorted_sources = sort_online_library_sources(self._get_online_library_sources())
+        active_id = self._active_library_source_id or ""
+        for attr in ("lib_source_combo", "online_lib_source_combo"):
+            cb = getattr(self, attr, None)
+            if cb is None:
+                continue
+            cb.blockSignals(True)
+            try:
+                cb.clear()
+                color = cb.palette().text().color()
+                for src in sorted_sources:
+                    icon_name, ptype_label = self._library_source_icon_and_label(src)
+                    icon = render_svg_icon(icon_name, color=color, size=15)
+                    cb.addItem(icon, f"{src.name}  ({ptype_label})", src.source_id)
+                if active_id:
+                    idx = cb.findData(active_id)
+                    if idx >= 0:
+                        cb.setCurrentIndex(idx)
+            finally:
+                cb.blockSignals(False)
+
+    def _on_library_source_combo_changed(self, combo) -> None:
+        self._ensure_online_library_state()
+        if combo is None:
+            return
+        sid = str(combo.currentData() or "").strip()
+        if sid and sid != self._active_library_source_id:
+            self._select_library_source(sid)
+
     def _rebuild_library_source_rail(self) -> None:
         self._ensure_online_library_state()
         lay = getattr(self, "lib_rail_sources_layout", None)
@@ -130,32 +185,7 @@ class OnlineLibraryViewMixin:
         sorted_sources = sort_online_library_sources(self._get_online_library_sources())
 
         for src in sorted_sources:
-            if src.provider_type == PROVIDER_LITRES:
-                icon_name = "litres"
-                ptype_label = "LitRes"
-            elif src.provider_type == PROVIDER_AUTHOR_TODAY:
-                icon_name = "author_today"
-                ptype_label = "Author.Today"
-            elif src.provider_type == PROVIDER_LOCAL_FOLDER:
-                icon_name = "folder"
-                ptype_label = tr("online_lib.provider_local_folder_short")
-            elif src.provider_type == PROVIDER_INPX:
-                icon_name = "books"
-                ptype_label = tr("online_lib.provider_inpx_short")
-            elif src.provider_type == PROVIDER_INPX_7Z:
-                icon_name = "books"
-                ptype_label = tr("online_lib.provider_inpx_7z_short")
-            elif is_plugin_provider_type(src.provider_type):
-                icon_name = "globe"
-                desc = get_provider_descriptor(src.provider_type)
-                ptype_label = (
-                    desc.display_name
-                    if desc is not None
-                    else f"{src.provider_type} — {tr('online_lib.plugin_unavailable_short')}"
-                )
-            else:
-                icon_name = "globe"
-                ptype_label = src.provider_type.upper()
+            icon_name, ptype_label = self._library_source_icon_and_label(src)
             btn = SvgTextButton(icon_name, src.name, icon_size=15, icon_only=collapsed)
             btn.setObjectName("SourceRailBtn")
             btn.setProperty("source_id", src.source_id)
@@ -168,6 +198,7 @@ class OnlineLibraryViewMixin:
         if self._active_library_source_id not in self._online_rail_buttons:
             self._active_library_source_id = next(iter(self._online_rail_buttons), "")
 
+        self._sync_library_source_combos(sorted_sources)
         self._apply_library_rail_collapsed(collapsed, save=False)
         self._update_library_rail_active_styles()
 
@@ -180,6 +211,17 @@ class OnlineLibraryViewMixin:
             if st is not None:
                 st.unpolish(btn)
                 st.polish(btn)
+        for attr in ("lib_source_combo", "online_lib_source_combo"):
+            cb = getattr(self, attr, None)
+            if cb is None:
+                continue
+            idx = cb.findData(active_id)
+            if idx >= 0 and cb.currentIndex() != idx:
+                cb.blockSignals(True)
+                try:
+                    cb.setCurrentIndex(idx)
+                finally:
+                    cb.blockSignals(False)
 
     def _set_online_busy_ui(self, busy: bool, status_text: str = "") -> None:
         for attr in (
@@ -354,6 +396,9 @@ class OnlineLibraryViewMixin:
         self._online_preview_req_id = int(getattr(self, "_online_preview_req_id", 0)) + 1
         self._online_current_book = None
         self._sync_online_card_tracker(None)
+        strip = getattr(self, "online_lib_formats_strip", None)
+        if strip is not None:
+            strip.clear()
         det = getattr(self, "online_lib_book_details", None)
         if det is not None:
             det.clear()
@@ -364,6 +409,14 @@ class OnlineLibraryViewMixin:
 
     def _render_online_book_details(self, book: RemoteBook, details: dict | None = None) -> None:
         src = self._get_online_source_by_id(self._active_library_source_id)
+        strip = getattr(self, "online_lib_formats_strip", None)
+        if strip is not None:
+            badges, overflow = build_book_format_badges(book, max_items=12)
+            strip.set_badges(
+                badges,
+                overflow=overflow,
+                tooltip=describe_book_formats_tooltip(book, tr_fn=tr),
+            )
         det = getattr(self, "online_lib_book_details", None)
         if det is not None:
             html_txt = build_online_book_details_html(
@@ -384,8 +437,8 @@ class OnlineLibraryViewMixin:
                     pix = QPixmap()
                     if pix.loadFromData(cov_bytes) and not pix.isNull():
                         scaled = pix.scaled(
-                            190,
-                            270,
+                            152,
+                            206,
                             Qt.AspectRatioMode.KeepAspectRatio,
                             Qt.TransformationMode.SmoothTransformation,
                         )
@@ -692,16 +745,11 @@ class OnlineLibraryViewMixin:
             for book in items:
                 self._online_books_by_rid[book.remote_id] = book
                 series_txt = format_book_series(book)
-                fmts_txt = format_book_formats(book)
                 status_txt = self._format_online_book_status(book)
 
-                item = QTreeWidgetItem([book.title, book.author_display, series_txt, fmts_txt, status_txt])
+                item = QTreeWidgetItem([book.title, book.author_display, series_txt, status_txt])
                 item.setData(0, _ROLE_REMOTE_ID, book.remote_id)
                 item.setData(0, _ROLE_ONLINE_RAW_TITLE, book.title)
-                item.setData(3, ONLINE_FORMAT_BADGES_ROLE, build_book_format_badges(book, max_items=5))
-                fmt_tip = describe_book_formats_tooltip(book, tr_fn=tr)
-                if fmt_tip:
-                    item.setToolTip(3, fmt_tip)
                 if book.is_text or (allow_comics and book.is_comic):
                     item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                     checked = book.remote_id in self._online_checked_rids
@@ -710,7 +758,7 @@ class OnlineLibraryViewMixin:
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsUserCheckable)
                 status_tip = describe_book_status_tooltip(book)
                 if status_tip:
-                    item.setToolTip(4, status_tip)
+                    item.setToolTip(3, status_tip)
                 tree.addTopLevelItem(item)
                 if prev_rid and book.remote_id == prev_rid:
                     target_item = item
@@ -1015,6 +1063,14 @@ class OnlineLibraryViewMixin:
             del_books_btn.setText(tr("online_lib.btn_delete_books"))
             if hasattr(del_books_btn, "set_badge_count"):
                 del_books_btn.set_badge_count(local_sel)
+
+        sel_count = len(selected_books)
+        sel_lbl = getattr(self, "lbl_online_sel_count", None)
+        if sel_lbl is not None:
+            sel_lbl.setText(tr("converter.sel_count", count=sel_count))
+        action_bar = getattr(self, "online_lib_action_bar", None)
+        if action_bar is not None:
+            action_bar.setVisible(sel_count > 0)
 
     def _show_online_tree_context_menu(self, pos) -> None:
         tree = getattr(self, "online_lib_tree", None)

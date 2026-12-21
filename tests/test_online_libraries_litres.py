@@ -1798,6 +1798,70 @@ class TestLitresCatalogAndDownload(unittest.TestCase):
             self.assertEqual(restored.cover_url, "https://www.lr.test/pub/c/cover/29641575.jpg")
             self.assertTrue(json.loads(restored.extra_json).get("details_fetched"))
 
+    def test_download_book_403_falls_back_to_link_api_and_distinguishes_active_session(self):
+        prov = self._make_authed_provider()
+
+        book = RemoteBook(
+            source_id="litres_main",
+            remote_id="7771",
+            title="Книга с 403 на прямом download",
+            available_formats=("fb2",),
+            download_urls={"fb2": "https://api.lr.test/foundation/api/arts/7771/files/555/download"},
+            extra_json=json.dumps({"file_ids": {"fb2": "555"}}),
+        )
+
+        # 1. HTTP 403 на /download -> fallback на /arts/files/555/link успешно скачивает файл
+        seen_urls: list[str] = []
+
+        def fake_urlopen_fallback(req, **_kwargs):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            seen_urls.append(url)
+            if url.endswith("/download"):
+                raise urllib.error.HTTPError(url, 403, "Forbidden", {}, io.BytesIO(b""))
+            if url.endswith("/arts/files/555/link"):
+                return _FakeResponse(
+                    json.dumps({"payload": {"data": {"url": "https://cdn.lr.test/signed/7771.fb2"}}}).encode("utf-8")
+                )
+            if url == "https://cdn.lr.test/signed/7771.fb2":
+                return _FakeResponse(b"<FictionBook/>", content_type="application/fb2+xml")
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with tempfile.TemporaryDirectory() as td:
+            dst = os.path.join(td, "book.fb2")
+            with patch("core.online_libraries.litres_provider.safe_urlopen", side_effect=fake_urlopen_fallback):
+                out_path, actual_fmt = prov.download_book(book, dst)
+            self.assertEqual(out_path, dst)
+            self.assertEqual(actual_fmt, "fb2")
+            self.assertIn("https://cdn.lr.test/signed/7771.fb2", seen_urls)
+
+        # 2. Все URL вернули 403, но сессия активна -> OnlineLibraryError (не AuthRequiredError!)
+        def fake_urlopen_all_403_active_session(req, **_kwargs):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if url.endswith("/users/me"):
+                return _FakeResponse(
+                    json.dumps({"payload": {"data": {"login": "reader", "is_guest": False}}}).encode("utf-8")
+                )
+            if url.endswith("/arts/files/555/link"):
+                raise urllib.error.HTTPError(url, 403, "Forbidden", {}, io.BytesIO(b""))
+            if "/files" in url and not url.endswith("/download"):
+                return _FakeResponse(
+                    json.dumps(
+                        {"payload": {"data": [{"id": 555, "encoding_type": "fb2", "is_drm": False}]}}
+                    ).encode("utf-8")
+                )
+            raise urllib.error.HTTPError(url, 403, "Forbidden", {}, io.BytesIO(b""))
+
+        with tempfile.TemporaryDirectory() as td:
+            dst = os.path.join(td, "book_blocked.fb2")
+            with patch(
+                "core.online_libraries.litres_provider.safe_urlopen",
+                side_effect=fake_urlopen_all_403_active_session,
+            ):
+                with self.assertRaises(OnlineLibraryError) as ctx:
+                    prov.download_book(book, dst)
+                self.assertNotIsInstance(ctx.exception, AuthRequiredError)
+                self.assertIn("сессия активна", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -287,7 +287,10 @@ PREVIEW_DEVICE_FRAMES: tuple[dict[str, Any], ...] = (
     {
         "id": "kindle",
         "label": "Kindle Paperwhite",
-        "aspect": 0.74,
+        "aspect": 0.75,
+        "screen_width": 1264,
+        "screen_height": 1680,
+        "screen_dpi": 300,
         "bezel_color": "#1E1F22",
         "bezel_border": "#3A3D45",
         "screen_radius": 4,
@@ -302,7 +305,10 @@ PREVIEW_DEVICE_FRAMES: tuple[dict[str, Any], ...] = (
     {
         "id": "scribe",
         "label": "Kindle Scribe",
-        "aspect": 0.76,
+        "aspect": 0.75,
+        "screen_width": 1860,
+        "screen_height": 2480,
+        "screen_dpi": 300,
         "bezel_color": "#26282C",
         "bezel_border": "#464952",
         "screen_radius": 4,
@@ -318,7 +324,10 @@ PREVIEW_DEVICE_FRAMES: tuple[dict[str, Any], ...] = (
     {
         "id": "kobo",
         "label": "Kobo Libra Colour",
-        "aspect": 0.78,
+        "aspect": 0.75,
+        "screen_width": 1264,
+        "screen_height": 1680,
+        "screen_dpi": 300,
         "bezel_color": "#232428",
         "bezel_border": "#42454D",
         "screen_radius": 4,
@@ -335,6 +344,9 @@ PREVIEW_DEVICE_FRAMES: tuple[dict[str, Any], ...] = (
         "id": "pocketbook",
         "label": "PocketBook InkPad 4",
         "aspect": 0.75,
+        "screen_width": 1404,
+        "screen_height": 1872,
+        "screen_dpi": 300,
         "bezel_color": "#202226",
         "bezel_border": "#3E414A",
         "screen_radius": 4,
@@ -351,6 +363,9 @@ PREVIEW_DEVICE_FRAMES: tuple[dict[str, Any], ...] = (
         "id": "remarkable",
         "label": "reMarkable Paper Pro",
         "aspect": 0.75,
+        "screen_width": 1620,
+        "screen_height": 2160,
+        "screen_dpi": 229,
         "bezel_color": "#D4D2CC",
         "bezel_border": "#ABA8A0",
         "screen_radius": 3,
@@ -367,6 +382,9 @@ PREVIEW_DEVICE_FRAMES: tuple[dict[str, Any], ...] = (
         "id": "apple",
         "label": "Apple Books",
         "aspect": 0.74,
+        "screen_width": 1640,
+        "screen_height": 2220,
+        "screen_dpi": 264,
         "bezel_color": "#18191C",
         "bezel_border": "#3E4047",
         "screen_radius": 12,
@@ -389,6 +407,89 @@ def get_preview_device_frame(frame_id: str | None) -> dict[str, Any]:
     """Возвращает спецификацию рамки устройства предпросмотра (по умолчанию kindle)."""
     key = str(frame_id or "kindle").strip().lower()
     return PREVIEW_DEVICE_FRAMES_BY_ID.get(key, PREVIEW_DEVICE_FRAMES[0])
+
+
+def get_preview_device_screen_spec(frame_id: str | None) -> tuple[int, int, int]:
+    """Возвращает физические параметры экрана (width_px, height_px, dpi) выбранного ридера."""
+    spec = get_preview_device_frame(frame_id)
+    w = max(200, int(spec.get("screen_width", 1264)))
+    h = max(200, int(spec.get("screen_height", 1680)))
+    dpi = max(72, int(spec.get("screen_dpi", 300)))
+    return w, h, dpi
+
+
+def get_preview_device_css_dimensions(frame_id: str | None) -> tuple[int, int]:
+    """Возвращает логические CSS-размеры экрана ридера (96 CSS px = 1 физический дюйм)."""
+    w_px, h_px, dpi = get_preview_device_screen_spec(frame_id)
+    css_w = max(240, int(round(w_px / float(dpi) * 96.0)))
+    css_h = max(320, int(round(h_px / float(dpi) * 96.0)))
+    return css_w, css_h
+
+
+_PROFILE_TO_FRAME_MAP: dict[str, tuple[str, str, str, bool]] = {
+    "kindle": ("kindle", "Kindle Paperwhite", "kindle", False),
+    "kindle_scribe_2024": ("scribe", "Kindle Scribe (2024)", "kindle scribe", False),
+    "kindle_scribe_2025": ("scribe", "Kindle Scribe (2025)", "kindle scribe", False),
+    "kindle_scribe_colorsoft": ("scribe", "Kindle Scribe Colorsoft", "kindle scribe", True),
+    "kobo": ("kobo", "Kobo Libra Colour", "kobo", True),
+    "pocketbook": ("pocketbook", "PocketBook", "PocketBook", False),
+    "onyx_boox": ("kindle", "ONYX BOOX", "ONYX BOOX", False),
+    "remarkable": ("remarkable", "reMarkable Paper Pro", "reMarkable", True),
+    "pdf": ("apple", "PDF", "PDF", True),
+}
+
+
+def resolve_active_preview_device(app_settings: dict[str, Any] | None) -> dict[str, Any]:
+    """Вычисляет спецификацию рамки и экрана предпросмотра строго по текущему профилю/пресету.
+
+    Берёт реальные `device_profile`, `screen_width`, `screen_height`, `screen_dpi` и
+    `image_color_profile` из `app_settings`.
+    """
+    st = app_settings if isinstance(app_settings, dict) else {}
+    dev_prof = str(st.get("device_profile") or "custom").strip().lower()
+    active_preset = str(st.get("active_user_preset") or "").strip()
+
+    frame_id, default_label, default_logo, default_color = _PROFILE_TO_FRAME_MAP.get(
+        dev_prof,
+        ("kindle", active_preset or "Custom", active_preset or "", False),
+    )
+    spec = dict(get_preview_device_frame(frame_id))
+    spec["profile_id"] = dev_prof
+    spec["label"] = default_label
+    spec["logo"] = default_logo
+    if dev_prof == "onyx_boox":
+        spec["chin_px"] = 24
+        spec["bottom_buttons"] = False
+        spec["side_buttons"] = False
+
+    def _safe_int(val: Any, fallback: int, lo: int) -> int:
+        try:
+            n = int(str(val).strip())
+            return n if n >= lo else fallback
+        except (TypeError, ValueError):
+            return fallback
+
+    scr_w = _safe_int(st.get("screen_width"), int(spec.get("screen_width", 1264)), 200)
+    scr_h = _safe_int(st.get("screen_height"), int(spec.get("screen_height", 1680)), 200)
+    scr_dpi = _safe_int(st.get("screen_dpi"), int(spec.get("screen_dpi", 300)), 72)
+
+    spec["screen_width"] = scr_w
+    spec["screen_height"] = scr_h
+    spec["screen_dpi"] = scr_dpi
+    spec["aspect"] = max(0.45, min(1.6, scr_w / float(scr_h)))
+    spec["css_w"] = max(240, int(round(scr_w / float(scr_dpi) * 96.0)))
+    spec["css_h"] = max(320, int(round(scr_h / float(scr_dpi) * 96.0)))
+
+    img_prof = str(st.get("image_color_profile") or "none").strip().lower()
+    is_gray = str(st.get("grayscale") or "none").strip().lower() == "luma"
+    if img_prof in ("eink_gallery3", "eink_kaleido3") and not is_gray:
+        spec["color_screen"] = True
+    elif is_gray or img_prof in ("eink_bw", "eink_bw_16_dither"):
+        spec["color_screen"] = False
+    else:
+        spec["color_screen"] = default_color
+    spec["image_color_profile"] = img_prof
+    return spec
 
 
 def normalize_user_style_presets(raw: Any) -> list[dict[str, Any]]:

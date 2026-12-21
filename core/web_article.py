@@ -50,12 +50,14 @@ from core.web_articles.http_fetch import (
     parse_article_urls,
 )
 from core.web_articles.library_store import (
+    LEGACY_WEB_ARTICLES_LIBRARY_NAMES,
     _write_fb2_and_append_index,
     _write_web_fb2_and_index,
     ensure_web_articles_library_source,
     extract_url_from_drop_file,
     find_web_article_by_url,
     get_web_articles_dir,
+    migrate_web_articles_library_name,
     save_web_article_to_library,
     save_web_digest_to_library,
 )
@@ -102,6 +104,7 @@ from core.web_articles.models import (
 __all__ = [
     "DEFAULT_HTTP_TIMEOUT_SEC",
     "IMAGE_HTTP_TIMEOUT_SEC",
+    "LEGACY_WEB_ARTICLES_LIBRARY_NAMES",
     "LOW_CONTENT_WARNING_CHARS",
     "MAX_ARTICLE_IMAGES",
     "MAX_EMBEDDED_IMAGE_SIDE",
@@ -176,6 +179,7 @@ __all__ = [
     "is_allowed_network_target",
     "is_safe_http_url",
     "logger",
+    "migrate_web_articles_library_name",
     "normalize_article_url",
     "os",
     "parse_article_urls",

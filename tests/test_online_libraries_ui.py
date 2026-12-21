@@ -128,6 +128,8 @@ class _DummyLibraryWindow(OnlineLibraryControllerMixin, ReaderController, QMainW
             "_edit_active_inpx_source",
             "_delete_active_inpx_source",
             "_on_inpx_source_selected",
+            "_toggle_library_filters_popover",
+            "_reset_library_filters",
         ) or any(
             name.startswith(p)
             for p in (
@@ -1303,6 +1305,83 @@ class TestOnlineLibrariesUI(unittest.TestCase):
 
             self.assertEqual(synced_ids, ["local_auto", "local_auto"])
         finally:
+            win._close_online_catalog_index()
+            win.deleteLater()
+
+
+    def test_online_tree_has_four_columns_and_inspector_formats_strip(self) -> None:
+        win = _DummyLibraryWindow(self.base_dir, self.creds)
+        try:
+            src = LibrarySourceConfig(
+                source_id="litres_strip_test",
+                provider_type=PROVIDER_LITRES,
+                name="LitRes Strip",
+                url="https://api.example.test",
+                auth_type=AUTH_WEB_SESSION,
+            )
+            win.app_settings["online_libraries"] = [src.to_dict()]
+
+            local_fp = os.path.join(self.base_dir, "sample_strip.fb2.zip")
+            with open(local_fp, "wb") as f:
+                f.write(b"PK\x05\x06" + b"\x00" * 18)
+
+            idx = OnlineLibraryCatalogIndex(win._online_catalog_db_path())
+            idx.upsert_books(
+                "litres_strip_test",
+                [
+                    RemoteBook(
+                        source_id="litres_strip_test",
+                        remote_id="b_fmt",
+                        title="Multi Format Book",
+                        authors=["Ivanov Ivan"],
+                        series="Test Series",
+                        series_index="2",
+                        media_type=MEDIA_TYPE_TEXT,
+                        available_formats=["fb2.zip", "epub", "pdf", "txt", "rtf", "mobi"],
+                        local_path=local_fp,
+                        local_format="fb2.zip",
+                    ),
+                ],
+            )
+            win._refresh_online_library_view_on_show()
+            win._select_library_source("litres_strip_test")
+            self._wait_online_query(win)
+
+            self.assertEqual(win.online_lib_tree.columnCount(), 4)
+            self.assertEqual(win.online_lib_tree.topLevelItemCount(), 1)
+            self.assertTrue(win.online_lib_formats_strip.isHidden())
+
+            win.resize(1100, 720)
+            win.show()
+            self._app.processEvents()
+
+            item = win.online_lib_tree.topLevelItem(0)
+            win.online_lib_tree.setCurrentItem(item)
+            self._app.processEvents()
+
+            self.assertFalse(win.online_lib_formats_strip.isHidden())
+            badges = win.online_lib_formats_strip.badges()
+            self.assertGreaterEqual(len(badges), 2)
+            self.assertEqual(badges[0], ("FB2.ZIP", True))
+            self.assertTrue(bool(win.online_lib_formats_strip.toolTip()))
+            # Лента форматов расположена строго выше обложки в инспекторе
+            strip_y = win.online_lib_formats_strip.mapTo(win.online_lib_inspector_panel, win.online_lib_formats_strip.rect().topLeft()).y()
+            cover_y = win.online_lib_book_cover.mapTo(win.online_lib_inspector_panel, win.online_lib_book_cover.rect().topLeft()).y()
+            self.assertLess(strip_y, cover_y)
+
+            # Очистка деталей скрывает ленту форматов
+            win._clear_online_book_details()
+            self.assertTrue(win.online_lib_formats_strip.isHidden())
+            self.assertEqual(win.online_lib_formats_strip.badges(), [])
+        finally:
+            win._closing = True
+            runner = getattr(win, "_online_lib_task_runner", None)
+            if runner is not None:
+                pw = getattr(win, "_online_preview_worker", None)
+                if pw is not None and pw.isRunning():
+                    pw.wait(3000)
+            self._app.processEvents()
+            win.close()
             win._close_online_catalog_index()
             win.deleteLater()
 

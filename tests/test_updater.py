@@ -756,6 +756,50 @@ class TestUpdater(unittest.TestCase):
             self.assertEqual(captured["kwargs"].get("stdout"), updater.subprocess.DEVNULL)
             self.assertEqual(captured["kwargs"].get("stderr"), updater.subprocess.DEVNULL)
 
+    def test_safe_redirect_handler_preserves_auth_on_allowed_subdomains_when_enabled(self):
+        import urllib.parse
+        import urllib.request
+
+        from core.updater import _SafeRedirectHandler
+
+        def _u(scheme, host, path):
+            return urllib.parse.urlunsplit((scheme, host, path, "", ""))
+
+        req = urllib.request.Request(
+            _u("https", "api.allowed.example", "/files/2/download"),
+            headers={"Cookie": "SID=abc", "session-id": "abc"},
+        )
+        with mock.patch("core.updater.is_allowed_network_target", return_value=True):
+            strict_handler = _SafeRedirectHandler(
+                require_https=True,
+                allowed_hosts=("allowed.example",),
+                preserve_auth_on_allowed_hosts=False,
+            )
+            strict_next = strict_handler.redirect_request(
+                req, None, 302, "Found", {}, _u("https", "www.allowed.example", "/download_book/1/2/")
+            )
+            self.assertIsNotNone(strict_next)
+            self.assertNotIn("Cookie", strict_next.headers)
+            self.assertNotIn("Session-id", strict_next.headers)
+
+            allowed_handler = _SafeRedirectHandler(
+                require_https=True,
+                allowed_hosts=("allowed.example",),
+                preserve_auth_on_allowed_hosts=True,
+            )
+            allowed_next = allowed_handler.redirect_request(
+                req, None, 302, "Found", {}, _u("https", "www.allowed.example", "/download_book/1/2/")
+            )
+            self.assertIsNotNone(allowed_next)
+            hdrs_low = {k.lower(): v for k, v in allowed_next.headers.items()}
+            self.assertEqual(hdrs_low.get("cookie"), "SID=abc")
+            self.assertEqual(hdrs_low.get("session-id"), "abc")
+
+            with self.assertRaises(ValueError):
+                allowed_handler.redirect_request(
+                    req, None, 302, "Found", {}, _u("https", "other.example", "/steal")
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

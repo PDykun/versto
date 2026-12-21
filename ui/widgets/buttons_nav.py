@@ -188,13 +188,149 @@ class AboutIconButton(QPushButton):
         painter.end()
 
 
+COUNT_BADGE_HEIGHT = 16
+COUNT_BADGE_MIN_WIDTH = 16
+COUNT_BADGE_RADIUS = 4.0
+COUNT_BADGE_FONT_PX = 10
+COUNT_BADGE_PAD_X = 8
+
+COUNT_BADGE_MICRO_HEIGHT = 14
+COUNT_BADGE_MICRO_MIN_WIDTH = 14
+COUNT_BADGE_MICRO_RADIUS = 3.5
+COUNT_BADGE_MICRO_FONT_PX = 9
+COUNT_BADGE_MICRO_PAD_X = 7
+
+COUNT_BADGE_MAX_COUNT = 99
+
+
+def format_count_badge_label(count: int) -> str:
+    """Форматирует числовой счётчик для единого бейджа на кнопках (с лимитом 99+)."""
+    val = max(0, int(count or 0))
+    if val <= 0:
+        return ""
+    return f"{COUNT_BADGE_MAX_COUNT}+" if val > COUNT_BADGE_MAX_COUNT else str(val)
+
+
+def count_badge_font(base_font: QFont, *, micro: bool = False) -> QFont:
+    """Возвращает единый шрифт для всех кнопочных счётчиков."""
+    f = QFont(base_font)
+    f.setPixelSize(COUNT_BADGE_MICRO_FONT_PX if micro else COUNT_BADGE_FONT_PX)
+    f.setWeight(QFont.Weight.Bold)
+    return f
+
+
+def count_badge_size(count: int, base_font: QFont, *, micro: bool = False) -> QSize:
+    """Вычисляет размер скруглённого квадратного бейджа (16×16 тулбар, 14×14 Activity Rail)."""
+    label = format_count_badge_label(count)
+    if not label:
+        return QSize(0, 0)
+    fm = QFontMetrics(count_badge_font(base_font, micro=micro))
+    min_w = COUNT_BADGE_MICRO_MIN_WIDTH if micro else COUNT_BADGE_MIN_WIDTH
+    height = COUNT_BADGE_MICRO_HEIGHT if micro else COUNT_BADGE_HEIGHT
+    pad_x = COUNT_BADGE_MICRO_PAD_X if micro else COUNT_BADGE_PAD_X
+    width = max(min_w, fm.horizontalAdvance(label) + pad_x)
+    return QSize(width, height)
+
+
+def resolve_widget_accent_color(widget: QWidget | None) -> QColor:
+    """Возвращает акцентный цвет текущей темы для виджета."""
+    if widget is not None:
+        win = widget.window()
+        tokens = getattr(win, "_current_theme_tokens", None) if win is not None else None
+        if isinstance(tokens, dict):
+            acc = QColor(str(tokens.get("accent", "")))
+            if acc.isValid():
+                return acc
+        pal_acc = QColor(widget.palette().color(QPalette.ColorRole.Highlight))
+        if pal_acc.isValid():
+            return pal_acc
+    return QColor(QGuiApplication.palette().color(QPalette.ColorRole.Highlight))
+
+
+def is_primary_accent_button(widget: QWidget | None) -> bool:
+    """Определяет, имеет ли кнопка сплошную акцентную заливку (Primary / AccentButton)."""
+    if widget is None:
+        return False
+    variant = str(widget.property("variant") or "").strip().lower()
+    return widget.objectName() == "AccentButton" or variant == "primary"
+
+
+def draw_count_badge(
+    painter: QPainter,
+    rect: QRectF,
+    count: int,
+    widget: QWidget | None = None,
+    *,
+    on_primary: bool | None = None,
+    micro: bool = False,
+    backdrop_color: QColor | None = None,
+    cutout_width: float = 0.0,
+) -> None:
+    """Рисует единый тонированный акцентный квадратный бейдж счётчика (Variant C)."""
+    label = format_count_badge_label(count)
+    if not label:
+        return
+
+    app_pal = QGuiApplication.palette()
+    is_dark = app_pal.color(QPalette.ColorRole.Window).lightness() < 128
+    accent = resolve_widget_accent_color(widget)
+    primary = is_primary_accent_button(widget) if on_primary is None else bool(on_primary)
+
+    if primary:
+        lum = 0.299 * accent.red() + 0.587 * accent.green() + 0.114 * accent.blue()
+        if lum > 140:
+            bg_col = QColor(10, 18, 30, 62)
+            border_col = QColor(10, 18, 30, 48)
+            fg_col = QColor("#0B1118")
+        else:
+            bg_col = QColor(255, 255, 255, 56)
+            border_col = QColor(255, 255, 255, 76)
+            fg_col = QColor("#FFFFFF")
+    else:
+        bg_col = QColor(accent)
+        bg_col.setAlpha(48 if is_dark else 32)
+        border_col = QColor(accent)
+        border_col.setAlpha(118 if is_dark else 96)
+        fg_col = accent.lighter(122) if is_dark else accent.darker(115)
+
+    radius = COUNT_BADGE_MICRO_RADIUS if micro else COUNT_BADGE_RADIUS
+
+    painter.save()
+    if widget is not None and not widget.isEnabled():
+        painter.setOpacity(painter.opacity() * 0.55)
+
+    if backdrop_color is not None and backdrop_color.isValid():
+        if cutout_width > 0.0:
+            cut_path = QPainterPath()
+            cut_rect = rect.adjusted(-cutout_width, -cutout_width, cutout_width, cutout_width)
+            cut_path.addRoundedRect(cut_rect, radius + cutout_width, radius + cutout_width)
+            painter.fillPath(cut_path, backdrop_color)
+
+    path = QPainterPath()
+    path.addRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+
+    if backdrop_color is not None and backdrop_color.isValid() and cutout_width <= 0.0:
+        painter.fillPath(path, backdrop_color)
+
+    painter.fillPath(path, bg_col)
+    painter.setPen(QPen(border_col, 1.0))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawPath(path)
+
+    base_font = widget.font() if widget is not None else painter.font()
+    painter.setFont(count_badge_font(base_font, micro=micro))
+    painter.setPen(fg_col)
+    painter.drawText(rect, int(Qt.AlignmentFlag.AlignCenter), label)
+    painter.restore()
+
+
 class BadgeButton(QPushButton):
-    """Кнопка с опциональным чип-бейджем счётчика справа (как в верхнем меню)."""
+    """Кнопка с единым квадратным тонированным бейджем счётчика справа."""
 
     _LEFT_PAD = 12
     _GAP = 6
     _RIGHT_PAD = 7
-    _BADGE_H = 16
+    _BADGE_H = COUNT_BADGE_HEIGHT
     _PIN_BADGE_RIGHT = False
 
     def __init__(self, text: str = "", parent=None):
@@ -221,22 +357,14 @@ class BadgeButton(QPushButton):
 
     def _metrics(self) -> tuple[int, int, int, int]:
         if bool(self.property("compact")):
-            return (10, 5, 7, 16)
+            return (10, 5, 7, COUNT_BADGE_HEIGHT)
         return (self._LEFT_PAD, self._GAP, self._RIGHT_PAD, self._BADGE_H)
 
     def _badge_font(self) -> QFont:
-        f = QFont(self.font())
-        f.setPixelSize(10 if bool(self.property("compact")) else 11)
-        f.setWeight(QFont.Weight.DemiBold if bool(self.property("compact")) else QFont.Weight.Medium)
-        return f
+        return count_badge_font(self.font())
 
     def _badge_width(self) -> int:
-        if self._badge_count <= 0:
-            return 0
-        fm = QFontMetrics(self._badge_font())
-        min_w = 18 if bool(self.property("compact")) else 20
-        pad = 8 if bool(self.property("compact")) else 10
-        return max(min_w, fm.horizontalAdvance(str(self._badge_count)) + pad)
+        return count_badge_size(self._badge_count, self.font()).width()
 
     def sizeHint(self) -> QSize:
         base = super().sizeHint()
@@ -296,34 +424,7 @@ class BadgeButton(QPushButton):
 
         by = (self.height() - badge_h) / 2.0
         badge_rect = QRectF(bx, by, float(badge_w), float(badge_h))
-
-        app_pal = QGuiApplication.palette()
-        win_col = app_pal.color(QPalette.ColorRole.Window)
-        base_col = app_pal.color(QPalette.ColorRole.Base)
-        txt_col = app_pal.color(QPalette.ColorRole.WindowText)
-        is_dark = win_col.lightness() < 128
-
-        if is_dark:
-            bg_col = QColor(base_col)
-        else:
-            bg_col = QColor(win_col if bool(self.property("active")) else base_col)
-        border_col = QColor(txt_col)
-        border_col.setAlpha(38 if is_dark else 36)
-        fg_col = QColor(txt_col)
-
-        if not self.isEnabled():
-            painter.setOpacity(0.55)
-
-        path = QPainterPath()
-        path.addRoundedRect(badge_rect.adjusted(0.5, 0.5, -0.5, -0.5), 5.0, 5.0)
-        painter.fillPath(path, bg_col)
-        painter.setPen(QPen(border_col, 1.0))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawPath(path)
-
-        painter.setFont(self._badge_font())
-        painter.setPen(fg_col)
-        painter.drawText(badge_rect, int(Qt.AlignmentFlag.AlignCenter), str(self._badge_count))
+        draw_count_badge(painter, badge_rect, self._badge_count, self)
         painter.end()
 
 
@@ -401,14 +502,14 @@ class PillSelector(QWidget):
             if self._compact:
                 btn.setProperty("compact", True)
             if self._expand and not icon_name:
-                btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+                btn.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
             elif not icon_name:
                 btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self._buttons[val] = btn
             if self._expand:
-                layout.addWidget(btn, 1)
+                layout.addWidget(btn, 0)
             else:
                 layout.addWidget(btn, 0, Qt.AlignmentFlag.AlignVCenter)
             btn.clicked.connect(lambda checked=False, v=val: self._on_clicked(v))

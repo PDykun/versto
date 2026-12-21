@@ -334,9 +334,17 @@ def _prepare_preview_style_context(
     reader_font_scale=100,
     highlight_margins=False,
     inspect_mode=False,
+    device_frame_id=None,
+    viewport_width=0,
+    viewport_height=0,
+    annotation_enable=True,
+    screen_width=0,
+    screen_height=0,
+    screen_dpi=0,
 ):
     """Готовит санитизированный контекст стилей и @font-face для предпросмотра."""
     from core.image_optimizer import get_eink_paper_preview_style, resolve_image_display_profile
+    from core.style_presets import get_preview_device_css_dimensions
 
     st = _sanitize_css_state(st)
     para_file = st.get("font_para") or "PT-Astra-Serif_Regular.ttf"
@@ -369,38 +377,43 @@ def _prepare_preview_style_context(
 
     norm_display_mode = str(display_mode or "").strip().lower()
     prof = resolve_image_display_profile(image_color_profile, custom_profile=image_color_profile_custom)
-    effective_gray = bool(grayscale or prof.get("mode") == "grayscale" or norm_display_mode == "eink")
+    is_color_eink = (not grayscale) and (prof.get("mode") == "color")
+    if norm_display_mode == "eink":
+        effective_simulate_eink = True
+    elif norm_display_mode in ("paper", "dark"):
+        effective_simulate_eink = False
+    else:
+        effective_simulate_eink = bool(simulate_eink)
+    effective_gray = bool(
+        grayscale
+        or prof.get("mode") == "grayscale"
+        or (norm_display_mode == "eink" and not is_color_eink)
+    )
     eink_style = get_eink_paper_preview_style(
         image_color_profile,
-        simulate_eink=bool(simulate_eink),
+        simulate_eink=effective_simulate_eink,
         custom_profile=image_color_profile_custom,
     )
     eink_override_css = ""
     if norm_display_mode == "dark":
         eink_override_css = (
             "\n    body { background-color: #14161B; color: #E2E4E9; }"
-            "\n    .book-spread, .book-meta-card { background-color: #1B1E24; color: #E2E4E9; }"
+            "\n    .book-spread, .book-meta-card, .reader-page { background-color: #1B1E24; color: #E2E4E9; border-color: #2C313C; }"
             "\n    .cover-page, .title-page { background: #1B1E24; border-color: #2C313C; }"
-            "\n    .running-header, .spread-header, .page-num, .preview-footer { color: #8B93A3; }"
+            "\n    .running-header, .spread-header, .page-num, .reader-page-footer, .preview-footer { color: #8B93A3; }"
             "\n    .cover-placeholder { background: linear-gradient(155deg, #22262E 0%, #171A20 100%); }"
             "\n    .cover-ph-title { color: #F1F3F7; } .cover-ph-author, .cover-ph-series { color: #A6AEBE; }"
             "\n    .book-meta-card table { color: #D9DDE5 !important; border-color: #353B47 !important; }"
             "\n    .book-meta-card tr:first-child { background-color: #252A34 !important; }"
-        )
-    elif norm_display_mode == "eink" and not eink_style:
-        eink_override_css = (
-            "\n    .book-spread, .book-meta-card { background-color: #ECEAE2; color: #20201E; }"
-            "\n    .cover-page, .title-page { background: #ECEAE2; }"
-            "\n    .title-page-body, .book-columns, .cover-placeholder { filter: grayscale(100%) contrast(1.06); }"
         )
     elif eink_style:
         bg = _sanitize_css_value(eink_style.get("paper_bg"), "#ECEAE2")
         fg = _sanitize_css_value(eink_style.get("paper_text"), "#242422")
         pfilt = _sanitize_css_value(eink_style.get("page_filter"), "grayscale(100%)")
         eink_override_css = (
-            f"\n    .book-spread, .book-meta-card {{ background-color: {bg}; color: {fg}; }}"
+            f"\n    .book-spread, .book-meta-card, .reader-page {{ background-color: {bg}; color: {fg}; }}"
             f"\n    .cover-page, .title-page {{ background: {bg}; }}"
-            f"\n    .title-page-body, .book-columns, .cover-placeholder {{ filter: {pfilt}; }}"
+            f"\n    .title-page-body, .book-columns, .reader-page-inner, .cover-placeholder {{ filter: {pfilt}; }}"
         )
 
     base_fs_val = st.get("base_font_size", "default")
@@ -417,10 +430,34 @@ def _prepare_preview_style_context(
         preview_base_fs = "15px" if base_fs_val == "default" else base_fs_val
     lh_val = st.get("line_height", "default")
     preview_line_height_css = (
-        f"\n    body, .book-columns p {{ line-height: {lh_val}; }}"
+        f"\n    body, .book-columns p, .reader-page-inner p {{ line-height: {lh_val}; }}"
         if lh_val and lh_val != "default"
         else ""
     )
+    try:
+        sw_i = int(screen_width or 0)
+        sh_i = int(screen_height or 0)
+        sdpi_i = int(screen_dpi or 0)
+    except (TypeError, ValueError):
+        sw_i = sh_i = sdpi_i = 0
+    if sw_i >= 200 and sh_i >= 200 and sdpi_i >= 72:
+        reader_page_w = max(240, int(round(sw_i / float(sdpi_i) * 96.0)))
+        reader_page_h = max(320, int(round(sh_i / float(sdpi_i) * 96.0)))
+    else:
+        reader_page_w, reader_page_h = get_preview_device_css_dimensions(device_frame_id)
+    try:
+        vp_w = int(viewport_width or 0)
+        vp_h = int(viewport_height or 0)
+    except (TypeError, ValueError):
+        vp_w, vp_h = 0, 0
+    if vp_w >= 120:
+        fit_w = max(120, vp_w - 8)
+        reader_zoom = fit_w / float(max(1, reader_page_w))
+        if vp_h >= 160:
+            reader_zoom = min(reader_zoom, (vp_h - 4) / float(max(1, reader_page_h)))
+        reader_zoom = max(0.35, min(1.35, reader_zoom))
+    else:
+        reader_zoom = 1.0
     base_fs_disp = tr("styles.base_font_default") if base_fs_val == "default" else base_fs_val
     pf_val = st.get("pdf_frame", "0")
     note_bg = st["note_bg"]
@@ -443,12 +480,17 @@ def _prepare_preview_style_context(
         "page_outline_css": f"outline: {pf_val} solid #EBE8E0;" if pf_val != "0" else "",
         "gray_css": "filter: grayscale(100%);" if effective_gray else "",
         "image_color_profile": str(image_color_profile or "none"),
-        "simulate_eink": bool(simulate_eink),
+        "simulate_eink": effective_simulate_eink,
         "image_color_profile_custom": image_color_profile_custom,
         "eink_override_css": eink_override_css,
         "single_page_mode": bool(single_page_mode),
         "highlight_margins": bool(highlight_margins),
         "inspect_mode": bool(inspect_mode),
+        "device_frame_id": str(device_frame_id or ""),
+        "reader_page_w": reader_page_w,
+        "reader_page_h": reader_page_h,
+        "reader_zoom": reader_zoom,
+        "annotation_enable": bool(annotation_enable),
     }
 
 
@@ -568,37 +610,49 @@ def _build_book_mode_preview_parts(book_preview, ctx, dropcaps_enable):
         )
 
     vig_html = ctx.get("vignette_html") or {}
-    right_parts = []
+    title_parts = []
     if book_preview.get("author"):
-        right_parts.append(
-            f'<div class="book-author" style="font-family: {ctx["author_stack"]}; font-size: {ctx["auth_sz"]}; color: {ctx["auth_cl"]}; '
-            f'text-align: {ctx["auth_al"]}; font-style: {ctx["auth_style"]}; font-weight: bold; margin: 4px 0 6px 0;">'
-            f'{_html.escape(book_preview["author"])}</div>'
+        title_parts.append(
+            _wrap_inspect_block(
+                f'<div class="book-author" style="font-family: {ctx["author_stack"]}; font-size: {ctx["auth_sz"]}; color: {ctx["auth_cl"]}; '
+                f'text-align: {ctx["auth_al"]}; font-style: {ctx["auth_style"]}; font-weight: bold; margin: 4px 0 6px 0;">'
+                f'{_html.escape(book_preview["author"])}</div>',
+                "headings",
+                ctx,
+            )
         )
     if book_preview.get("title"):
         if vig_html.get("book.title_top"):
-            right_parts.append(vig_html["book.title_top"])
-        right_parts.append(
-            f'<div class="book-title" style="font-family: {ctx["title_stack"]}; font-size: {ctx["h1_sz"]}; color: {ctx["h1_cl"]}; '
-            f'text-align: {ctx["h1_al"]}; font-weight: bold; font-style: normal; margin: 4px 0 8px 0;">'
-            f'{_html.escape(book_preview["title"])}</div>'
+            title_parts.append(_wrap_inspect_block(vig_html["book.title_top"], "vignettes", ctx))
+        title_parts.append(
+            _wrap_inspect_block(
+                f'<div class="book-title" style="font-family: {ctx["title_stack"]}; font-size: {ctx["h1_sz"]}; color: {ctx["h1_cl"]}; '
+                f'text-align: {ctx["h1_al"]}; font-weight: bold; font-style: normal; margin: 4px 0 8px 0;">'
+                f'{_html.escape(book_preview["title"])}</div>',
+                "headings",
+                ctx,
+            )
         )
         if vig_html.get("book.title_bottom"):
-            right_parts.append(vig_html["book.title_bottom"])
+            title_parts.append(_wrap_inspect_block(vig_html["book.title_bottom"], "vignettes", ctx))
     if book_preview.get("series"):
-        right_parts.append(
+        title_parts.append(
             f'<div style="font-family: {ctx["para_stack"]}; text-align: {ctx["sub_align"]}; font-style: italic; font-weight: bold; '
             f'color: #555555; margin-bottom: 14px;">{_html.escape(book_preview["series"])}</div>'
         )
+    anno_block = ""
     if book_preview.get("annotation"):
         anno_html = "<br>".join(_sanitize_preview_inline_html(p) for p in book_preview["annotation"])
-        right_parts.append(
+        anno_block = _wrap_inspect_block(
             f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["anno_size"]}; color: {ctx["anno_color"]}; text-align: {ctx["anno_align"]}; '
-            f'font-style: {ctx["anno_style"]}; font-weight: normal; margin: 14px 12px;">{anno_html}</div>'
+            f'font-style: {ctx["anno_style"]}; font-weight: normal; margin: 10px 6px;">{anno_html}</div>',
+            "extra",
+            ctx,
         )
+    epigraph_parts = []
     if book_preview.get("epigraph_lines"):
         epi_html = "<br>".join(_sanitize_preview_inline_html(ln) for ln in book_preview["epigraph_lines"])
-        right_parts.append(
+        epigraph_parts.append(
             _wrap_inspect_block(
                 f'<div id="sec-epigraph" style="font-family: {ctx["para_stack"]}; font-size: {ctx["epi_size"]}; color: {ctx["epi_color"]}; text-align: {ctx["epi_align"]}; '
                 f'font-style: {ctx["epi_style"]}; margin-left: 22%; margin-top: 14px; margin-bottom: 4px;">{epi_html}</div>',
@@ -608,7 +662,7 @@ def _build_book_mode_preview_parts(book_preview, ctx, dropcaps_enable):
         )
         if book_preview.get("epigraph_author"):
             epi_auth = _sanitize_preview_inline_html(book_preview["epigraph_author"])
-            right_parts.append(
+            epigraph_parts.append(
                 f'<div style="font-family: {ctx["para_stack"]}; font-size: {ctx["epi_size"]}; color: {ctx["epi_color"]}; text-align: {ctx["epi_align"]}; '
                 f'font-weight: bold; font-style: normal; margin-left: 22%; margin-bottom: 10px;">'
                 f'{epi_auth}</div>'
@@ -629,7 +683,7 @@ def _build_book_mode_preview_parts(book_preview, ctx, dropcaps_enable):
             )
         )
         if vig_html.get("chapter.title_bottom"):
-            body_parts.append(vig_html["chapter.title_bottom"])
+            body_parts.append(_wrap_inspect_block(vig_html["chapter.title_bottom"], "vignettes", ctx))
 
     dropcap_used = False
     for btype, bcontent in book_preview.get("blocks", []):
@@ -644,17 +698,25 @@ def _build_book_mode_preview_parts(book_preview, ctx, dropcaps_enable):
                     lead_punct, first_ch, rest = m_lead.group(1), m_lead.group(2), m_lead.group(3)
                     dropcap_used = True
                     body_parts.append(
-                        f'<p class="has-dropcap" style="font-family: {ctx["para_stack"]}; font-weight: normal; font-style: normal; '
-                        f'text-indent: 0; text-align: {ctx["p_align"]}; margin: 0;">'
-                        f'{lead_punct}<span class="dropcap" style="font-family: {ctx["drop_stack"]}; font-size: {ctx["drop_size"]}; '
-                        f'color: {ctx["drop_color"]}; font-weight: bold; font-style: normal; float: left; line-height: 0.82; '
-                        f'margin: 2px 6px 0 0;">{first_ch}</span>{rest}</p>'
+                        _wrap_inspect_block(
+                            f'<p class="has-dropcap" style="font-family: {ctx["para_stack"]}; font-weight: normal; font-style: normal; '
+                            f'text-indent: 0; text-align: {ctx["p_align"]}; margin: 0;">'
+                            f'{lead_punct}<span class="dropcap" style="font-family: {ctx["drop_stack"]}; font-size: {ctx["drop_size"]}; '
+                            f'color: {ctx["drop_color"]}; font-weight: bold; font-style: normal; float: left; line-height: 0.82; '
+                            f'margin: 2px 6px 0 0;">{first_ch}</span>{rest}</p>',
+                            "dropcap",
+                            ctx,
+                        )
                     )
                     continue
             body_parts.append(
-                f'<p style="font-family: {ctx["para_stack"]}; font-weight: normal; font-style: normal; '
-                f'text-indent: {ctx["text_indent"]}; text-align: {ctx["p_align"]}; '
-                f'margin: {ctx["p_margin_top"]} {ctx["p_margin_right"]} {ctx["p_margin_bottom"]} {ctx["p_margin_left"]};">{safe_bcontent}</p>'
+                _wrap_inspect_block(
+                    f'<p style="font-family: {ctx["para_stack"]}; font-weight: normal; font-style: normal; '
+                    f'text-indent: {ctx["text_indent"]}; text-align: {ctx["p_align"]}; '
+                    f'margin: {ctx["p_margin_top"]} {ctx["p_margin_right"]} {ctx["p_margin_bottom"]} {ctx["p_margin_left"]};">{safe_bcontent}</p>',
+                    "body",
+                    ctx,
+                )
             )
         elif btype == "subtitle":
             body_parts.append(
@@ -702,6 +764,39 @@ def _build_book_mode_preview_parts(book_preview, ctx, dropcaps_enable):
         )
     if vig_html.get("chapter.end"):
         body_parts.append(vig_html["chapter.end"])
+
+    # В постраничном режиме ридера строго воспроизводим порядок страниц fb2cng:
+    # Стр. 1: Обложка -> Стр. 2: Аннотация -> Стр. 3: Титульный лист -> Стр. 4+: Начало главы
+    if ctx.get("single_page_mode"):
+        reader_pages = [
+            {"id": "sec-cover", "kind": "cover", "html": cover_html, "page_num": None},
+        ]
+        page_idx = 2
+        if anno_block and ctx.get("annotation_enable", True):
+            anno_title = _html.escape(tr("preview.sample_anno_lbl").rstrip(":").strip())
+            anno_page_html = f'<div class="reader-anno-heading">{anno_title}</div>\n{anno_block}'
+            reader_pages.append(
+                {"id": "sec-annotation", "kind": "annotation", "html": anno_page_html, "page_num": page_idx}
+            )
+            page_idx += 1
+        title_page_blocks = [*title_parts, *epigraph_parts]
+        if title_page_blocks:
+            reader_pages.append(
+                {"id": "sec-title", "kind": "title", "html": "\n".join(title_page_blocks), "page_num": page_idx}
+            )
+            page_idx += 1
+        if body_parts:
+            chap_sec_id = "" if book_preview.get("chapter_title") else "sec-chapter"
+            reader_pages.append(
+                {"id": chap_sec_id, "kind": "body", "html": "\n".join(body_parts), "page_num": page_idx}
+            )
+        ctx["reader_pages"] = reader_pages
+        return running_title, cover_html, title_page_blocks, body_parts, ""
+
+    right_parts = [*title_parts]
+    if anno_block:
+        right_parts.append(anno_block)
+    right_parts.extend(epigraph_parts)
 
     # Заполняем правую страницу первого разворота (стр. 2) началом главы
     def _plain_len(html_chunk):
@@ -877,6 +972,41 @@ def _build_sample_mode_preview_parts(ctx, svg_mode, p_al_lbl, img_al_lbl):
     ]
     right_parts = [p for p in right_parts if p]
     body_parts = [p for p in body_parts if p]
+    if ctx.get("single_page_mode"):
+        import html as _html
+
+        # Разделяем образец на строгие страницы fb2cng: Обложка -> Аннотация -> Титул -> Глава
+        divider_idx = right_parts.index('<hr class="divider">') if '<hr class="divider">' in right_parts else len(right_parts)
+        front_items = right_parts[:divider_idx]
+        chapter_head_items = right_parts[divider_idx + 1:]
+        anno_items = [p for p in front_items if tr("preview.sample_anno_txt") in p]
+        title_items = [p for p in front_items if p not in anno_items]
+        reader_pages = [
+            {"id": "sec-cover", "kind": "cover", "html": cover_html, "page_num": None},
+        ]
+        page_idx = 2
+        if anno_items and ctx.get("annotation_enable", True):
+            anno_title = _html.escape(tr("preview.sample_anno_lbl").rstrip(":").strip())
+            reader_pages.append(
+                {
+                    "id": "sec-annotation",
+                    "kind": "annotation",
+                    "html": f'<div class="reader-anno-heading">{anno_title}</div>\n' + "\n".join(anno_items),
+                    "page_num": page_idx,
+                }
+            )
+            page_idx += 1
+        if title_items:
+            reader_pages.append(
+                {"id": "sec-title", "kind": "title", "html": "\n".join(title_items), "page_num": page_idx}
+            )
+            page_idx += 1
+        chapter_all = [*chapter_head_items, *body_parts]
+        if chapter_all:
+            reader_pages.append(
+                {"id": "", "kind": "body", "html": "\n".join(chapter_all), "page_num": page_idx}
+            )
+        ctx["reader_pages"] = reader_pages
     extra_table_html = f"""
     <div class="book-meta-card">
         <table style="width: 100%; border-collapse: collapse; font-family: {ctx["para_stack"]}; font-size: 90%; color: #222222;" border="1" bordercolor="#ccc5b8" cellpadding="6" cellspacing="0">
@@ -947,6 +1077,13 @@ def build_full_preview_html(
     reader_font_scale=100,
     highlight_margins=False,
     inspect_mode=False,
+    device_frame_id=None,
+    viewport_width=0,
+    viewport_height=0,
+    annotation_enable=True,
+    screen_width=0,
+    screen_height=0,
+    screen_dpi=0,
 ):
     """Собирает HTML-страницу для встроенного превью (WKWebView / WebView2 / QWebEngineView / QTextEdit) или браузера."""
     import html as _html
@@ -966,6 +1103,13 @@ def build_full_preview_html(
         reader_font_scale=reader_font_scale,
         highlight_margins=highlight_margins,
         inspect_mode=inspect_mode,
+        device_frame_id=device_frame_id,
+        viewport_width=viewport_width,
+        viewport_height=viewport_height,
+        annotation_enable=annotation_enable,
+        screen_width=screen_width,
+        screen_height=screen_height,
+        screen_dpi=screen_dpi,
     )
     vig_html = {}
     if vignettes_enabled and isinstance(vignettes_slots, dict):

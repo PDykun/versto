@@ -870,7 +870,7 @@
     "clipper_status_stopped": "Stopped",
     "clipper_status_running": "Listening on 127.0.0.1:{port}",
     "lbl_clipper_action": "Default action",
-    "desc_clipper_action": "What to do with a clipped article or tab digest after saving it to the URL Library",
+    "desc_clipper_action": "What to do with a clipped article or tab digest after saving it to the Web Clipper",
     "opt_clipper_library_and_queue": "Library + Queue",
     "opt_clipper_library": "Library Only",
     "lbl_clipper_images": "Include images",
@@ -1824,6 +1824,10 @@
     "lbl_lang": "Language:",
     "lang_all": "All languages",
     "chk_hide_deleted": "Hide deleted",
+    "btn_filters": "Filters",
+    "btn_filters_tip": "Filter by language, reading status, shelves, and deleted books",
+    "btn_filters_reset": "Reset",
+    "filters_popover_title": "Catalog Filters",
     "tree_columns": [
       "Title",
       "#",
@@ -1833,6 +1837,7 @@
       "Genre"
     ],
     "cover_placeholder": "Select a book\nto view its\ncover",
+    "inspector_subtitle": "Cover, reading status, and annotation",
     "cover_loading": "Loading\ncover...",
     "cover_missing": "No cover\navailable",
     "details_loading": "Loading annotation and file info...",
@@ -2534,7 +2539,6 @@
       "Title",
       "Author",
       "Series",
-      "Formats",
       "Status"
     ],
     "status_not_synced": "Catalog has not been synced yet. Click Sync to fetch books.",
@@ -2758,7 +2762,7 @@
     "fbc_error": "Failed to install fb2cng: {e}"
   },
   "web_article": {
-    "library_name": "URL Library",
+    "library_name": "Web Clipper",
     "dlg_title": "Add Article or Digest from URL",
     "sec_url": "ARTICLE LINKS",
     "mode_single": "Single article",

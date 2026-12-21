@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
     QStyledItemDelegate,
     QStyleOptionViewItem,
     QToolTip,
+    QWidget,
 )
 
 from ui.theme import DEFAULT_THEME_TOKENS, parse_qcolor
@@ -571,3 +572,132 @@ class FormatBadgesColumnDelegate(QStyledItemDelegate):
             _draw_pill(f"+{hidden_extra}", is_downloaded=False, is_overflow=True)
 
         painter.restore()
+
+
+class FormatBadgesStrip(QWidget):
+    """Компактная однострочная лента бейджей форматов книги для Инспектора (скачанные сплошные, облачные контурные)."""
+
+    _GAP = 4
+    _PAD_X = 6
+    _RADIUS = 4.0
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("FormatBadgesStrip")
+        self._badges: list[tuple[str, bool]] = []
+        self._overflow: int = 0
+        self.setFixedHeight(22)
+        self.setVisible(False)
+
+    def badges(self) -> list[tuple[str, bool]]:
+        return list(self._badges)
+
+    def overflow(self) -> int:
+        return self._overflow
+
+    def set_badges(
+        self,
+        badges: list[tuple[str, bool]] | tuple[tuple[str, bool], ...],
+        *,
+        overflow: int = 0,
+        tooltip: str = "",
+    ) -> None:
+        norm: list[tuple[str, bool]] = []
+        for item in badges or ():
+            if isinstance(item, (tuple, list)) and len(item) >= 2:
+                label = str(item[0] or "").strip().upper()
+                if label:
+                    norm.append((label, bool(item[1])))
+        self._badges = norm
+        try:
+            self._overflow = max(0, int(overflow or 0))
+        except (TypeError, ValueError):
+            self._overflow = 0
+        self.setToolTip(str(tooltip or ""))
+        self.setVisible(bool(self._badges or self._overflow > 0))
+        self.update()
+
+    def clear(self) -> None:
+        self._badges = []
+        self._overflow = 0
+        self.setToolTip("")
+        self.setVisible(False)
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        if not self._badges and self._overflow <= 0:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        font = FormatBadgesColumnDelegate._pill_font(self.font())
+        fm = QFontMetrics(font)
+        painter.setFont(font)
+
+        avail_w = max(24.0, float(self.width() - 4))
+        pill_h = float(max(16, min(self.height() - 2, fm.height() + 4)))
+
+        def _pill_w(label: str) -> float:
+            return float(fm.horizontalAdvance(label) + self._PAD_X * 2)
+
+        chosen: list[tuple[str, bool, bool]] = []
+        hidden_extra = self._overflow
+        used_w = 0.0
+
+        for idx, (label, is_dl) in enumerate(self._badges):
+            w = _pill_w(label)
+            gap = self._GAP if chosen else 0.0
+            remaining_after = len(self._badges) - idx - 1 + self._overflow
+            reserve_w = (self._GAP + _pill_w(f"+{remaining_after}")) if remaining_after > 0 else 0.0
+            if used_w + gap + w + reserve_w <= avail_w or not chosen:
+                chosen.append((label, is_dl, False))
+                used_w += gap + w
+            else:
+                hidden_extra += len(self._badges) - idx
+                break
+
+        if hidden_extra > 0:
+            ov_label = f"+{hidden_extra}"
+            ov_w = _pill_w(ov_label)
+            gap = self._GAP if chosen else 0.0
+            chosen.append((ov_label, False, True))
+            used_w += gap + ov_w
+
+        x = max(2.0, (float(self.width()) - used_w) / 2.0)
+        y = (float(self.height()) - pill_h) / 2.0
+        base_text_col = self.palette().text().color()
+
+        for label, is_dl, is_overflow in chosen:
+            w = _pill_w(label)
+            rect = QRectF(x, y, min(w, max(12.0, float(self.width()) - 2.0 - x)), pill_h)
+            path = QPainterPath()
+            path.addRoundedRect(rect, self._RADIUS, self._RADIUS)
+
+            if is_overflow:
+                painter.fillPath(path, QColor(127, 127, 127, 55))
+                painter.setPen(QPen(QColor(127, 127, 127, 130), 1.0))
+                painter.drawPath(path)
+                fg_col = QColor(base_text_col)
+                fg_col.setAlpha(195)
+                painter.setPen(fg_col)
+            elif is_dl:
+                bg_hex, fg_hex = FORMAT_BADGE_STYLES.get(label, ("#64748B", "#FFFFFF"))
+                painter.fillPath(path, QColor(bg_hex))
+                painter.setPen(QColor(fg_hex))
+            else:
+                bg_hex, _fg_hex = FORMAT_BADGE_STYLES.get(label, ("#64748B", "#FFFFFF"))
+                bg_col = QColor(bg_hex)
+                bg_col.setAlpha(46)
+                brd_col = QColor(bg_hex)
+                brd_col.setAlpha(135)
+                fg_col = QColor(base_text_col)
+                fg_col.setAlpha(175)
+                painter.fillPath(path, bg_col)
+                painter.setPen(QPen(brd_col, 1.0))
+                painter.drawPath(path)
+                painter.setPen(fg_col)
+
+            painter.drawText(rect, int(Qt.AlignmentFlag.AlignCenter), label)
+            x += rect.width() + self._GAP
+
+        painter.end()

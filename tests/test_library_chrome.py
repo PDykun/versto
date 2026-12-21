@@ -43,6 +43,12 @@ class TestLibraryChrome(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls._app = _ensure_qapp()
+        from core.i18n import LOCALE, init_locale
+
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        locales_dir = os.path.join(repo_root, "locales")
+        init_locale(locales_dir, locales_dir)
+        LOCALE.set_language("ru")
 
     def tearDown(self):
         self._app.processEvents()
@@ -181,15 +187,23 @@ class TestLibraryChrome(unittest.TestCase):
             page.show()
             self._app.processEvents()
 
-            # Шапка INPX: 2-строчная SectionCard с единым порядком кнопок справа
+            # Боковая колонка источников скрыта (Вариант A: выбор источника перенесён в BannerCard)
+            self.assertTrue(win.lib_source_rail.isHidden())
+
+            # Шапка INPX: 2-строчная BannerCard с переключателем источника слева и единым порядком кнопок справа
             hdr_card = win.lbl_lib_source_title.parentWidget()
-            self.assertEqual(hdr_card.objectName(), "SectionCard")
+            self.assertEqual(hdr_card.objectName(), "BannerCard")
             self.assertEqual(hdr_card.layout().count(), 2)
             top_row = hdr_card.layout().itemAt(0).layout()
+            source_bar = win.lib_source_combo.parentWidget()
+            self.assertEqual(
+                _layout_widgets(source_bar.layout()),
+                [win.lib_source_combo, win.lib_banner_add_btn, win.lib_banner_io_btn],
+            )
             self.assertEqual(
                 _layout_widgets(top_row),
                 [
-                    win.lbl_lib_source_title,
+                    source_bar,
                     win.btn_lib_reindex,
                     win.btn_lib_lan_opds,
                     win.btn_lib_edit_inpx,
@@ -199,23 +213,31 @@ class TestLibraryChrome(unittest.TestCase):
             self.assertEqual(win.btn_lib_reindex.objectName(), "AccentButton")
             self.assertNotIn("btn_lib_choose_inpx", win.__dict__)
             self.assertTrue(win.lib_inpx_path_edit.isHidden())
+            self.assertTrue(win.lbl_lib_source_title.isHidden())
 
-            # Панель действий над таблицей: На ридер (Accent) -> В конвертер -> Снять выбор | stretch | счётчик
-            self.assertEqual(win.lib_action_bar.objectName(), "LibraryActionBar")
+            # Контекстная панель выделения SelectionBar над таблицей (скрыта по умолчанию)
+            self.assertEqual(win.lib_action_bar.objectName(), "SelectionBar")
+            self.assertTrue(win.lib_action_bar.isHidden())
             act_lay = win.lib_action_bar.layout()
             self.assertEqual(
                 _layout_widgets(act_lay),
                 [
+                    win.lbl_lib_sel_count,
                     win.btn_lib_send_to_reader,
                     win.btn_lib_add_to_converter,
                     win.btn_lib_clear_checks,
-                    win.lbl_lib_results_info,
                 ],
             )
             self.assertEqual(win.btn_lib_send_to_reader.objectName(), "AccentButton")
             self.assertEqual(win.btn_lib_add_to_converter.objectName(), "SecondaryButton")
-            # Панель действий расположена строго выше таблицы книг
-            self.assertLess(win.lib_action_bar.y(), win.lib_right_splitter.y())
+            win.lib_action_bar.setVisible(True)
+            self._app.processEvents()
+            # Панель действий расположена строго выше таблицы книг, инспектор — справа (280 px, обложка 160x214)
+            self.assertLess(win.lib_action_bar.y(), win.lib_book_tree.y())
+            self.assertEqual(win.lib_inspector_panel.objectName(), "ConverterInspectorPanel")
+            self.assertEqual(win.lib_inspector_panel.width(), 280)
+            self.assertEqual((win.lib_book_cover.width(), win.lib_book_cover.height()), (160, 214))
+            self.assertEqual(win.lib_inspector_panel.parentWidget().objectName(), "SectionCard")
         finally:
             page.close()
             page.deleteLater()
@@ -239,15 +261,20 @@ class TestLibraryChrome(unittest.TestCase):
             page.show()
             self._app.processEvents()
 
-            # Шапка онлайн/локальной папки: 2-строчная SectionCard с тем же порядком кнопок справа
+            # Шапка онлайн/локальной папки: 2-строчная BannerCard с переключателем источника и тем же порядком кнопок справа
             hdr_card = win.online_lib_title_lbl.parentWidget()
-            self.assertEqual(hdr_card.objectName(), "SectionCard")
+            self.assertEqual(hdr_card.objectName(), "BannerCard")
             self.assertEqual(hdr_card.layout().count(), 2)
             top_row = hdr_card.layout().itemAt(0).layout()
+            source_bar = win.online_lib_source_combo.parentWidget()
+            self.assertEqual(
+                _layout_widgets(source_bar.layout()),
+                [win.online_lib_source_combo, win.online_lib_banner_add_btn, win.online_lib_banner_io_btn],
+            )
             self.assertEqual(
                 _layout_widgets(top_row),
                 [
-                    win.online_lib_title_lbl,
+                    source_bar,
                     win.online_lib_sync_btn,
                     win.online_lib_folder_btn,
                     win.online_lib_lan_opds_btn,
@@ -256,28 +283,34 @@ class TestLibraryChrome(unittest.TestCase):
                 ],
             )
             self.assertEqual(win.online_lib_sync_btn.objectName(), "AccentButton")
+            self.assertTrue(win.online_lib_title_lbl.isHidden())
+            self.assertEqual(win.online_lib_search_edit.minimumWidth(), 180)
 
-            # Панель действий над таблицей: На ридер (Accent) -> В конвертер -> Скачать -> ... | счётчик
-            self.assertEqual(win.online_lib_action_bar.objectName(), "LibraryActionBar")
+            # Контекстная панель выделения SelectionBar над таблицей (скрыта по умолчанию)
+            self.assertEqual(win.online_lib_action_bar.objectName(), "SelectionBar")
+            self.assertTrue(win.online_lib_action_bar.isHidden())
             act_lay = win.online_lib_action_bar.layout()
             self.assertEqual(
                 _layout_widgets(act_lay),
                 [
+                    win.lbl_online_sel_count,
                     win.online_lib_send_reader_btn,
                     win.online_lib_add_conv_btn,
                     win.online_lib_download_sel_btn,
-                    win.online_lib_download_all_btn,
-                    win.online_lib_select_undownloaded_btn,
-                    win.online_lib_export_html_btn,
                     win.online_lib_delete_books_btn,
                     win.online_lib_clear_checks_btn,
-                    win.online_lib_count_lbl,
                 ],
             )
             self.assertEqual(win.online_lib_send_reader_btn.objectName(), "AccentButton")
             self.assertEqual(win.online_lib_add_conv_btn.objectName(), "SecondaryButton")
-            # Панель действий расположена строго выше таблицы книг
-            self.assertLess(win.online_lib_action_bar.y(), win.online_lib_splitter.y())
+            win.online_lib_action_bar.setVisible(True)
+            self._app.processEvents()
+            # Панель действий расположена строго выше таблицы книг, инспектор — справа (280 px, обложка 160x214)
+            self.assertLess(win.online_lib_action_bar.y(), win.online_lib_tree.y())
+            self.assertEqual(win.online_lib_inspector_panel.objectName(), "ConverterInspectorPanel")
+            self.assertEqual(win.online_lib_inspector_panel.width(), 280)
+            self.assertEqual((win.online_lib_book_cover.width(), win.online_lib_book_cover.height()), (160, 214))
+            self.assertEqual(win.online_lib_inspector_panel.parentWidget().objectName(), "SectionCard")
         finally:
             page.close()
             page.deleteLater()
@@ -312,6 +345,88 @@ class TestLibraryChrome(unittest.TestCase):
             page.close()
             page.deleteLater()
             win.deleteLater()
+            self._app.processEvents()
+
+
+    def test_inpx_compact_mode_selector_and_filters_popover(self):
+        from ui.controllers.library_tree_view import LibraryTreeViewMixin
+        from ui.pages.library_page import LIB_SOURCE_VIEW_LOCAL, build_library_page
+
+        class _DummyInpxWin(LibraryTreeViewMixin):
+            app_settings = {}
+
+            def __init__(self):
+                self.lang_changed_calls = 0
+                self.tracker_changed_calls = 0
+                self._lib_current_raw_books = None
+
+            def on_library_lang_or_del_changed(self):
+                self.lang_changed_calls += 1
+                self._update_library_filters_badge()
+
+            def on_library_tracker_filter_changed(self):
+                self.tracker_changed_calls += 1
+                self._update_library_filters_badge()
+
+            def __getattr__(self, _name):
+                return lambda *a, **kw: None
+
+        win = _DummyInpxWin()
+        page = QWidget()
+        try:
+            build_library_page(win, page)
+            win.lib_source_stack.setCurrentIndex(LIB_SOURCE_VIEW_LOCAL)
+            page.resize(1100, 720)
+            page.show()
+            self._app.processEvents()
+
+            # Левая панель расширена, переключатель режимов — компактный сегментированный
+            self.assertGreaterEqual(win.lib_left_panel.minimumWidth(), 242)
+            self.assertTrue(win.lib_mode_selector._compact)
+            self.assertTrue(win.lib_mode_selector._buttons["authors"].property("compact"))
+
+            # При появлении 5-й вкладки «Сборники» (FLibrary / lib.rus.ec) левая панель расширяется без обрезки текста
+            win.lib_mode_selector.set_option_visible("compilations", True)
+            win._sync_library_left_panel_width()
+            self._app.processEvents()
+            for key, btn in win.lib_mode_selector._buttons.items():
+                if not btn.isHidden():
+                    self.assertGreaterEqual(
+                        btn.width(),
+                        btn.sizeHint().width(),
+                        f"Tab {key!r} clipped: width={btn.width()} < sizeHint={btn.sizeHint().width()}",
+                    )
+            # Колонка 0 («Название») в дереве книг не схлопывается при 5 вкладках и наличии инспектора
+            self.assertGreaterEqual(win.lib_book_tree.columnWidth(0), 200)
+
+            # Поповер фильтров содержит все 4 контрола, кнопка «Фильтры» с бейджем в строке фильтров
+            self.assertEqual(win.lib_filters_popover.objectName(), "LibraryFiltersPopover")
+            self.assertEqual(win.btn_lib_filters.badge_count, 0)
+            self.assertFalse(win.btn_lib_filters_reset.isEnabled())
+            self.assertTrue(win.lib_filters_popover.isAncestorOf(win.lib_lang_combo))
+            self.assertTrue(win.lib_filters_popover.isAncestorOf(win.lib_status_filter_combo))
+            self.assertTrue(win.lib_filters_popover.isAncestorOf(win.lib_shelf_filter_combo))
+            self.assertTrue(win.lib_filters_popover.isAncestorOf(win.chk_lib_hide_deleted))
+
+            # Изменение фильтров обновляет счётчик бейджа и активирует кнопку сброса
+            win.lib_lang_combo.addItem("RU", "ru")
+            win.lib_lang_combo.setCurrentIndex(win.lib_lang_combo.findData("ru"))
+            win.lib_status_filter_combo.setCurrentIndex(win.lib_status_filter_combo.findData("unread"))
+            win.chk_lib_hide_deleted.setChecked(False)
+            self.assertEqual(win.btn_lib_filters.badge_count, 3)
+            self.assertTrue(win.btn_lib_filters_reset.isEnabled())
+
+            # Сброс возвращает значения по умолчанию и обнуляет бейдж
+            win._reset_library_filters()
+            self.assertEqual(win.lib_lang_combo.currentData(), "all")
+            self.assertEqual(win.lib_status_filter_combo.currentData(), "all")
+            self.assertTrue(win.chk_lib_hide_deleted.isChecked())
+            self.assertEqual(win.btn_lib_filters.badge_count, 0)
+            self.assertFalse(win.btn_lib_filters_reset.isEnabled())
+        finally:
+            win.lib_filters_popover.close()
+            page.close()
+            page.deleteLater()
             self._app.processEvents()
 
 

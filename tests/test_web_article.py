@@ -33,6 +33,7 @@ from core.web_article import (
     extract_web_article,
     fetch_and_extract_web_digest,
     fetch_url_bytes,
+    migrate_web_articles_library_name,
     normalize_article_url,
     parse_article_urls,
     render_web_article_preview_cover,
@@ -244,17 +245,17 @@ class TestWebArticleCore(unittest.TestCase):
     def test_url_library_creation_and_persistence(self):
         with tempfile.TemporaryDirectory() as tmp:
             settings = {}
-            lib_dir, created = ensure_web_articles_library_source(settings, tmp, library_name="Библиотека URL")
+            lib_dir, created = ensure_web_articles_library_source(settings, tmp, library_name="Веб-клиппер")
             self.assertTrue(created)
             self.assertTrue(os.path.isdir(lib_dir))
             sources = settings.get("online_libraries") or []
             self.assertEqual(len(sources), 1)
             self.assertEqual(sources[0]["source_id"], WEB_ARTICLES_SOURCE_ID)
             self.assertEqual(sources[0]["provider_type"], PROVIDER_LOCAL_FOLDER)
-            self.assertEqual(sources[0]["name"], "Библиотека URL")
+            self.assertEqual(sources[0]["name"], "Веб-клиппер")
 
             # Повторный вызов не дублирует источник
-            lib_dir2, created2 = ensure_web_articles_library_source(settings, tmp, library_name="Библиотека URL")
+            lib_dir2, created2 = ensure_web_articles_library_source(settings, tmp, library_name="Веб-клиппер")
             self.assertFalse(created2)
             self.assertEqual(lib_dir2, lib_dir)
             self.assertEqual(len(settings["online_libraries"]), 1)
@@ -282,6 +283,57 @@ class TestWebArticleCore(unittest.TestCase):
             self.assertEqual(len(idx), 1)
             self.assertEqual(idx[0]["url"], _SAMPLE_URL)
             self.assertEqual(idx[0]["filename"], os.path.basename(saved_path))
+
+    def test_migrate_web_articles_library_name_preserves_custom_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for legacy_name, target_name in (
+                ("Библиотека URL", "Веб-клиппер"),
+                ("URL Library", "Web Clipper"),
+                ("Статьи из веба", "Веб-клиппер"),
+            ):
+                settings = {
+                    "online_libraries": [
+                        {
+                            "source_id": WEB_ARTICLES_SOURCE_ID,
+                            "provider_type": PROVIDER_LOCAL_FOLDER,
+                            "name": legacy_name,
+                            "custom_dir": tmp,
+                        }
+                    ]
+                }
+                self.assertTrue(migrate_web_articles_library_name(settings, library_name=target_name))
+                self.assertEqual(settings["online_libraries"][0]["name"], target_name)
+                self.assertFalse(migrate_web_articles_library_name(settings, library_name=target_name))
+
+            # ensure_web_articles_library_source также переименовывает устаревшее имя по умолчанию
+            legacy_settings = {
+                "online_libraries": [
+                    {
+                        "source_id": WEB_ARTICLES_SOURCE_ID,
+                        "provider_type": PROVIDER_LOCAL_FOLDER,
+                        "name": "Библиотека URL",
+                        "custom_dir": tmp,
+                    }
+                ]
+            }
+            _, created = ensure_web_articles_library_source(legacy_settings, tmp, library_name="Веб-клиппер")
+            self.assertFalse(created)
+            self.assertEqual(legacy_settings["online_libraries"][0]["name"], "Веб-клиппер")
+
+            # Пользовательское название источника не перезаписывается
+            custom_settings = {
+                "online_libraries": [
+                    {
+                        "source_id": WEB_ARTICLES_SOURCE_ID,
+                        "provider_type": PROVIDER_LOCAL_FOLDER,
+                        "name": "Мои статьи",
+                        "custom_dir": tmp,
+                    }
+                ]
+            }
+            self.assertFalse(migrate_web_articles_library_name(custom_settings, library_name="Веб-клиппер"))
+            ensure_web_articles_library_source(custom_settings, tmp, library_name="Веб-клиппер")
+            self.assertEqual(custom_settings["online_libraries"][0]["name"], "Мои статьи")
 
     def test_extract_url_from_drop_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -518,7 +570,7 @@ class TestWebArticleCore(unittest.TestCase):
             word_count=500,
             reading_minutes=3,
         )
-        digest = WebDigest(title="Дайджест недели", author="Редакция", series="Библиотека URL", articles=[a1, a2])
+        digest = WebDigest(title="Дайджест недели", author="Редакция", series="Веб-клиппер", articles=[a1, a2])
         cov_bytes, cov_mime = render_web_digest_preview_cover(digest)
         fb2_bytes = build_web_digest_fb2(
             digest,
@@ -553,7 +605,7 @@ class TestWebArticleCore(unittest.TestCase):
 
         meta = parse_metadata(fb2_bytes)
         self.assertEqual(meta["title"], "Дайджест недели")
-        self.assertEqual(meta["series"], "Библиотека URL")
+        self.assertEqual(meta["series"], "Веб-клиппер")
 
     def test_save_web_digest_to_library_and_index(self):
         with tempfile.TemporaryDirectory() as tmp:

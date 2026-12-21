@@ -337,8 +337,13 @@ class TestAppShellWidgets(unittest.TestCase):
             self.assertEqual(btn.width(), 68)
             self.assertEqual(btn.height(), 56)
             self.assertEqual(btn.icon_size, 24)
-            self.assertTrue(btn.caption_text)
-            self.assertFalse(btn.caption_text[0] in "◫▯▢∿⚙✦●")
+            if idx == PAGE_ABOUT_INDEX:
+                self.assertFalse(btn.show_caption)
+                self.assertEqual(btn.caption_text, "")
+                self.assertTrue(btn.toolTip())
+            else:
+                self.assertTrue(btn.caption_text)
+                self.assertFalse(btn.caption_text[0] in "◫▯▢∿⚙✦●")
 
         # Иконка «Ридер» скрыта до подключения устройства
         self.assertTrue(rail.nav_buttons[PAGE_READER_INDEX].isHidden())
@@ -376,6 +381,67 @@ class TestAppShellWidgets(unittest.TestCase):
                 self.assertIn("#CommandPalettePill", qss)
                 self.assertIn('QPushButton[rail="true"]', qss)
                 self.assertIsNone(re.search(r"\{\{[a-zA-Z0-9_]+\}\}", qss))
+
+    def test_unified_count_badge_geometry_and_painting(self):
+        from ui.widgets.buttons_nav import (
+            COUNT_BADGE_HEIGHT,
+            COUNT_BADGE_MICRO_HEIGHT,
+            COUNT_BADGE_MICRO_MIN_WIDTH,
+            COUNT_BADGE_MIN_WIDTH,
+            BadgeButton,
+            count_badge_size,
+            format_count_badge_label,
+            is_primary_accent_button,
+        )
+
+        self.assertEqual(format_count_badge_label(0), "")
+        self.assertEqual(format_count_badge_label(-3), "")
+        self.assertEqual(format_count_badge_label(1), "1")
+        self.assertEqual(format_count_badge_label(99), "99")
+        self.assertEqual(format_count_badge_label(100), "99+")
+
+        btn_primary = BadgeButton("Конвертировать")
+        btn_primary.setObjectName("AccentButton")
+        btn_primary.setProperty("variant", "primary")
+        btn_secondary = BadgeButton("На ридер")
+        btn_secondary.setProperty("variant", "secondary")
+        btn_disabled = BadgeButton("Объединить")
+        btn_disabled.setEnabled(False)
+        rail_btn = ActivityRailButton("converter_rail", "Конвертер")
+
+        self.assertTrue(is_primary_accent_button(btn_primary))
+        self.assertFalse(is_primary_accent_button(btn_secondary))
+        self.assertFalse(is_primary_accent_button(rail_btn))
+
+        sz_single = count_badge_size(1, btn_primary.font())
+        sz_overflow = count_badge_size(150, btn_primary.font())
+        self.assertEqual(sz_single.height(), COUNT_BADGE_HEIGHT)
+        self.assertEqual(sz_single.width(), COUNT_BADGE_MIN_WIDTH)
+        self.assertEqual(sz_overflow.height(), COUNT_BADGE_HEIGHT)
+        self.assertGreaterEqual(sz_overflow.width(), COUNT_BADGE_MIN_WIDTH)
+
+        sz_micro = count_badge_size(1, rail_btn.font(), micro=True)
+        self.assertEqual(sz_micro.height(), COUNT_BADGE_MICRO_HEIGHT)
+        self.assertEqual(sz_micro.width(), COUNT_BADGE_MICRO_MIN_WIDTH)
+        # На Activity Rail микро-бейдж в углу плитки не наезжает на иконку 24px
+        icon_x, _ = rail_btn._icon_origin()
+        badge_x = rail_btn.width() - sz_micro.width() - 3
+        self.assertGreater(badge_x, icon_x + rail_btn.icon_size)
+
+        for w, count in (
+            (btn_primary, 1),
+            (btn_secondary, 12),
+            (btn_disabled, 125),
+            (rail_btn, 125),
+        ):
+            w.set_badge_count(count)
+            w.resize(w.sizeHint())
+            w.show()
+            w.repaint()
+            self.app.processEvents()
+            if isinstance(w, BadgeButton):
+                self.assertEqual(w._badge_width(), count_badge_size(count, w.font()).width())
+            w.close()
 
 
 class TestAppShellMainWindowIntegration(unittest.TestCase):
@@ -504,6 +570,90 @@ class TestAppShellMainWindowIntegration(unittest.TestCase):
         self.win.apply_language("ru", save=False)
         self.assertEqual(LOCALE.lang_code, "ru")
         self.assertIn("Поиск команд", self.win.unified_titlebar.btn_command_palette._placeholder)
+
+    def test_library_stage1_inspector_and_contextual_selection_bar(self):
+        from PyQt6.QtWidgets import QTreeWidgetItem
+
+        from ui.pages.library_page import LIB_SOURCE_VIEW_LOCAL, LIB_SOURCE_VIEW_ONLINE, LibraryInspectorPanel
+
+        self.win.switch_page(PAGE_LIBRARY_INDEX)
+        self.win.lib_source_stack.setCurrentIndex(LIB_SOURCE_VIEW_ONLINE)
+        self.win._sync_titlebar_panel_toggles()
+        self.app.processEvents()
+
+        # Боковая колонка источников скрыта (Вариант A: выбор источника перенесён в BannerCard)
+        self.assertTrue(self.win.lib_source_rail.isHidden())
+
+        # Инспектор книги оформлен в едином стиле с Конвертером (280 px, CoverPanel 160x214)
+        for panel, cover in (
+            (self.win.online_lib_inspector_panel, self.win.online_lib_book_cover),
+            (self.win.lib_inspector_panel, self.win.lib_book_cover),
+        ):
+            self.assertIsInstance(panel, LibraryInspectorPanel)
+            self.assertEqual(panel.objectName(), "ConverterInspectorPanel")
+            self.assertEqual(panel.width(), 280)
+            self.assertEqual(cover.objectName(), "CoverPanel")
+            self.assertEqual(cover.width(), 160)
+            self.assertEqual(cover.height(), 214)
+
+        # На онлайн-библиотеке левая кнопка тайтлбара отключена (как в Конвертере), правая — активна
+        self.assertFalse(self.win.unified_titlebar.btn_toggle_left_panel.isEnabled())
+        self.assertTrue(self.win.unified_titlebar.btn_toggle_right_panel.isEnabled())
+
+        # Переключение правого инспектора скрывает оба инспектора и сохраняет состояние
+        self.assertFalse(self.win.online_lib_inspector_panel.isHidden())
+        self.win.toggle_active_right_panel()
+        self.assertTrue(self.win.online_lib_inspector_panel.isHidden())
+        self.assertTrue(self.win.lib_inspector_panel.isHidden())
+        self.assertEqual(self.win.app_settings.get("library_inspector_collapsed"), "true")
+
+        # В локальном INPX-виде обе кнопки активны: левая скрывает/показывает панель навигации (Авторы/Серии/Жанры)
+        self.win.lib_source_stack.setCurrentIndex(LIB_SOURCE_VIEW_LOCAL)
+        self.win._sync_titlebar_panel_toggles()
+        self.assertTrue(self.win.unified_titlebar.btn_toggle_left_panel.isEnabled())
+        self.assertTrue(self.win.unified_titlebar.btn_toggle_left_panel.isChecked())
+        self.assertFalse(self.win.lib_left_panel.isHidden())
+        self.win.toggle_active_left_panel()
+        self.assertTrue(self.win.lib_left_panel.isHidden())
+        self.assertFalse(self.win.unified_titlebar.btn_toggle_left_panel.isChecked())
+        self.win.toggle_active_left_panel()
+        self.assertFalse(self.win.lib_left_panel.isHidden())
+        self.assertTrue(self.win.unified_titlebar.btn_toggle_left_panel.isChecked())
+
+        # Повторное переключение правого инспектора возвращает оба инспектора
+        self.assertFalse(self.win.unified_titlebar.btn_toggle_right_panel.isChecked())
+        self.win.toggle_active_right_panel()
+        self.assertFalse(self.win.lib_inspector_panel.isHidden())
+        self.assertFalse(self.win.online_lib_inspector_panel.isHidden())
+        self.assertEqual(self.win.app_settings.get("library_inspector_collapsed"), "false")
+        self.assertTrue(self.win.unified_titlebar.btn_toggle_right_panel.isChecked())
+
+        # Контекстный SelectionBar скрыт при 0 выбранных и появляется при выборе книги
+        self.assertEqual(self.win.online_lib_action_bar.objectName(), "SelectionBar")
+        self.assertEqual(self.win.lib_action_bar.objectName(), "SelectionBar")
+        self.assertTrue(self.win.online_lib_action_bar.isHidden())
+        self.assertTrue(self.win.lib_action_bar.isHidden())
+
+        from core.online_libraries import RemoteBook
+        from ui.controllers.online_library_view import _ROLE_REMOTE_ID
+
+        fake_book = RemoteBook(
+            source_id="src_test",
+            remote_id="book_1",
+            title="Тестовая книга",
+            authors=("Автор",),
+        )
+        self.win._online_books_by_rid["book_1"] = fake_book
+        online_item = QTreeWidgetItem(["Тестовая книга", "Автор", "", "FB2", "Скачано"])
+        online_item.setFlags(online_item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsSelectable)
+        online_item.setData(0, _ROLE_REMOTE_ID, "book_1")
+        self.win.online_lib_tree.addTopLevelItem(online_item)
+        online_item.setSelected(True)
+        self.win._update_online_selection_buttons()
+        self.assertFalse(self.win.online_lib_action_bar.isHidden())
+        online_item.setSelected(False)
+        self.win._update_online_selection_buttons()
+        self.assertTrue(self.win.online_lib_action_bar.isHidden())
 
 
 if __name__ == "__main__":

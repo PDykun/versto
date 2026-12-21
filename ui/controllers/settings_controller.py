@@ -171,9 +171,12 @@ class SettingsController(
         self._set_setting(key, str(val or ""), update_fbc=False)
 
     def on_grayscale_changed(self, idx=None):
-        self._set_setting("grayscale", self._get_combo_data(self.grayscale_cb, "none"), refresh_preview=True)
+        self._set_setting("grayscale", self._get_combo_data(self.grayscale_cb, "none"), refresh_preview=False)
         if hasattr(self, "sync_style_color_palettes"):
             self.sync_style_color_palettes()
+        if hasattr(self, "sync_preview_stage_from_settings"):
+            self.sync_preview_stage_from_settings()
+        self.refresh_preview()
 
     def on_image_color_profile_changed(self, idx=None):
         self.app_settings.pop("image_color_profile_custom", None)
@@ -194,10 +197,13 @@ class SettingsController(
             "image_color_profile",
             profile_id,
             update_fbc=(new_gray is not None),
-            refresh_preview=True,
+            refresh_preview=False,
         )
         if hasattr(self, "sync_style_color_palettes"):
             self.sync_style_color_palettes()
+        if hasattr(self, "sync_preview_stage_from_settings"):
+            self.sync_preview_stage_from_settings()
+        self.refresh_preview()
 
     def on_fit_to_screen_changed(self, idx=None):
         self._set_setting("fit_to_screen", self._get_combo_data(self.fit_to_screen_cb, "false"))
@@ -299,6 +305,10 @@ class SettingsController(
         if not preset:
             self.save_app_settings()
             self.update_header_status()
+            if hasattr(self, "sync_preview_stage_from_settings"):
+                self.sync_preview_stage_from_settings()
+            if hasattr(self, "refresh_preview"):
+                self.refresh_preview()
             return
 
         self._applying_device_profile = True
@@ -376,6 +386,8 @@ class SettingsController(
             self._refresh_filename_builder_preview()
             if hasattr(self, "sync_style_color_palettes"):
                 self.sync_style_color_palettes()
+            if hasattr(self, "sync_preview_stage_from_settings"):
+                self.sync_preview_stage_from_settings()
             self.refresh_settings_visibility()
             self.refresh_preview()
             logger.info("Применён профиль устройства: %s", applied.profile_key)
@@ -391,6 +403,10 @@ class SettingsController(
             self.app_settings["device_profile"] = "custom"
             self._set_device_profile_combo("custom")
             self.update_header_status()
+        if hasattr(self, "sync_preview_stage_from_settings"):
+            self.sync_preview_stage_from_settings()
+        if hasattr(self, "_schedule_refresh_preview"):
+            self._schedule_refresh_preview(250)
         self._schedule_settings_save(update_fbc_config=True)
 
     def on_filename_mode_changed(self, mode_val):

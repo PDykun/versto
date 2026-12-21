@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import os
 import tempfile
 import unittest
@@ -16,6 +17,12 @@ from core.css_styles import (
     generate_css_content,
     parse_css_file_to_state,
 )
+from core.fb2cng_preview_renderer import (
+    _apply_display_mode_to_pil,
+    build_preview_mini_fb2,
+    build_sample_fb2_bytes,
+    compute_real_preview_cache_key,
+)
 from core.style_presets import (
     BUILTIN_STYLE_PRESETS,
     CHAPTER_STYLE_PRESETS,
@@ -24,12 +31,16 @@ from core.style_presets import (
     VIGNETTE_CARD_PRESETS,
     detect_active_chapter_style,
     detect_active_dropcap_style,
+    get_preview_device_css_dimensions,
     get_preview_device_frame,
+    get_preview_device_screen_spec,
     make_user_style_preset_id,
     normalize_user_style_presets,
+    resolve_active_preview_device,
     validate_custom_css_syntax,
 )
 from ui.native_webview import FallbackTextPreviewWidget, _extract_inspect_section
+from ui.svg_icons import SvgIconButton
 
 
 class TestStylePresetsAndCssCore(unittest.TestCase):
@@ -157,6 +168,184 @@ class TestStylePresetsAndCssCore(unittest.TestCase):
         self.assertEqual(len(VIGNETTE_CARD_PRESETS), 6)
         self.assertEqual(get_preview_device_frame("unknown_id")["id"], "kindle")
         self.assertEqual(get_preview_device_frame("kobo")["id"], "kobo")
+        for spec in PREVIEW_DEVICE_FRAMES:
+            w, h, dpi = get_preview_device_screen_spec(spec["id"])
+            self.assertGreater(w, 0)
+            self.assertGreater(h, 0)
+            self.assertGreater(dpi, 0)
+
+    def test_physical_device_css_dimensions_and_strict_page_sequence(self):
+        k_w, k_h = get_preview_device_css_dimensions("kindle")
+        s_w, s_h = get_preview_device_css_dimensions("scribe")
+        self.assertGreater(s_w, k_w)
+        self.assertGreater(s_h, k_h)
+
+        html_with_anno = build_full_preview_html(
+            DEFAULT_CSS_UI_STATE,
+            {},
+            "Vector",
+            "",
+            "Versto",
+            "3.0.0",
+            "justify",
+            "center",
+            for_browser=True,
+            single_page_mode=True,
+            device_frame_id="scribe",
+            viewport_width=420,
+            viewport_height=560,
+            annotation_enable=True,
+        )
+        # Строгий порядок страниц: Обложка -> Аннотация -> Титульник -> Глава
+        idx_cover = html_with_anno.find('id="sec-cover"')
+        idx_anno = html_with_anno.find('id="sec-annotation"')
+        idx_title = html_with_anno.find('id="sec-title"')
+        idx_chap = html_with_anno.find('id="sec-chapter"')
+        self.assertGreater(idx_cover, 0)
+        self.assertGreater(idx_anno, idx_cover)
+        self.assertGreater(idx_title, idx_anno)
+        self.assertGreater(idx_chap, idx_title)
+
+        # На странице обложки нет ни заголовка книги (<h1>), ни аннотации
+        cover_slice = html_with_anno[idx_cover:idx_anno]
+        self.assertNotIn("<h1", cover_slice)
+        self.assertNotIn("annotation-block", cover_slice)
+        self.assertIn("reader-page-cover", cover_slice)
+        self.assertIn(f"width: {int(s_w)}px;", html_with_anno)
+
+        # При annotation_enable=False страница аннотации не рендерится
+        html_no_anno = build_full_preview_html(
+            DEFAULT_CSS_UI_STATE,
+            {},
+            "Vector",
+            "",
+            "Versto",
+            "3.0.0",
+            "justify",
+            "center",
+            for_browser=True,
+            single_page_mode=True,
+            device_frame_id="kindle",
+            viewport_width=360,
+            viewport_height=480,
+            annotation_enable=False,
+        )
+        self.assertNotIn('id="sec-annotation"', html_no_anno)
+        self.assertIn('id="sec-cover"', html_no_anno)
+        self.assertIn('id="sec-title"', html_no_anno)
+
+    def test_fb2cng_preview_renderer_mini_fb2_sample_and_cache_key(self):
+        sample_bytes = build_sample_fb2_bytes("Versto")
+        self.assertIn(b"<FictionBook", sample_bytes)
+        self.assertIn(b"<annotation>", sample_bytes)
+        self.assertIn(b"<poem>", sample_bytes)
+
+        # Проверяем обрезку лишних глав/абзацев и удаление неиспользуемых <binary>
+        big_fb2 = (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" '
+            'xmlns:l="http://www.w3.org/1999/xlink">'
+            '<description><title-info>'
+            '<book-title>Test</book-title>'
+            '<coverpage><image l:href="#cov.jpg"/></coverpage>'
+            '</title-info></description>'
+            '<body>'
+            '<section><title><p>Ch1</p></title>'
+            + ''.join(f'<p>Para {i}</p>' for i in range(30))
+            + '</section>'
+            '<section><title><p>Ch2</p></title><p>Second</p></section>'
+            '<section><title><p>Ch3</p></title><image l:href="#unused.jpg"/><p>Third</p></section>'
+            '</body>'
+            '<binary id="cov.jpg" content-type="image/jpeg">AAAA</binary>'
+            '<binary id="unused.jpg" content-type="image/jpeg">BBBB</binary>'
+            '</FictionBook>'
+        ).encode("utf-8")
+        mini = build_preview_mini_fb2(big_fb2, max_sections=1, max_paragraphs=10)
+        self.assertIn(b"Ch1", mini)
+        self.assertNotIn(b"Ch2", mini)
+        self.assertNotIn(b"Ch3", mini)
+        self.assertIn(b'id="cov.jpg"', mini)
+        self.assertNotIn(b'id="unused.jpg"', mini)
+        self.assertNotIn(b"Para 25", mini)
+
+        # Ключ кэша детерминирован и инвалидируется при смене устройства, режима или стиля
+        k1 = compute_real_preview_cache_key(sample_bytes, "p { color: black; }", {"dropcaps_enable": "true"}, "kindle", "eink")
+        k2 = compute_real_preview_cache_key(sample_bytes, "p { color: black; }", {"dropcaps_enable": "true"}, "kindle", "eink")
+        k3 = compute_real_preview_cache_key(sample_bytes, "p { color: black; }", {"dropcaps_enable": "true"}, "scribe", "eink")
+        k4 = compute_real_preview_cache_key(sample_bytes, "p { color: black; }", {"dropcaps_enable": "false"}, "kindle", "eink")
+        self.assertEqual(k1, k2)
+        self.assertNotEqual(k1, k3)
+        self.assertNotEqual(k1, k4)
+
+    def test_eink_color_filters_gallery3_and_fullscreen_cover_and_active_device(self):
+        from PIL import Image
+
+        # 1. Резолвер активного устройства из профиля/пресета (reMarkable Paper Pro)
+        rm_dev = resolve_active_preview_device(
+            {
+                "device_profile": "remarkable",
+                "screen_width": "1620",
+                "screen_height": "2160",
+                "screen_dpi": "229",
+                "image_color_profile": "eink_gallery3",
+                "grayscale": "none",
+            }
+        )
+        self.assertEqual(rm_dev["label"], "reMarkable Paper Pro")
+        self.assertEqual(rm_dev["screen_width"], 1620)
+        self.assertEqual(rm_dev["screen_height"], 2160)
+        self.assertEqual(rm_dev["screen_dpi"], 229)
+        self.assertTrue(rm_dev["color_screen"])
+
+        # 2. Быстрый HTML-слой в режиме E-Ink для Gallery 3 применяет цветной фильтр, а не grayscale(100%)
+        html_rm = build_full_preview_html(
+            DEFAULT_CSS_UI_STATE,
+            {},
+            "Vector",
+            "",
+            "Versto",
+            "3.0.0",
+            "justify",
+            "center",
+            for_browser=True,
+            single_page_mode=True,
+            display_mode="eink",
+            grayscale=False,
+            image_color_profile="eink_gallery3",
+            screen_width=1620,
+            screen_height=2160,
+            screen_dpi=229,
+        )
+        self.assertIn("saturate(0.78)", html_rm)
+        self.assertIn("#E7E4DC", html_rm)
+        self.assertNotIn("filter: grayscale(100%);", html_rm)
+        # Обложка имеет высокоспецифичное правило на всю страницу
+        self.assertIn("body.single-page-mode .reader-page-cover .book-cover-img", html_rm)
+
+        # 3. Точный PDF-рендер в режиме E-Ink для Gallery 3 сохраняет цвет (а для Ч/Б делает монохром)
+        red_img = Image.new("RGB", (16, 16), (220, 40, 40))
+        try:
+            g3_img = _apply_display_mode_to_pil(
+                red_img,
+                "eink",
+                image_color_profile="eink_gallery3",
+                grayscale=False,
+            )
+            r_g3, g_g3, b_g3 = g3_img.getpixel((8, 8))
+            self.assertGreater(r_g3 - g_g3, 40)
+            self.assertGreater(r_g3 - b_g3, 40)
+
+            bw_img = _apply_display_mode_to_pil(
+                red_img,
+                "eink",
+                image_color_profile="eink_bw",
+                grayscale=True,
+            )
+            r_bw, g_bw, b_bw = bw_img.getpixel((8, 8))
+            self.assertLess(abs(r_bw - g_bw), 12)
+            self.assertLess(abs(r_bw - b_bw), 12)
+        finally:
+            red_img.close()
 
 
 class TestStylesEinkStudioUI(unittest.TestCase):
@@ -298,6 +487,63 @@ class TestStylesEinkStudioUI(unittest.TestCase):
                 win.page_margin_diagram.eventFilter(win.page_margin_top_cb, QEvent(QEvent.Type.Enter))
                 win.page_margin_diagram.eventFilter(win.page_margin_top_cb, QEvent(QEvent.Type.Leave))
                 self.assertEqual(hover_events, [True, False])
+
+                # 9. Гибридное превью (Вариант 3), SVG-кнопки и привязка к активному профилю устройства
+                self.assertFalse(hasattr(win, "preview_device_combo"))
+                self.assertFalse(hasattr(win, "btn_preview_frame"))
+                self.assertIsInstance(win.btn_preview_real_render, SvgIconButton)
+                self.assertIsInstance(win.btn_preview_more, SvgIconButton)
+                self.assertEqual(len(win.preview_anchor_buttons), 7)
+                win.on_device_profile_changed("remarkable")
+                self._app.processEvents()
+                self.assertEqual(win.lbl_preview_active_device.text(), "reMarkable Paper Pro")
+                self.assertEqual(win.reader_device_frame.device_id(), "remarkable")
+                self.assertTrue(win.reader_device_frame.is_frame_enabled())
+                for anchor_btn in win.preview_anchor_buttons.values():
+                    self.assertIsInstance(anchor_btn, SvgIconButton)
+
+                # По умолчанию активен быстрый HTML-слой (индекс 0)
+                self.assertEqual(win.preview_stage_stack.currentIndex(), 0)
+                self.assertFalse(win.preview_anchors_bar.isHidden())
+                self.assertTrue(win.preview_real_nav_bar.isHidden())
+
+                # Включаем точный рендер (без запуска реального fb2cng в тесте)
+                with patch.object(win, "_schedule_real_preview_render") as mock_sched:
+                    win.btn_preview_real_render.setChecked(True)
+                    self._app.processEvents()
+                    self.assertTrue(mock_sched.called)
+                self.assertEqual(win.preview_stage_stack.currentIndex(), 1)
+                self.assertTrue(win.preview_anchors_bar.isHidden())
+                self.assertFalse(win.preview_real_nav_bar.isHidden())
+
+                # Инспектор временно переключает обратно на HTML-слой, а при выключении возвращает реальный рендер
+                with patch.object(win, "_schedule_real_preview_render"):
+                    win.btn_preview_inspect.setChecked(True)
+                    self._app.processEvents()
+                    self.assertEqual(win.preview_stage_stack.currentIndex(), 0)
+                    win.btn_preview_inspect.setChecked(False)
+                    self._app.processEvents()
+                    self.assertEqual(win.preview_stage_stack.currentIndex(), 1)
+
+                # Пагинация RealBookPreviewWidget и обновление счётчика страниц
+                tiny_png = base64.b64decode(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+                )
+                win.real_preview_widget.set_pages((tiny_png, tiny_png, tiny_png), keep_page=False)
+                self._app.processEvents()
+                self.assertEqual(win.lbl_real_page_counter.text(), "1 / 3")
+                self.assertFalse(win.btn_real_prev_page.isEnabled())
+                self.assertTrue(win.btn_real_next_page.isEnabled())
+
+                win.real_preview_widget.next_page()
+                self._app.processEvents()
+                self.assertEqual(win.lbl_real_page_counter.text(), "2 / 3")
+                self.assertTrue(win.btn_real_prev_page.isEnabled())
+                self.assertTrue(win.btn_real_next_page.isEnabled())
+
+                win.btn_preview_real_render.setChecked(False)
+                self._app.processEvents()
+                self.assertEqual(win.preview_stage_stack.currentIndex(), 0)
             finally:
                 win._force_quit = True
                 win.close()

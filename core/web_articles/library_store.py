@@ -1,4 +1,4 @@
-"""Библиотека URL: автосоздание источника, потокобезопасное сохранение .fb2/индекса и разбор .webloc/.url."""
+"""Веб-клиппер: автосоздание источника, потокобезопасное сохранение .fb2/индекса и разбор .webloc/.url."""
 
 from __future__ import annotations
 
@@ -40,20 +40,46 @@ from core.web_articles.models import (
 )
 
 _DEDUP_TRACKING_PARAMS = frozenset({"fbclid", "gclid", "yclid", "mc_cid", "mc_eid", "ref_src", "igshid"})
+LEGACY_WEB_ARTICLES_LIBRARY_NAMES = frozenset({"Статьи из веба", "Библиотека URL", "URL Library"})
 
 
 def get_web_articles_dir(base_dir: str) -> str:
-    """Возвращает путь к папке хранения статей Библиотеки URL."""
+    """Возвращает путь к папке хранения статей Веб-клиппера."""
     return os.path.join(os.path.abspath(base_dir), WEB_ARTICLES_SUBDIR)
+
+
+def migrate_web_articles_library_name(
+    app_settings: dict,
+    *,
+    library_name: str = "Веб-клиппер",
+) -> bool:
+    """Переименовывает системное название источника веб-статей со старого значения по умолчанию.
+
+    Пользовательское название, заданное вручную, сохраняется без изменений.
+    """
+    target_name = str(library_name or "").strip()
+    if not target_name or not isinstance(app_settings, dict):
+        return False
+    raw_sources = app_settings.get("online_libraries")
+    if not isinstance(raw_sources, list):
+        return False
+    changed = False
+    for entry in raw_sources:
+        if isinstance(entry, dict) and str(entry.get("source_id") or "").strip().lower() == WEB_ARTICLES_SOURCE_ID:
+            current_name = str(entry.get("name") or "").strip()
+            if current_name in LEGACY_WEB_ARTICLES_LIBRARY_NAMES and current_name != target_name:
+                entry["name"] = target_name
+                changed = True
+    return changed
 
 
 def ensure_web_articles_library_source(
     app_settings: dict,
     base_dir: str,
     *,
-    library_name: str = "Статьи из веба",
+    library_name: str = "Веб-клиппер",
 ) -> tuple[str, bool]:
-    """Создаёт (если ещё нет) отдельную локальную Библиотеку URL в app_settings['online_libraries'].
+    """Создаёт (если ещё нет) отдельный локальный источник «Веб-клиппер» в app_settings['online_libraries'].
 
     Возвращает ``(articles_dir, created_new_source)``.
     """
@@ -69,6 +95,7 @@ def ensure_web_articles_library_source(
         if isinstance(entry, dict) and str(entry.get("source_id") or "").strip().lower() == WEB_ARTICLES_SOURCE_ID:
             if not str(entry.get("custom_dir") or "").strip():
                 entry["custom_dir"] = articles_dir
+            migrate_web_articles_library_name(app_settings, library_name=library_name)
             return str(entry["custom_dir"]), False
 
     cfg = LibrarySourceConfig(
@@ -292,7 +319,7 @@ def save_web_article_to_library(
     *,
     on_duplicate: str = "copy",
 ) -> str:
-    """Сохраняет .fb2 в папку Библиотеки URL и обновляет articles_index.json.
+    """Сохраняет .fb2 в папку Веб-клиппера и обновляет articles_index.json.
 
     Параметр ``on_duplicate`` управляет поведением при совпадении ``canonical_url`` / ``url``:
     - ``"copy"`` (по умолчанию): всегда сохраняет новый файл с уникальным суффиксом;
@@ -382,7 +409,7 @@ def save_web_digest_to_library(
     fb2_bytes: bytes,
     library_dir: str,
 ) -> str:
-    """Сохраняет дайджест .fb2 в Библиотеку URL и записывает его состав в articles_index.json."""
+    """Сохраняет дайджест .fb2 в Веб-клиппер и записывает его состав в articles_index.json."""
     return _write_fb2_and_append_index(
         library_dir,
         digest.title or "web_digest",
