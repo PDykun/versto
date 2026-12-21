@@ -69,6 +69,15 @@
 
 *Screenshots showcase Versto's Modern Dark / Modern Light themes and automatically adapt to your GitHub color scheme.*
 
+### Task-First Basic Mode (Clean UI with One-Click Switch to Studio)
+*Streamlined Converter, simplified Styles cards, and focused Settings for everyday reading — switch to full Studio mode anytime*
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/themes/basic-converter-dark-en.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/themes/basic-converter-light-en.webp">
+  <img alt="Versto — Task-First Basic Mode" src="https://versto.pashka.eu/assets/images/themes/basic-converter-dark-en.webp" width="850">
+</picture>
+
 ### Unified Library: Local Folders (Books & Comics), OPDS, INPX, LitRes & Author.Today
 *Collapsible source rail, books + comics filter, reading tracker, custom shelves, `'✓ On reader'` badges & OPDS / Wi-Fi button*
 
@@ -135,7 +144,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://versto.pashka.eu/assets/images/crops/crop-xray-wordwise-v218-dark-en.webp">
   <source media="(prefers-color-scheme: light)" srcset="https://versto.pashka.eu/assets/images/crops/crop-xray-wordwise-v218-light-en.webp">
-  <img alt="Versto — Spoiler-Free X-Ray Glossary & Word Wise" src="https://versto.pashka.eu/assets/images/crops/crop-xray-wordwise-v218-light-en.webp" width="850">
+  <img alt="Versto — Spoiler-Free X-Ray Glossary & Word Wise" src="https://versto.pashka.eu/assets/images/crops/crop-xray-wordwise-v218-dark-en.webp" width="850">
 </picture>
 
 ### Cover Studio (6 Templates, AI Backgrounds & E Ink Contrast Guard)
