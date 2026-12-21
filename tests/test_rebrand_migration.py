@@ -371,7 +371,11 @@ class TestLegacyRebrandMigration(unittest.TestCase):
     def test_rewrite_path_macos_case_insensitive_and_windows_escaped_yaml(self):
         from core import legacy_rebrand_migration as lrm
 
-        with mock.patch.object(lrm.sys, "platform", "darwin"), mock.patch.object(lrm.os, "name", "posix"):
+        with (
+            mock.patch.object(lrm.sys, "platform", "darwin"),
+            mock.patch.object(lrm.os, "name", "posix"),
+            mock.patch.object(lrm.os.path, "abspath", side_effect=lambda p: p),
+        ):
             rewritten, changed = lrm._rewrite_path_string(
                 "/users/alice/library/application support/fbc_gui/fonts/book.ttf",
                 "/Users/alice/Library/Application Support/FBC_GUI",

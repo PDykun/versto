@@ -2,6 +2,7 @@ import collections
 import hashlib
 import os
 
+from PyQt6 import sip
 from PyQt6.QtCore import QObject, QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication, QFileDialog
@@ -617,6 +618,8 @@ class PreviewController(StylesStudioMixin):
 
         def _on_done(book_preview, err, w=worker, rid=req_id, key=cache_key):
             workers_set.discard(w)
+            if isinstance(self, QObject) and sip.isdeleted(self):
+                return
             if getattr(self, "_book_preview_inflight_key", None) == key:
                 self._book_preview_inflight_key = None
             pending_browser = getattr(self, "_pending_browser_preview_key", None) == key
@@ -904,6 +907,8 @@ class PreviewController(StylesStudioMixin):
 
         def _on_done(payload, err, w=worker, rid=req_id):
             workers_set.discard(w)
+            if isinstance(self, QObject) and sip.isdeleted(self):
+                return
             if getattr(self, "_closing", False) or rid != getattr(self, "_real_preview_req_id", 0):
                 return
             if err is not None:

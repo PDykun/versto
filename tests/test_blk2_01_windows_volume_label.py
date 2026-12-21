@@ -24,6 +24,7 @@ class TestBlk201WindowsVolumeLabel(unittest.TestCase):
 
             with (
                 patch.object(ds.os.path, "isdir", side_effect=_fake_isdir),
+                patch.object(ds, "_get_windows_drive_type", return_value=2),
                 patch.object(ds, "_get_windows_volume_label", return_value="BOOX Note Air"),
             ):
                 found = ds.detect_mounted_readers(

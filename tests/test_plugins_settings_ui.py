@@ -285,7 +285,7 @@ class TestPluginsSettingsUI(unittest.TestCase):
             self.host.open_plugins_folder_clicked()
         self.assertTrue(mock_open.called)
         opened_url = mock_open.call_args[0][0]
-        self.assertEqual(opened_url.toLocalFile(), os.path.abspath(self.plugins_dir))
+        self.assertEqual(os.path.normpath(opened_url.toLocalFile()), os.path.abspath(self.plugins_dir))
 
     def test_plugins_i18n_ru_en_key_parity(self):
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

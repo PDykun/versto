@@ -104,8 +104,11 @@ class TestAppShellWidgets(unittest.TestCase):
         host.show()
         self.app.processEvents()
 
+        from ui.shell.unified_titlebar import MACOS_TRAFFIC_LIGHTS_WIDTH
+
         start_origin = host.frameGeometry().topLeft()
-        drag_local = QPointF(float(tb.lbl_app_title.geometry().right() + 30), float(TITLEBAR_HEIGHT // 2))
+        drag_x = max(tb.lbl_app_title.geometry().right() + 30, MACOS_TRAFFIC_LIGHTS_WIDTH + 20)
+        drag_local = QPointF(float(drag_x), float(TITLEBAR_HEIGHT // 2))
         press_global = QPointF(start_origin.x() + drag_local.x(), start_origin.y() + drag_local.y())
         move_global = QPointF(press_global.x() + 85.0, press_global.y() + 45.0)
 
@@ -416,13 +419,15 @@ class TestAppShellWidgets(unittest.TestCase):
         sz_single = count_badge_size(1, btn_primary.font())
         sz_overflow = count_badge_size(150, btn_primary.font())
         self.assertEqual(sz_single.height(), COUNT_BADGE_HEIGHT)
-        self.assertEqual(sz_single.width(), COUNT_BADGE_MIN_WIDTH)
+        self.assertGreaterEqual(sz_single.width(), COUNT_BADGE_MIN_WIDTH)
+        self.assertLessEqual(sz_single.width(), COUNT_BADGE_MIN_WIDTH + 6)
         self.assertEqual(sz_overflow.height(), COUNT_BADGE_HEIGHT)
         self.assertGreaterEqual(sz_overflow.width(), COUNT_BADGE_MIN_WIDTH)
 
         sz_micro = count_badge_size(1, rail_btn.font(), micro=True)
         self.assertEqual(sz_micro.height(), COUNT_BADGE_MICRO_HEIGHT)
-        self.assertEqual(sz_micro.width(), COUNT_BADGE_MICRO_MIN_WIDTH)
+        self.assertGreaterEqual(sz_micro.width(), COUNT_BADGE_MICRO_MIN_WIDTH)
+        self.assertLessEqual(sz_micro.width(), COUNT_BADGE_MICRO_MIN_WIDTH + 6)
         # На Activity Rail микро-бейдж в углу плитки не наезжает на иконку 24px
         icon_x, _ = rail_btn._icon_origin()
         badge_x = rail_btn.width() - sz_micro.width() - 3

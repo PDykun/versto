@@ -557,9 +557,13 @@ class TestConversionControllerOverrideGroups(unittest.TestCase):
                 def deleteLater(self):
                     pass
 
+            fake_fbc = os.path.join(tmp, "fbc")
+            with open(fake_fbc, "w", encoding="utf-8") as f:
+                f.write("")
+
             class FakeHost(ConversionController):
                 def __init__(self):
-                    self.fbc_cmd = "/usr/bin/true"
+                    self.fbc_cmd = fake_fbc
                     self.fbc_config_path = cfg_path
                     self.css_path = css_path
                     self.base_dir = tmp

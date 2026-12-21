@@ -61,6 +61,7 @@ class TestBuildScripts(unittest.TestCase):
         self.assertIn("_ru.qm", spec_text)
         self.assertIn("_en.qm", spec_text)
 
+    @unittest.skipUnless((REPO_ROOT / "build.sh").is_file(), "build.sh is a local-only script (git-ignored)")
     def test_build_sh_auto_detects_local_codesign_identity(self):
         build_sh = (REPO_ROOT / "build.sh").read_text(encoding="utf-8")
         self.assertIn('LOCAL_DEV_SIGN_IDENTITY="Versto Local Sign"', build_sh)

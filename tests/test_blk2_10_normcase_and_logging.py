@@ -1,5 +1,6 @@
 """Регрессионные тесты для задачи BLK2-10: os.path.normcase и логирование в USB/XML-обработчиках."""
 
+import os
 import unittest
 from unittest.mock import patch
 
@@ -17,13 +18,19 @@ def _win_normcase(path: str) -> str:
 
 class TestBlk210NormcaseAndLogging(unittest.TestCase):
     def test_is_preview_url_allowed_case_insensitive_via_normcase(self):
-        fake_url = QUrl.fromLocalFile("/Temp/Preview/index.html")
+        root_native = os.path.abspath(os.path.join(os.sep, "temp", "preview"))
+        other_native = os.path.abspath(os.path.join(os.sep, "temp", "other"))
+        target_native = os.path.join(
+            os.path.abspath(os.path.join(os.sep, "Temp", "Preview")),
+            "index.html",
+        )
+        fake_url = QUrl.fromLocalFile(target_native)
         with (
-            patch("ui.native_webview.os.path.realpath", side_effect=lambda p: p),
+            patch("ui.native_webview.os.path.realpath", side_effect=lambda p: os.path.normpath(p)),
             patch("ui.native_webview.os.path.normcase", side_effect=lambda p: p.lower()),
         ):
-            self.assertTrue(_is_preview_url_allowed(fake_url, "/temp/preview"))
-            self.assertFalse(_is_preview_url_allowed(fake_url, "/temp/other"))
+            self.assertTrue(_is_preview_url_allowed(fake_url, root_native))
+            self.assertFalse(_is_preview_url_allowed(fake_url, other_native))
 
     def test_normalize_stylesheet_path_case_insensitive_via_normcase(self):
         with (

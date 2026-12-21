@@ -146,7 +146,7 @@ class TestAppRuntime(unittest.TestCase):
             with (
                 patch.object(sys, "frozen", True, create=True),
                 patch.object(sys, "_MEIPASS", str(bundle_dir), create=True),
-                patch("ui.app_runtime.os.path.expanduser", return_value=str(user_dir)),
+                patch("ui.app_runtime.resolve_runtime_dirs", return_value=(str(user_dir), str(bundle_dir))),
                 patch("ui.app_runtime.migrate_from_legacy_fbc_gui") as mock_rebrand,
                 patch("ui.app_runtime.resolve_local_fbc", return_value=None),
                 patch("ui.app_runtime.migrate_fbc_config_211"),
