@@ -51,6 +51,7 @@ from ui.shell import (
     BackgroundTasksPopover,
     CommandPaletteDialog,
     UnifiedTitlebar,
+    apply_windows_immersive_dark_mode,
     collect_window_commands,
 )
 from ui.state_snapshot import capture_ui_state, restore_converter_scroll, restore_ui_state
@@ -165,6 +166,8 @@ class MainWindowShellMixin:
                 self._current_eff_mode = eff_mode
                 self._current_theme_tokens = parse_theme_tokens_from_qss(qss, eff_mode)
                 refresh_widget_halos(self, qss, eff_mode)
+                if sys.platform == "win32":
+                    apply_windows_immersive_dark_mode(self, eff_mode == "dark")
                 if hasattr(self, "_refresh_reader_highlights_everywhere"):
                     self._refresh_reader_highlights_everywhere()
                 if hasattr(self, "_refresh_reader_folder_tree_icons"):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import platform
 import sys
 
 from PyQt6.QtCore import QEvent, QPoint, Qt
@@ -29,6 +30,97 @@ def is_offscreen_platform() -> bool:
         except Exception:
             pass
     return False
+
+
+def is_windows_arm64() -> bool:
+    """Возвращает True на Windows ARM64."""
+    if sys.platform != "win32":
+        return False
+    arch_candidates = (
+        platform.machine(),
+        os.environ.get("PROCESSOR_ARCHITECTURE", ""),
+        os.environ.get("PROCESSOR_ARCHITEW6432", ""),
+    )
+    return any(str(val or "").strip().lower() in ("arm64", "aarch64") for val in arch_candidates)
+
+
+def supports_windows_custom_frame() -> bool:
+    """Возвращает True, если на Windows безопасно включать кастомный DWM-titlebar (WM_NCCALCSIZE/nativeEvent).
+
+    На Windows ARM64 переопределение QWidget.nativeEvent в PyQt6 приводит к access violation
+    (0xC0000005 / 0xC000041D) внутри SIP-трамплина QtCore.pyd при обработке WndProc,
+    поэтому на ARM64 используется стандартная системная рамка Windows с DWM dark mode.
+    """
+    return sys.platform == "win32" and not is_windows_arm64() and not is_offscreen_platform()
+
+
+def _bind_windows_dwm_signatures(user32, dwmapi) -> None:
+    """Явно задаёт argtypes/restype для Win32 API (исключает усечение 64-битных HWND/HMONITOR)."""
+    import ctypes
+
+    if user32 is not None:
+        user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.GetWindowLongW.restype = ctypes.c_int32
+        user32.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int32]
+        user32.SetWindowLongW.restype = ctypes.c_int32
+        user32.SetWindowPos.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_uint32,
+        ]
+        user32.SetWindowPos.restype = ctypes.c_int
+        user32.IsZoomed.argtypes = [ctypes.c_void_p]
+        user32.IsZoomed.restype = ctypes.c_int
+        user32.MonitorFromWindow.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        user32.MonitorFromWindow.restype = ctypes.c_void_p
+        user32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        user32.GetMonitorInfoW.restype = ctypes.c_int
+
+    if dwmapi is not None:
+        dwmapi.DwmExtendFrameIntoClientArea.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        dwmapi.DwmExtendFrameIntoClientArea.restype = ctypes.c_int32
+        dwmapi.DwmSetWindowAttribute.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+        ]
+        dwmapi.DwmSetWindowAttribute.restype = ctypes.c_int32
+
+
+def apply_windows_immersive_dark_mode(window, dark: bool) -> bool:
+    """Синхронизирует тёмную системную рамку окна Windows (DWMWA_USE_IMMERSIVE_DARK_MODE)."""
+    if sys.platform != "win32" or is_offscreen_platform():
+        return False
+    try:
+        import ctypes
+
+        hwnd = int(window.winId())
+        if not hwnd:
+            return False
+
+        dwmapi = ctypes.windll.dwmapi
+        _bind_windows_dwm_signatures(None, dwmapi)
+
+        value = ctypes.c_int(1 if dark else 0)
+        # DWMWA_USE_IMMERSIVE_DARK_MODE = 20 (Windows 10 2004+ / Windows 11), 19 (Windows 10 1809–1909)
+        for attr in (20, 19):
+            hr = dwmapi.DwmSetWindowAttribute(
+                ctypes.c_void_p(hwnd),
+                attr,
+                ctypes.byref(value),
+                ctypes.sizeof(value),
+            )
+            if hr == 0:
+                return True
+        return False
+    except Exception as exc:
+        logger.debug("Не удалось применить DWM dark mode для окна Windows: %s", exc)
+        return False
 
 
 def _configure_macos_unified_titlebar(window) -> bool:
@@ -287,11 +379,10 @@ class _MacOSTitlebarDragMonitor:
 
 def _configure_windows_dwm_frame(window) -> bool:
     """Расширяет DWM-рамку на клиентскую область для сохранения тени и Aero Snap в Windows."""
-    if sys.platform != "win32" or is_offscreen_platform():
+    if not supports_windows_custom_frame():
         return False
     try:
         import ctypes
-        from ctypes import wintypes
 
         class _MARGINS(ctypes.Structure):
             _fields_ = [
@@ -307,23 +398,25 @@ def _configure_windows_dwm_frame(window) -> bool:
 
         user32 = ctypes.windll.user32
         dwmapi = ctypes.windll.dwmapi
+        _bind_windows_dwm_signatures(user32, dwmapi)
 
+        hwnd_arg = ctypes.c_void_p(hwnd)
         gwl_style = -16
         ws_thickframe = 0x00040000
         ws_maximizebox = 0x00010000
         ws_minimizebox = 0x00020000
         ws_caption = 0x00C00000
 
-        style = user32.GetWindowLongW(wintypes.HWND(hwnd), gwl_style)
+        style = user32.GetWindowLongW(hwnd_arg, gwl_style)
         new_style = style | ws_thickframe | ws_maximizebox | ws_minimizebox | ws_caption
         if new_style != style:
-            user32.SetWindowLongW(wintypes.HWND(hwnd), gwl_style, new_style)
+            user32.SetWindowLongW(hwnd_arg, gwl_style, new_style)
 
         margins = _MARGINS(1, 1, 1, 1)
-        dwmapi.DwmExtendFrameIntoClientArea(wintypes.HWND(hwnd), ctypes.byref(margins))
+        dwmapi.DwmExtendFrameIntoClientArea(hwnd_arg, ctypes.byref(margins))
 
         swp_flags = 0x0001 | 0x0002 | 0x0004 | 0x0020  # NOSIZE | NOMOVE | NOZORDER | FRAMECHANGED
-        user32.SetWindowPos(wintypes.HWND(hwnd), 0, 0, 0, 0, 0, swp_flags)
+        user32.SetWindowPos(hwnd_arg, None, 0, 0, 0, 0, swp_flags)
         return True
     except Exception as exc:
         logger.debug("Не удалось настроить DWM-рамку Windows: %s", exc)
@@ -335,8 +428,10 @@ class FramelessWindowMixin:
 
     На macOS использует NSWindowStyleMaskFullSizeContentView + titlebarAppearsTransparent
     (сохраняются системные traffic lights, тень и Mission Control).
-    На Windows использует WM_NCCALCSIZE + WM_NCHITTEST + DwmExtendFrameIntoClientArea
+    На Windows x64 использует WM_NCCALCSIZE + WM_NCHITTEST + DwmExtendFrameIntoClientArea
     (сохраняются Aero Snap, Snap Layouts на кнопке Maximize и системная тень).
+    На Windows ARM64 не переопределяет nativeEvent (избегает краша SIP в QtCore.pyd)
+    и использует стандартный заголовок Windows с DWMWA_USE_IMMERSIVE_DARK_MODE.
     В offscreen/Linux безопасно работает как no-op со стандартным окном.
     """
 
@@ -362,7 +457,12 @@ class FramelessWindowMixin:
                 if monitor.install():
                     self._macos_drag_monitor = monitor
             elif sys.platform == "win32":
-                _configure_windows_dwm_frame(self)
+                if supports_windows_custom_frame():
+                    _configure_windows_dwm_frame(self)
+                apply_windows_immersive_dark_mode(
+                    self,
+                    getattr(self, "_current_eff_mode", "dark") == "dark",
+                )
         titlebar = getattr(self, "unified_titlebar", None)
         if titlebar is not None and hasattr(titlebar, "sync_window_state"):
             titlebar.sync_window_state()
@@ -382,12 +482,13 @@ class FramelessWindowMixin:
             if titlebar is not None and hasattr(titlebar, "sync_window_state"):
                 titlebar.sync_window_state()
 
-    def nativeEvent(self, eventType, message):
-        if sys.platform == "win32" and not is_offscreen_platform():
-            handled, result = self._handle_windows_native_event(eventType, message)
-            if handled:
-                return True, result
-        return super().nativeEvent(eventType, message)
+    if sys.platform == "win32" and not is_windows_arm64():
+        def nativeEvent(self, eventType, message):
+            if not is_offscreen_platform():
+                handled, result = self._handle_windows_native_event(eventType, message)
+                if handled:
+                    return True, result
+            return super().nativeEvent(eventType, message)
 
     def _handle_windows_native_event(self, eventType, message) -> tuple[bool, int]:
         """Обрабатывает WM_NCCALCSIZE и WM_NCHITTEST на Windows (включая Snap Layouts)."""
@@ -427,6 +528,7 @@ class FramelessWindowMixin:
             if msg.message == wm_nccalcsize and msg.wParam:
                 params = _NCCALCSIZE_PARAMS.from_address(msg.lParam)
                 user32 = ctypes.windll.user32
+                _bind_windows_dwm_signatures(user32, None)
                 if user32.IsZoomed(msg.hWnd):
                     monitor = user32.MonitorFromWindow(msg.hWnd, 2)  # MONITOR_DEFAULTTONEAREST
                     if monitor:

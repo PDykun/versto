@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (
 )
 
 from core.i18n import tr
-from ui.shell.frameless_mixin import is_offscreen_platform
+from ui.shell.frameless_mixin import supports_windows_custom_frame
 from ui.svg_icons import SvgIconButton, render_svg_pixmap
 from ui.theme import ThemeToggleWidget
 
@@ -136,7 +136,7 @@ class UnifiedTitlebar(QFrame):
         self._drag_window_origin: QPoint | None = None
 
         if show_window_controls is None:
-            show_window_controls = sys.platform == "win32" and not is_offscreen_platform()
+            show_window_controls = supports_windows_custom_frame()
         self._show_window_controls = bool(show_window_controls)
 
         layout = QHBoxLayout(self)
