@@ -1386,5 +1386,91 @@ class TestOnlineLibrariesUI(unittest.TestCase):
             win.deleteLater()
 
 
+    def test_download_all_online_books_paginates_beyond_500_limit(self) -> None:
+        from unittest.mock import patch
+
+        from core.online_libraries import build_format_priority
+
+        win = _DummyLibraryWindow(self.base_dir, self.creds)
+        try:
+            # 1) Режим «Авто»: 620 облачных книг (> MAX_ONLINE_SEARCH_LIMIT = 500)
+            src_auto = LibrarySourceConfig(
+                source_id="litres_bulk_auto",
+                provider_type=PROVIDER_LITRES,
+                name="LitRes Bulk Auto",
+                url="https://api.example.test",
+                auth_type=AUTH_WEB_SESSION,
+            )
+            # 2) Строгий формат EPUB: первые 520 уже скачаны в epub, остальные 100 (за порогом 500) — в облаке
+            src_strict = LibrarySourceConfig(
+                source_id="litres_bulk_strict",
+                provider_type=PROVIDER_LITRES,
+                name="LitRes Bulk Strict",
+                url="https://api.example.test",
+                auth_type=AUTH_WEB_SESSION,
+                format_priority=build_format_priority("epub"),
+            )
+            win.app_settings["online_libraries"] = [src_auto.to_dict(), src_strict.to_dict()]
+
+            idx = OnlineLibraryCatalogIndex(win._online_catalog_db_path())
+            auto_books = [
+                RemoteBook(
+                    source_id="litres_bulk_auto",
+                    remote_id=f"a{i:04d}",
+                    title=f"Cloud Book {i:04d}",
+                    authors=[f"Author {i:04d}"],
+                    media_type=MEDIA_TYPE_TEXT,
+                    available_formats=["fb2"],
+                )
+                for i in range(620)
+            ]
+            idx.upsert_books("litres_bulk_auto", auto_books)
+
+            local_epub = os.path.join(self.base_dir, "already_epub.epub")
+            with open(local_epub, "wb") as f:
+                f.write(b"PK\x05\x06" + b"\x00" * 18)
+
+            strict_books = [
+                RemoteBook(
+                    source_id="litres_bulk_strict",
+                    remote_id=f"s{i:04d}",
+                    title=f"Strict Book {i:04d}",
+                    authors=[f"Author {i:04d}"],
+                    media_type=MEDIA_TYPE_TEXT,
+                    available_formats=["epub", "fb2"],
+                    local_path=local_epub if i < 520 else "",
+                    local_format="epub" if i < 520 else "",
+                )
+                for i in range(620)
+            ]
+            idx.upsert_books("litres_bulk_strict", strict_books)
+
+            started: list[tuple[str, list[RemoteBook]]] = []
+            win._start_online_download = lambda src, books: started.append((src.source_id, list(books)))
+
+            win._refresh_online_library_view_on_show()
+            win._select_library_source("litres_bulk_auto")
+            self._wait_online_query(win)
+            with patch("ui.controllers.online_library_controller.show_themed_confirm", return_value=True):
+                win._download_all_online_books()
+
+            self.assertEqual(len(started), 1)
+            self.assertEqual(started[0][0], "litres_bulk_auto")
+            self.assertEqual(len(started[0][1]), 620)
+
+            win._select_library_source("litres_bulk_strict")
+            self._wait_online_query(win)
+            with patch("ui.controllers.online_library_controller.show_themed_confirm", return_value=True):
+                win._download_all_online_books()
+
+            self.assertEqual(len(started), 2)
+            self.assertEqual(started[1][0], "litres_bulk_strict")
+            self.assertEqual(len(started[1][1]), 100)
+            self.assertEqual({b.remote_id for b in started[1][1]}, {f"s{i:04d}" for i in range(520, 620)})
+        finally:
+            win._close_online_catalog_index()
+            win.deleteLater()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -59,6 +59,7 @@ from core.online_libraries.services import (
     summarize_selected_books,
     upsert_online_source,
 )
+from core.online_libraries.storage import MAX_ONLINE_SEARCH_LIMIT
 from core.web_articles.library_store import migrate_web_articles_library_name
 from ui.controllers.library_subcontrollers import OnlineLibraryController
 from ui.controllers.online_library_task_runner import (
@@ -531,14 +532,25 @@ class OnlineLibraryControllerMixin(OnlineLibraryViewMixin):
         allow_comics = MEDIA_TYPE_COMIC in media_types
         strict_fmt = is_strict_format_priority(src.format_priority)
         index = self._get_online_catalog_index()
-        res = index.search(
-            src.source_id,
-            "",
-            media_types=media_types,
-            status_filter="all" if strict_fmt else "cloud",
-            limit=5000 if strict_fmt else 500,
-        )
-        raw_books = list(res.get("items") or [])
+        status_filter = "all" if strict_fmt else "cloud"
+        raw_books: list[RemoteBook] = []
+        offset = 0
+        while True:
+            res = index.search(
+                src.source_id,
+                "",
+                media_types=media_types,
+                status_filter=status_filter,
+                limit=MAX_ONLINE_SEARCH_LIMIT,
+                offset=offset,
+            )
+            batch = list(res.get("items") or [])
+            if not batch:
+                break
+            raw_books.extend(batch)
+            if not res.get("truncated"):
+                break
+            offset += len(batch)
         books = [
             b
             for b in raw_books
