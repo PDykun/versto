@@ -440,15 +440,16 @@ class TestMtpBrowser(unittest.TestCase):
         self.assertFalse(monitor._win_poll_timer.isActive())
 
         # MainWindow и его Python-миксины не должны переопределять QWidget.nativeEvent ни на одной платформе
-        # (избегает 0xC0000005 / 0xC000041D в SIP-трамплине PyQt6 при обработке WndProc на Windows x64/ARM64)
-        from PyQt6.QtWidgets import QWidget
+        # (избегает 0xC0000005 / 0xC000041D в SIP-трамплине PyQt6 при обработке WndProc на Windows x64/ARM64).
+        # На Windows PyQt6 может экспортировать nativeEvent на уровне QMainWindow, на macOS — на QWidget.
+        from PyQt6.QtWidgets import QMainWindow, QWidget
 
         self.assertNotIn("nativeEvent", versto.MainWindow.__dict__)
         defining_cls = next(
             (cls for cls in versto.MainWindow.__mro__ if "nativeEvent" in cls.__dict__),
             None,
         )
-        self.assertIs(defining_cls, QWidget)
+        self.assertIn(defining_cls, (QMainWindow, QWidget))
         app.processEvents()
 
     def test_reader_highlight_matches_transliterated_filenames_and_collision_suffixes(self):
