@@ -498,6 +498,23 @@ def _build_preview_stylesheet(ctx):
     )
 
 
+_FALLBACK_COVER_IMG_RE = re.compile(r"<img\b([^>]*class=\"book-cover-img\"[^>]*)>", re.IGNORECASE)
+
+
+def _constrain_fallback_cover_img(html_fragment: str, max_width_px: int) -> str:
+    """Добавляет явный HTML-атрибут width к обложке для QTextBrowser (игнорирует CSS max-width/object-fit)."""
+    if not html_fragment or "book-cover-img" not in html_fragment:
+        return html_fragment
+
+    def _add_width(match: re.Match[str]) -> str:
+        attrs = match.group(1)
+        if re.search(r'\bwidth\s*=', attrs, re.IGNORECASE):
+            return match.group(0)
+        return f'<img width="{int(max_width_px)}"{attrs}>'
+
+    return _FALLBACK_COVER_IMG_RE.sub(_add_width, html_fragment, count=1)
+
+
 def _render_preview_fallback_html(
     ctx,
     app_name,
@@ -508,33 +525,100 @@ def _render_preview_fallback_html(
     extra_table_html,
     footer_note,
 ):
-    """Собирает упрощённый табличный HTML-документ для резервного QTextEdit."""
-    fallback_spread2 = ""
-    if body_parts:
-        weights = [max(len(re.sub(r'<[^>]+>', '', p)), 60) for p in body_parts]
-        half = sum(weights) / 2.0
-        acc = 0
-        split_idx = max(1, len(body_parts) // 2)
-        for idx_p, w_p in enumerate(weights):
-            acc += w_p
-            if acc >= half:
-                split_idx = idx_p + 1
-                break
-        left_col_html = "\n".join(body_parts[:split_idx])
-        right_col_html = "\n".join(body_parts[split_idx:])
-        fallback_spread2 = f"""
+    """Собирает упрощённый HTML-документ для резервного QTextBrowser (одностраничный или разворот)."""
+    bg = ctx.get("fallback_bg", "#FDFBF7")
+    fg = ctx.get("fallback_fg", "#222222")
+    muted = ctx.get("fallback_muted", "#8A857C")
+    border = ctx.get("fallback_border", "#E5DFD3")
+    lh_val = ctx.get("line_height", "default")
+    line_height_css = lh_val if (lh_val and lh_val != "default") else "1.48"
+    custom_enabled = ctx.get("custom_css_enabled", "true") != "false"
+    custom_css = _sanitize_inline_style_block(ctx.get("custom_css", "")) if custom_enabled else ""
+    try:
+        vp_w = int(ctx.get("viewport_width") or 0)
+    except (TypeError, ValueError):
+        vp_w = 0
+
+    if ctx.get("single_page_mode"):
+        cover_w = max(160, min(260, vp_w - 48)) if vp_w >= 200 else 220
+        reader_pages = ctx.get("reader_pages") or []
+        page_blocks = []
+        if reader_pages:
+            for idx, page in enumerate(reader_pages):
+                p_id = page.get("id", "")
+                id_attr = f' id="{p_id}"' if p_id else ""
+                p_kind = page.get("kind", "body")
+                p_html = page.get("html", "")
+                if p_kind == "cover":
+                    p_html = f'<div style="text-align: center;">{_constrain_fallback_cover_img(p_html, cover_w)}</div>'
+                p_num = page.get("page_num")
+                num_html = (
+                    f'<div style="text-align: center; font-size: 85%; color: {muted}; margin-top: 8px;">{p_num}</div>'
+                    if p_num is not None
+                    else ""
+                )
+                sep = '<hr class="divider">' if idx > 0 else ""
+                page_blocks.append(
+                    f'{sep}<div{id_attr} class="reader-page-fallback">{p_html}{num_html}</div>'
+                )
+        else:
+            scaled_cover = _constrain_fallback_cover_img(cover_html, cover_w)
+            page_blocks.append(f'<div id="sec-cover" style="text-align: center;">{scaled_cover}</div>')
+            if right_inner:
+                page_blocks.append(
+                    f'<hr class="divider"><div id="sec-title">'
+                    f'<div style="text-align: center; font-size: 85%; color: {muted}; margin-bottom: 10px;">'
+                    f'{running_header_esc}</div>{right_inner}</div>'
+                )
+            if body_parts:
+                page_blocks.append(
+                    f'<hr class="divider"><div id="sec-chapter">{" ".join(body_parts)}</div>'
+                )
+        body_markup = "\n".join(page_blocks)
+    else:
+        cover_w = max(140, min(200, (vp_w // 2) - 48)) if vp_w >= 360 else 180
+        scaled_cover = _constrain_fallback_cover_img(cover_html, cover_w)
+        fallback_spread2 = ""
+        if body_parts:
+            weights = [max(len(re.sub(r'<[^>]+>', '', p)), 60) for p in body_parts]
+            half = sum(weights) / 2.0
+            acc = 0
+            split_idx = max(1, len(body_parts) // 2)
+            for idx_p, w_p in enumerate(weights):
+                acc += w_p
+                if acc >= half:
+                    split_idx = idx_p + 1
+                    break
+            left_col_html = "\n".join(body_parts[:split_idx])
+            right_col_html = "\n".join(body_parts[split_idx:])
+            fallback_spread2 = f"""
 <hr class="divider">
-<div style="text-align: center; font-size: 85%; color: #8A857C; margin-bottom: 10px;">{running_header_esc}</div>
+<div style="text-align: center; font-size: 85%; color: {muted}; margin-bottom: 10px;">{running_header_esc}</div>
 <table width="100%" cellpadding="14" cellspacing="0">
     <tr>
-        <td width="50%" valign="top" style="border-right: 1px solid #E5DFD3; padding-right: 22px;">{left_col_html}</td>
+        <td width="50%" valign="top" style="border-right: 1px solid {border}; padding-right: 22px;">{left_col_html}</td>
         <td width="50%" valign="top" style="padding-left: 22px;">{right_col_html}</td>
     </tr>
     <tr>
-        <td align="center" style="font-size: 85%; color: #8A857C; padding-top: 8px;">3</td>
-        <td align="center" style="font-size: 85%; color: #8A857C; padding-top: 8px;">4</td>
+        <td align="center" style="font-size: 85%; color: {muted}; padding-top: 8px;">3</td>
+        <td align="center" style="font-size: 85%; color: {muted}; padding-top: 8px;">4</td>
     </tr>
 </table>"""
+        body_markup = f"""<table width="100%" cellpadding="14" cellspacing="0">
+    <tr>
+        <td width="46%" align="center" valign="middle" style="border-right: 1px solid {border}; padding: 0;">{scaled_cover}</td>
+        <td width="54%" valign="top" style="padding-left: 22px;">
+            <div style="text-align: center; font-size: 85%; color: {muted}; margin-bottom: 10px;">{running_header_esc}</div>
+            {right_inner}
+        </td>
+    </tr>
+    <tr>
+        <td align="center" style="font-size: 85%; color: {muted};"></td>
+        <td align="center" style="font-size: 85%; color: {muted};">2</td>
+    </tr>
+</table>
+{fallback_spread2}
+{extra_table_html}"""
 
     return f"""<!DOCTYPE html>
 <html>
@@ -543,42 +627,29 @@ def _render_preview_fallback_html(
 <title>{tr("preview.html_title", app=app_name)}</title>
 <style>
     body {{
-        background-color: #FDFBF7;
-        color: #222222;
+        background-color: {bg};
+        color: {fg};
         font-family: {ctx["para_stack"]};
         font-size: {ctx["preview_base_font_size"]};
         font-style: normal;
         font-weight: normal;
         margin: 0;
         padding: 12px;
-        line-height: 1.48;
+        line-height: {line_height_css};
     }}
     p {{
         margin: 0;
         font-style: normal;
         font-weight: normal;
     }}
-    .divider {{ border: none; border-top: 1px dashed #d5cfc2; margin: 14px 0; }}
-    {_sanitize_inline_style_block(ctx.get("custom_css", ""))}
+    .divider {{ border: none; border-top: 1px dashed {border}; margin: 14px 0; }}
+    .reader-anno-heading {{ font-weight: bold; font-size: 110%; margin: 0 0 8px 0; color: {fg}; }}
+    {custom_css}
 </style>
 </head>
 <body>
-<table width="100%" cellpadding="14" cellspacing="0">
-    <tr>
-        <td width="46%" align="center" valign="middle" style="border-right: 1px solid #E5DFD3; padding: 0;">{cover_html}</td>
-        <td width="54%" valign="top" style="padding-left: 22px;">
-            <div style="text-align: center; font-size: 85%; color: #8A857C; margin-bottom: 10px;">{running_header_esc}</div>
-            {right_inner}
-        </td>
-    </tr>
-    <tr>
-        <td align="center" style="font-size: 85%; color: #8A857C;"></td>
-        <td align="center" style="font-size: 85%; color: #8A857C;">2</td>
-    </tr>
-</table>
-{fallback_spread2}
-{extra_table_html}
-<div style="text-align: center; font-size: 85%; font-style: italic; color: #888888; margin-top: 18px;">{footer_note}</div>
+{body_markup}
+<div style="text-align: center; font-size: 85%; font-style: italic; color: {muted}; margin-top: 18px;">{footer_note}</div>
 </body>
 </html>"""
 

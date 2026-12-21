@@ -92,9 +92,14 @@ class FallbackTextPreviewWidget(QTextBrowser):
         self.setReadOnly(True)
         self.setOpenLinks(False)
         self.setOpenExternalLinks(False)
+        self.setFrameShape(QTextBrowser.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.anchorClicked.connect(self._on_anchor_clicked)
+        self._apply_surface_colors("#FDFBF7", "#222222")
+
+    def _apply_surface_colors(self, bg_color: str, fg_color: str):
         self.setStyleSheet(
-            "background-color: #FDFBF7; color: #222222; border-radius: 10px; padding: 20px;"
+            f"QTextBrowser {{ background-color: {bg_color}; color: {fg_color}; border: none; padding: 6px; }}"
         )
 
     def _on_anchor_clicked(self, url: QUrl):
@@ -103,7 +108,22 @@ class FallbackTextPreviewWidget(QTextBrowser):
             self.inspect_element_clicked.emit(sec)
 
     def set_preview_html(self, html_text, base_dir=""):
-        self.setHtml(html_text)
+        import re
+
+        raw = str(html_text or "")
+        m_body = re.search(r"body\s*\{([^}]+)\}", raw, re.IGNORECASE)
+        bg = "#FDFBF7"
+        fg = "#222222"
+        if m_body:
+            blk = m_body.group(1)
+            m_bg = re.search(r"background-color\s*:\s*(#[0-9a-fA-F]{3,8})", blk, re.IGNORECASE)
+            m_fg = re.search(r"(?<![a-zA-Z-])color\s*:\s*(#[0-9a-fA-F]{3,8})", blk, re.IGNORECASE)
+            if m_bg:
+                bg = m_bg.group(1)
+            if m_fg:
+                fg = m_fg.group(1)
+        self._apply_surface_colors(bg, fg)
+        self.setHtml(raw)
 
     def scroll_to_anchor(self, anchor_id: str):
         clean = str(anchor_id or "").lstrip("#")
@@ -372,6 +392,7 @@ class WindowsWebView2Widget(QWidget):
 
         widget_cls = (
             getattr(qtwebview2, "QtWebView", None)
+            or getattr(qtwebview2, "QtWebView2Widget", None)
             or getattr(qtwebview2, "WebView2Widget", None)
             or getattr(qtwebview2, "QWebView2", None)
         )
@@ -857,8 +878,8 @@ def create_preview_widget(parent=None):
     """
     Создаёт лучший доступный виджет предпросмотра и возвращает (widget, engine_kind):
     - macOS: 'wkwebview' (нативный WebKit)
-    - Windows: 'webview2' (нативный Edge WebView2 через qtwebview2)
-    - fallback: 'webengine' (если установлен PyQt6-WebEngine) -> 'fallback' (QTextEdit)
+    - Windows: 'webview2' (нативный Edge WebView2 через qtwebview2 или прямой COM-мост для x64/ARM64)
+    - fallback: 'webengine' (если установлен PyQt6-WebEngine) -> 'fallback' (QTextBrowser)
     """
     if sys.platform == "darwin":
         try:
@@ -869,11 +890,21 @@ def create_preview_widget(parent=None):
     if sys.platform == "win32":
         try:
             wv_widget = WindowsWebView2Widget(parent)
-            if wv_widget.using_fallback:
-                wv_widget.close()
-                wv_widget.deleteLater()
-                return FallbackTextPreviewWidget(parent), "fallback"
-            return wv_widget, "webview2"
+            if not wv_widget.using_fallback:
+                return wv_widget, "webview2"
+            wv_widget.close()
+            wv_widget.deleteLater()
+        except Exception as e:
+            logger.debug("Обёртка qtwebview2 недоступна, пробуем прямой COM WebView2: %s", e)
+
+        try:
+            from ui.win_webview2_com import WindowsNativeWebView2Widget
+
+            native_wv = WindowsNativeWebView2Widget(parent)
+            if not native_wv.using_fallback:
+                return native_wv, "webview2"
+            native_wv.close()
+            native_wv.deleteLater()
         except Exception as e:
             logger.warning("Не удалось инициализировать Windows Edge WebView2: %s", e)
 

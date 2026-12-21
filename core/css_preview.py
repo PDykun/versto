@@ -213,6 +213,26 @@ def _render_preview_cover_placeholder(author_text, title_text, ctx, series_text=
     a_esc = _html.escape(author_text or "")
     t_esc = _html.escape(title_text or "")
     s_esc = _html.escape(series_text or "")
+    if not ctx.get("rich_html", True):
+        fg = ctx.get("fallback_fg", "#2B241B")
+        muted = ctx.get("fallback_muted", "#6B6254")
+        border = ctx.get("fallback_border", "#B8AA92")
+        s_html = (
+            f'<div style="font-size: 90%; color: {muted}; font-style: italic; margin-top: 6px;">{s_esc}</div>'
+            if s_esc
+            else ""
+        )
+        return (
+            f'<div class="cover-placeholder" style="border: 1px solid {border}; padding: 18px 14px; '
+            f'margin: 6px auto 10px auto; text-align: center;">'
+            f'  <div style="font-family: {ctx["author_stack"]}; font-style: {ctx["auth_style"]}; '
+            f'font-size: 95%; color: {muted}; margin-bottom: 8px;">{a_esc}</div>'
+            f'  <div style="font-size: 90%; color: {muted}; margin: 6px 0;">* * *</div>'
+            f'  <div style="font-family: {ctx["title_stack"]}; font-size: 135%; font-weight: bold; '
+            f'color: {fg}; margin-top: 6px;">{t_esc}</div>'
+            f'  {s_html}'
+            f'</div>'
+        )
     s_html = f'<div class="cover-ph-series">{s_esc}</div>' if s_esc else ""
     return (
         f'<div class="cover-placeholder" style="{ctx["gray_css"]}">'
@@ -461,8 +481,76 @@ def _prepare_preview_style_context(
     base_fs_disp = tr("styles.base_font_default") if base_fs_val == "default" else base_fs_val
     pf_val = st.get("pdf_frame", "0")
     note_bg = st["note_bg"]
+    if norm_display_mode == "dark":
+        fallback_bg = "#1B1E24"
+        fallback_fg = "#E2E4E9"
+        fallback_muted = "#8B93A3"
+        fallback_border = "#353B47"
+        fallback_note_bg = "#252A34"
+    elif eink_style:
+        fallback_bg = _sanitize_css_value(eink_style.get("paper_bg"), "#ECEAE2")
+        fallback_fg = _sanitize_css_value(eink_style.get("paper_text"), "#242422")
+        fallback_muted = "#666662"
+        fallback_border = "#C5C2B8"
+        fallback_note_bg = "#E4E1D7"
+    else:
+        fallback_bg = "#FDFBF7"
+        fallback_fg = "#222222"
+        fallback_muted = "#777268"
+        fallback_border = "#D5CFC2"
+        fallback_note_bg = "#F7F4EC"
+
+    fallback_color_overrides = {}
+    if not rich_html:
+        # QTextBrowser не поддерживает CSS filter: grayscale(...) и каскад dark-режима
+        # поверх inline style="color: ..." — подменяем цвета элементов напрямую.
+        if norm_display_mode == "dark":
+            fallback_color_overrides = {
+                "h1_cl": "#F1F3F7",
+                "auth_cl": "#C8CEDB",
+                "h2_cl": "#F1F3F7",
+                "h3_cl": "#E2E4E9",
+                "h4_cl": "#D9DDE5",
+                "h5_cl": "#C8CEDB",
+                "drop_color": "#F1F3F7",
+                "anno_color": "#C8CEDB",
+                "epi_color": "#B6BDCC",
+                "poem_color": "#D9DDE5",
+                "note_color": "#C8CEDB",
+                "img_cap_cl": "#A6AEBE",
+            }
+        elif effective_gray:
+            fallback_color_overrides = {
+                "h1_cl": "#1A1A1A",
+                "auth_cl": "#333333",
+                "h2_cl": "#1A1A1A",
+                "h3_cl": "#262626",
+                "h4_cl": "#333333",
+                "h5_cl": "#3F3F3F",
+                "drop_color": "#1A1A1A",
+                "anno_color": "#3A3A38",
+                "epi_color": "#4A4A46",
+                "poem_color": "#2C2C2A",
+                "note_color": "#3A3A38",
+                "img_cap_cl": "#4A4A46",
+            }
+
+    note_bg_css = note_bg if note_bg != "transparent" else "#FDFBF7"
+    if not rich_html and (norm_display_mode == "dark" or effective_gray):
+        note_bg_css = fallback_note_bg
+
     return {
         **st,
+        **fallback_color_overrides,
+        "rich_html": bool(rich_html),
+        "display_mode": norm_display_mode,
+        "effective_gray": effective_gray,
+        "fallback_bg": fallback_bg,
+        "fallback_fg": fallback_fg,
+        "fallback_muted": fallback_muted,
+        "fallback_border": fallback_border,
+        "viewport_width": vp_w,
+        "viewport_height": vp_h,
         "font_faces": font_faces,
         "para_stack": para_stack,
         "title_stack": title_stack,
@@ -476,7 +564,7 @@ def _prepare_preview_style_context(
         "base_font_size_px": base_fs_px,
         "base_font_size_disp": base_fs_disp,
         "preview_line_height_css": preview_line_height_css,
-        "note_bg_css": note_bg if note_bg != "transparent" else "#FDFBF7",
+        "note_bg_css": note_bg_css,
         "page_outline_css": f"outline: {pf_val} solid #EBE8E0;" if pf_val != "0" else "",
         "gray_css": "filter: grayscale(100%);" if effective_gray else "",
         "image_color_profile": str(image_color_profile or "none"),
@@ -697,13 +785,22 @@ def _build_book_mode_preview_parts(book_preview, ctx, dropcaps_enable):
                 if m_lead:
                     lead_punct, first_ch, rest = m_lead.group(1), m_lead.group(2), m_lead.group(3)
                     dropcap_used = True
+                    if ctx.get("rich_html", True):
+                        dropcap_span = (
+                            f'<span class="dropcap" style="font-family: {ctx["drop_stack"]}; font-size: {ctx["drop_size"]}; '
+                            f'color: {ctx["drop_color"]}; font-weight: bold; font-style: normal; float: left; line-height: 0.82; '
+                            f'margin: 2px 6px 0 0;">{first_ch}</span>'
+                        )
+                    else:
+                        dropcap_span = (
+                            f'<span class="dropcap" style="font-family: {ctx["drop_stack"]}; font-size: 200%; '
+                            f'color: {ctx["drop_color"]}; font-weight: bold; font-style: normal;">{first_ch}</span>'
+                        )
                     body_parts.append(
                         _wrap_inspect_block(
                             f'<p class="has-dropcap" style="font-family: {ctx["para_stack"]}; font-weight: normal; font-style: normal; '
                             f'text-indent: 0; text-align: {ctx["p_align"]}; margin: 0;">'
-                            f'{lead_punct}<span class="dropcap" style="font-family: {ctx["drop_stack"]}; font-size: {ctx["drop_size"]}; '
-                            f'color: {ctx["drop_color"]}; font-weight: bold; font-style: normal; float: left; line-height: 0.82; '
-                            f'margin: 2px 6px 0 0;">{first_ch}</span>{rest}</p>',
+                            f'{lead_punct}{dropcap_span}{rest}</p>',
                             "dropcap",
                             ctx,
                         )
@@ -891,9 +988,14 @@ def _build_sample_mode_preview_parts(ctx, svg_mode, p_al_lbl, img_al_lbl):
         _wrap_inspect_block(
             f'<p class="has-dropcap" style="font-family: {ctx["para_stack"]}; font-weight: normal; font-style: normal; '
             f'text-indent: 0; text-align: {ctx["p_align"]}; margin: 0;">'
-            f'<span class="dropcap" style="font-family: {ctx["drop_stack"]}; font-size: {ctx["drop_size"]}; color: {ctx["drop_color"]}; '
-            f'font-weight: bold; font-style: normal; float: left; line-height: 0.82; margin: 2px 6px 0 0;">'
-            f'{tr("preview.sample_drop_letter")}</span>{tr("preview.sample_p1")}</p>',
+            + (
+                f'<span class="dropcap" style="font-family: {ctx["drop_stack"]}; font-size: {ctx["drop_size"]}; color: {ctx["drop_color"]}; '
+                f'font-weight: bold; font-style: normal; float: left; line-height: 0.82; margin: 2px 6px 0 0;">'
+                if ctx.get("rich_html", True)
+                else f'<span class="dropcap" style="font-family: {ctx["drop_stack"]}; font-size: 200%; color: {ctx["drop_color"]}; '
+                f'font-weight: bold; font-style: normal;">'
+            )
+            + f'{tr("preview.sample_drop_letter")}</span>{tr("preview.sample_p1")}</p>',
             "dropcap",
             ctx,
         ),
