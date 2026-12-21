@@ -86,6 +86,7 @@ FBC_SUPPORTED_ONLINE_FORMATS = (
     "prc",
     "azw",
     "docx",
+    "rtf",
     "txt",
     "md",
     "cbz",
@@ -101,17 +102,18 @@ DEFAULT_FORMAT_PRIORITY = (
     "prc",
     "azw",
     "docx",
+    "rtf",
     "txt",
     "md",
     "cbz",
     "cbr",
     "pdf",
-    "rtf",
 )
 _LEGACY_DEFAULT_FORMAT_PRIORITY = ("fb2", "fb2.zip", "epub", "pdf", "mobi", "rtf", "txt")
 _LEGACY_DEFAULT_FORMAT_PRIORITIES = (
     _LEGACY_DEFAULT_FORMAT_PRIORITY,
     ("fb2", "fb2.zip", "epub", "azw3", "mobi", "prc", "azw", "docx", "txt", "md", "cbz", "cbr", "pdf", "rtf"),
+    ("fb2", "fb2.zip", "fb3", "epub", "azw3", "mobi", "prc", "azw", "docx", "txt", "md", "cbz", "cbr", "pdf", "rtf"),
 )
 
 

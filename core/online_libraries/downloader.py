@@ -50,7 +50,7 @@ DEFAULT_MIN_REQUEST_INTERVAL_SEC = 0.25
 _ZIP_MAGIC = b"PK\x03\x04"
 _ZIP_BASED_FORMATS = frozenset({"zip", "fb2.zip", "fb3", "epub", "docx", "cbz"})
 _NATIVE_ZIP_BOOK_FORMATS = frozenset({"fb2", "fb2.zip", "cbz"})
-_UNWRAPPABLE_BOOK_EXTS = (".fb3", ".epub", ".azw3", ".mobi", ".prc", ".azw", ".docx", ".txt", ".md")
+_UNWRAPPABLE_BOOK_EXTS = (".fb3", ".epub", ".azw3", ".mobi", ".prc", ".azw", ".docx", ".rtf", ".txt", ".md")
 _EQUIVALENT_FORMAT_PAIRS: dict[str, tuple[str, ...]] = {
     "fb2": ("fb2", "fb2.zip"),
     "fb2.zip": ("fb2.zip", "fb2"),

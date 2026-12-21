@@ -67,6 +67,12 @@ from core.fb2.common import XLINK_NS, logger
 from core.fb2.xml_io import serialize_fb2_root
 from core.fb2_genres import normalize_genre_list
 from core.fs_utils import atomic_replace
+from core.rtf_importer import (
+    extract_rtf_metadata as extract_rtf_metadata,
+)
+from core.rtf_importer import (
+    rtf_to_fb2_bytes as rtf_to_fb2_bytes,
+)
 
 _MAX_MD_SINGLE_IMAGE_BYTES = 16 * 1024 * 1024
 _MAX_MD_TOTAL_IMAGES_BYTES = 64 * 1024 * 1024

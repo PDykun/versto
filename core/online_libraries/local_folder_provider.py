@@ -80,6 +80,7 @@ LOCAL_TEXT_FORMATS = frozenset(
         "azw",
         "azw3",
         "docx",
+        "rtf",
         "txt",
         "md",
     }
@@ -412,6 +413,38 @@ def _extract_pdf_meta(filepath: str) -> dict[str, Any]:
     }
 
 
+def _extract_rtf_meta(filepath: str) -> dict[str, Any]:
+    from core.rtf_importer import extract_rtf_metadata
+
+    io_path = prepare_windows_io_path(filepath)
+    meta = extract_rtf_metadata(io_path)
+    authors = [
+        _format_person_name(f, m, l)
+        for f, m, l in (meta.get("authors") or ())
+        if _format_person_name(f, m, l)
+    ]
+    title = str(meta.get("title") or "").strip()
+    if not title:
+        fb = _fallback_filename_meta(filepath)
+        title = fb["title"]
+        if not authors and fb["authors"]:
+            authors = list(fb["authors"])
+    extra: dict[str, Any] = {}
+    if meta.get("publisher"):
+        extra["publisher"] = str(meta["publisher"]).strip()
+    return {
+        "title": title,
+        "authors": tuple(authors),
+        "series": "",
+        "series_index": "",
+        "genres": tuple(str(g).strip() for g in (meta.get("genres") or ()) if str(g).strip()),
+        "lang": str(meta.get("lang") or "").strip().lower(),
+        "annotation": str(meta.get("annotation") or "").strip(),
+        "year": "",
+        "extra": extra,
+    }
+
+
 def extract_local_file_metadata(filepath: str, fmt: str) -> dict[str, Any]:
     """Быстро извлекает метаданные локального файла без полного парсинга тела книги."""
     norm = str(fmt or "").strip().lower().lstrip(".")
@@ -430,6 +463,8 @@ def extract_local_file_metadata(filepath: str, fmt: str) -> dict[str, Any]:
             return _extract_fb3_meta(filepath)
         if norm == "epub":
             return _extract_epub_meta(filepath)
+        if norm == "rtf":
+            return _extract_rtf_meta(filepath)
     except Exception as exc:
         logger.debug("Не удалось разобрать метаданные %s (%s): %s", filepath, norm, exc)
     return _fallback_filename_meta(filepath)

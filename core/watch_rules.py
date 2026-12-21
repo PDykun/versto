@@ -37,7 +37,7 @@ PRESET_CURRENT_TOKEN = "__current__"
 WATCH_DELIVERY_MODES = ("folder", "email", "device_sync")
 WATCH_POST_ACTIONS = ("move_processed", "keep", "trash")
 WATCH_CLEAN_MODES = ("off", "high", "all")
-WATCH_SUPPORTED_EXTS = (".fb2", ".fb3", ".zip", ".epub", ".docx", ".txt", ".md", ".mobi", ".prc", ".azw", ".azw3", ".cbz", ".cbr")
+WATCH_SUPPORTED_EXTS = (".fb2", ".fb3", ".zip", ".epub", ".docx", ".rtf", ".txt", ".md", ".mobi", ".prc", ".azw", ".azw3", ".cbz", ".cbr")
 WATCH_IGNORED_TEMP_EXTS = (
     ".crdownload",
     ".part",

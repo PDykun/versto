@@ -1,15 +1,21 @@
-# Versto v3.0.1 (build 505)
+# Versto v3.0.1 (build 506)
 
 ## Русская версия
 
-**Снято ограничение в 500 книг при массовом скачивании из сетевых библиотек (Литрес, Author.Today, OPDS).**
+**Поддержка входящего формата RTF и снятие ограничения в 500 книг при массовом скачивании из сетевых библиотек.**
+
+### _Новые возможности_
+- _Входящий формат RTF (`.rtf`, `.rtf.zip`): добавлен встроенный импортёр RTF → FB2 2.1 XML без внешних зависимостей (кодировки `\ansicpg1251`/`\fcharset204`/`\uN`, метаданные `\info`, стили текста, заголовки, сноски `\footnote`, таблицы и растровые изображения PNG/JPEG). Подключён к очереди конвертации, локальной библиотеке, сетевым библиотекам (Литрес/OPDS), Watch Folder, IPC и диалогу выбора файлов._
 
 ### _Исправления ошибок и техническое обслуживание_
 - _Сетевые библиотеки (Литрес, Author.Today, OPDS): снято ограничение в 500 книг при массовом скачивании кнопкой «Скачать все» — теперь каталог обходится постранично целиком как в режиме «Авто», так и при выборе конкретного формата._
 
 ## English Version
 
-**Removed the 500-book cap when bulk downloading from online libraries (LitRes, Author.Today, OPDS).**
+**RTF input format support and removal of the 500-book cap when bulk downloading from online libraries.**
+
+### _New Features_
+- _RTF input format (`.rtf`, `.rtf.zip`): added a built-in zero-dependency RTF → FB2 2.1 XML importer supporting Windows/Unicode encodings (`\ansicpg1251`, `\fcharset204`, `\uN`), `\info` metadata, inline styles, headings, `\footnote` notes, tables, and embedded PNG/JPEG images. Integrated into the conversion queue, local folder library, online libraries (LitRes/OPDS), Watch Folder, IPC, and file dialogs._
 
 ### _Bug Fixes & Maintenance_
 - _Online libraries (LitRes, Author.Today, OPDS): removed the 500-book cap when bulk downloading via «Download All» — the catalog is now paginated in full both in Auto format mode and with a specific format selected._

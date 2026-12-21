@@ -91,7 +91,7 @@ def extract_fb2_xml(filepath):
     return None
 
 
-SUPPORTED_BOOK_EXTENSIONS = ('.fb2', '.fb3', '.zip', '.epub', '.docx', '.txt', '.md', '.mobi', '.prc', '.azw', '.azw3', '.cbz', '.cbr', '.pdf')
+SUPPORTED_BOOK_EXTENSIONS = ('.fb2', '.fb3', '.zip', '.epub', '.docx', '.rtf', '.txt', '.md', '.mobi', '.prc', '.azw', '.azw3', '.cbz', '.cbr', '.pdf')
 
 
 def detect_source_format(filepath, archive_entry=None):
@@ -113,6 +113,7 @@ def detect_source_format(filepath, archive_entry=None):
         (".cbz", "CBZ"),
         (".cbr", "CBR"),
         (".docx", "DOCX"),
+        (".rtf", "RTF"),
         (".pdf", "PDF"),
         (".kfx", "KFX"),
         (".azw8", "KFX"),
@@ -274,12 +275,14 @@ def iter_fb2_from_file(filepath, *, on_error=None):
             _report_error(base_name, "parse_error", e)
         return
 
-    if low.endswith(('.docx', '.txt', '.md')):
-        from core.doc_importer import docx_to_fb2_bytes, md_to_fb2_bytes, txt_to_fb2_bytes
+    if low.endswith(('.docx', '.rtf', '.txt', '.md')):
+        from core.doc_importer import docx_to_fb2_bytes, md_to_fb2_bytes, rtf_to_fb2_bytes, txt_to_fb2_bytes
 
         try:
             if low.endswith('.docx'):
                 xml_bytes = docx_to_fb2_bytes(filepath)
+            elif low.endswith('.rtf'):
+                xml_bytes = rtf_to_fb2_bytes(filepath)
             elif low.endswith('.md'):
                 xml_bytes = md_to_fb2_bytes(filepath)
             else:
@@ -395,6 +398,9 @@ def load_book_xml(filepath, archive_entry=None):
         if low.endswith('.docx'):
             from core.doc_importer import docx_to_fb2_bytes
             return docx_to_fb2_bytes(filepath)
+        if low.endswith('.rtf'):
+            from core.doc_importer import rtf_to_fb2_bytes
+            return rtf_to_fb2_bytes(filepath)
         if low.endswith('.md'):
             from core.doc_importer import md_to_fb2_bytes
             return md_to_fb2_bytes(filepath)

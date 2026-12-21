@@ -39,6 +39,7 @@ class SingleInstanceManager(QObject):
         ".zip",
         ".epub",
         ".docx",
+        ".rtf",
         ".txt",
         ".md",
         ".mobi",

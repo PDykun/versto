@@ -187,7 +187,8 @@ class TestLocalFolderLibraryCore(unittest.TestCase):
         self.assertEqual(classify_local_file_format("manga.pdf"), ("pdf", MEDIA_TYPE_COMIC))
         self.assertIsNone(classify_local_file_format(".hidden.cbz"))
         self.assertIsNone(classify_local_file_format("Thumbs.db"))
-        self.assertIsNone(classify_local_file_format("notes.rtf"))
+        self.assertEqual(classify_local_file_format("notes.rtf"), ("rtf", MEDIA_TYPE_TEXT))
+        self.assertIsNone(classify_local_file_format("notes.odt"))
 
     def test_mixed_scan_check_session_and_incremental_rescan(self) -> None:
         # 1. CBZ with ComicInfo.xml
