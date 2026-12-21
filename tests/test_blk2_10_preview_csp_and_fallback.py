@@ -286,6 +286,39 @@ class TestBlk210PreviewCspAndFallback(unittest.TestCase):
             finally:
                 widget.close()
 
+    def test_win_webview2_com_rejects_offscreen_platform_and_refcounts_callbacks(self):
+        import ctypes
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+
+        from ui.win_webview2_com import (
+            _LIVE_COM_CALLBACKS,
+            WindowsNativeWebView2Widget,
+            _ComCallbackObject,
+        )
+
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+
+        with mock.patch("ui.win_webview2_com.sys.platform", "win32"):
+            with self.assertRaises(RuntimeError) as ctx:
+                WindowsNativeWebView2Widget()
+            self.assertIn("windows", str(ctx.exception).lower())
+
+        cb = _ComCallbackObject((ctypes.c_long, ctypes.c_void_p), lambda _a, _b: 0)
+        self.assertIn(cb, _LIVE_COM_CALLBACKS)
+        # Имитируем AddRef со стороны COM до того, как Python-владелец отпустит колбэк
+        self.assertEqual(cb._cb_addref(cb.ptr), 2)
+        cb.release_owner()
+        self.assertIn(cb, _LIVE_COM_CALLBACKS)
+        # Повторный release_owner идемпотентен
+        cb.release_owner()
+        self.assertIn(cb, _LIVE_COM_CALLBACKS)
+        # Финальный COM Release() освобождает якорь
+        self.assertEqual(cb._cb_release(cb.ptr), 0)
+        self.assertNotIn(cb, _LIVE_COM_CALLBACKS)
+
 
 if __name__ == "__main__":
     unittest.main()

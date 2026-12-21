@@ -12,10 +12,11 @@ import platform
 import re
 import sys
 import tempfile
+import weakref
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
-from PyQt6.QtWidgets import QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from core.logger import get_logger
 
@@ -51,7 +52,12 @@ VTBL_NAV_ARGS_PUT_CANCEL = 8
 
 _S_OK = 0
 _E_POINTER = -2147467261  # 0x80004003
+_COINIT_APARTMENTTHREADED = 0x2
 _VERSION_DIR_RE = re.compile(r"^\d+(?:\.\d+)+$")
+
+# Удерживаем Python-объекты COM-колбэков живыми, пока их COM refcount > 0,
+# чтобы EmbeddedBrowserWebView.dll никогда не вызывал Release() по освобождённому trampoline.
+_LIVE_COM_CALLBACKS: set[_ComCallbackObject] = set()
 
 
 class _WinRect(ctypes.Structure):
@@ -198,30 +204,43 @@ def _com_release(com_ptr: int | None) -> None:
 
 
 class _ComCallbackObject:
-    """Минимальная реализация COM-объекта с IUnknown + 1 методом Invoke(this, arg1, arg2)."""
+    """Минимальная реализация COM-объекта с IUnknown + 1 методом Invoke(this, arg1, arg2) и честным refcounting."""
 
     def __init__(self, invoke_argtypes: tuple, invoke_py_cb):
         functype = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+        self._refcount = 1
+        self._owner_released = False
+        _LIVE_COM_CALLBACKS.add(self)
 
         def _qi(this_ptr, _riid, ppv_obj):
             if not ppv_obj:
                 return _E_POINTER
             ctypes.cast(ppv_obj, ctypes.POINTER(ctypes.c_void_p))[0] = this_ptr
+            _addref(this_ptr)
             return _S_OK
 
         def _addref(_this_ptr):
-            return 1
+            self._refcount += 1
+            _LIVE_COM_CALLBACKS.add(self)
+            return self._refcount
 
         def _release(_this_ptr):
-            return 1
+            self._refcount -= 1
+            if self._refcount <= 0:
+                self._refcount = 0
+                _LIVE_COM_CALLBACKS.discard(self)
+            return self._refcount
 
-        def _invoke(_this_ptr, arg1, arg2):
+        def _invoke(this_ptr, arg1, arg2):
+            _addref(this_ptr)
             try:
                 res = invoke_py_cb(arg1, arg2)
                 return _S_OK if res is None else int(res)
             except Exception as e:
                 logger.warning("Ошибка в COM-обработчике WebView2: %s", e)
                 return _S_OK
+            finally:
+                _release(this_ptr)
 
         qi_type = functype(ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
         ref_type = functype(ctypes.c_ulong, ctypes.c_void_p)
@@ -231,6 +250,7 @@ class _ComCallbackObject:
         self._cb_addref = ref_type(_addref)
         self._cb_release = ref_type(_release)
         self._cb_invoke = inv_type(_invoke)
+        self._py_release = _release
 
         self._vtbl = (ctypes.c_void_p * 4)(
             ctypes.cast(self._cb_qi, ctypes.c_void_p).value,
@@ -239,6 +259,13 @@ class _ComCallbackObject:
             ctypes.cast(self._cb_invoke, ctypes.c_void_p).value,
         )
         self._obj = (ctypes.c_void_p * 1)(ctypes.addressof(self._vtbl))
+
+    def release_owner(self) -> None:
+        """Отпускает Python-ссылку владельца; объект доживёт до финального COM Release() от WebView2."""
+        if self._owner_released:
+            return
+        self._owner_released = True
+        self._py_release(0)
 
     @property
     def ptr(self) -> int:
@@ -253,6 +280,12 @@ class WindowsNativeWebView2Widget(QWidget):
     def __init__(self, parent=None):
         if sys.platform != "win32":
             raise RuntimeError("WindowsNativeWebView2Widget поддерживается только на Windows")
+
+        app = QApplication.instance()
+        if app is None or app.platformName().lower() != "windows":
+            raise RuntimeError(
+                f"Native WebView2 требует Qt platform 'windows', текущий: {app.platformName() if app else None}"
+            )
 
         dll_path = find_embedded_webview2_dll()
         if not dll_path:
@@ -284,6 +317,8 @@ class WindowsNativeWebView2Widget(QWidget):
         self._ole32 = ctypes.windll.ole32
         self._ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
         self._ole32.CoTaskMemFree.restype = None
+        self._ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        self._ole32.CoInitializeEx.restype = ctypes.c_long
 
         self._env_ptr: int | None = None
         self._controller_ptr: int | None = None
@@ -324,6 +359,16 @@ class WindowsNativeWebView2Widget(QWidget):
             self._pending_html = None
             self._fallback_view.set_preview_html(html_text, base_dir)
 
+    def _schedule_fallback(self, reason: str) -> None:
+        wref = weakref.ref(self)
+
+        def _run():
+            obj = wref()
+            if obj is not None and not obj._detached:
+                obj._activate_fallback(reason)
+
+        QTimer.singleShot(0, _run)
+
     def _start_initialization(self) -> None:
         if self._init_started or self._detached or self.using_fallback:
             return
@@ -332,6 +377,12 @@ class WindowsNativeWebView2Widget(QWidget):
             return
         self._init_started = True
         self._host_hwnd = hwnd
+
+        # WebView2 требует инициализированный COM STA (иначе 0x800401F0 CO_E_NOTINITIALIZED).
+        try:
+            self._ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED)
+        except Exception as e:
+            logger.debug("CoInitializeEx warning: %s", e)
 
         env_cb = _ComCallbackObject(
             (ctypes.c_long, ctypes.c_void_p),
@@ -356,7 +407,7 @@ class WindowsNativeWebView2Widget(QWidget):
         if self._detached or self.using_fallback:
             return _S_OK
         if hr < 0 or not env_ptr:
-            QTimer.singleShot(0, lambda h=hr: self._activate_fallback(f"Environment creation failed: 0x{h & 0xFFFFFFFF:08X}"))
+            self._schedule_fallback(f"Environment creation failed: 0x{hr & 0xFFFFFFFF:08X}")
             return _S_OK
 
         self._env_ptr = int(env_ptr)
@@ -382,16 +433,16 @@ class WindowsNativeWebView2Widget(QWidget):
             )
             res = create_ctrl(self._env_ptr, ctypes.c_void_p(self._host_hwnd), ctrl_cb.ptr)
             if res < 0:
-                QTimer.singleShot(0, lambda h=res: self._activate_fallback(f"CreateCoreWebView2Controller failed: 0x{h & 0xFFFFFFFF:08X}"))
+                self._schedule_fallback(f"CreateCoreWebView2Controller failed: 0x{res & 0xFFFFFFFF:08X}")
         except Exception as e:
-            QTimer.singleShot(0, lambda err=str(e): self._activate_fallback(f"CreateCoreWebView2Controller error: {err}"))
+            self._schedule_fallback(f"CreateCoreWebView2Controller error: {e}")
         return _S_OK
 
     def _on_controller_created(self, hr: int, controller_ptr: int) -> int:
         if self._detached or self.using_fallback:
             return _S_OK
         if hr < 0 or not controller_ptr:
-            QTimer.singleShot(0, lambda h=hr: self._activate_fallback(f"Controller creation failed: 0x{h & 0xFFFFFFFF:08X}"))
+            self._schedule_fallback(f"Controller creation failed: 0x{hr & 0xFFFFFFFF:08X}")
             return _S_OK
 
         self._controller_ptr = int(controller_ptr)
@@ -425,9 +476,16 @@ class WindowsNativeWebView2Widget(QWidget):
             if self._pending_html is not None:
                 html_text, base_dir = self._pending_html, self._pending_base_dir
                 self._pending_html = None
-                QTimer.singleShot(0, lambda h=html_text, b=base_dir: self.set_preview_html(h, b))
+                wref = weakref.ref(self)
+
+                def _load_pending(h=html_text, b=base_dir):
+                    obj = wref()
+                    if obj is not None and not obj._detached:
+                        obj.set_preview_html(h, b)
+
+                QTimer.singleShot(0, _load_pending)
         except Exception as e:
-            QTimer.singleShot(0, lambda err=str(e): self._activate_fallback(err))
+            self._schedule_fallback(str(e))
         return _S_OK
 
     def _configure_security_settings(self) -> bool:
@@ -624,6 +682,8 @@ class WindowsNativeWebView2Widget(QWidget):
         self._controller_ptr = None
         _com_release(self._env_ptr)
         self._env_ptr = None
+        for cb in self._com_keepalive:
+            cb.release_owner()
         self._com_keepalive.clear()
 
     def _detach_native_view(self, *args):
