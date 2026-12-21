@@ -772,6 +772,12 @@ class TestWebArticleGui(unittest.TestCase):
 
         cls._app = QApplication.instance() or QApplication([])
 
+    def tearDown(self):
+        from PyQt6.QtCore import QEvent
+
+        self._app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self._app.processEvents()
+
     def _pump_until(self, predicate, timeout_sec: float = 5.0):
         import time
 

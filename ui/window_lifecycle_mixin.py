@@ -342,6 +342,12 @@ class MainWindowLifecycleMixin:
             self.hide_to_tray()
             return
         self._closing = True
+        app_inst = QGuiApplication.instance()
+        if app_inst is not None and hasattr(app_inst.styleHints(), "colorSchemeChanged"):
+            try:
+                app_inst.styleHints().colorSchemeChanged.disconnect(self._on_system_appearance_changed)
+            except (TypeError, RuntimeError):
+                pass
         from ui.theme import stop_window_crossfade
 
         stop_window_crossfade(self)

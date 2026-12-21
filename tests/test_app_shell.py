@@ -432,6 +432,8 @@ class TestAppShellMainWindowIntegration(unittest.TestCase):
         try:
             self.win._force_quit = True
             self.win.close()
+            self.win.deleteLater()
+            self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
             self.app.processEvents()
         finally:
             for p in self._patches:

@@ -82,12 +82,14 @@ class MainWindowShellMixin:
     """Миксин UI-оболочки MainWindow: темы, язык, меню, шапка, страницы, тосты и drag-and-drop."""
 
     def _on_system_appearance_changed(self, *args):
-        if getattr(self, "_applying_theme", False):
+        if getattr(self, "_closing", False) or getattr(self, "_applying_theme", False):
             return
         self.apply_theme(self.app_settings.get("theme", "Modern"), save=False)
 
     def changeEvent(self, event):
         super().changeEvent(event)
+        if getattr(self, "_closing", False):
+            return
         if event.type() in (QEvent.Type.PaletteChange, QEvent.Type.ApplicationPaletteChange):
             if not getattr(self, "_applying_theme", False):
                 self.apply_theme(self.app_settings.get("theme", "Modern"), save=False)

@@ -141,23 +141,23 @@ class TestCssPreview(unittest.TestCase):
         self.assertIn("padding: 0;", book_html)
 
     def test_preview_isolates_same_family_font_variants(self):
-        """Разные файлы одного семейства (Newton15/Bo/It) не должны перезаписывать друг друга в превью."""
+        """Разные файлы одного семейства (PT Astra Serif Regular/Bold/Italic) не должны перезаписывать друг друга в превью."""
         import base64
 
         st = _sample_state(
-            font_para="Newton15.ttf",
-            font_title="Newton15Bo.ttf",
-            font_author="Newton15It.ttf",
-            font_drop="Lombardina-Initial-One.ttf",
+            font_para="PT-Astra-Serif_Regular.ttf",
+            font_title="PT-Astra-Serif_Bold.ttf",
+            font_author="PT-Astra-Serif_Italic.ttf",
+            font_drop="PomorskyUnicode.otf",
             auth_style="italic",
             anno_style="normal",
         )
-        # Qt возвращает одинаковое имя семейства для всех трёх начертаний Newton15
+        # Qt возвращает одинаковое имя семейства для всех трёх начертаний PT Astra Serif
         fams = {
-            "para": "Newton15",
-            "title": "Newton15",
-            "author": "Newton15",
-            "drop": "Lombardina Initial One",
+            "para": "PT Astra Serif",
+            "title": "PT Astra Serif",
+            "author": "PT Astra Serif",
+            "drop": "Pomorsky Unicode",
         }
         html_out = build_full_preview_html(
             st, fams, "SVG", FONTS_DIR, "Versto", "2.8.3", "По ширине", "По центру",
@@ -170,9 +170,9 @@ class TestCssPreview(unittest.TestCase):
                 b64 = base64.b64encode(fh.read()).decode("ascii")
             return f"data:font/ttf;base64,{b64}"
 
-        para_uri = _expected_src("Newton15.ttf")
-        title_uri = _expected_src("Newton15Bo.ttf")
-        author_uri = _expected_src("Newton15It.ttf")
+        para_uri = _expected_src("PT-Astra-Serif_Regular.ttf")
+        title_uri = _expected_src("PT-Astra-Serif_Bold.ttf")
+        author_uri = _expected_src("PT-Astra-Serif_Italic.ttf")
 
         self.assertIn(f'@font-face {{ font-family: "fbc-para"; src: url("{para_uri}"); font-weight: normal; font-style: normal; }}', html_out)
         self.assertIn(f'@font-face {{ font-family: "fbc-title"; src: url("{title_uri}"); font-weight: bold; font-style: normal; }}', html_out)
