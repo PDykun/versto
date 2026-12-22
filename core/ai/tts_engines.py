@@ -93,6 +93,7 @@ class TtsEngineSpec:
     supports_chatterbox_prosody: bool = False
     show_ollama_lang_note: bool = False
     uses_atempo_speed: bool = False
+    is_local: bool = True
 
 
 _FALLBACK_TTS_ENGINE_SPEC = TtsEngineSpec(engine_id="unknown", label_key="")
@@ -205,6 +206,7 @@ TTS_ENGINE_SPECS: dict[str, TtsEngineSpec] = {
         default_parallel_workers=2,
         has_base_url=False,
         has_model_field=False,
+        is_local=False,
     ),
     "system": TtsEngineSpec(
         engine_id="system",

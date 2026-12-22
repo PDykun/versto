@@ -23,7 +23,7 @@ from PyQt6.QtWidgets import (
 
 from core.ai.cache import DEFAULT_AI_CACHE_FILENAME
 from core.ai.capabilities import get_llm_status
-from core.ai.http import AiCancelledError
+from core.ai.http import AiCancelledError, allow_local_endpoints
 from core.ai.tts import (
     DEFAULT_TTS_URLS,
     TTS_BITRATES,
@@ -230,12 +230,14 @@ class AudiobookDialog(QDialog):
         lbl_eng = QLabel(tr("audiobook.lbl_engine"))
         lbl_eng.setObjectName("RowDesc")
         self.combo_engine = FormatComboBox()
+        allow_local = allow_local_endpoints(self._app_settings)
         for tts_spec in TTS_ENGINE_SPECS.values():
+            if not allow_local and tts_spec.is_local:
+                continue
             self.combo_engine.addItem(tr(tts_spec.label_key), tts_spec.engine_id)
         cur_eng = str(self._app_settings.get("ai_tts_engine") or "kokoro").strip().lower()
         idx = self.combo_engine.findData(cur_eng)
-        if idx >= 0:
-            self.combo_engine.setCurrentIndex(idx)
+        self.combo_engine.setCurrentIndex(idx if idx >= 0 else 0)
         self.combo_engine.currentIndexChanged.connect(self._on_engine_changed)
 
         lbl_voice = QLabel(tr("audiobook.lbl_voice"))

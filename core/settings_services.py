@@ -94,6 +94,7 @@ class AiSettingChangeResult:
     save_immediately: bool = False
     refresh_visibility: bool = False
     refresh_ollama: bool = False
+    refresh_providers: bool = False
     updated_url_field: str | None = None
     updated_url: str | None = None
     updated_url_placeholder: str | None = None
@@ -463,9 +464,59 @@ def apply_ai_setting_change(
     if key not in AI_SETTING_ALLOWED_KEYS:
         return AiSettingChangeResult(changed=False, key=key)
 
-    from core.ai import DEFAULT_IMAGE_URLS, DEFAULT_LLM_URLS, DEFAULT_TTS_MODELS, DEFAULT_TTS_URLS
+    from core.ai import (
+        DEFAULT_IMAGE_URLS,
+        DEFAULT_LLM_URLS,
+        DEFAULT_TTS_MODELS,
+        DEFAULT_TTS_URLS,
+        IMAGE_PROVIDERS,
+        LLM_PROVIDERS,
+        LOCAL_IMAGE_PROVIDERS,
+        LOCAL_LLM_PROVIDERS,
+        TTS_ENGINE_SPECS,
+        get_tts_engine_spec,
+    )
+    from core.ai.http import allow_local_endpoints
 
     clean = str(val or "") if key in AI_SETTING_SECRET_KEYS else str(val or "").strip()
+
+    if key == "ai_allow_local_endpoints":
+        app_settings[key] = clean
+        if not allow_local_endpoints(app_settings):
+            cur_llm = str(app_settings.get("ai_llm_provider") or "ollama").strip().lower()
+            if cur_llm in LOCAL_LLM_PROVIDERS:
+                cloud_llm = next((p for p in LLM_PROVIDERS if p not in LOCAL_LLM_PROVIDERS), "openai")
+                prev_llm_url = str(app_settings.get("ai_llm_base_url") or "").strip()
+                app_settings["ai_llm_provider"] = cloud_llm
+                if not prev_llm_url or prev_llm_url in DEFAULT_LLM_URLS.values():
+                    app_settings["ai_llm_base_url"] = DEFAULT_LLM_URLS.get(cloud_llm, "")
+
+            cur_img = str(app_settings.get("ai_image_provider") or "comfyui").strip().lower()
+            if cur_img in LOCAL_IMAGE_PROVIDERS:
+                cloud_img = next((p for p in IMAGE_PROVIDERS if p not in LOCAL_IMAGE_PROVIDERS), "openai_images")
+                prev_img_url = str(app_settings.get("ai_image_base_url") or "").strip()
+                app_settings["ai_image_provider"] = cloud_img
+                if not prev_img_url or prev_img_url in DEFAULT_IMAGE_URLS.values():
+                    app_settings["ai_image_base_url"] = DEFAULT_IMAGE_URLS.get(cloud_img, "")
+
+            cur_tts = str(app_settings.get("ai_tts_engine") or "kokoro").strip().lower()
+            if get_tts_engine_spec(cur_tts).is_local:
+                cloud_tts = next((s.engine_id for s in TTS_ENGINE_SPECS.values() if not s.is_local), "edge_tts")
+                app_settings["ai_tts_engine"] = cloud_tts
+                new_tts_url = DEFAULT_TTS_URLS.get(cloud_tts, "")
+                prev_tts_url = str(app_settings.get("ai_tts_base_url") or "").strip()
+                if new_tts_url and (not prev_tts_url or prev_tts_url in DEFAULT_TTS_URLS.values()):
+                    app_settings["ai_tts_base_url"] = new_tts_url
+
+        return AiSettingChangeResult(
+            changed=True,
+            key=key,
+            value=clean,
+            save_immediately=True,
+            refresh_visibility=True,
+            refresh_ollama=True,
+            refresh_providers=True,
+        )
 
     if key == "ai_llm_provider":
         prev_url = str(app_settings.get("ai_llm_base_url") or "").strip()

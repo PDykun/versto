@@ -111,11 +111,18 @@ class AiSettingsControllerMixin:
         else:
             self._schedule_settings_save(update_fbc_config=False)
 
+        if res.refresh_providers:
+            self.refresh_ai_provider_combos()
         if res.refresh_visibility:
             self.refresh_settings_visibility()
         if res.refresh_ollama:
             self.refresh_ai_ollama_controls()
         self.refresh_ai_status_badges()
+
+    def refresh_ai_provider_combos(self) -> None:
+        from ui.pages.settings.ai import populate_ai_provider_combos
+
+        populate_ai_provider_combos(self)
 
     def open_ai_tts_setup_clicked(self) -> None:
         from core.ai.tts_installer import get_piper_voices_dir

@@ -71,7 +71,7 @@ All AI configuration lives in **Settings → AI & Plugins** (the 9th category in
 
 The top card (**INTELLIGENT LAYER (OPTIONAL MODULES)**) controls:
 - **Enable AI modules** — master toggle. When off, Versto never sends any AI requests.
-- **Local AI endpoints** (enabled by default) — allows HTTP connections to servers on your computer (`localhost`) or home LAN (e.g., a desktop PC with a GPU or NAS). Built-in protection always blocks link-local and reserved network addresses.
+- **Local AI endpoints** (enabled by default) — allows HTTP connections to servers on your computer (`localhost`) or home LAN (e.g., a desktop PC with a GPU or NAS). When disabled, local providers and engines are hidden from selection dropdowns so only cloud services remain, and any active local selection automatically switches to a cloud default. Built-in protection always blocks link-local and reserved network addresses.
 - **AI results cache (`ai_cache.sqlite`)** — stores LLM outputs and generated cover backgrounds separately from your library and `user_state.db`. When you change fonts, templates, or E Ink preview in Cover Studio, rendering is instant with zero extra AI calls. Click **Clear Cache** anytime to free space safely.
 
 ### Key Security

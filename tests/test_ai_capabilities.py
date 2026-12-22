@@ -298,6 +298,93 @@ class TestAiUiGatingSmoke(unittest.TestCase):
             dlg.close()
             dlg.deleteLater()
 
+    def test_ai_settings_combos_hide_local_providers_when_local_disabled(self):
+        from PyQt6.QtWidgets import QVBoxLayout, QWidget
+
+        from ui.controllers.ai_settings_controller import AiSettingsControllerMixin
+        from ui.pages.settings.ai import _build_ai_section
+
+        class _DummySettingsWin(AiSettingsControllerMixin, QWidget):
+            def __init__(self, settings):
+                super().__init__()
+                self.app_settings = settings
+                self.base_dir = tempfile.gettempdir()
+                self._settings_cards = []
+                self._settings_rows = []
+                self.saved_count = 0
+                self.visibility_refreshed = 0
+
+            def save_app_settings(self):
+                self.saved_count += 1
+
+            def _schedule_settings_save(self, update_fbc_config=False):
+                self.saved_count += 1
+
+            def refresh_settings_visibility(self):
+                self.visibility_refreshed += 1
+
+        cfg = get_default_app_settings()
+        cfg["ai_enabled"] = "true"
+        cfg["ai_allow_local_endpoints"] = "true"
+        cfg["ai_llm_provider"] = "ollama"
+        cfg["ai_image_provider"] = "comfyui"
+        cfg["ai_tts_engine"] = "kokoro"
+
+        win = _DummySettingsWin(cfg)
+        try:
+            lay = QVBoxLayout(win)
+            _build_ai_section(win, lay)
+
+            llm_items_all = [win.ai_llm_provider_combo.itemData(i) for i in range(win.ai_llm_provider_combo.count())]
+            img_items_all = [win.ai_image_provider_combo.itemData(i) for i in range(win.ai_image_provider_combo.count())]
+            tts_items_all = [win.ai_tts_engine_combo.itemData(i) for i in range(win.ai_tts_engine_combo.count())]
+            self.assertIn("ollama", llm_items_all)
+            self.assertIn("comfyui", img_items_all)
+            self.assertIn("kokoro", tts_items_all)
+
+            # Отключаем локальные серверы AI -> в комбобоксах только облачные сервисы
+            win.on_ai_setting_changed("ai_allow_local_endpoints", "false")
+            llm_items_cloud = [win.ai_llm_provider_combo.itemData(i) for i in range(win.ai_llm_provider_combo.count())]
+            img_items_cloud = [win.ai_image_provider_combo.itemData(i) for i in range(win.ai_image_provider_combo.count())]
+            tts_items_cloud = [win.ai_tts_engine_combo.itemData(i) for i in range(win.ai_tts_engine_combo.count())]
+            self.assertEqual(llm_items_cloud, ["openai", "openrouter", "gemini"])
+            self.assertEqual(img_items_cloud, ["openai_images"])
+            self.assertEqual(tts_items_cloud, ["edge_tts"])
+            self.assertEqual(win.ai_llm_provider_combo.currentData(), "openai")
+            self.assertEqual(win.ai_image_provider_combo.currentData(), "openai_images")
+            self.assertEqual(win.ai_tts_engine_combo.currentData(), "edge_tts")
+            self.assertEqual(win.ai_llm_url_edit.text(), "https://api.openai.com/v1")
+            self.assertEqual(win.ai_image_url_edit.text(), "https://api.openai.com/v1")
+
+            # Включаем обратно -> локальные провайдеры возвращаются, текущий облачный выбор сохраняется
+            win.on_ai_setting_changed("ai_allow_local_endpoints", "true")
+            llm_items_restored = [win.ai_llm_provider_combo.itemData(i) for i in range(win.ai_llm_provider_combo.count())]
+            self.assertIn("ollama", llm_items_restored)
+            self.assertIn("openai", llm_items_restored)
+            self.assertEqual(win.ai_llm_provider_combo.currentData(), "openai")
+        finally:
+            win.close()
+            win.deleteLater()
+
+    def test_audiobook_dialog_hides_local_tts_engines_when_local_disabled(self):
+        from ui.dialogs.audiobook_dialog import AudiobookDialog
+
+        cfg = get_default_app_settings()
+        cfg["ai_enabled"] = "true"
+        cfg["ai_tts_enabled"] = "true"
+        cfg["ai_allow_local_endpoints"] = "false"
+        cfg["ai_tts_engine"] = "kokoro"
+
+        sample_fb2 = b'<?xml version="1.0" encoding="utf-8"?><FictionBook><body><section><p>Test</p></section></body></FictionBook>'
+        dlg = AudiobookDialog(None, "Test Book", sample_fb2, app_settings=cfg, chapters=[])
+        try:
+            engines = [dlg.combo_engine.itemData(i) for i in range(dlg.combo_engine.count())]
+            self.assertEqual(engines, ["edge_tts"])
+            self.assertEqual(dlg.combo_engine.currentData(), "edge_tts")
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

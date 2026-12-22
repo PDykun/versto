@@ -106,6 +106,36 @@ class TestSettingsServices(unittest.TestCase):
         self.assertTrue(res_toggle.refresh_visibility)
         self.assertEqual(settings["ai_enabled"], "true")
 
+    def test_disable_local_ai_endpoints_switches_local_providers_to_cloud(self) -> None:
+        settings: dict[str, object] = {
+            "ai_allow_local_endpoints": "true",
+            "ai_llm_provider": "ollama",
+            "ai_llm_base_url": DEFAULT_LLM_URLS["ollama"],
+            "ai_image_provider": "comfyui",
+            "ai_image_base_url": DEFAULT_IMAGE_URLS["comfyui"],
+            "ai_tts_engine": "kokoro",
+            "ai_tts_base_url": DEFAULT_TTS_URLS["kokoro"],
+        }
+        res_off = apply_ai_setting_change(settings, "ai_allow_local_endpoints", "false")
+        self.assertTrue(res_off.changed)
+        self.assertTrue(res_off.save_immediately)
+        self.assertTrue(res_off.refresh_visibility)
+        self.assertTrue(res_off.refresh_ollama)
+        self.assertTrue(res_off.refresh_providers)
+        self.assertEqual(settings["ai_llm_provider"], "openai")
+        self.assertEqual(settings["ai_llm_base_url"], DEFAULT_LLM_URLS["openai"])
+        self.assertEqual(settings["ai_image_provider"], "openai_images")
+        self.assertEqual(settings["ai_image_base_url"], DEFAULT_IMAGE_URLS["openai_images"])
+        self.assertEqual(settings["ai_tts_engine"], "edge_tts")
+
+        # Повторное включение локальных серверов сохраняет выбранные облачные провайдеры
+        res_on = apply_ai_setting_change(settings, "ai_allow_local_endpoints", "true")
+        self.assertTrue(res_on.changed)
+        self.assertTrue(res_on.refresh_providers)
+        self.assertEqual(settings["ai_llm_provider"], "openai")
+        self.assertEqual(settings["ai_image_provider"], "openai_images")
+        self.assertEqual(settings["ai_tts_engine"], "edge_tts")
+
     def test_resolve_device_sync_source_dir_priority(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             custom_dir = os.path.join(tmp, "custom")

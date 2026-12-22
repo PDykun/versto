@@ -8,6 +8,120 @@ from core.i18n import tr
 from ui.pages.settings.common import _is_true, _register_card, _register_row
 from ui.theme import FormatComboBox, PillSelector, create_section_card
 
+AI_LLM_PROVIDER_OPTIONS: tuple[tuple[str, str], ...] = (
+    ("settings.opt_ai_llm_ollama", "ollama"),
+    ("settings.opt_ai_llm_openai_compat", "openai_compat"),
+    ("settings.opt_ai_llm_openai", "openai"),
+    ("settings.opt_ai_llm_openrouter", "openrouter"),
+    ("settings.opt_ai_llm_gemini", "gemini"),
+)
+
+
+def populate_ai_provider_combos(win) -> None:
+    """Пересобирает выпадающие списки LLM/Image/TTS-провайдеров с учётом ai_allow_local_endpoints."""
+    from core.ai import (
+        DEFAULT_IMAGE_URLS,
+        DEFAULT_LLM_URLS,
+        DEFAULT_TTS_MODELS,
+        DEFAULT_TTS_URLS,
+        LOCAL_LLM_PROVIDERS,
+        TTS_ENGINE_SPECS,
+    )
+    from core.ai.http import allow_local_endpoints
+    from core.cover_ai import IMAGE_PROVIDER_SPECS
+
+    allow_local = allow_local_endpoints(win.app_settings)
+
+    llm_combo = getattr(win, "ai_llm_provider_combo", None)
+    if llm_combo is not None:
+        cur_llm = str(win.app_settings.get("ai_llm_provider", "ollama") or "ollama").strip().lower()
+        llm_combo.blockSignals(True)
+        llm_combo.clear()
+        for lbl_k, val in AI_LLM_PROVIDER_OPTIONS:
+            if not allow_local and val in LOCAL_LLM_PROVIDERS:
+                continue
+            llm_combo.addItem(tr(lbl_k), val)
+        llm_idx = llm_combo.findData(cur_llm)
+        if llm_idx < 0 and llm_combo.count() > 0:
+            llm_idx = 0
+            new_llm = str(llm_combo.itemData(0) or "openai")
+            prev_url = str(win.app_settings.get("ai_llm_base_url") or "").strip()
+            win.app_settings["ai_llm_provider"] = new_llm
+            if not prev_url or prev_url in DEFAULT_LLM_URLS.values():
+                win.app_settings["ai_llm_base_url"] = DEFAULT_LLM_URLS.get(new_llm, "")
+        if llm_idx >= 0:
+            llm_combo.setCurrentIndex(llm_idx)
+        llm_combo.blockSignals(False)
+        ed_llm = getattr(win, "ai_llm_url_edit", None)
+        if ed_llm is not None:
+            eff_llm = str(win.app_settings.get("ai_llm_provider", "ollama") or "ollama").strip().lower()
+            eff_url = str(win.app_settings.get("ai_llm_base_url") or DEFAULT_LLM_URLS.get(eff_llm, "")) 
+            ed_llm.blockSignals(True)
+            ed_llm.setText(eff_url)
+            ed_llm.setPlaceholderText(DEFAULT_LLM_URLS.get(eff_llm, "") or "https://...")
+            ed_llm.blockSignals(False)
+
+    img_combo = getattr(win, "ai_image_provider_combo", None)
+    if img_combo is not None:
+        cur_img = str(win.app_settings.get("ai_image_provider", "comfyui") or "comfyui").strip().lower()
+        img_combo.blockSignals(True)
+        img_combo.clear()
+        for img_spec in IMAGE_PROVIDER_SPECS.values():
+            if not allow_local and img_spec.is_local:
+                continue
+            img_combo.addItem(tr(img_spec.label_key), img_spec.provider_id)
+        img_idx = img_combo.findData(cur_img)
+        if img_idx < 0 and img_combo.count() > 0:
+            img_idx = 0
+            new_img = str(img_combo.itemData(0) or "openai_images")
+            prev_url = str(win.app_settings.get("ai_image_base_url") or "").strip()
+            win.app_settings["ai_image_provider"] = new_img
+            if not prev_url or prev_url in DEFAULT_IMAGE_URLS.values():
+                win.app_settings["ai_image_base_url"] = DEFAULT_IMAGE_URLS.get(new_img, "")
+        if img_idx >= 0:
+            img_combo.setCurrentIndex(img_idx)
+        img_combo.blockSignals(False)
+        ed_img = getattr(win, "ai_image_url_edit", None)
+        if ed_img is not None:
+            eff_img = str(win.app_settings.get("ai_image_provider", "comfyui") or "comfyui").strip().lower()
+            eff_url = str(win.app_settings.get("ai_image_base_url") or DEFAULT_IMAGE_URLS.get(eff_img, "")) 
+            ed_img.blockSignals(True)
+            ed_img.setText(eff_url)
+            ed_img.setPlaceholderText(DEFAULT_IMAGE_URLS.get(eff_img, "") or "https://...")
+            ed_img.blockSignals(False)
+
+    tts_combo = getattr(win, "ai_tts_engine_combo", None)
+    if tts_combo is not None:
+        cur_tts = str(win.app_settings.get("ai_tts_engine", "kokoro") or "kokoro").strip().lower()
+        tts_combo.blockSignals(True)
+        tts_combo.clear()
+        for tts_spec in TTS_ENGINE_SPECS.values():
+            if not allow_local and tts_spec.is_local:
+                continue
+            tts_combo.addItem(tr(tts_spec.label_key), tts_spec.engine_id)
+        tts_idx = tts_combo.findData(cur_tts)
+        if tts_idx < 0 and tts_combo.count() > 0:
+            tts_idx = 0
+            new_tts = str(tts_combo.itemData(0) or "edge_tts")
+            win.app_settings["ai_tts_engine"] = new_tts
+            new_url = DEFAULT_TTS_URLS.get(new_tts, "")
+            prev_url = str(win.app_settings.get("ai_tts_base_url") or "").strip()
+            if new_url and (not prev_url or prev_url in DEFAULT_TTS_URLS.values()):
+                win.app_settings["ai_tts_base_url"] = new_url
+        if tts_idx >= 0:
+            tts_combo.setCurrentIndex(tts_idx)
+        tts_combo.blockSignals(False)
+        eff_tts = str(win.app_settings.get("ai_tts_engine", "kokoro") or "kokoro").strip().lower()
+        ed_tts_url = getattr(win, "ai_tts_url_edit", None)
+        if ed_tts_url is not None:
+            ed_tts_url.blockSignals(True)
+            ed_tts_url.setText(str(win.app_settings.get("ai_tts_base_url") or DEFAULT_TTS_URLS.get(eff_tts, "")))
+            ed_tts_url.setPlaceholderText(DEFAULT_TTS_URLS.get(eff_tts, DEFAULT_TTS_URLS["kokoro"]))
+            ed_tts_url.blockSignals(False)
+        ed_tts_model = getattr(win, "ai_tts_model_edit", None)
+        if ed_tts_model is not None:
+            ed_tts_model.setPlaceholderText(DEFAULT_TTS_MODELS.get(eff_tts, "") or tr("settings.ph_ai_tts_model"))
+
 
 def _make_service_toggle_widget(selector, status_label):
     wrap = QWidget()
@@ -101,16 +215,6 @@ def _build_ai_section(win, s_layout):
 
     win.ai_llm_provider_combo = FormatComboBox()
     win.ai_llm_provider_combo.setMinimumWidth(240)
-    for lbl_k, val in (
-        ("settings.opt_ai_llm_ollama", "ollama"),
-        ("settings.opt_ai_llm_openai_compat", "openai_compat"),
-        ("settings.opt_ai_llm_openai", "openai"),
-        ("settings.opt_ai_llm_openrouter", "openrouter"),
-        ("settings.opt_ai_llm_gemini", "gemini"),
-    ):
-        win.ai_llm_provider_combo.addItem(tr(lbl_k), val)
-    llm_idx = win.ai_llm_provider_combo.findData(cur_llm_prov())
-    win.ai_llm_provider_combo.setCurrentIndex(llm_idx if llm_idx >= 0 else 0)
     win.ai_llm_provider_combo.currentIndexChanged.connect(
         lambda idx: win.on_ai_setting_changed("ai_llm_provider", win.ai_llm_provider_combo.itemData(idx))
         if idx >= 0 and win.ai_llm_provider_combo.itemData(idx)
@@ -231,14 +335,10 @@ def _build_ai_section(win, s_layout):
         cond=ai_on,
     )
 
-    from core.cover_ai import IMAGE_PROVIDER_SPECS, get_image_provider_spec
+    from core.cover_ai import get_image_provider_spec
 
     win.ai_image_provider_combo = FormatComboBox()
     win.ai_image_provider_combo.setMinimumWidth(240)
-    for img_spec in IMAGE_PROVIDER_SPECS.values():
-        win.ai_image_provider_combo.addItem(tr(img_spec.label_key), img_spec.provider_id)
-    img_idx = win.ai_image_provider_combo.findData(cur_img_prov())
-    win.ai_image_provider_combo.setCurrentIndex(img_idx if img_idx >= 0 else 0)
     win.ai_image_provider_combo.currentIndexChanged.connect(
         lambda idx: win.on_ai_setting_changed("ai_image_provider", win.ai_image_provider_combo.itemData(idx))
         if idx >= 0 and win.ai_image_provider_combo.itemData(idx)
@@ -330,7 +430,7 @@ def _build_ai_section(win, s_layout):
     s_layout.addWidget(card_img_ai)
 
     # 4. Озвучка в аудиокнигу (TTS -> M4B)
-    from core.ai import DEFAULT_TTS_URLS, TTS_BITRATES, TTS_ENGINE_SPECS, get_tts_engine_spec
+    from core.ai import DEFAULT_TTS_URLS, TTS_BITRATES, get_tts_engine_spec
 
     cur_tts_eng = lambda: str(win.app_settings.get("ai_tts_engine", "kokoro") or "kokoro").strip().lower()  # noqa: E731
     cur_tts_spec = lambda: get_tts_engine_spec(cur_tts_eng())  # noqa: E731
@@ -354,10 +454,6 @@ def _build_ai_section(win, s_layout):
 
     win.ai_tts_engine_combo = FormatComboBox()
     win.ai_tts_engine_combo.setMinimumWidth(260)
-    for tts_spec in TTS_ENGINE_SPECS.values():
-        win.ai_tts_engine_combo.addItem(tr(tts_spec.label_key), tts_spec.engine_id)
-    tts_idx = win.ai_tts_engine_combo.findData(cur_tts_eng())
-    win.ai_tts_engine_combo.setCurrentIndex(tts_idx if tts_idx >= 0 else 0)
     win.ai_tts_engine_combo.currentIndexChanged.connect(
         lambda idx: win.on_ai_setting_changed("ai_tts_engine", win.ai_tts_engine_combo.itemData(idx))
         if idx >= 0 and win.ai_tts_engine_combo.itemData(idx)
@@ -616,6 +712,7 @@ def _build_ai_section(win, s_layout):
     )
     s_layout.addWidget(card_tts)
 
+    populate_ai_provider_combos(win)
     if hasattr(win, "refresh_ai_cache_stats_label"):
         win.refresh_ai_cache_stats_label()
     if hasattr(win, "refresh_ai_status_badges"):
