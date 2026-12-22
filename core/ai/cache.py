@@ -74,8 +74,8 @@ class AiCache:
             except Exception:
                 try:
                     conn.close()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Ошибка закрытия соединения ai_cache.sqlite при инициализации: %s", exc)
                 raise
             self._conn = conn
             return conn

@@ -743,5 +743,46 @@ class TestAppShellMainWindowIntegration(unittest.TestCase):
         self.assertTrue(self.win.online_lib_action_bar.isHidden())
 
 
+class TestBackgroundTaskRegistryThreadSafety(unittest.TestCase):
+    def test_concurrent_updates_and_listener_exception_isolation(self):
+        import threading
+
+        from core.shell_services import BackgroundTaskRegistry
+
+        reg = BackgroundTaskRegistry(max_history=20)
+        good_calls = []
+
+        def _bad_listener():
+            raise RuntimeError("boom in listener")
+
+        def _good_listener():
+            good_calls.append(reg.active_count)
+
+        reg.subscribe(_bad_listener)
+        reg.subscribe(_good_listener)
+
+        errors = []
+
+        def _worker(idx: int):
+            try:
+                tid = f"t-{idx}"
+                reg.start_task(tid, f"Task {idx}", progress=0.1)
+                reg.update_task(tid, progress=0.5, detail="half")
+                reg.finish_task(tid)
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=_worker, args=(i,)) for i in range(10)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=5.0)
+
+        self.assertEqual(errors, [])
+        self.assertEqual(reg.active_count, 0)
+        self.assertEqual(len(reg.history_tasks), 10)
+        self.assertEqual(len(good_calls), 30)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -39,7 +39,7 @@ class PluginsSettingsControllerMixin:
         return get_plugin_manager()
 
     def _is_plugins_globally_enabled(self) -> bool:
-        raw = self.app_settings.get("plugins_enabled", "true")
+        raw = self.app_settings.get("plugins_enabled", "false")
         if isinstance(raw, bool):
             return raw
         return str(raw).strip().lower() in ("true", "1", "yes")
@@ -75,14 +75,25 @@ class PluginsSettingsControllerMixin:
         if btn is not None:
             btn.setEnabled(bool(self._selected_plugin_id()))
 
-    def _sync_plugins_disabled_setting(self, plugin_id: str, enabled: bool) -> None:
+    def _sync_plugins_disabled_setting(self, plugin_id: str, enabled: bool, *, approve: bool | None = None) -> None:
+        norm_id = str(plugin_id or "").strip().lower()
         raw = self.app_settings.get("plugins_disabled")
-        disabled = [str(x).strip() for x in raw if str(x).strip()] if isinstance(raw, list) else []
+        disabled = [str(x).strip().lower() for x in raw if str(x).strip()] if isinstance(raw, list) else []
         if enabled:
-            disabled = [x for x in disabled if x != plugin_id]
-        elif plugin_id not in disabled:
-            disabled.append(plugin_id)
+            disabled = [x for x in disabled if x != norm_id]
+        elif norm_id and norm_id not in disabled:
+            disabled.append(norm_id)
         self.app_settings["plugins_disabled"] = disabled
+
+        raw_app = self.app_settings.get("plugins_approved")
+        approved = [str(x).strip().lower() for x in raw_app if str(x).strip()] if isinstance(raw_app, list) else []
+        eff_approve = enabled if approve is None else bool(approve)
+        if eff_approve:
+            if norm_id and norm_id not in approved:
+                approved.append(norm_id)
+        elif approve is False:
+            approved = [x for x in approved if x != norm_id]
+        self.app_settings["plugins_approved"] = approved
         if hasattr(self, "save_app_settings"):
             self.save_app_settings()
 
@@ -250,6 +261,7 @@ class PluginsSettingsControllerMixin:
             show_themed_message(self, tr("common.error"), tr("plugins.err_install", e=exc), "error")
             return
 
+        self._sync_plugins_disabled_setting(manifest.plugin_id, True, approve=True)
         mgr.discover_and_load()
         rec = mgr.get_plugin(manifest.plugin_id)
         self.refresh_plugins_table()
@@ -287,7 +299,7 @@ class PluginsSettingsControllerMixin:
             show_themed_message(self, tr("common.error"), tr("plugins.err_remove", e=exc), "error")
             return
 
-        self._sync_plugins_disabled_setting(plugin_id, True)
+        self._sync_plugins_disabled_setting(plugin_id, True, approve=False)
         self.refresh_plugins_table()
         self._notify_plugin_providers_changed()
         show_themed_message(self, tr("common.info"), tr("plugins.msg_remove_ok", name=display_name), "info")

@@ -232,7 +232,8 @@ class ComicPreviewSession:
             raw = self.read_raw_page(page_idx)
             with Image.open(io.BytesIO(raw)) as im:
                 return int(im.size[0]), int(im.size[1])
-        except Exception:
+        except Exception as exc:
+            logger.debug("Не удалось определить размер страницы %d превью комикса: %s", page_idx, exc)
             return None
 
     def find_next_interesting_page(self, current_idx: int = 0) -> int | None:

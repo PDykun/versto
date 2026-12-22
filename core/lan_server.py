@@ -477,6 +477,18 @@ class LanDeliveryServer:
                 logger.debug("Ошибка закрытия собственного INPX-индекса LAN-сервера: %s", e)
         logger.info("LAN-сервер остановлен")
 
+    def _prune_auth_blocked_locked(self, now: float) -> None:
+        """Удаляет истёкшие блокировки и ограничивает размер _auth_blocked_until (вызывать под self._lock)."""
+        expired_blocks = [
+            ip for ip, until in self._auth_blocked_until.items()
+            if until <= now
+        ]
+        for ip in expired_blocks:
+            self._auth_blocked_until.pop(ip, None)
+        while len(self._auth_blocked_until) >= 512:
+            oldest_ip = min(self._auth_blocked_until, key=self._auth_blocked_until.get)
+            self._auth_blocked_until.pop(oldest_ip, None)
+
     def _is_auth_rate_limited(self, client_ip: str) -> int:
         """Возвращает оставшиеся секунды блокировки IP при превышении лимита ошибок авторизации (0 если нет)."""
         if not client_ip:
@@ -488,6 +500,8 @@ class LanDeliveryServer:
                 return max(1, int(until - now) + 1)
             if until:
                 self._auth_blocked_until.pop(client_ip, None)
+            if len(self._auth_blocked_until) > 64:
+                self._prune_auth_blocked_locked(now)
         return 0
 
     def _record_auth_failure(self, client_ip: str) -> int:
@@ -510,19 +524,14 @@ class LanDeliveryServer:
                     while len(self._auth_failures) >= 256:
                         oldest_ip = next(iter(self._auth_failures))
                         self._auth_failures.pop(oldest_ip, None)
+                    self._prune_auth_blocked_locked(now)
                 dq = collections.deque()
                 self._auth_failures[client_ip] = dq
             while dq and dq[0] < cutoff:
                 dq.popleft()
             dq.append(now)
             if len(dq) >= AUTH_RATE_LIMIT_MAX_FAILS:
-                if len(self._auth_blocked_until) >= 512:
-                    expired_blocks = [
-                        ip for ip, until in self._auth_blocked_until.items()
-                        if until <= now
-                    ]
-                    for ip in expired_blocks:
-                        self._auth_blocked_until.pop(ip, None)
+                self._prune_auth_blocked_locked(now)
                 self._auth_blocked_until[client_ip] = now + AUTH_RATE_LIMIT_BLOCK_SEC
                 dq.clear()
                 logger.warning("LAN-сервер: превышен лимит ошибок авторизации с %s (блокировка на %ds)", client_ip, int(AUTH_RATE_LIMIT_BLOCK_SEC))

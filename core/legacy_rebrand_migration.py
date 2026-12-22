@@ -193,12 +193,13 @@ def _rewrite_copied_config_files(target_dir: str, legacy_dir: str) -> int:
                 (legacy_abs.replace("\\", "/"), target_abs.replace("\\", "/")),
             ]
             seen_pairs: set[tuple[str, str]] = set()
-            for old_pref, new_pref in raw_pairs:
+            for old_pref, new_pref in sorted(raw_pairs, key=lambda pair: len(pair[0]), reverse=True):
                 if not old_pref or (old_pref, new_pref) in seen_pairs:
                     continue
                 seen_pairs.add((old_pref, new_pref))
+                pattern = re.escape(old_pref) + r"""(?=$|[/\\'"\s,:;\]\}])"""
                 updated_yaml, n_sub = re.subn(
-                    re.escape(old_pref),
+                    pattern,
                     lambda _m, repl=new_pref: repl,
                     updated_yaml,
                     flags=flags,
@@ -230,7 +231,17 @@ def _copy_if_missing(src: str, dst: str) -> bool:
     if not src or os.path.basename(dst) in _IGNORED_LOG_FILES or not os.path.exists(src) or os.path.exists(dst):
         return False
     if os.path.isdir(src):
-        shutil.copytree(src, dst, dirs_exist_ok=False)
+        dst_abs = os.path.abspath(dst)
+        os.makedirs(os.path.dirname(dst_abs), exist_ok=True)
+        tmp_dst = f"{dst_abs}.migrating.{os.getpid()}"
+        if os.path.exists(tmp_dst):
+            shutil.rmtree(tmp_dst, ignore_errors=True)
+        try:
+            shutil.copytree(src, tmp_dst, dirs_exist_ok=False)
+            os.replace(tmp_dst, dst_abs)
+        except Exception:
+            shutil.rmtree(tmp_dst, ignore_errors=True)
+            raise
         return True
     if os.path.isfile(src):
         os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True)

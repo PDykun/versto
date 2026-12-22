@@ -217,6 +217,28 @@ class TestSvgSanitization(unittest.TestCase):
         self.assertNotIn("@import", cleaned.lower())
         self.assertIn("rect", cleaned.lower())
 
+    def test_blocks_utf16_xxe_and_obfuscated_css(self):
+        xxe_text = (
+            '<?xml version="1.0" encoding="UTF-16"?>'
+            '<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+            '<svg xmlns="http://www.w3.org/2000/svg"><text>&xxe;</text></svg>'
+        )
+        for enc in ("utf-16", "utf-16-le", "utf-16-be"):
+            with self.assertRaises(VignetteSecurityError):
+                sanitize_svg_bytes(xxe_text.encode(enc))
+
+        obfuscated = (
+            b'<svg xmlns="http://www.w3.org/2000/svg">'
+            b"<style>@im/**/port 'https://evil.example/a.css';</style>"
+            b"<style>@\\69mport 'https://evil.example/b.css';</style>"
+            b'<rect x="0" y="0" width="10" height="10" style="fill:u/**/rl(https://evil.example/c)"/>'
+            b"</svg>"
+        )
+        cleaned = sanitize_svg_bytes(obfuscated).decode("utf-8")
+        self.assertNotIn("evil.example", cleaned.lower())
+        self.assertNotIn("<style", cleaned.lower())
+        self.assertNotIn("style=", cleaned.lower())
+
 
 class TestInstallAndCopyVignettes(unittest.TestCase):
     """Проверки импорта пользовательских виньеток и копирования в рабочую папку."""

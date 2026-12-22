@@ -395,6 +395,6 @@ def detect_epub_format_badge(filepath: str) -> str:
             ver = str(root.attrib.get("version", "")).strip()
             if ver.startswith("3"):
                 return "EPUB3"
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Не удалось определить версию EPUB для '%s': %s", filepath, exc)
     return "EPUB"

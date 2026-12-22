@@ -553,10 +553,14 @@ class TestWatchFolderAndTray(unittest.TestCase):
             mgr._pending_files.clear()
             mgr._in_flight_files.clear()
 
-            # 1. Имитируем стабильный файл и постановку в очередь (не запуская реальный воркер)
+            # 1. Имитируем стабильный файл: после 1-го тика (debounce=2) файл ещё не ставится в очередь,
+            #    после 2-го стабильного тика — попадает в _in_flight_files и _job_queue
             key = ("r_dedup", os.path.normcase(os.path.abspath(book_fp)))
             mgr._pending_files[key] = {"path": book_fp, "size": st.st_size, "mtime": st.st_mtime, "stable": 0}
             with patch.object(mgr, "_start_next_job"):
+                mgr._check_pending_stability()
+                self.assertNotIn(key, mgr._in_flight_files)
+                self.assertEqual(len(mgr._job_queue), 0)
                 mgr._check_pending_stability()
 
             self.assertIn(key, mgr._in_flight_files)

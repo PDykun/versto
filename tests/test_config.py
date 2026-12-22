@@ -976,6 +976,34 @@ class TestConfig(unittest.TestCase):
         ):
             self.assertEqual(cfg._raw_load_secret_from_service(cfg.KEYRING_SMTP_ACCOUNT, cfg.KEYRING_SERVICE), "from-cli")
             mock_run_err.assert_called_once()
+            self.assertEqual(mock_run_err.call_args.kwargs.get("encoding"), "utf-8")
+            self.assertEqual(mock_run_err.call_args.kwargs.get("errors"), "replace")
+
+    def test_raw_keychain_rejects_injection_chars_and_passes_utf8_encoding(self):
+        import core.config as cfg
+
+        with (
+            patch.object(cfg, "HAS_KEYRING", False),
+            patch.object(cfg.sys, "platform", "darwin"),
+            patch.object(cfg.subprocess, "run") as mock_run,
+        ):
+            for bad_acc, bad_srv in (
+                ('acc"inject', "Versto"),
+                ("acc\ninject", "Versto"),
+                ("acc\x00inject", "Versto"),
+                ("acc\\inject", "Versto"),
+                ("smtp_password", 'Versto" -X 00\n'),
+                ("smtp_password", "Versto\nadd-generic-password"),
+            ):
+                self.assertFalse(cfg._raw_save_secret_to_service(bad_acc, "sec", bad_srv))
+                self.assertIsNone(cfg._raw_load_secret_from_service(bad_acc, bad_srv))
+            mock_run.assert_not_called()
+
+            mock_run.return_value = subprocess.CompletedProcess(["security", "-i"], 0, stdout="", stderr="")
+            self.assertTrue(cfg._raw_save_secret_to_service("smtp_password", "секрет", "Versto"))
+            mock_run.assert_called_once()
+            self.assertEqual(mock_run.call_args.kwargs.get("encoding"), "utf-8")
+            self.assertEqual(mock_run.call_args.kwargs.get("errors"), "replace")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
 import os
 import socket
@@ -18,7 +20,12 @@ from core.ai.client import _extract_comfyui_checkpoint_names
 from core.ai.http import AiCancelledError, AiHttpError, ai_http_bytes, ai_http_json
 from core.cover_ai.prompt import _NEGATIVE_PROMPT, CoverAiError
 from core.logger import get_logger
-from core.updater import _build_ssl_context, is_allowed_network_target, is_safe_http_url
+from core.updater import (  # noqa: E501
+    _build_ssl_context,
+    _resolve_and_validate_ip,
+    is_allowed_network_target,
+    is_safe_http_url,
+)
 from core.version import __version__
 
 logger = get_logger("cover_ai")
@@ -256,13 +263,17 @@ class _ComfyUiWsClient:
         raw_sock: socket.socket | None = None
         sock: socket.socket | None = None
         try:
-            raw_sock = socket.create_connection((host, port), timeout=timeout)
+            pinned_ip = _resolve_and_validate_ip(host, port, allow_private=bool(allow_local))
+            raw_sock = socket.create_connection((pinned_ip, port), timeout=timeout)
             if is_tls:
                 sock = _build_ssl_context().wrap_socket(raw_sock, server_hostname=host)
             else:
                 sock = raw_sock
             sock.settimeout(timeout)
             ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
+            expected_accept = base64.b64encode(
+                hashlib.sha1((ws_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()
+            ).decode("ascii")
             req = (
                 f"GET {ws_path} HTTP/1.1\r\n"
                 f"Host: {host_header}\r\n"
@@ -283,9 +294,20 @@ class _ComfyUiWsClient:
                 if len(resp) > 16384:
                     raise OSError("WebSocket handshake header too large")
             head_end = resp.index(b"\r\n\r\n")
-            status_line = bytes(resp[:head_end]).split(b"\r\n", 1)[0].decode("ascii", errors="replace")
+            header_lines = bytes(resp[:head_end]).split(b"\r\n")
+            status_line = header_lines[0].decode("ascii", errors="replace")
             if " 101 " not in status_line:
                 raise OSError(f"Unexpected WebSocket handshake status: {status_line}")
+            resp_headers: dict[str, str] = {}
+            for raw_line in header_lines[1:]:
+                if b":" in raw_line:
+                    k, v = raw_line.split(b":", 1)
+                    resp_headers[k.decode("ascii", errors="replace").strip().lower()] = v.decode(
+                        "ascii", errors="replace"
+                    ).strip()
+            got_accept = resp_headers.get("sec-websocket-accept", "")
+            if not got_accept or not hmac.compare_digest(got_accept, expected_accept):
+                raise OSError("Invalid or missing Sec-WebSocket-Accept header")
             leftover = bytes(resp[head_end + 4 :])
             return cls(sock, leftover)
         except Exception as e:

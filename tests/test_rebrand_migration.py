@@ -493,6 +493,63 @@ class TestLegacyRebrandMigration(unittest.TestCase):
             self.assertTrue(_read_startup_debug_flag(tmp))
             self.assertTrue(_read_startup_debug_flag(settings_fp))
 
+    def test_rewrite_config_yaml_does_not_corrupt_sibling_prefix(self):
+        from core import legacy_rebrand_migration as lrm
+
+        with tempfile.TemporaryDirectory() as tmp:
+            legacy_dir = os.path.join(tmp, "FBC_GUI")
+            sibling_dir = os.path.join(tmp, "FBC_GUI_backup")
+            target_dir = os.path.join(tmp, "Versto")
+            os.makedirs(legacy_dir, exist_ok=True)
+            os.makedirs(sibling_dir, exist_ok=True)
+            os.makedirs(target_dir, exist_ok=True)
+
+            cfg_fp = os.path.join(target_dir, "config.yaml")
+            with open(cfg_fp, "w", encoding="utf-8") as fh:
+                fh.write(
+                    f'stylesheet_path: "{os.path.join(legacy_dir, "ebook_styles.css")}"\n'
+                    f'root_dir: "{legacy_dir}"\n'
+                    f'backup_dir: "{os.path.join(sibling_dir, "cache")}"\n'
+                    f'backup_root: "{sibling_dir}"\n'
+                )
+
+            count = lrm._rewrite_copied_config_files(target_dir, legacy_dir)
+            self.assertEqual(count, 2)
+            with open(cfg_fp, encoding="utf-8") as fh:
+                updated = fh.read()
+            self.assertIn(os.path.join(target_dir, "ebook_styles.css"), updated)
+            self.assertIn(f'root_dir: "{target_dir}"', updated)
+            self.assertIn(os.path.join(sibling_dir, "cache"), updated)
+            self.assertIn(f'backup_root: "{sibling_dir}"', updated)
+
+    def test_copy_if_missing_dir_is_atomic_and_cleans_up_on_error(self):
+        from core import legacy_rebrand_migration as lrm
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src_dir = os.path.join(tmp, "src_presets")
+            dst_dir = os.path.join(tmp, "dst_presets")
+            os.makedirs(src_dir, exist_ok=True)
+            with open(os.path.join(src_dir, "p1.json"), "w", encoding="utf-8") as fh:
+                fh.write("{}")
+
+            def _failing_copytree(_src, tmp_dst, dirs_exist_ok=False):
+                os.makedirs(tmp_dst, exist_ok=True)
+                with open(os.path.join(tmp_dst, "partial.json"), "w", encoding="utf-8") as fh:
+                    fh.write("{")
+                raise OSError("simulated disk full")
+
+            with mock.patch.object(lrm.shutil, "copytree", side_effect=_failing_copytree):
+                with self.assertRaises(OSError):
+                    lrm._copy_if_missing(src_dir, dst_dir)
+
+            self.assertFalse(os.path.exists(dst_dir))
+            leftovers = [name for name in os.listdir(tmp) if ".migrating." in name]
+            self.assertEqual(leftovers, [])
+
+            # Повторный запуск после сбоя успешно копирует директорию
+            self.assertTrue(lrm._copy_if_missing(src_dir, dst_dir))
+            self.assertTrue(os.path.isfile(os.path.join(dst_dir, "p1.json")))
+
 
 if __name__ == "__main__":
     unittest.main()

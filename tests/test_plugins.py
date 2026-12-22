@@ -505,6 +505,10 @@ class TestPluginManager(unittest.TestCase):
                 _DUAL_PLUGIN_CODE,
             )
             app_settings = get_default_app_settings()
+            self.assertEqual(app_settings["plugins_enabled"], "false")
+            self.assertEqual(app_settings["plugins_approved"], [])
+            app_settings["plugins_enabled"] = "true"
+            app_settings["plugins_approved"] = ["demo_dual"]
             mgr = PluginManager(plugins_dir, app_settings=app_settings)
             records = mgr.discover_and_load()
             self.assertEqual(len(records), 1)
@@ -533,9 +537,44 @@ class TestPluginManager(unittest.TestCase):
             self.assertIsNotNone(rec_on)
             self.assertEqual(rec_on.status, PLUGIN_STATUS_LOADED)
             self.assertNotIn("demo_dual", app_settings["plugins_disabled"])
+            self.assertIn("demo_dual", app_settings["plugins_approved"])
             self.assertIsNotNone(get_provider_descriptor("plugin_demo_cat"))
             self.assertIsNotNone(get_metadata_provider_class("plugin_demo_meta"))
 
+            mgr.unload_all()
+
+    def test_opt_in_blocks_unapproved_plugin_even_when_globally_enabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plugins_dir = os.path.join(tmp, "plugins")
+            os.makedirs(plugins_dir)
+            _write_plugin_dir(
+                plugins_dir,
+                "demo_dual",
+                {
+                    "id": "demo_dual",
+                    "name": "Demo Dual",
+                    "version": "1.0.0",
+                    "api_version": PLUGIN_API_VERSION,
+                    "entry": "plugin.py",
+                    "capabilities": ["catalog", "metadata"],
+                },
+                _DUAL_PLUGIN_CODE,
+            )
+            app_settings = get_default_app_settings()
+            app_settings["plugins_enabled"] = "true"
+            mgr = PluginManager(plugins_dir, app_settings=app_settings)
+            records = mgr.discover_and_load()
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0].status, PLUGIN_STATUS_DISABLED)
+            self.assertFalse(records[0].enabled)
+            self.assertIsNone(get_provider_descriptor("plugin_demo_cat"))
+            self.assertNotIn("versto_plugin_demo_dual", sys.modules)
+
+            # После явного включения пользователем плагин одобряется и загружается
+            rec = mgr.set_plugin_enabled("demo_dual", True)
+            self.assertIsNotNone(rec)
+            self.assertEqual(rec.status, PLUGIN_STATUS_LOADED)
+            self.assertIn("demo_dual", app_settings["plugins_approved"])
             mgr.unload_all()
 
     def test_global_plugins_disabled_flag(self):
@@ -557,6 +596,7 @@ class TestPluginManager(unittest.TestCase):
             )
             app_settings = get_default_app_settings()
             app_settings["plugins_enabled"] = "false"
+            app_settings["plugins_approved"] = ["demo_dual"]
             mgr = PluginManager(plugins_dir, app_settings=app_settings)
             records = mgr.discover_and_load()
             self.assertEqual(len(records), 1)

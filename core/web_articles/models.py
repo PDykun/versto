@@ -5,9 +5,11 @@ from __future__ import annotations
 import re
 import sys
 import threading
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+from xml.parsers import expat as _xml_expat
 
 from core.logger import get_logger
 
@@ -31,6 +33,7 @@ MAX_IMAGE_WORKERS = 6
 MAX_TOTAL_IMAGES_TIME_SEC = 22.0
 MAX_EMBEDDED_IMAGE_SIDE = 1600
 LOW_CONTENT_WARNING_CHARS = 250
+_MAX_TRAFILATURA_XML_BYTES = 20 * 1024 * 1024
 
 _DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -55,6 +58,34 @@ def _facade_attr(name: str, default: Any) -> Any:
     """Разрешает monkeypatchable-символ через фасад ``core.web_article``, если он загружен."""
     mod = sys.modules.get("core.web_article")
     return getattr(mod, name, default) if mod is not None else default
+
+
+def _parse_trafilatura_xml_safe(xml_str: str, *, max_bytes: int | None = None) -> ET.Element | None:
+    """Безопасно разбирает XML от trafilatura с ограничением размера и запретом DTD/ENTITY."""
+    if not xml_str:
+        return None
+    limit = _MAX_TRAFILATURA_XML_BYTES if max_bytes is None else max_bytes
+    xml_bytes = xml_str.encode("utf-8", errors="replace")
+    if len(xml_bytes) > limit:
+        logger.warning("trafilatura XML превышает лимит %d байт", limit)
+        return None
+    head = xml_bytes[:4096].lower()
+    if b"<!doctype" in head or b"<!entity" in head:
+        logger.warning("trafilatura XML содержит запрещённую декларацию DTD/ENTITY")
+        return None
+    try:
+        expat_parser = _xml_expat.ParserCreate()
+
+        def _forbid_dtd(*_args):
+            raise _xml_expat.ExpatError("DTD/ENTITY declarations are forbidden")
+
+        expat_parser.StartDoctypeDeclHandler = _forbid_dtd
+        expat_parser.EntityDeclHandler = _forbid_dtd
+        expat_parser.UnparsedEntityDeclHandler = _forbid_dtd
+        expat_parser.Parse(xml_bytes, True)
+        return ET.fromstring(xml_bytes)
+    except (ET.ParseError, _xml_expat.ExpatError):
+        return None
 
 
 class WebArticleError(RuntimeError):

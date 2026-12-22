@@ -815,6 +815,21 @@ class TestWebArticleCore(unittest.TestCase):
             os.remove(path_copy)
             self.assertIsNone(find_web_article_by_url(tmp, canon))
 
+    def test_parse_trafilatura_xml_safe_rejects_doctype_and_oversized(self):
+        from core.web_articles import extractor as web_ext
+
+        valid = web_ext._parse_trafilatura_xml_safe("<doc><main><p>Hello</p></main></doc>")
+        self.assertIsNotNone(valid)
+
+        xxe_xml = '<?xml version="1.0"?><!DOCTYPE doc [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><doc>&xxe;</doc>'
+        self.assertIsNone(web_ext._parse_trafilatura_xml_safe(xxe_xml))
+
+        # DTD за пределами первых 4 КБ также блокируется обработчиком Expat
+        padded_xxe = "<!-- " + ("a" * 5000) + " --><!DOCTYPE doc><doc/>"
+        self.assertIsNone(web_ext._parse_trafilatura_xml_safe(padded_xxe))
+
+        self.assertIsNone(web_ext._parse_trafilatura_xml_safe("<doc>" + ("x" * 100) + "</doc>", max_bytes=64))
+
 
 class TestWebArticleGui(unittest.TestCase):
     @classmethod

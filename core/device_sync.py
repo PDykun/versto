@@ -406,8 +406,8 @@ def _get_windows_local_drive_roots() -> list[str]:
                     continue
                 roots.append(root)
             return roots
-        except Exception:
-            pass
+        except (AttributeError, OSError, ValueError) as exc:
+            logger.debug("Не удалось получить список дисков Windows через WinAPI: %s", exc)
     return [f"{chr(c)}:\\" for c in range(ord("D"), ord("Z") + 1) if os.path.isdir(f"{chr(c)}:\\")]
 
 

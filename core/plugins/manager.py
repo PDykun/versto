@@ -102,18 +102,31 @@ class PluginManager:
                     disabled.add(norm)
         return disabled
 
+    def _get_approved_set(self, enabled_map: Mapping[str, bool] | None = None) -> set[str]:
+        approved: set[str] = set()
+        if isinstance(self._app_settings, dict):
+            raw = self._app_settings.get("plugins_approved")
+            if isinstance(raw, (list, tuple, set)):
+                approved.update(str(p or "").strip().lower() for p in raw if str(p or "").strip())
+        if enabled_map is not None:
+            for pid, flag in enabled_map.items():
+                norm = str(pid or "").strip().lower()
+                if norm and flag:
+                    approved.add(norm)
+        return approved
+
     def _is_globally_enabled(self) -> bool:
         if not isinstance(self._app_settings, dict):
             return True
-        raw = str(self._app_settings.get("plugins_enabled", "true")).strip().lower()
-        return raw not in ("false", "0", "no")
+        raw = str(self._app_settings.get("plugins_enabled", "false")).strip().lower()
+        return raw in ("true", "1", "yes")
 
     def discover_and_load(
         self,
         *,
         enabled_map: Mapping[str, bool] | None = None,
     ) -> list[PluginRecord]:
-        """Пересканирует папку плагинов и загружает все включённые валидные плагины."""
+        """Пересканирует папку плагинов и загружает все явно разрешённые (opt-in) валидные плагины."""
         with self._lock:
             self.unload_all()
             self._records.clear()
@@ -132,9 +145,12 @@ class PluginManager:
 
             globally_on = self._is_globally_enabled()
             disabled_ids = self._get_disabled_set(enabled_map)
+            require_approval = isinstance(self._app_settings, dict) and "plugins_approved" in self._app_settings
+            approved_ids = self._get_approved_set(enabled_map) if require_approval else set()
 
             for manifest in manifests:
-                is_enabled = globally_on and (manifest.plugin_id not in disabled_ids)
+                is_approved = (not require_approval) or (manifest.plugin_id in approved_ids)
+                is_enabled = globally_on and is_approved and (manifest.plugin_id not in disabled_ids)
                 if not is_enabled:
                     self._records[manifest.plugin_id] = PluginRecord(
                         plugin_id=manifest.plugin_id,
@@ -274,7 +290,7 @@ class PluginManager:
                 self.unload_plugin(pid)
 
     def set_plugin_enabled(self, plugin_id: str, enabled: bool) -> PluginRecord | None:
-        """Включает или выключает плагин на лету и синхронизирует app_settings['plugins_disabled']."""
+        """Включает или выключает плагин на лету и синхронизирует app_settings['plugins_approved'/'plugins_disabled']."""
         pid = str(plugin_id or "").strip().lower()
         with self._lock:
             rec = self._records.get(pid)
@@ -283,11 +299,14 @@ class PluginManager:
 
             if isinstance(self._app_settings, dict):
                 disabled = self._get_disabled_set()
+                approved = self._get_approved_set()
                 if enabled:
                     disabled.discard(pid)
+                    approved.add(pid)
                 else:
                     disabled.add(pid)
                 self._app_settings["plugins_disabled"] = sorted(disabled)
+                self._app_settings["plugins_approved"] = sorted(approved)
 
             if enabled:
                 if rec.status == PLUGIN_STATUS_LOADED:
@@ -417,6 +436,11 @@ class PluginManager:
 
             self.unload_plugin(pid)
             self._records.pop(pid, None)
+            if isinstance(self._app_settings, dict):
+                approved = self._get_approved_set()
+                if pid in approved:
+                    approved.discard(pid)
+                    self._app_settings["plugins_approved"] = sorted(approved)
             if os.path.isdir(abs_target):
                 shutil.rmtree(abs_target)
                 return True

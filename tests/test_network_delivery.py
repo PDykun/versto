@@ -438,6 +438,29 @@ class TestNetworkDeliveryDrivers(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     sync_books_to_webdav(tmp, dav_url)
 
+    def test_webdav_propfind_rejects_xxe_utf8_and_utf16(self):
+        from core.delivery.webdav import _parse_webdav_propfind_sizes
+
+        xxe_xml = (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<!DOCTYPE multistatus [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+            '<D:multistatus xmlns:D="DAV:"><D:response>'
+            '<D:href>/dav/book.epub</D:href>'
+            '<D:propstat><D:prop><D:getcontentlength>123</D:getcontentlength></D:prop></D:propstat>'
+            '</D:response></D:multistatus>'
+        )
+        self.assertEqual(_parse_webdav_propfind_sizes(xxe_xml.encode("utf-8")), {})
+        self.assertEqual(_parse_webdav_propfind_sizes(xxe_xml.encode("utf-16")), {})
+
+        valid_xml = (
+            b'<?xml version="1.0" encoding="utf-8"?>'
+            b'<D:multistatus xmlns:D="DAV:"><D:response>'
+            b'<D:href>/dav/book.epub</D:href>'
+            b'<D:propstat><D:prop><D:getcontentlength>123</D:getcontentlength></D:prop></D:propstat>'
+            b'</D:response></D:multistatus>'
+        )
+        self.assertEqual(_parse_webdav_propfind_sizes(valid_xml), {"book.epub": 123})
+
 
 class TestEcosystemIntegration(unittest.TestCase):
     def test_keyring_scrubs_new_ecosystem_secrets(self):

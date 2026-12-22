@@ -348,13 +348,14 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
             "## Step 3. Create `server.py` and run it on port 7860\n\n"
             "Save the following file as `server.py` in this folder (next to `models/`):\n\n"
             "```python\n"
-            "import base64, io, os, re, tempfile\n"
+            "import base64, binascii, io, os, re, tempfile\n"
             "from pathlib import Path\n"
             "import soundfile as sf\n"
             "from fastapi import FastAPI, HTTPException\n"
             "from fastapi.responses import Response\n"
             "from pydantic import BaseModel\n"
             "from f5_tts.api import F5TTS\n\n"
+            "_MAX_REF_AUDIO_B64_CHARS = 34 * 1024 * 1024  # ~25 MB decoded\n\n"
             "def _find(pattern: str) -> str:\n"
             "    found = sorted(Path(\"models\").rglob(pattern))\n"
             "    if not found:\n"
@@ -413,10 +414,16 @@ TTS_SERVER_PRESETS: tuple[TtsServerPreset, ...] = (
             "def speech(req: SpeechReq):\n"
             "    if not req.ref_audio:\n"
             "        raise HTTPException(400, \"Select a voice profile in Versto (Clones...)\")\n"
+            "    if len(req.ref_audio) > _MAX_REF_AUDIO_B64_CHARS:\n"
+            "        raise HTTPException(400, \"ref_audio exceeds maximum allowed size (25 MB)\")\n"
+            "    try:\n"
+            "        ref_bytes = base64.b64decode(req.ref_audio, validate=True)\n"
+            "    except (binascii.Error, ValueError):\n"
+            "        raise HTTPException(400, \"Invalid base64 ref_audio\")\n"
             "    tmp_path = \"\"\n"
             "    try:\n"
             "        with tempfile.NamedTemporaryFile(suffix=\".wav\", delete=False) as tf:\n"
-            "            tf.write(base64.b64decode(req.ref_audio))\n"
+            "            tf.write(ref_bytes)\n"
             "            tmp_path = tf.name\n"
             "        wav, sr, _ = tts.infer(\n"
             "            ref_file=tmp_path,\n"
@@ -682,9 +689,7 @@ def _download_https_file(
             got_hash = hasher.hexdigest().lower()
             if not hmac.compare_digest(got_hash, want_hash):
                 msg = f"SHA-256 mismatch for {dest_path.name}: expected {want_hash[:12]}..., got {got_hash[:12]}..."
-                if strict_sha256:
-                    raise TtsInstallerError(msg)
-                logger.warning("%s; continuing with fallback", msg)
+                raise TtsInstallerError(msg)
 
         atomic_replace(tmp_path, dest_path)
         return downloaded

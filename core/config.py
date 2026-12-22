@@ -148,6 +148,7 @@ ALL_STATIC_KEYRING_ACCOUNTS = (
 )
 KEYRING_VAULT_ACCOUNT = "versto_secrets_vault"
 _KEYCHAIN_ACCOUNT_RE = re.compile(r"^[a-z0-9_]+$")
+_KEYCHAIN_UNSAFE_CHARS = frozenset('"\\\r\n\x00')
 _CLEARED_LEGACY_SECRETS: set[str] = set()
 _LEGACY_FALLBACK_SUPPRESSED = False
 _VAULT_LOCK = threading.RLock()
@@ -174,8 +175,15 @@ def _reset_secret_vault_cache() -> None:
         _VAULT_CHECKED_INDIVIDUAL.clear()
 
 
+def _is_safe_keychain_token(value: object) -> bool:
+    return isinstance(value, str) and bool(value) and not any(ch in _KEYCHAIN_UNSAFE_CHARS for ch in value)
+
+
 def _raw_save_secret_to_service(account: str, secret: str, target_service: str) -> bool:
     """Низкоуровневая запись/удаление одной записи в keyring или системной связке ключей macOS."""
+    if not _is_safe_keychain_token(account) or not _is_safe_keychain_token(target_service):
+        logger.warning("Отклонена небезопасная пара account/service для Keychain: %r / %r", account, target_service)
+        return False
     if HAS_KEYRING and keyring is not None:
         try:
             if secret:
@@ -202,6 +210,8 @@ def _raw_save_secret_to_service(account: str, secret: str, target_service: str) 
                     ["security", "-i"],
                     input=cmd_line,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     capture_output=True,
                     check=True,
                     timeout=5,
@@ -228,11 +238,14 @@ def _raw_save_secret_to_service(account: str, secret: str, target_service: str) 
 
 def _raw_load_secret_from_service(account: str, service_name: str):
     """Низкоуровневое чтение одной записи из конкретного сервиса keyring / macOS Keychain."""
+    if not _is_safe_keychain_token(account) or not _is_safe_keychain_token(service_name):
+        return None
     if HAS_KEYRING and keyring is not None:
         try:
             val = keyring.get_password(service_name, account)
             return val or ""
-        except Exception:
+        except Exception as exc:
+            logger.debug("Не удалось прочитать секрет %s из keyring: %s", account, exc)
             if sys.platform != "darwin":
                 return None
     if sys.platform == "darwin":
@@ -241,6 +254,8 @@ def _raw_load_secret_from_service(account: str, service_name: str):
                 ["security", "find-generic-password", "-a", account, "-s", service_name, "-w"],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=5,
             )
             if res.returncode == 0:
@@ -585,8 +600,8 @@ def load_app_settings(settings_path, app_settings):
                     mdata = json.load(mfh)
                 if isinstance(mdata, dict) and bool(mdata.get("keyring_migrated")):
                     keyring_already_migrated = True
-            except Exception:
-                pass
+            except (OSError, ValueError) as exc:
+                logger.debug("Не удалось прочитать маркер миграции %s: %s", marker_fp, exc)
         global _LEGACY_FALLBACK_SUPPRESSED
         prev_suppressed = _LEGACY_FALLBACK_SUPPRESSED
         _LEGACY_FALLBACK_SUPPRESSED = keyring_already_migrated
@@ -665,26 +680,27 @@ def load_app_settings(settings_path, app_settings):
         elif raw_active_src != raw_active_src.strip():
             app_settings["online_libraries_active_source"] = raw_active_src.strip()
             changed = True
-        raw_plugins_en = str(app_settings.get("plugins_enabled", "true")).strip().lower()
-        norm_plugins_en = "false" if raw_plugins_en in ("false", "0", "no") else "true"
+        raw_plugins_en = str(app_settings.get("plugins_enabled", "false")).strip().lower()
+        norm_plugins_en = "true" if raw_plugins_en in ("true", "1", "yes") else "false"
         if app_settings.get("plugins_enabled") != norm_plugins_en:
             app_settings["plugins_enabled"] = norm_plugins_en
             changed = True
-        raw_plugins_dis = app_settings.get("plugins_disabled")
-        if not isinstance(raw_plugins_dis, list):
-            app_settings["plugins_disabled"] = []
-            changed = True
-        else:
-            cleaned_dis: list[str] = []
-            seen_dis: set[str] = set()
-            for item in raw_plugins_dis:
-                clean_item = str(item or "").strip().lower()
-                if clean_item and clean_item not in seen_dis:
-                    cleaned_dis.append(clean_item)
-                    seen_dis.add(clean_item)
-            if cleaned_dis != raw_plugins_dis:
-                app_settings["plugins_disabled"] = cleaned_dis
+        for list_key in ("plugins_disabled", "plugins_approved"):
+            raw_list = app_settings.get(list_key)
+            if not isinstance(raw_list, list):
+                app_settings[list_key] = []
                 changed = True
+            else:
+                cleaned_list: list[str] = []
+                seen_items: set[str] = set()
+                for item in raw_list:
+                    clean_item = str(item or "").strip().lower()
+                    if clean_item and clean_item not in seen_items:
+                        cleaned_list.append(clean_item)
+                        seen_items.add(clean_item)
+                if cleaned_list != raw_list:
+                    app_settings[list_key] = cleaned_list
+                    changed = True
         raw_plugin_settings = app_settings.get("plugin_settings")
         if not isinstance(raw_plugin_settings, dict):
             app_settings["plugin_settings"] = {}

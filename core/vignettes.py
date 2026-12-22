@@ -11,7 +11,9 @@ import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from xml.parsers import expat as _xml_expat
 
+from core.css_styles import normalize_css_obfuscation
 from core.fs_utils import atomic_replace, ensure_within_dir
 
 VIGNETTES_DIR_NAME = "vignettes"
@@ -238,17 +240,41 @@ def resolve_vignette_file_path(value: str, base_dir: str) -> str:
     return candidate if os.path.isfile(candidate) else ""
 
 
+def _is_unsafe_svg_css(css_text: str) -> bool:
+    raw = str(css_text or "")
+    if not raw:
+        return False
+    if _UNSAFE_CSS_RE.search(raw):
+        return True
+    normalized = normalize_css_obfuscation(raw)
+    return bool(_UNSAFE_CSS_RE.search(normalized))
+
+
 def sanitize_svg_bytes(raw: bytes, *, max_bytes: int = MAX_VIGNETTE_FILE_BYTES) -> bytes:
-    """Проверяет и санитизирует SVG-виньетку, удаляя скрипты, XXE, foreignObject и внешние ссылки."""
+    """Проверяет и санитизирует SVG-виньетку, удаляя скрипты, XXE (вкл. UTF-16), foreignObject и внешние ссылки."""
     if not isinstance(raw, (bytes, bytearray)) or not raw:
         raise VignetteSecurityError("empty_svg")
     if len(raw) > max_bytes:
         raise VignetteSecurityError("vignette_too_large")
-    if _XXE_DECL_RE.search(raw):
+    raw_bytes = bytes(raw)
+    if _XXE_DECL_RE.search(raw_bytes):
         raise VignetteSecurityError("svg_xxe_forbidden")
 
+    def _reject_xxe(*_args: object) -> None:
+        raise VignetteSecurityError("svg_xxe_forbidden")
+
+    expat_parser = _xml_expat.ParserCreate()
+    expat_parser.StartDoctypeDeclHandler = _reject_xxe
+    expat_parser.EntityDeclHandler = _reject_xxe
     try:
-        root = ET.fromstring(bytes(raw))
+        expat_parser.Parse(raw_bytes, True)
+    except VignetteSecurityError:
+        raise
+    except _xml_expat.ExpatError as exc:
+        raise VignetteSecurityError("invalid_svg_xml") from exc
+
+    try:
+        root = ET.fromstring(raw_bytes)
     except ET.ParseError as exc:
         raise VignetteSecurityError("invalid_svg_xml") from exc
 
@@ -264,7 +290,7 @@ def sanitize_svg_bytes(raw: bytes, *, max_bytes: int = MAX_VIGNETTE_FILE_BYTES) 
                 continue
             if ltag == "style":
                 css_text = "".join(child.itertext())
-                if _UNSAFE_CSS_RE.search(css_text):
+                if _is_unsafe_svg_css(css_text):
                     elem.remove(child)
                     continue
             _clean_elem(child)
@@ -280,7 +306,7 @@ def sanitize_svg_bytes(raw: bytes, *, max_bytes: int = MAX_VIGNETTE_FILE_BYTES) 
                 if _UNSAFE_HREF_RE.match(val):
                     del elem.attrib[attr_name]
                     continue
-            if lattr == "style" and _UNSAFE_CSS_RE.search(val):
+            if lattr == "style" and _is_unsafe_svg_css(val):
                 del elem.attrib[attr_name]
                 continue
 

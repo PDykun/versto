@@ -460,9 +460,9 @@ def _prevalidate_rar_entries(
     if backend == "bsdtar":
         cmd = [exe_path, "-tvf", abs_cbr]
     elif backend == "7z":
-        cmd = [exe_path, "l", "-slt", abs_cbr]
+        cmd = [exe_path, "l", "-slt", "--", abs_cbr]
     elif backend == "unrar":
-        cmd = [exe_path, "lt", abs_cbr]
+        cmd = [exe_path, "lt", "--", abs_cbr]
     elif backend == "unar":
         lsar_exe = safe_which("lsar", extra_dirs=_cbr_extra_search_dirs())
         if not lsar_exe:
@@ -668,9 +668,9 @@ def extract_cbr_to_dir(
     elif backend == "unar":
         cmd = [exe_path, "-quiet", "-no-directory", "-force-overwrite", "-output-directory", abs_dest, abs_cbr]
     elif backend == "7z":
-        cmd = [exe_path, "x", "-y", "-bd", f"-o{abs_dest}", abs_cbr]
+        cmd = [exe_path, "x", "-y", "-bd", f"-o{abs_dest}", "--", abs_cbr]
     elif backend == "unrar":
-        cmd = [exe_path, "x", "-y", "-o+", "-idq", abs_cbr, abs_dest + os.sep]
+        cmd = [exe_path, "x", "-y", "-o+", "-idq", "--", abs_cbr, abs_dest + os.sep]
     else:
         raise ValueError(f"Неизвестный распаковщик CBR: {backend}")
 

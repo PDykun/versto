@@ -130,10 +130,12 @@ class WatchFolderManager(QObject):
         app_version="",
         poll_interval_ms=5000,
         stability_interval_ms=1500,
+        min_stable_ticks=2,
         parent=None,
     ):
         super().__init__(parent)
         self.base_dir = base_dir
+        self._min_stable_ticks = max(1, int(min_stable_ticks))
         self._get_fbc_cmd = get_fbc_cmd
         self._get_app_settings = get_app_settings
         self.fbc_config_path = fbc_config_path
@@ -433,7 +435,7 @@ class WatchFolderManager(QObject):
                 info["mtime"] = st.st_mtime
                 info["stable"] = 0
 
-            if info["stable"] >= 1:
+            if info["stable"] >= self._min_stable_ticks:
                 if is_file_readable_and_ready(fp):
                     ready_by_rule.setdefault(rid, []).append(fp)
                     to_remove.append(key)

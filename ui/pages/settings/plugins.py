@@ -22,7 +22,7 @@ def _build_plugins_section(win, s_layout):
 
     win.plugins_enabled_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
-        default=str(win.app_settings.get("plugins_enabled", "true")),
+        default=str(win.app_settings.get("plugins_enabled", "false")),
         callback=win.on_plugins_enabled_changed,
     )
     _register_row(

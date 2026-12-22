@@ -127,7 +127,7 @@ def export_kindle_xray_sqlite(
     os.close(fd)
     tmp_path = Path(tmp_name)
     try:
-        conn = sqlite3.connect(str(tmp_path))
+        conn = sqlite3.connect(str(tmp_path), timeout=10.0)
         try:
             cur = conn.cursor()
             cur.executescript(

@@ -58,7 +58,9 @@ class TestExamplePlugins(unittest.TestCase):
             plugins_dir=_EXAMPLES_DIR,
             data_root_dir=self.data_dir,
             app_settings={
-                "plugin_settings": {"sample_metadata": {"lang_filter": "ru"}}
+                "plugins_enabled": "true",
+                "plugins_approved": ["sample_catalog", "sample_metadata"],
+                "plugin_settings": {"sample_metadata": {"lang_filter": "ru"}},
             },
         )
         set_plugin_manager(self.manager)

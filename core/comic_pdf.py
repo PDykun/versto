@@ -203,7 +203,8 @@ class PdfComicReader:
                 self._page_count = n_pages
                 try:
                     self._raw_meta: dict[str, str] = dict(doc.get_metadata_dict() or {})
-                except Exception:
+                except Exception as exc:
+                    logger.debug("Не удалось прочитать метаданные PDF '%s': %s", self.filepath, exc)
                     self._raw_meta = {}
                 self._bookmarks: list[tuple[int, str]] = _extract_pdf_toc_bookmarks(doc, n_pages)
             except Exception:

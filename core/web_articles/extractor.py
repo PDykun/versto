@@ -23,6 +23,7 @@ from core.web_articles.models import (
     WebArticle,
     WebArticleBlock,
     _facade_attr,
+    _parse_trafilatura_xml_safe,
     logger,
 )
 
@@ -395,12 +396,8 @@ def _extract_with_trafilatura(
         logger.warning("trafilatura.extract failed: %s", e, exc_info=True)
         return [], meta_out
 
-    if not xml_str:
-        return [], meta_out
-
-    try:
-        doc_root = ET.fromstring(xml_str)
-    except ET.ParseError:
+    doc_root = _parse_trafilatura_xml_safe(xml_str)
+    if doc_root is None:
         return [], meta_out
 
     main_el = doc_root.find("main")

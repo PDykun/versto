@@ -176,7 +176,7 @@ class TestPiperSha256Verification(unittest.TestCase):
                         expected_config_sha256="f" * 64,
                     )
 
-    def test_catalog_sha256_mismatch_fails_closed_by_default_and_allows_explicit_opt_out(self) -> None:
+    def test_catalog_sha256_mismatch_always_fails_even_when_strict_false(self) -> None:
         onnx_data = b"onnx-binary-data"
         cfg_data = b'{"sample_rate": 22050}'
         spec = tts_installer.PiperVoiceSpec(
@@ -197,14 +197,19 @@ class TestPiperSha256Verification(unittest.TestCase):
                     tts_installer.download_piper_voice(spec, tmp)
                 self.assertFalse(os.path.exists(os.path.join(tmp, "test_voice_fallback.onnx")))
 
-            with (
-                patch.object(tts_installer, "safe_urlopen", side_effect=fake_open),
-                self.assertLogs("versto.ai_tts_installer", level="WARNING") as cm,
-            ):
-                installed = tts_installer.download_piper_voice(spec, tmp, strict_sha256=False)
-            self.assertTrue(os.path.isfile(installed.onnx_path))
-            self.assertTrue(os.path.isfile(installed.config_path))
-            self.assertTrue(any("SHA-256" in msg for msg in cm.output))
+                # Даже при strict_sha256=False явное несовпадение хэша должно отклоняться
+                with self.assertRaises(tts_installer.TtsInstallerError):
+                    tts_installer.download_piper_voice(spec, tmp, strict_sha256=False)
+                self.assertFalse(os.path.exists(os.path.join(tmp, "test_voice_fallback.onnx")))
+                self.assertFalse(os.path.exists(os.path.join(tmp, ".test_voice_fallback.onnx.part")))
+
+    def test_f5_tts_template_validates_base64_and_size_limit(self) -> None:
+        preset = tts_installer.get_tts_server_preset("f5_tts_russian")
+        self.assertIsNotNone(preset)
+        md = preset.instructions_md
+        self.assertIn("_MAX_REF_AUDIO_B64_CHARS", md)
+        self.assertIn("base64.b64decode(req.ref_audio, validate=True)", md)
+        self.assertIn("except (binascii.Error, ValueError):", md)
 
 
 if __name__ == "__main__":

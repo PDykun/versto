@@ -370,7 +370,7 @@ class InpxLibraryIndex(_InpxQueryMixin):
                 ]
                 total_inps = len(inp_entries)
 
-                conn = sqlite3.connect(tmp_db)
+                conn = sqlite3.connect(tmp_db, timeout=10.0)
                 try:
                     conn.execute("PRAGMA synchronous = OFF")
                     conn.execute("PRAGMA journal_mode = OFF")

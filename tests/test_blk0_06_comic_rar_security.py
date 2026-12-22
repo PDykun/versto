@@ -106,6 +106,33 @@ class TestBlk006ComicRarSecurity(unittest.TestCase):
         if os.name != "nt":
             self.assertIn("--no-same-owner", extract_cmd)
 
+    def test_7z_and_unrar_use_double_dash_separator(self):
+        for backend, exe, list_flag in (("7z", "/usr/bin/7z", "-slt"), ("unrar", "/usr/bin/unrar", "lt")):
+            captured_cmds: list[list[str]] = []
+
+            def _fake_run(cmd, _cmds=captured_cmds, _flag=list_flag, **_kwargs):
+                _cmds.append(list(cmd))
+                if _flag in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+                dest = next((c[2:] for c in cmd if c.startswith("-o") and len(c) > 2), cmd[-1])
+                os.makedirs(dest, exist_ok=True)
+                with open(os.path.join(dest, "001.jpg"), "wb") as fh:
+                    fh.write(b"0123456789")
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                cbr_path = os.path.join(tmpdir, "-evil.cbr")
+                out_dir = os.path.join(tmpdir, "out")
+                with open(cbr_path, "wb") as fh:
+                    fh.write(RAR5_MAGIC + b"\x00" * 16)
+                with patch("core.comic_rar._run_subprocess_cancellable", side_effect=_fake_run):
+                    extract_cbr_to_dir(cbr_path, out_dir, extractor=(backend, exe))
+
+            self.assertEqual(len(captured_cmds), 2)
+            for cmd in captured_cmds:
+                self.assertIn("--", cmd)
+                self.assertGreater(cmd.index(os.path.abspath(cbr_path)), cmd.index("--"))
+
 
 if __name__ == "__main__":
     unittest.main()

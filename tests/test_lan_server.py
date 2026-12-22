@@ -961,5 +961,13 @@ class TestLanServerDialogUI(unittest.TestCase):
             app.processEvents()
 
 
+    def test_auth_blocked_until_is_pruned_and_bounded(self):
+        srv = LanDeliveryServer(auth_mode="basic", username="u", password="p", lan_only=True)
+        for i in range(600):
+            srv._auth_blocked_until[f"192.168.{i // 256}.{i % 256}"] = 0.0
+        self.assertEqual(srv._is_auth_rate_limited("192.168.0.1"), 0)
+        self.assertLess(len(srv._auth_blocked_until), 512)
+
+
 if __name__ == "__main__":
     unittest.main()

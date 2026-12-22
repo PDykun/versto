@@ -191,8 +191,8 @@ def _run_with_cancel_watcher(cancel_event, close_fn, fn, *, cancel_msg="Email se
             if cancel_event.wait(0.05):
                 try:
                     close_fn()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Ошибка закрытия SMTP-соединения при отмене: %s", exc)
                 return
 
     watcher = threading.Thread(target=_watch, name="SmtpCancelWatcher", daemon=True)
@@ -266,8 +266,8 @@ def send_converted_files_via_email(
         if session_stack is not None:
             try:
                 session_stack.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Ошибка закрытия SMTP-сессии: %s", exc)
         session_stack = None
         server = None
 
@@ -322,8 +322,8 @@ def send_converted_files_via_email(
             active_server_ref[0] = None
             try:
                 stack.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Ошибка закрытия стека SMTP-сессии при сбое: %s", exc)
             raise
         session_stack = stack
         server = srv

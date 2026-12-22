@@ -498,8 +498,12 @@ class _EpubToFb2Builder:
                                     cover_path = cand
                                     skip_first_cover_doc = True
                                     break
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug(
+                        "Не удалось определить обложку из первой страницы EPUB '%s': %s",
+                        spine_paths[0],
+                        exc,
+                    )
 
         if cover_path:
             cover_bin_id = self.register_image(cover_path, cover_mime)
