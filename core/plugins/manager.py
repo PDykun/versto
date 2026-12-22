@@ -145,7 +145,7 @@ class PluginManager:
 
             globally_on = self._is_globally_enabled()
             disabled_ids = self._get_disabled_set(enabled_map)
-            require_approval = isinstance(self._app_settings, dict) and "plugins_approved" in self._app_settings
+            require_approval = isinstance(self._app_settings, dict)
             approved_ids = self._get_approved_set(enabled_map) if require_approval else set()
 
             for manifest in manifests:
@@ -309,6 +309,8 @@ class PluginManager:
                 self._app_settings["plugins_approved"] = sorted(approved)
 
             if enabled:
+                if not self._is_globally_enabled():
+                    return self._records.get(pid)
                 if rec.status == PLUGIN_STATUS_LOADED:
                     return rec
                 return self._load_single_manifest_locked(rec.manifest)

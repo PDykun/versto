@@ -197,6 +197,46 @@ class TestWebArticleCore(unittest.TestCase):
             with self.assertRaises(WebArticleError):
                 fetch_url_bytes(_u("https", ("public", "example", "com"), ("redirect",)))
 
+    def test_ssrf_uses_pinned_ip_handlers_and_blocks_dns_rebinding(self):
+        from unittest.mock import MagicMock
+
+        from core.updater import _PinnedIPHTTPHandler, _PinnedIPHTTPSHandler
+
+        captured_handlers = []
+
+        class _RecordingOpener:
+            def open(self, req, timeout=15):
+                raise WebArticleError("stop")
+
+        def _fake_build_opener(*handlers):
+            captured_handlers.extend(handlers)
+            return _RecordingOpener()
+
+        with (
+            patch("core.web_article.is_allowed_network_target", return_value=True),
+            patch("urllib.request.build_opener", side_effect=_fake_build_opener),
+        ):
+            with self.assertRaises(WebArticleError):
+                fetch_url_bytes(_u("https", ("public", "example", "com"), ("pinned",)))
+
+        http_handlers = [h for h in captured_handlers if isinstance(h, _PinnedIPHTTPHandler)]
+        https_handlers = [h for h in captured_handlers if isinstance(h, _PinnedIPHTTPSHandler)]
+        self.assertEqual(len(http_handlers), 1)
+        self.assertEqual(len(https_handlers), 1)
+        self.assertFalse(http_handlers[0]._allow_private)
+        self.assertFalse(https_handlers[0]._allow_private)
+
+        # Эмуляция DNS-rebinding: первый резолв даёт публичный IP, второй (при connect()) — loopback
+        public_info = [(2, 1, 6, "", ("93.184.216.34", 0))]
+        loopback_info = [(2, 1, 6, "", ("127.0.0.1", 0))]
+        with (
+            patch("socket.getaddrinfo", side_effect=[public_info, loopback_info]),
+            patch("socket.create_connection", MagicMock()) as mock_conn,
+        ):
+            with self.assertRaises(WebArticleError):
+                fetch_url_bytes(_u("http", ("rebind", "example", "com"), ("secret",)))
+            mock_conn.assert_not_called()
+
     def test_render_preview_cover_dimensions_and_jpeg(self):
         art = extract_web_article(SAMPLE_ARTICLE_HTML, _SAMPLE_URL)
         art.lead_image_bytes = _make_sample_jpeg()

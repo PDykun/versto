@@ -110,11 +110,14 @@ class TestBlk006ComicRarSecurity(unittest.TestCase):
         for backend, exe, list_flag in (("7z", "/usr/bin/7z", "-slt"), ("unrar", "/usr/bin/unrar", "lt")):
             captured_cmds: list[list[str]] = []
 
-            def _fake_run(cmd, _cmds=captured_cmds, _flag=list_flag, **_kwargs):
+            def _fake_run(cmd, _cmds=captured_cmds, _flag=list_flag, _backend=backend, **_kwargs):
                 _cmds.append(list(cmd))
                 if _flag in cmd:
                     return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-                dest = next((c[2:] for c in cmd if c.startswith("-o") and len(c) > 2), cmd[-1])
+                if _backend == "7z":
+                    dest = next(c[2:] for c in cmd if c.startswith("-o") and len(c) > 2)
+                else:
+                    dest = cmd[-1]
                 os.makedirs(dest, exist_ok=True)
                 with open(os.path.join(dest, "001.jpg"), "wb") as fh:
                     fh.write(b"0123456789")
@@ -126,8 +129,9 @@ class TestBlk006ComicRarSecurity(unittest.TestCase):
                 with open(cbr_path, "wb") as fh:
                     fh.write(RAR5_MAGIC + b"\x00" * 16)
                 with patch("core.comic_rar._run_subprocess_cancellable", side_effect=_fake_run):
-                    extract_cbr_to_dir(cbr_path, out_dir, extractor=(backend, exe))
+                    files = extract_cbr_to_dir(cbr_path, out_dir, extractor=(backend, exe))
 
+            self.assertEqual(files, ["001.jpg"])
             self.assertEqual(len(captured_cmds), 2)
             for cmd in captured_cmds:
                 self.assertIn("--", cmd)

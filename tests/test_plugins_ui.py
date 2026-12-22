@@ -209,6 +209,7 @@ class TestPluginAutoContextWiring(unittest.TestCase):
         )
         settings = {
             "plugins_enabled": "true",
+            "plugins_approved": ["auto_ctx_plugin"],
             "plugins_disabled": [],
             "plugin_settings": {"auto_ctx_plugin": {"token_mode": "readonly"}},
         }

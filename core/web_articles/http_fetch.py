@@ -9,7 +9,13 @@ import urllib.request
 import zlib
 
 from core.fs_utils import decode_bytes_with_fallback
-from core.updater import _build_ssl_context, is_allowed_network_target, is_safe_http_url
+from core.updater import (
+    _build_ssl_context,
+    _PinnedIPHTTPHandler,
+    _PinnedIPHTTPSHandler,
+    is_allowed_network_target,
+    is_safe_http_url,
+)
 from core.web_articles.models import (
     _CHARSET_RE,
     _DEFAULT_USER_AGENT,
@@ -147,7 +153,8 @@ def fetch_url_bytes(
 
     ssl_ctx = _build_ssl_context()
     opener = urllib.request.build_opener(
-        urllib.request.HTTPSHandler(context=ssl_ctx),
+        _PinnedIPHTTPHandler(allow_private=False),
+        _PinnedIPHTTPSHandler(context=ssl_ctx, allow_private=False),
         _NoRedirectHandler(),
     )
 
@@ -189,6 +196,8 @@ def fetch_url_bytes(
             reason = getattr(e, "reason", "") or str(e)
             e.close()
             raise WebArticleError(f"HTTP {code}: {reason}") from e
+        except ValueError as e:
+            raise WebArticleError("Доступ к локальным и приватным сетевым адресам запрещён") from e
         except urllib.error.URLError as e:
             raise WebArticleError(f"Ошибка сети: {e.reason}") from e
         except OSError as e:

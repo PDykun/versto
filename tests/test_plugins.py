@@ -603,6 +603,40 @@ class TestPluginManager(unittest.TestCase):
             self.assertEqual(records[0].status, PLUGIN_STATUS_DISABLED)
             self.assertIsNone(get_provider_descriptor("plugin_demo_cat"))
 
+            # Попытка включить плагин при выключенном plugins_enabled не должна исполнять его код
+            rec_still_off = mgr.set_plugin_enabled("demo_dual", True)
+            self.assertIsNotNone(rec_still_off)
+            self.assertEqual(rec_still_off.status, PLUGIN_STATUS_DISABLED)
+            self.assertIn("demo_dual", app_settings["plugins_approved"])
+            self.assertIsNone(get_provider_descriptor("plugin_demo_cat"))
+            self.assertNotIn("versto_plugin_demo_dual", sys.modules)
+
+    def test_opt_in_fail_closed_when_plugins_approved_key_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plugins_dir = os.path.join(tmp, "plugins")
+            os.makedirs(plugins_dir)
+            _write_plugin_dir(
+                plugins_dir,
+                "demo_dual",
+                {
+                    "id": "demo_dual",
+                    "name": "Demo Dual",
+                    "version": "1.0.0",
+                    "api_version": PLUGIN_API_VERSION,
+                    "entry": "plugin.py",
+                    "capabilities": ["catalog", "metadata"],
+                },
+                _DUAL_PLUGIN_CODE,
+            )
+            app_settings = {"plugins_enabled": "true"}
+            mgr = PluginManager(plugins_dir, app_settings=app_settings)
+            records = mgr.discover_and_load()
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0].status, PLUGIN_STATUS_DISABLED)
+            self.assertFalse(records[0].enabled)
+            self.assertIsNone(get_provider_descriptor("plugin_demo_cat"))
+            self.assertNotIn("versto_plugin_demo_dual", sys.modules)
+
     def test_fault_isolation_and_atomic_rollback(self):
         with tempfile.TemporaryDirectory() as tmp:
             plugins_dir = os.path.join(tmp, "plugins")
