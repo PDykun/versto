@@ -11,10 +11,10 @@ import sys
 import urllib.parse
 import xml.etree.ElementTree as ET
 import zipfile
-from xml.parsers import expat as _xml_expat
 
 from core.fb2.common import FB2_NS, HAS_LXML, HAS_PIL, LXML_ET, Image, logger
 from core.fs_utils import decode_bytes_with_fallback
+from core.xml_security import XmlSecurityError, check_xml_prolog_safe
 from core.zip_security import (
     DEFAULT_MAX_ENTRY_BYTES,
     DEFAULT_MAX_TOTAL_BYTES,
@@ -215,35 +215,15 @@ def _decode_xml_bytes(raw_bytes: bytes) -> str:
 
 def _has_unsafe_xml_prolog(raw_bytes: bytes, decoded_text: str) -> bool:
     """Проверяет пролог XML через Expat и декодированный текст на наличие ENTITY или внутреннего подмножества DOCTYPE."""
-    if _ENTITY_DECL_TEXT_RE.search(decoded_text) or _DOCTYPE_INTERNAL_TEXT_RE.search(decoded_text):
-        return True
-
-    def _reject_entity(*_args):
-        raise _UnsafeXmlPrologError("ENTITY")
-
-    def _check_doctype(_name, _sysid, _pubid, has_internal_subset):
-        if has_internal_subset:
-            raise _UnsafeXmlPrologError("DOCTYPE internal subset")
-
-    def _stop_after_prolog(*_args):
-        raise _XmlPrologDone()
-
-    parser = _xml_expat.ParserCreate()
-    parser.EntityDeclHandler = _reject_entity
-    parser.StartDoctypeDeclHandler = _check_doctype
-    parser.StartElementHandler = _stop_after_prolog
-    chunk_size = 65536
-    total_len = len(raw_bytes)
     try:
-        for offset in range(0, total_len, chunk_size):
-            end = offset + chunk_size
-            parser.Parse(raw_bytes[offset:end], end >= total_len)
-    except _XmlPrologDone:
-        return False
-    except _UnsafeXmlPrologError:
+        check_xml_prolog_safe(
+            raw_bytes,
+            allow_doctype_without_subset=True,
+            stop_at_root=True,
+            decoded_text=decoded_text,
+        )
+    except XmlSecurityError:
         return True
-    except _xml_expat.ExpatError:
-        return False
     return False
 
 

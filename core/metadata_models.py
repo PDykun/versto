@@ -7,13 +7,13 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
-from xml.parsers import expat as _xml_expat
 
 from core.fb2.common import HAS_LXML, LXML_ET
 from core.fb2_genres import KNOWN_GENRE_CODES, normalize_genre_list
 from core.fb2_processor import normalize_isbn
 from core.fs_utils import decode_bytes_with_fallback
 from core.updater import is_allowed_network_target, is_safe_http_url
+from core.xml_security import check_xml_prolog_safe
 
 MAX_JSON_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_COVER_IMAGE_BYTES = 12 * 1024 * 1024
@@ -543,22 +543,11 @@ def _safe_parse_xml(raw_bytes, *, max_bytes=MAX_JSON_RESPONSE_BYTES):
     """Безопасно парсит XML (OPDS/OpenSearch) с защитой от XXE и Billion Laughs (включая UTF-16/UTF-32)."""
     if not raw_bytes:
         raise ValueError("Empty XML response")
-    if len(raw_bytes) > max_bytes:
-        raise ValueError("XML response exceeds size limit")
-    lower_head = raw_bytes[:65536].lower()
-    if b"<!doctype" in lower_head or b"<!entity" in lower_head:
-        raise ValueError("XML DOCTYPE/ENTITY declarations are not allowed")
-
-    def _reject_doctype(*_args):
-        raise ValueError("XML DOCTYPE/ENTITY declarations are not allowed")
-
-    expat_parser = _xml_expat.ParserCreate()
-    expat_parser.StartDoctypeDeclHandler = _reject_doctype
-    expat_parser.EntityDeclHandler = _reject_doctype
-    try:
-        expat_parser.Parse(raw_bytes, True)
-    except _xml_expat.ExpatError:
-        pass
+    check_xml_prolog_safe(
+        raw_bytes,
+        max_bytes=max_bytes,
+        error_message="XML DOCTYPE/ENTITY declarations are not allowed",
+    )
     try:
         return ET.fromstring(raw_bytes)
     except ET.ParseError:

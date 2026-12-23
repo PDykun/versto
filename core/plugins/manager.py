@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import os
 import shutil
@@ -42,6 +43,25 @@ PLUGIN_STATUS_INCOMPATIBLE = "incompatible"
 
 MAX_PLUGIN_ZIP_TOTAL_BYTES = 20 * 1024 * 1024  # 20 МБ
 MAX_PLUGIN_ZIP_ENTRY_BYTES = 5 * 1024 * 1024  # 5 МБ
+
+
+def _compute_plugin_hash(manifest: PluginManifest) -> str:
+    """Вычисляет детерминированный SHA-256 дайджест plugin.json и entry-point файла плагина."""
+    h = hashlib.sha256()
+    manifest_path = os.path.join(manifest.plugin_dir, PLUGIN_MANIFEST_FILENAME)
+    for label, fp in ((PLUGIN_MANIFEST_FILENAME, manifest_path), ("entry", manifest.entry_path)):
+        try:
+            with open(fp, "rb") as fh:
+                data = fh.read()
+        except OSError:
+            return ""
+        h.update(label.encode("utf-8"))
+        h.update(b"\0")
+        h.update(str(len(data)).encode("ascii"))
+        h.update(b"\0")
+        h.update(data)
+        h.update(b"\0")
+    return h.hexdigest()
 
 
 @dataclass(frozen=True)
@@ -115,9 +135,21 @@ class PluginManager:
                     approved.add(norm)
         return approved
 
+    def _get_approved_hashes(self) -> dict[str, str]:
+        hashes: dict[str, str] = {}
+        if isinstance(self._app_settings, dict):
+            raw = self._app_settings.get("plugins_approved_hashes")
+            if isinstance(raw, Mapping):
+                for pid, digest in raw.items():
+                    norm_pid = str(pid or "").strip().lower()
+                    norm_hash = str(digest or "").strip().lower()
+                    if norm_pid and norm_hash:
+                        hashes[norm_pid] = norm_hash
+        return hashes
+
     def _is_globally_enabled(self) -> bool:
         if not isinstance(self._app_settings, dict):
-            return True
+            return False
         raw = str(self._app_settings.get("plugins_enabled", "false")).strip().lower()
         return raw in ("true", "1", "yes")
 
@@ -147,6 +179,7 @@ class PluginManager:
             disabled_ids = self._get_disabled_set(enabled_map)
             require_approval = isinstance(self._app_settings, dict)
             approved_ids = self._get_approved_set(enabled_map) if require_approval else set()
+            approved_hashes = self._get_approved_hashes() if require_approval else {}
 
             for manifest in manifests:
                 is_approved = (not require_approval) or (manifest.plugin_id in approved_ids)
@@ -160,6 +193,26 @@ class PluginManager:
                         status=PLUGIN_STATUS_DISABLED,
                     )
                     continue
+                if require_approval and manifest.plugin_id in approved_ids:
+                    current_hash = _compute_plugin_hash(manifest)
+                    pinned_hash = approved_hashes.get(manifest.plugin_id, "")
+                    if pinned_hash and current_hash != pinned_hash:
+                        logger.warning(
+                            "Плагин '%s' не загружен: SHA-256 изменился после одобрения",
+                            manifest.plugin_id,
+                        )
+                        self._records[manifest.plugin_id] = PluginRecord(
+                            plugin_id=manifest.plugin_id,
+                            manifest=manifest,
+                            plugin_dir=manifest.plugin_dir,
+                            enabled=False,
+                            status=PLUGIN_STATUS_ERROR,
+                            error="Контрольная сумма плагина изменилась после одобрения — требуется повторное подтверждение",
+                        )
+                        continue
+                    if not pinned_hash and current_hash and isinstance(self._app_settings, dict):
+                        approved_hashes[manifest.plugin_id] = current_hash
+                        self._app_settings["plugins_approved_hashes"] = dict(sorted(approved_hashes.items()))
                 self._load_single_manifest_locked(manifest)
 
             return self.list_plugins()
@@ -303,6 +356,11 @@ class PluginManager:
                 if enabled:
                     disabled.discard(pid)
                     approved.add(pid)
+                    current_hash = _compute_plugin_hash(rec.manifest)
+                    if current_hash:
+                        hashes = self._get_approved_hashes()
+                        hashes[pid] = current_hash
+                        self._app_settings["plugins_approved_hashes"] = dict(sorted(hashes.items()))
                 else:
                     disabled.add(pid)
                 self._app_settings["plugins_disabled"] = sorted(disabled)
@@ -443,6 +501,14 @@ class PluginManager:
                 if pid in approved:
                     approved.discard(pid)
                     self._app_settings["plugins_approved"] = sorted(approved)
+                disabled = self._get_disabled_set()
+                if pid in disabled:
+                    disabled.discard(pid)
+                    self._app_settings["plugins_disabled"] = sorted(disabled)
+                hashes = self._get_approved_hashes()
+                if pid in hashes:
+                    hashes.pop(pid, None)
+                    self._app_settings["plugins_approved_hashes"] = dict(sorted(hashes.items()))
             if os.path.isdir(abs_target):
                 shutil.rmtree(abs_target)
                 return True

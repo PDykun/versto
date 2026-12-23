@@ -12,6 +12,7 @@ from typing import Any
 from xml.parsers import expat as _xml_expat
 
 from core.logger import get_logger
+from core.xml_security import XmlSecurityError, check_xml_prolog_safe
 
 logger = get_logger("web_article")
 
@@ -69,21 +70,17 @@ def _parse_trafilatura_xml_safe(xml_str: str, *, max_bytes: int | None = None) -
     if len(xml_bytes) > limit:
         logger.warning("trafilatura XML превышает лимит %d байт", limit)
         return None
-    head = xml_bytes[:4096].lower()
-    if b"<!doctype" in head or b"<!entity" in head:
+    try:
+        check_xml_prolog_safe(
+            xml_bytes,
+            max_bytes=limit,
+            raise_on_expat_error=True,
+            error_message="DTD/ENTITY declarations are forbidden",
+        )
+        return ET.fromstring(xml_bytes)
+    except XmlSecurityError:
         logger.warning("trafilatura XML содержит запрещённую декларацию DTD/ENTITY")
         return None
-    try:
-        expat_parser = _xml_expat.ParserCreate()
-
-        def _forbid_dtd(*_args):
-            raise _xml_expat.ExpatError("DTD/ENTITY declarations are forbidden")
-
-        expat_parser.StartDoctypeDeclHandler = _forbid_dtd
-        expat_parser.EntityDeclHandler = _forbid_dtd
-        expat_parser.UnparsedEntityDeclHandler = _forbid_dtd
-        expat_parser.Parse(xml_bytes, True)
-        return ET.fromstring(xml_bytes)
     except (ET.ParseError, _xml_expat.ExpatError):
         return None
 

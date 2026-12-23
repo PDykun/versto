@@ -136,6 +136,10 @@ class TestExamplePlugins(unittest.TestCase):
         self.manager = PluginManager(
             plugins_dir=self.plugins_dir,
             data_root_dir=self.data_dir,
+            app_settings={
+                "plugins_enabled": "true",
+                "plugins_approved": ["sample_catalog", "sample_metadata"],
+            },
         )
         set_plugin_manager(self.manager)
 

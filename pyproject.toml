@@ -4,7 +4,11 @@ line-length = 120
 exclude = [".venv", "build", "dist", "__pycache__"]
 
 [tool.ruff.lint]
-select = ["E9", "F", "I", "B", "UP"]
+select = [
+    "E9", "F", "I", "B", "UP",
+    "S102", "S301", "S307", "S501", "S506", "S602", "S605",
+    "PERF101", "PERF203",
+]
 
 [tool.ruff.lint.isort]
 known-first-party = ["core", "ui", "versto", "versto_cli", "tests"]

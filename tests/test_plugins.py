@@ -680,7 +680,13 @@ class TestPluginManager(unittest.TestCase):
                 },
                 "def register(ctx): pass\n",
             )
-            mgr = PluginManager(plugins_dir)
+            mgr = PluginManager(
+                plugins_dir,
+                app_settings={
+                    "plugins_enabled": "true",
+                    "plugins_approved": ["broken_partial", "demo_dual", "incompat_plug"],
+                },
+            )
             records = mgr.discover_and_load()
             by_id = {r.plugin_id: r for r in records}
 
@@ -701,7 +707,10 @@ class TestPluginManager(unittest.TestCase):
     def test_install_from_zip_and_remove_plugin(self):
         with tempfile.TemporaryDirectory() as tmp:
             plugins_dir = os.path.join(tmp, "plugins")
-            mgr = PluginManager(plugins_dir)
+            mgr = PluginManager(
+                plugins_dir,
+                app_settings={"plugins_enabled": "true", "plugins_approved": ["zip_demo"]},
+            )
 
             manifest = {
                 "id": "zip_demo",

@@ -123,28 +123,19 @@ def _split_yaml_frontmatter_raw(text: str) -> tuple[str | None, str]:
 def _load_yaml_frontmatter_mapping(raw_fm: str | None):
     """Загружает YAML frontmatter в CommentedMap с сохранением кастомных ключей, типов и комментариев."""
     from ruamel.yaml.comments import CommentedMap
-    from ruamel.yaml.events import AliasEvent
+
+    from core.yaml_security import YamlSecurityError, safe_load_yaml_text
 
     if not raw_fm:
         return CommentedMap()
-    if len(raw_fm.encode("utf-8")) > _MAX_FRONTMATTER_BYTES:
-        logger.warning(
-            "YAML frontmatter отклонён: размер превышает лимит %d байт",
-            _MAX_FRONTMATTER_BYTES,
-        )
-        return CommentedMap()
     try:
         yaml = _create_frontmatter_yaml()
-        events = 0
-        for ev in yaml.parse(io.StringIO(raw_fm)):
-            events += 1
-            if isinstance(ev, AliasEvent) or getattr(ev, "anchor", None) is not None or events > _MAX_YAML_EVENTS:
-                logger.warning(
-                    "YAML frontmatter отклонён: обнаружены YAML-якоря/алиасы или превышен лимит сложности (%d)",
-                    _MAX_YAML_EVENTS,
-                )
-                return CommentedMap()
-        loaded = yaml.load(io.StringIO(raw_fm))
+        loaded = safe_load_yaml_text(
+            raw_fm,
+            yaml_obj=yaml,
+            max_bytes=_MAX_FRONTMATTER_BYTES,
+            max_events=_MAX_YAML_EVENTS,
+        )
         if isinstance(loaded, CommentedMap):
             return loaded
         if isinstance(loaded, dict):
@@ -152,6 +143,9 @@ def _load_yaml_frontmatter_mapping(raw_fm: str | None):
             for k, v in loaded.items():
                 cmap[k] = v
             return cmap
+    except YamlSecurityError as e:
+        logger.warning("YAML frontmatter отклонён: %s", e)
+        return CommentedMap()
     except Exception as e:
         logger.debug("Не удалось разобрать YAML frontmatter через ruamel.yaml, используется fallback: %s", e)
     fallback = CommentedMap()

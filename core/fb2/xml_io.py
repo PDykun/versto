@@ -6,7 +6,6 @@ import re
 import threading
 import xml.etree.ElementTree as ET
 import zipfile
-from xml.parsers import expat as _xml_expat
 
 from core.fb2.common import (
     COVER_TARGET_SIZE,
@@ -26,6 +25,7 @@ from core.fs_utils import (
     prepare_windows_io_path,
     strip_windows_extended_prefix,
 )
+from core.xml_security import XmlSecurityError, check_xml_prolog_safe
 from core.zip_security import (
     ZipReadBudget,
     ZipSecurityError,
@@ -539,38 +539,16 @@ def _has_disallowed_xml_declarations(raw_bytes):
     """Проверяет наличие запрещённых DOCTYPE/ENTITY в прологе (включая UTF-16/UTF-32 и смещения >64 КБ)."""
     if not raw_bytes:
         return False
-    raw = raw_bytes if isinstance(raw_bytes, (bytes, bytearray)) else str(raw_bytes).encode('utf-8', errors='ignore')
-    head = raw[:65536].lower()
-    if b'<!doctype' in head or b'<!entity' in head:
-        return True
-
-    def _reject(*_args):
-        raise _DisallowedXmlDeclarationError("DOCTYPE/ENTITY")
-
-    def _stop_after_prolog(*_args):
-        raise _XmlPrologEnded()
-
-    parser = _xml_expat.ParserCreate()
-    parser.StartDoctypeDeclHandler = _reject
-    parser.EntityDeclHandler = _reject
-    parser.StartElementHandler = _stop_after_prolog
-    chunk_size = 65536
-    total_len = len(raw)
+    raw = raw_bytes if isinstance(raw_bytes, (bytes, bytearray)) else str(raw_bytes).encode("utf-8", errors="ignore")
+    decoded = None
     try:
-        for offset in range(0, total_len, chunk_size):
-            end = offset + chunk_size
-            parser.Parse(raw[offset:end], end >= total_len)
-    except _XmlPrologEnded:
-        return False
-    except _DisallowedXmlDeclarationError:
+        decoded = _decode_fb2_text(raw)
+    except Exception as e:
+        logger.debug("Fallback-декодирование FB2 при проверке пролога не удалось: %s", e)
+    try:
+        check_xml_prolog_safe(raw, stop_at_root=True, decoded_text=decoded)
+    except XmlSecurityError:
         return True
-    except _xml_expat.ExpatError:
-        try:
-            decoded_low = _decode_fb2_text(raw).lower()
-            if '<!doctype' in decoded_low or '<!entity' in decoded_low:
-                return True
-        except Exception as exc:
-            logger.debug("Не удалось выполнить резервную проверку XML-деклараций после ExpatError: %s", exc)
     return False
 
 

@@ -365,7 +365,14 @@ def _load_page_as_pdf_jpeg(img_src: bytes | str, mime: str) -> tuple[bytes, int,
     """Загружает одну страницу комикса, сразу освобождая PIL.Image, и возвращает (jpeg_bytes, w, h, colorspace)."""
     if isinstance(img_src, str):
         im = Image.open(img_src)
-        im.load()
+        try:
+            im.load()
+        except Exception:
+            try:
+                im.close()
+            except Exception:
+                pass
+            raise
     else:
         im = open_raster_image_safely(img_src, load=True)
 

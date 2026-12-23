@@ -338,7 +338,8 @@ class LanDeliveryServer:
                     cnt = int(counts.get("downloaded", 0)) + int(counts.get("cloud", 0))
                 else:
                     cnt = int(counts.get("downloaded", 0))
-            except Exception:
+            except Exception as exc:
+                logger.debug("LAN-сервер: не удалось получить число книг источника %s: %s", sid, exc)
                 cnt = 0
             entries.append((sid, sname, cnt))
             total += cnt
@@ -602,7 +603,7 @@ class LanDeliveryServer:
             return False
         try:
             decoded = base64.b64decode(auth_header[6:].strip()).decode("utf-8")
-        except Exception:
+        except (ValueError, UnicodeDecodeError):
             return False
         if ":" not in decoded:
             return False
@@ -630,7 +631,8 @@ class LanDeliveryServer:
             return False
         try:
             ctx = self._convert_context_provider()
-        except Exception:
+        except Exception as exc:
+            logger.debug("LAN-сервер: не удалось получить контекст конвертации: %s", exc)
             return False
         fbc_cmd = str((ctx or {}).get("fbc_cmd") or "")
         return bool(fbc_cmd and os.path.isfile(fbc_cmd))
@@ -732,7 +734,8 @@ class LanDeliveryServer:
         try:
             ctx = self._convert_context_provider() or {}
             return str(ctx.get("selected_format") or "").strip().lower()
-        except Exception:
+        except Exception as exc:
+            logger.debug("LAN-сервер: не удалось получить выбранный формат конвертации: %s", exc)
             return ""
 
     def _convert_inpx_book_on_the_fly(self, book_row: dict, fmt: str) -> str:

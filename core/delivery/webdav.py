@@ -24,30 +24,23 @@ from core.device_sync import EBOOK_SYNC_EXTENSIONS, collect_sync_book_files
 from core.fb2_processor import ConversionCancelledError
 from core.logger import redact_url_credentials
 from core.updater import _ORIG_URLOPEN, _build_ssl_context, is_allowed_network_target, is_safe_http_url, safe_urlopen
+from core.xml_security import XmlSecurityError, check_xml_prolog_safe
 
 
 def _parse_webdav_propfind_sizes(xml_bytes: bytes) -> dict[str, int]:
     """Разбирает ответ WebDAV PROPFIND (Depth: 1) в карту ``{filename: content_length}`` с защитой от XXE."""
     sizes: dict[str, int] = {}
-    if not xml_bytes or len(xml_bytes) > _MAX_PROPFIND_BYTES:
-        return sizes
-    low_head = xml_bytes[:65536].lower()
-    if b"<!doctype" in low_head or b"<!entity" in low_head:
-        return sizes
-
-    def _reject_xxe(*_args: object) -> None:
-        raise ValueError("WebDAV XML DOCTYPE/ENTITY declarations are not allowed")
-
-    expat_parser = _xml_expat.ParserCreate()
-    expat_parser.StartDoctypeDeclHandler = _reject_xxe
-    expat_parser.EntityDeclHandler = _reject_xxe
-    try:
-        expat_parser.Parse(xml_bytes, True)
-    except (ValueError, _xml_expat.ExpatError):
+    if not xml_bytes:
         return sizes
     try:
+        check_xml_prolog_safe(
+            xml_bytes,
+            max_bytes=_MAX_PROPFIND_BYTES,
+            raise_on_expat_error=True,
+            error_message="WebDAV XML DOCTYPE/ENTITY declarations are not allowed",
+        )
         root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+    except (XmlSecurityError, _xml_expat.ExpatError, ET.ParseError):
         return sizes
 
     for elem in root.iter():

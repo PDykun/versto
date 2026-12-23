@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import re
 from http import HTTPStatus
 
@@ -210,6 +211,9 @@ class _LanKosyncHandlerMixin:
                 pct_f = float(raw_pct)
             except (TypeError, ValueError):
                 pct_f = 0.0
+            if not math.isfinite(pct_f):
+                self._send_kosync_json(HTTPStatus.BAD_REQUEST, {"message": "Invalid percentage"})
+                return
             if pct_f > 1.0:
                 pct_f = min(1.0, pct_f / 100.0)
             pct_f = max(0.0, min(1.0, pct_f))

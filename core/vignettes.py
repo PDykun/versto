@@ -15,6 +15,7 @@ from xml.parsers import expat as _xml_expat
 
 from core.css_styles import normalize_css_obfuscation
 from core.fs_utils import atomic_replace, ensure_within_dir
+from core.xml_security import XmlSecurityError, check_xml_prolog_safe
 
 VIGNETTES_DIR_NAME = "vignettes"
 VIGNETTE_VALUE_NONE = ""
@@ -257,19 +258,15 @@ def sanitize_svg_bytes(raw: bytes, *, max_bytes: int = MAX_VIGNETTE_FILE_BYTES) 
     if len(raw) > max_bytes:
         raise VignetteSecurityError("vignette_too_large")
     raw_bytes = bytes(raw)
-    if _XXE_DECL_RE.search(raw_bytes):
-        raise VignetteSecurityError("svg_xxe_forbidden")
-
-    def _reject_xxe(*_args: object) -> None:
-        raise VignetteSecurityError("svg_xxe_forbidden")
-
-    expat_parser = _xml_expat.ParserCreate()
-    expat_parser.StartDoctypeDeclHandler = _reject_xxe
-    expat_parser.EntityDeclHandler = _reject_xxe
     try:
-        expat_parser.Parse(raw_bytes, True)
-    except VignetteSecurityError:
-        raise
+        check_xml_prolog_safe(
+            raw_bytes,
+            max_bytes=max_bytes,
+            raise_on_expat_error=True,
+            error_message="svg_xxe_forbidden",
+        )
+    except XmlSecurityError as exc:
+        raise VignetteSecurityError("svg_xxe_forbidden") from exc
     except _xml_expat.ExpatError as exc:
         raise VignetteSecurityError("invalid_svg_xml") from exc
 

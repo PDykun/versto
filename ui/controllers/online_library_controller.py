@@ -643,7 +643,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
 
     def _export_libraries_config_clicked(self) -> None:
         self._ensure_online_library_state()
-        default_fp = os.path.join(os.path.expanduser("~"), "fbc_libraries_config.json")
+        default_fp = os.path.join(os.path.expanduser("~"), "versto_libraries_config.json")
         path, _ = QFileDialog.getSaveFileName(
             self,
             tr("online_lib.dlg_export_libs_title"),

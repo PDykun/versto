@@ -25,6 +25,7 @@ from core.vignettes import (
     get_pack_slot_mapping,
     normalize_vignettes_map,
 )
+from core.yaml_security import safe_load_yaml_text
 
 logger = get_logger("config")
 
@@ -146,7 +147,7 @@ def _recover_corrupt_fbc_config(config_path: str, bundle_dir: str = "") -> bool:
                     yaml = _create_yaml()
                     with open(bundled_cfg, encoding="utf-8") as fh:
                         cand_text = fh.read()
-                    cand_data = yaml.load(io.StringIO(cand_text))
+                    cand_data = safe_load_yaml_text(cand_text, yaml_obj=yaml)
                     if isinstance(cand_data, CommentedMap):
                         restored_text = cand_text
                 except Exception as exc:
@@ -172,15 +173,15 @@ def migrate_fbc_config_211(cfg_path, css_path, bundle_dir: str = "") -> bool:
         with open(cfg_path, encoding="utf-8") as f:
             orig_text = f.read()
         try:
-            data = yaml.load(io.StringIO(orig_text))
-        except YAMLError:
+            data = safe_load_yaml_text(orig_text, yaml_obj=yaml)
+        except (YAMLError, ValueError):
             data = None
         if not isinstance(data, CommentedMap):
             if not _recover_corrupt_fbc_config(cfg_path, bundle_dir=bundle_dir):
                 return False
             with open(cfg_path, encoding="utf-8") as f:
                 orig_text = f.read()
-            data = yaml.load(io.StringIO(orig_text))
+            data = safe_load_yaml_text(orig_text, yaml_obj=yaml)
             if not isinstance(data, CommentedMap):
                 return False
 
@@ -245,7 +246,7 @@ def sync_settings_from_fbc_config(fbc_config_path, app_settings):
     try:
         yaml = _create_yaml()
         with open(fbc_config_path, encoding="utf-8") as f:
-            data = yaml.load(f)
+            data = safe_load_yaml_text(f.read(), yaml_obj=yaml)
         if not isinstance(data, dict):
             return
 
@@ -350,14 +351,14 @@ def update_fbc_config_file(fbc_config_path, css_path, app_settings, bundle_dir: 
         yaml = _create_yaml()
         try:
             with open(fbc_config_path, encoding="utf-8") as f:
-                data = yaml.load(f)
-        except YAMLError:
+                data = safe_load_yaml_text(f.read(), yaml_obj=yaml)
+        except (YAMLError, ValueError):
             data = None
         if not isinstance(data, CommentedMap):
             if not _recover_corrupt_fbc_config(fbc_config_path, bundle_dir=bundle_dir):
                 return False
             with open(fbc_config_path, encoding="utf-8") as f:
-                data = yaml.load(f)
+                data = safe_load_yaml_text(f.read(), yaml_obj=yaml)
             if not isinstance(data, CommentedMap):
                 return False
 
@@ -507,7 +508,21 @@ def update_fbc_config_file(fbc_config_path, css_path, app_settings, bundle_dir: 
 
 
 def cleanup_stale_temp_dirs(
-    prefixes=("versto_update_", "fbc_preview_", "fbc_gui_update_", "fbc_lan_cache_", "fbc_clean_"),
+    prefixes=(
+        "versto_update_",
+        "fbc_preview_",
+        "fbc_gui_update_",
+        "fbc_lan_cache_",
+        "fbc_clean_",
+        "fbc_cbr_inspect_",
+        "fbc_comic_omni_work_",
+        "fbc_cbr_unpack_",
+        "fbc_batch_res_",
+        "fbc_src_",
+        "versto_ovr_",
+        "fbc_lib_sync_",
+        "fbc_webview2_profile_",
+    ),
     max_age_sec=86400,
     temp_root=None,
 ):
