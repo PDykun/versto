@@ -330,10 +330,13 @@ class TestLanServerConvertSnapshot(unittest.TestCase):
             calls: list[str] = []
 
             def _fake_convert(_cmd, _cfg, _base, _snap, dest_dir, fmt, _style, **_kw):
+                import zipfile
+
                 calls.append(fmt)
-                out_fp = os.path.join(dest_dir, f"book.{fmt}")
-                with open(out_fp, "wb") as fh:
-                    fh.write(b"converted")
+                out_fp = os.path.join(dest_dir, "book.epub")
+                with zipfile.ZipFile(out_fp, "w") as zf:
+                    zf.writestr("mimetype", b"application/epub+zip")
+                    zf.writestr("META-INF/container.xml", b"<container/>")
                 return [out_fp]
 
             srv = LanDeliveryServer(

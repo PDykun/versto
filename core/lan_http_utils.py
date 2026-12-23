@@ -17,6 +17,7 @@ import socket
 import tempfile
 import threading
 import urllib.parse
+import zipfile
 
 from core.fb2_processor import ConversionCancelledError, extract_cover_from_fb2, load_book_xml
 from core.fs_utils import format_bytes_human
@@ -37,8 +38,35 @@ SOCKET_TIMEOUT_SEC = 15.0
 
 _VALID_AUTH_MODES = ("none", "token", "basic")
 _OPDS_CONVERT_FORMATS = frozenset({"epub2", "epub3", "kepub", "kepub3", "azw3", "kfx", "azw8", "pdf"})
+_EPUB_FORMATS = frozenset({"epub", "epub2", "epub3", "kepub", "kepub3"})
 _SAFE_COVER_MIMES = frozenset({"image/jpeg", "image/png", "image/webp", "image/gif"})
 _SAFE_ASCII_RE = re.compile(r"[^A-Za-z0-9._ -]+")
+_URL_QUERY_RE = re.compile(r"(https?://[^\s?#]+)\?[^\s\"'<>]+")
+
+
+def is_valid_epub_archive(filepath: str) -> bool:
+    """Проверяет, что файл является валидным EPUB ZIP-архивом с корневым META-INF/container.xml."""
+    if not filepath or not os.path.isfile(filepath):
+        return False
+    try:
+        with zipfile.ZipFile(filepath, "r") as zf:
+            for name in zf.namelist():
+                if name.replace("\\", "/").lower() == "meta-inf/container.xml":
+                    return True
+    except (zipfile.BadZipFile, OSError):
+        return False
+    return False
+
+
+def sanitize_log_error(exc: BaseException, max_len: int = 200) -> str:
+    """Формирует безопасную строку ошибки для лога без query-параметров, токенов и переносов строк."""
+    raw = str(exc or "").replace("\r", " ").replace("\n", " ").strip()
+    if not raw:
+        return type(exc).__name__
+    cleaned = _URL_QUERY_RE.sub(r"\1?...", raw)
+    if len(cleaned) > max_len:
+        cleaned = cleaned[: max_len - 1].rstrip() + "…"
+    return cleaned
 
 
 def sanitize_cover_mime(mime: str | None) -> str:

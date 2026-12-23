@@ -56,6 +56,18 @@ class _FakeSocket:
         return self._wfile.getvalue()
 
 
+def _write_minimal_epub(path: str, tag: bytes = b"EPUB") -> bytes:
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("mimetype", b"application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        zf.writestr(
+            "META-INF/container.xml",
+            b'<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+        )
+        zf.writestr("OEBPS/tag.txt", tag)
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
 def _dispatch_http(
     owner: LanDeliveryServer,
     method: str,
@@ -381,11 +393,12 @@ class TestLanDeliveryServerHTTP(unittest.TestCase):
 
         call_count = {"n": 0}
 
+        expected_bytes: dict[str, bytes] = {}
+
         def _fake_convert(_fbc_cmd, _cfg, _base, _data, dest_dir, _fmt, _styles, **_kwargs):
             call_count["n"] += 1
             out_fp = os.path.join(dest_dir, "converted_book.epub")
-            with open(out_fp, "wb") as fh:
-                fh.write(b"CONVERTED-EPUB-BYTES")
+            expected_bytes["epub"] = _write_minimal_epub(out_fp, b"CONVERTED-EPUB-BYTES")
             return [out_fp]
 
         srv = LanDeliveryServer(
@@ -406,10 +419,10 @@ class TestLanDeliveryServerHTTP(unittest.TestCase):
             with patch("core.lan_server.convert_book_file", side_effect=_fake_convert):
                 st1, _h1, b1 = _dispatch_http(srv, "GET", "/queue/2/download?mode=convert")
                 self.assertEqual(st1, 200)
-                self.assertEqual(b1, b"CONVERTED-EPUB-BYTES")
+                self.assertEqual(b1, expected_bytes["epub"])
                 st2, _h2, b2 = _dispatch_http(srv, "GET", "/queue/2/download?mode=convert")
                 self.assertEqual(st2, 200)
-                self.assertEqual(b2, b"CONVERTED-EPUB-BYTES")
+                self.assertEqual(b2, expected_bytes["epub"])
             self.assertEqual(call_count["n"], 1)
         finally:
             srv.stop()
@@ -500,25 +513,27 @@ class TestLanDeliveryServerHTTP(unittest.TestCase):
 
         seen_cleaned_paths = []
 
+        produced: dict[str, bytes] = {}
+
         def _fake_convert(_fbc_cmd, _cfg, _base, data, dest_dir, _fmt, _styles, **_kwargs):
             cpath = data.get("cleaned_xml_path", "")
             seen_cleaned_paths.append(cpath)
             out_fp = os.path.join(dest_dir, "out.epub")
-            with open(out_fp, "wb") as fh:
-                fh.write(b"CLEANED-EPUB" if cpath else b"RAW-EPUB")
+            key = "cleaned" if cpath else "raw"
+            produced[key] = _write_minimal_epub(out_fp, b"CLEANED-EPUB" if cpath else b"RAW-EPUB")
             return [out_fp]
 
         try:
             with patch("core.lan_server.convert_book_file", side_effect=_fake_convert):
                 st1, _h1, b1 = _dispatch_http(srv, "GET", "/queue/1/download?mode=convert")
                 self.assertEqual(st1, 200)
-                self.assertEqual(b1, b"RAW-EPUB")
+                self.assertEqual(b1, produced["raw"])
 
                 # Обновляем снимок после очистки Чистильщиком — кэш должен сброситься, а convert получить cleaned_xml_path
                 srv.update_queue_snapshot(books_after)
                 st2, _h2, b2 = _dispatch_http(srv, "GET", "/queue/1/download?mode=convert")
                 self.assertEqual(st2, 200)
-                self.assertEqual(b2, b"CLEANED-EPUB")
+                self.assertEqual(b2, produced["cleaned"])
                 self.assertEqual(seen_cleaned_paths, ["", cleaned_fb2])
 
                 # mode=source тоже отдаёт очищенный FB2-оверлей, а не грязный исходник
@@ -750,20 +765,21 @@ class TestLanOpdsServer(unittest.TestCase):
 
         calls = {"n": 0}
 
+        expected_opds: dict[str, bytes] = {}
+
         def _fake_convert(_fbc_cmd, _cfg, _base, _data, dest_dir, _fmt, _styles, **_kwargs):
             calls["n"] += 1
             out_fp = os.path.join(dest_dir, "opds_converted.epub")
-            with open(out_fp, "wb") as fh:
-                fh.write(b"OPDS-EPUB3-DATA")
+            expected_opds["epub"] = _write_minimal_epub(out_fp, b"OPDS-EPUB3-DATA")
             return [out_fp]
 
         with patch("core.lan_server.convert_book_file", side_effect=_fake_convert):
             st1, _h1, b1 = _dispatch_http(self.srv, "GET", f"/opds/book/{self.book_id_1}/epub3")
             self.assertEqual(st1, 200)
-            self.assertEqual(b1, b"OPDS-EPUB3-DATA")
+            self.assertEqual(b1, expected_opds["epub"])
             st2, _h2, b2 = _dispatch_http(self.srv, "GET", f"/opds/book/{self.book_id_1}/epub3")
             self.assertEqual(st2, 200)
-            self.assertEqual(b2, b"OPDS-EPUB3-DATA")
+            self.assertEqual(b2, expected_opds["epub"])
         self.assertEqual(calls["n"], 1)
 
         st_bad, _, _ = _dispatch_http(self.srv, "GET", f"/opds/book/{self.book_id_1}/exe")
@@ -1019,8 +1035,7 @@ class TestLanOpdsOnlineLibraries(unittest.TestCase):
             )
 
         self.litres_epub = os.path.join(self.litres_dir, "litres_book.epub")
-        with open(self.litres_epub, "wb") as fh:
-            fh.write(b"PK\x03\x04LITRES-EPUB-PAYLOAD")
+        self.litres_epub_bytes = _write_minimal_epub(self.litres_epub, b"LITRES-EPUB-PAYLOAD")
 
         self.at_fb2 = os.path.join(self.at_dir, "at_book.fb2")
         with open(self.at_fb2, "wb") as fh:
@@ -1200,7 +1215,7 @@ class TestLanOpdsOnlineLibraries(unittest.TestCase):
 
         st_epub, _h, b_epub = _dispatch_http(self.srv, "GET", f"/opds/local/book/{lt1_rid}/epub")
         self.assertEqual(st_epub, 200)
-        self.assertEqual(b_epub, b"PK\x03\x04LITRES-EPUB-PAYLOAD")
+        self.assertEqual(b_epub, self.litres_epub_bytes)
 
         # Обложка скачанной книги Литрес из storage_mode="app" отдаётся корректно
         st_cov, hdrs_cov, cov_bytes = _dispatch_http(self.srv, "GET", f"/opds/local/cover/{lt1_rid}")
@@ -1414,7 +1429,7 @@ class TestLanOpdsOnlineLibraries(unittest.TestCase):
 
         st_epub, _h, b_epub = _dispatch_http(self.srv, "GET", f"/libraries/book/{lt1_rid}/epub")
         self.assertEqual(st_epub, 200)
-        self.assertEqual(b_epub, b"PK\x03\x04LITRES-EPUB-PAYLOAD")
+        self.assertEqual(b_epub, self.litres_epub_bytes)
 
         st_cov, hdrs_cov, cov_bytes = _dispatch_http(self.srv, "GET", f"/libraries/cover/{lt1_rid}")
         self.assertEqual(st_cov, 200)
@@ -1970,17 +1985,18 @@ class TestLanOnDemandCloudDownload(unittest.TestCase):
             # Запрос /epub для скачанного fb2.zip конвертирует на лету в epub3
             seen_fmts: list[str] = []
 
+            expected_fb2zip: dict[str, bytes] = {}
+
             def _fake_convert(_fbc_cmd, _cfg, _base, _data, dest_dir, fmt, _styles, **_kwargs):
                 seen_fmts.append(fmt)
                 out_fp = os.path.join(dest_dir, "converted.epub")
-                with open(out_fp, "wb") as fh:
-                    fh.write(b"PK\x03\x04EPUB-FROM-FB2ZIP")
+                expected_fb2zip["epub"] = _write_minimal_epub(out_fp, b"EPUB-FROM-FB2ZIP")
                 return [out_fp]
 
             with patch("core.lan_server.convert_book_file", side_effect=_fake_convert):
                 st_ep, _he, body_ep = _dispatch_http(srv, "GET", f"/opds/local/book/{rid}/epub")
                 self.assertEqual(st_ep, 200)
-                self.assertEqual(body_ep, b"PK\x03\x04EPUB-FROM-FB2ZIP")
+                self.assertEqual(body_ep, expected_fb2zip["epub"])
             self.assertEqual(seen_fmts, ["epub3"])
         finally:
             srv.stop()
@@ -2014,10 +2030,11 @@ class TestLanOnDemandCloudDownload(unittest.TestCase):
             created_with.append(credentials)
             return _FakeProvider(src)
 
+        expected_cloud: dict[str, bytes] = {}
+
         def _fake_convert(_fbc_cmd, _cfg, _base, _data, dest_dir, _fmt, _styles, **_kwargs):
             out_fp = os.path.join(dest_dir, "cloud_converted.epub")
-            with open(out_fp, "wb") as fh:
-                fh.write(b"PK\x03\x04CLOUD-CONVERTED-EPUB")
+            expected_cloud["epub"] = _write_minimal_epub(out_fp, b"CLOUD-CONVERTED-EPUB")
             return [out_fp]
 
         srv = LanDeliveryServer(
@@ -2047,12 +2064,196 @@ class TestLanOnDemandCloudDownload(unittest.TestCase):
             ):
                 st, _h, body = _dispatch_http(srv, "GET", f"/opds/local/book/{cloud_rid}/epub")
             self.assertEqual(st, 200)
-            self.assertEqual(body, b"PK\x03\x04CLOUD-CONVERTED-EPUB")
+            self.assertEqual(body, expected_cloud["epub"])
             self.assertEqual(created_with, [shared_creds])
             self.assertEqual(len(notified), 1)
             self.assertEqual(notified[0][0], "src_litres")
             self.assertEqual(notified[0][1], "lt_cloud")
             self.assertTrue(os.path.isfile(notified[0][2]))
+        finally:
+            srv.stop()
+
+    def test_unwrap_nested_ios_epub_and_mislabeled_fb3_or_fb2zip(self):
+        from core.lan_http_utils import is_valid_epub_archive
+        from core.online_libraries.downloader import _unwrap_zipped_book_if_needed
+
+        # 1. Вложенный ios.epub (<dir>/META-INF/container.xml) -> перепаковка в валидный стандартный EPUB
+        ios_epub = os.path.join(self.tmp_dir, "nested_ios.epub")
+        with zipfile.ZipFile(ios_epub, "w") as zf:
+            zf.writestr("12345.epub/mimetype", b"application/epub+zip")
+            zf.writestr("12345.epub/META-INF/container.xml", b"<container/>")
+            zf.writestr("12345.epub/OEBPS/ch1.xhtml", b"<html/>")
+        self.assertFalse(is_valid_epub_archive(ios_epub))
+        self.assertEqual(_unwrap_zipped_book_if_needed(ios_epub, "epub"), "epub")
+        self.assertTrue(is_valid_epub_archive(ios_epub))
+
+        # 2. FB3, отданный под видом epub -> определяется как fb3, не сохраняется как .epub
+        fake_epub_fb3 = os.path.join(self.tmp_dir, "mislabeled_fb3.tmp")
+        with zipfile.ZipFile(fake_epub_fb3, "w") as zf:
+            zf.writestr("[Content_Types].xml", b"<Types/>")
+            zf.writestr("fb3/description.xml", b"<fb3-description/>")
+        self.assertEqual(_unwrap_zipped_book_if_needed(fake_epub_fb3, "epub"), "fb3")
+
+        # 3. FB2.ZIP, отданный под видом epub -> определяется как fb2.zip
+        fake_epub_fb2 = os.path.join(self.tmp_dir, "mislabeled_fb2.tmp")
+        with zipfile.ZipFile(fake_epub_fb2, "w") as zf:
+            zf.writestr("book.fb2", b"<FictionBook/>")
+        self.assertEqual(_unwrap_zipped_book_if_needed(fake_epub_fb2, "epub"), "fb2.zip")
+
+    def test_invalid_local_epub_without_container_xml_falls_back_to_conversion(self):
+        from core.lan_http_utils import is_valid_epub_archive
+        from core.online_libraries.models import RemoteBook
+
+        fake_fbc = os.path.join(self.tmp_dir, "fbc_fake")
+        with open(fake_fbc, "wb") as fh:
+            fh.write(b"fake")
+
+        broken_epub = os.path.join(self.litres_dir, "broken.epub")
+        with zipfile.ZipFile(broken_epub, "w") as zf:
+            zf.writestr("book.fb2", b"<FictionBook><body><p>Not an epub</p></body></FictionBook>")
+        good_fb2 = os.path.join(self.litres_dir, "good.fb2")
+        with open(good_fb2, "wb") as fh:
+            fh.write(b"<FictionBook><body><p>Good FB2</p></body></FictionBook>")
+
+        self.online_index.upsert_books(
+            "src_litres",
+            [
+                RemoteBook(
+                    source_id="src_litres",
+                    remote_id="lt_broken_epub",
+                    title="Сломанный EPUB",
+                    authors=("Автор",),
+                    available_formats=("epub", "fb2"),
+                    local_path=broken_epub,
+                    local_format="epub",
+                    extra_json=json.dumps(
+                        {"local_files": {"epub": {"path": broken_epub}, "fb2": {"path": good_fb2}}}
+                    ),
+                ),
+            ],
+            prune_missing=False,
+        )
+        rid = self._rowid_for("lt_broken_epub")
+        converted_sources: list[str] = []
+
+        def _fake_convert(_fbc_cmd, _cfg, _base, data, dest_dir, _fmt, _styles, **_kwargs):
+            converted_sources.append(str(data.get("path") or ""))
+            out_fp = os.path.join(dest_dir, "fixed.epub")
+            _write_minimal_epub(out_fp, b"FIXED-EPUB")
+            return [out_fp]
+
+        srv = LanDeliveryServer(
+            auth_mode="none",
+            lan_only=True,
+            online_catalog_index=self.online_index,
+            local_folder_sources=[self.src_litres],
+            app_data_dir=self.app_data_dir,
+            opds_enabled=True,
+            on_demand_download=True,
+            convert_context_provider=lambda: {
+                "fbc_cmd": fake_fbc,
+                "fbc_config": "",
+                "base_dir": self.tmp_dir,
+                "title_style_params": {},
+                "selected_format": "epub3",
+            },
+        )
+        srv._cache = _LanConversionCache()
+        try:
+            with patch("core.lan_server.convert_book_file", side_effect=_fake_convert):
+                st, _h, body = _dispatch_http(srv, "GET", f"/opds/local/book/{rid}/epub")
+            self.assertEqual(st, 200)
+            self.assertEqual(converted_sources, [good_fb2])
+            out_check = os.path.join(self.tmp_dir, "check_fixed.epub")
+            with open(out_check, "wb") as fh:
+                fh.write(body)
+            self.assertTrue(is_valid_epub_archive(out_check))
+        finally:
+            srv.stop()
+
+    def test_on_demand_multiformat_fallback_when_first_format_fails_with_403(self):
+        from core.lan_http_utils import is_valid_epub_archive
+        from core.online_libraries.base import OnlineLibraryError
+        from core.online_libraries.models import RemoteBook
+
+        fake_fbc = os.path.join(self.tmp_dir, "fbc_fake")
+        with open(fake_fbc, "wb") as fh:
+            fh.write(b"fake")
+
+        self.online_index.upsert_books(
+            "src_litres",
+            [
+                RemoteBook(
+                    source_id="src_litres",
+                    remote_id="lt_403_fb2",
+                    title="Книга с 403 на FB2",
+                    authors=("Автор",),
+                    available_formats=("fb2.zip", "fb3"),
+                    local_path="",
+                ),
+            ],
+            prune_missing=False,
+        )
+        rid = self._rowid_for("lt_403_fb2")
+        tried_fmts: list[str] = []
+
+        class _FakeFallbackProvider:
+            def __init__(self, src):
+                self.source = src
+
+            def select_best_format(self, book, preferred_formats=None):
+                for pf in (preferred_formats or ()):
+                    if pf in (book.available_formats or ()):
+                        return pf
+                return ""
+
+            def download_book(self, _book, dest_path, preferred_formats=None, **_kwargs):
+                fmt = (preferred_formats or ("fb2.zip",))[0]
+                tried_fmts.append(fmt)
+                if fmt == "fb2.zip":
+                    raise OnlineLibraryError(
+                        "Литрес отклонил скачивание книги (HTTP 403) — сессия активна, но сервер запретил загрузку файла"
+                    )
+                with zipfile.ZipFile(dest_path, "w") as zf:
+                    zf.writestr("[Content_Types].xml", b"<Types/>")
+                    zf.writestr("fb3/description.xml", b"<fb3-description><title><main>FB3</main></title></fb3-description>")
+                    zf.writestr("fb3/body.xml", b"<fb3-body><section><p>OK</p></section></fb3-body>")
+                return dest_path, "fb3"
+
+        def _fake_convert(_fbc_cmd, _cfg, _base, _data, dest_dir, _fmt, _styles, **_kwargs):
+            out_fp = os.path.join(dest_dir, "from_fb3.epub")
+            _write_minimal_epub(out_fp, b"FROM-FB3-FALLBACK")
+            return [out_fp]
+
+        srv = LanDeliveryServer(
+            auth_mode="none",
+            lan_only=True,
+            online_catalog_index=self.online_index,
+            local_folder_sources=[self.src_litres],
+            app_data_dir=self.app_data_dir,
+            opds_enabled=True,
+            on_demand_download=True,
+            convert_context_provider=lambda: {
+                "fbc_cmd": fake_fbc,
+                "fbc_config": "",
+                "base_dir": self.tmp_dir,
+                "title_style_params": {},
+                "selected_format": "epub3",
+            },
+        )
+        srv._cache = _LanConversionCache()
+        try:
+            with (
+                patch("core.online_libraries.create_provider", side_effect=lambda src, _c=None: _FakeFallbackProvider(src)),
+                patch("core.lan_server.convert_book_file", side_effect=_fake_convert),
+            ):
+                st, _h, body = _dispatch_http(srv, "GET", f"/opds/local/book/{rid}/epub3")
+            self.assertEqual(st, 200)
+            self.assertEqual(tried_fmts, ["fb2.zip", "fb3"])
+            out_check = os.path.join(self.tmp_dir, "check_fb3_fallback.epub")
+            with open(out_check, "wb") as fh:
+                fh.write(body)
+            self.assertTrue(is_valid_epub_archive(out_check))
         finally:
             srv.stop()
 

@@ -29,6 +29,7 @@ from core.fb2_processor import (
 )
 from core.inpx_library import build_inpx_library_meta, resolve_book_source
 from core.lan_http_utils import (
+    _EPUB_FORMATS,
     _OPDS_CONVERT_FORMATS,
     _SAFE_ASCII_RE,
     _VALID_AUTH_MODES,
@@ -49,6 +50,7 @@ from core.lan_http_utils import (
     get_lan_ipv4_addresses,
     guess_ebook_mime,
     is_allowed_lan_client,
+    is_valid_epub_archive,
     parse_byte_range,
 )
 from core.lan_http_utils import render_libraries_html as _render_libraries_html
@@ -676,7 +678,18 @@ class LanDeliveryServer:
             )
             if not created:
                 raise RuntimeError("Конвертер не вернул выходной файл.")
-            return created[0]
+            norm_target = str(fmt or "").strip().lower()
+            selected = created[0]
+            if norm_target in _EPUB_FORMATS:
+                for cand_out in created:
+                    if cand_out.lower().endswith(".epub"):
+                        selected = cand_out
+                        break
+                if not is_valid_epub_archive(selected):
+                    raise RuntimeError(
+                        "Конвертер создал некорректный EPUB-архив (отсутствует META-INF/container.xml)."
+                    )
+            return selected
 
         return self._cache.get_or_convert(cache_key, _do_convert)
 
@@ -834,9 +847,17 @@ class LanDeliveryServer:
         local_path = ""
         local_fmt = ""
         local_files = get_book_local_files(book, verify_exists=True)
-        for fk, info in local_files.items():
+        _preferred_src_order = ("fb2", "fb2.zip", "fb3", "docx", "rtf", "txt", "md", "epub")
+        ordered_keys = [k for k in _preferred_src_order if k in local_files] + [
+            k for k in local_files if k not in _preferred_src_order
+        ]
+        for fk in ordered_keys:
+            info = local_files.get(fk) or {}
             if fk not in ("cbz", "cbr", "pdf") and info.get("path"):
-                local_path = str(info["path"])
+                cand_p = str(info["path"])
+                if fk == "epub" and not is_valid_epub_archive(cand_p) and len(ordered_keys) > 1:
+                    continue
+                local_path = cand_p
                 local_fmt = fk
                 break
         if not local_path:
@@ -922,23 +943,34 @@ class LanDeliveryServer:
         provider = create_provider(src, creds)
 
         norm_req = str(req_fmt or "").strip().lstrip(".").lower()
-        remote_fmts = {
-            str(f).strip().lstrip(".").lower()
-            for f in (getattr(book, "available_formats", ()) or ())
-            if str(f).strip()
-        } | {
-            str(k).strip().lstrip(".").lower()
-            for k in (getattr(book, "download_urls", None) or {})
-            if str(k).strip()
-        }
-        req_equiv = expand_equivalent_formats(norm_req) if (norm_req and norm_req != "source") else ()
-        attempts: list[tuple[str, ...]] = []
-        if req_equiv and (any(eq in remote_fmts for eq in req_equiv) or norm_req not in (_OPDS_CONVERT_FORMATS | {"epub"})):
-            attempts.append(req_equiv)
-        attempts.append(DEFAULT_FORMAT_PRIORITY)
+        want_convertible = norm_req in (_OPDS_CONVERT_FORMATS | {"epub"})
 
+        def _current_remote_formats() -> list[str]:
+            out: list[str] = []
+            for f in (getattr(book, "available_formats", ()) or ()):
+                nf = str(f).strip().lstrip(".").lower()
+                if nf and nf not in out:
+                    out.append(nf)
+            for k in (getattr(book, "download_urls", None) or {}):
+                nk = str(k).strip().lstrip(".").lower()
+                if nk and nk not in out:
+                    out.append(nk)
+            return out
+
+        remote_fmts = set(_current_remote_formats())
+        req_equiv = expand_equivalent_formats(norm_req) if (norm_req and norm_req != "source") else ()
+        attempts_queue: list[tuple[str, ...]] = []
+        if req_equiv and (any(eq in remote_fmts for eq in req_equiv) or not want_convertible):
+            attempts_queue.append(req_equiv)
+        attempts_queue.append(DEFAULT_FORMAT_PRIORITY)
+
+        tried_single_fmts: set[str] = set()
+        max_attempts = 4
+        attempt_num = 0
         last_error = "Cloud download failed"
-        for idx_att, pref_fmts in enumerate(attempts):
+        while attempts_queue and attempt_num < max_attempts:
+            pref_fmts = attempts_queue.pop(0)
+            attempt_num += 1
             manager = OnlineLibraryDownloadManager(
                 provider,
                 self.online_catalog_index,
@@ -956,6 +988,10 @@ class LanDeliveryServer:
                 last_error = "Download manager returned no tasks"
                 continue
             task = summary.tasks[0]
+            if task.target_format:
+                tried_single_fmts.add(str(task.target_format).strip().lstrip(".").lower())
+            if len(pref_fmts) == 1:
+                tried_single_fmts.add(str(pref_fmts[0]).strip().lstrip(".").lower())
             if task.status == "cancelled":
                 raise ConversionCancelledError("LAN server is stopping")
             if task.status == "done" or (task.status == "skipped" and task.local_path and os.path.isfile(task.local_path)):
@@ -980,14 +1016,29 @@ class LanDeliveryServer:
                 raise DrmRestrictedError(task.error or "DRM restricted")
             last_error = task.error or "Cloud download failed"
             low_err = last_error.lower()
-            if "авториз" in low_err or "401" in low_err or "session" in low_err:
+            if "повторной авториз" in low_err or "требуется авториз" in low_err or "401" in low_err or "сессия истекла" in low_err:
                 raise AuthRequiredError(last_error)
-            if idx_att + 1 < len(attempts):
+
+            # Если провайдер отклонил первый выбранный формат (например, HTTP 403/404 для fb2.zip),
+            # добавляем в очередь оставшиеся доступные форматы книги в порядке DEFAULT_FORMAT_PRIORITY.
+            if not attempts_queue:
+                avail_now = _current_remote_formats()
+                ordered_fallbacks = [f for f in DEFAULT_FORMAT_PRIORITY if f in avail_now] + [
+                    f for f in avail_now if f not in DEFAULT_FORMAT_PRIORITY
+                ]
+                for fb_fmt in ordered_fallbacks:
+                    if fb_fmt in tried_single_fmts:
+                        continue
+                    if want_convertible and fb_fmt in ("cbz", "cbr", "pdf"):
+                        continue
+                    attempts_queue.append((fb_fmt,))
+            if attempts_queue:
                 logger.debug(
-                    "On-demand download fallback for %s (fmt=%s failed: %s) -> trying DEFAULT_FORMAT_PRIORITY",
+                    "On-demand download fallback for %s (fmt=%s failed: %s) -> next=%s",
                     getattr(book, "remote_id", ""),
-                    norm_req,
+                    task.target_format or norm_req,
                     last_error,
+                    attempts_queue[0],
                 )
         raise OnlineLibraryError(last_error)
 

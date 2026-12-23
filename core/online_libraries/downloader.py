@@ -144,6 +144,55 @@ def validate_downloaded_archive(
         raise OnlineLibraryError(f"Архив не прошёл проверку безопасности: {exc}") from exc
 
 
+def _repack_nested_epub_prefix(
+    zf: zipfile.ZipFile,
+    file_infos: list[zipfile.ZipInfo],
+    prefix: str,
+    tmp_path: str,
+) -> bool:
+    """Перепаковывает EPUB, завёрнутый в одиночную подпапку (например, ios.epub с <dir>/META-INF/container.xml)."""
+    budget = ZipReadBudget()
+    parent_dir = os.path.dirname(os.path.abspath(tmp_path)) or "."
+    repacked_path = ""
+    try:
+        fd, repacked_path = tempfile.mkstemp(prefix=".fbc_epub_", suffix=".tmp", dir=parent_dir)
+        os.close(fd)
+        entries: list[tuple[str, bytes]] = []
+        mimetype_bytes: bytes | None = None
+        for info in file_infos:
+            norm_name = info.filename.replace("\\", "/")
+            if not norm_name.startswith(prefix):
+                return False
+            rel = norm_name[len(prefix) :].lstrip("/")
+            if not rel or rel.startswith("..") or "/../" in f"/{rel}":
+                return False
+            data = read_zip_entry_streaming(zf, info, budget=budget)
+            if rel.lower() == "mimetype":
+                mimetype_bytes = data
+            else:
+                entries.append((rel, data))
+        with zipfile.ZipFile(repacked_path, "w") as out_zf:
+            if mimetype_bytes is not None:
+                out_zf.writestr("mimetype", mimetype_bytes, compress_type=zipfile.ZIP_STORED)
+            for rel, data in entries:
+                out_zf.writestr(rel, data, compress_type=zipfile.ZIP_DEFLATED)
+        atomic_replace(
+            prepare_windows_io_path(repacked_path),
+            prepare_windows_io_path(tmp_path),
+        )
+        repacked_path = ""
+        return True
+    except (zipfile.BadZipFile, ZipSecurityError, OSError):
+        return False
+    finally:
+        if repacked_path:
+            try:
+                if os.path.exists(repacked_path):
+                    os.unlink(repacked_path)
+            except OSError:
+                pass
+
+
 def _unwrap_zipped_book_if_needed(tmp_path: str, actual_fmt: str) -> str:
     """Распаковывает однофайловую ZIP-обёртку для форматов, которые Versto читает напрямую (fb3/epub/mobi/prc/azw3/docx/txt/md)."""
     norm_fmt = str(actual_fmt or "").strip().lower().lstrip(".")
@@ -156,7 +205,7 @@ def _unwrap_zipped_book_if_needed(tmp_path: str, actual_fmt: str) -> str:
                 return norm_fmt
             names_low = {info.filename.replace("\\", "/").lower() for info in file_infos}
             # Нативный EPUB, DOCX и FB3 сами являются ZIP-контейнерами — их не распаковываем
-            if norm_fmt == "epub" and ("mimetype" in names_low or "meta-inf/container.xml" in names_low):
+            if norm_fmt == "epub" and "meta-inf/container.xml" in names_low:
                 return norm_fmt
             if norm_fmt == "docx" and "[content_types].xml" in names_low:
                 return norm_fmt
@@ -166,6 +215,21 @@ def _unwrap_zipped_book_if_needed(tmp_path: str, actual_fmt: str) -> str:
                 or any(n.endswith("/description.xml") or n == "description.xml" for n in names_low)
             ):
                 return norm_fmt
+
+            # Вариант ios.epub / вложенной папки: <dir>/META-INF/container.xml -> перепаковываем в стандартный EPUB
+            if norm_fmt in ("epub", "zip", ""):
+                nested_container = next(
+                    (
+                        info.filename.replace("\\", "/")
+                        for info in file_infos
+                        if info.filename.replace("\\", "/").lower().endswith("/meta-inf/container.xml")
+                    ),
+                    "",
+                )
+                if nested_container:
+                    prefix = nested_container[: -len("meta-inf/container.xml")]
+                    if prefix and _repack_nested_epub_prefix(zf, file_infos, prefix, tmp_path):
+                        return "epub"
 
             def _ext_of(info: zipfile.ZipInfo) -> str:
                 low = info.filename.replace("\\", "/").lower()
@@ -189,6 +253,17 @@ def _unwrap_zipped_book_if_needed(tmp_path: str, actual_fmt: str) -> str:
                     if target_info is not None:
                         break
             if target_info is None:
+                # Если сервер отдал FB3 или FB2.ZIP под видом EPUB/ZIP — определяем реальный контейнер,
+                # чтобы не сохранить невалидный .epub без META-INF/container.xml.
+                if "meta-inf/container.xml" in names_low:
+                    return "epub"
+                if (
+                    "[content_types].xml" in names_low
+                    and any(n.endswith("/description.xml") or n == "description.xml" for n in names_low)
+                ):
+                    return "fb3"
+                if any(_ext_of(info) == ".fb2" for info in file_infos):
+                    return "fb2.zip"
                 return norm_fmt
 
             inner_ext = _ext_of(target_info).lstrip(".")

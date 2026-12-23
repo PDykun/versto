@@ -396,8 +396,9 @@ class TestLanServerOpdsMetadataMerge(unittest.TestCase):
                 "libid": "777",
             }
             fake_out = os.path.join(tmp, "converted.epub")
-            with open(fake_out, "wb") as f:
-                f.write(b"epub-data")
+            with zipfile.ZipFile(fake_out, "w") as zf:
+                zf.writestr("mimetype", b"application/epub+zip")
+                zf.writestr("META-INF/container.xml", b"<container/>")
 
             srv = LanDeliveryServer(
                 convert_context_provider=lambda: {

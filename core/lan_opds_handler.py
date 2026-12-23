@@ -15,11 +15,14 @@ from core.fb2_processor import ConversionCancelledError
 from core.i18n import tr
 from core.inpx_library import resolve_book_source
 from core.lan_http_utils import (
+    _EPUB_FORMATS,
     _OPDS_CONVERT_FORMATS,
     MAX_ARCHIVE_BOOK_BYTES,
     build_content_disposition,
     guess_ebook_mime,
+    is_valid_epub_archive,
     sanitize_cover_mime,
+    sanitize_log_error,
 )
 from core.logger import get_logger
 from core.opds_feed import (
@@ -605,9 +608,16 @@ class _LanOpdsHandlerMixin:
             if not os.path.isfile(direct_path):
                 self._send_error_text(HTTPStatus.NOT_FOUND, "Source book file not found", head_only=head_only)
                 return
-            dl_name = os.path.basename(direct_path)
-            self._stream_file(direct_path, dl_name, head_only=head_only, mode=mode_direct)
-            return
+            if fmt in _EPUB_FORMATS and not is_valid_epub_archive(direct_path):
+                logger.warning(
+                    "Локальный EPUB rowid=%s (%s) не содержит META-INF/container.xml — переключение на конвертацию",
+                    rowid,
+                    os.path.basename(direct_path),
+                )
+            else:
+                dl_name = os.path.basename(direct_path)
+                self._stream_file(direct_path, dl_name, head_only=head_only, mode=mode_direct)
+                return
         if not local_files:
             if not owner.on_demand_download:
                 self._send_error_text(HTTPStatus.NOT_FOUND, "Source book file not found", head_only=head_only)
@@ -646,11 +656,23 @@ class _LanOpdsHandlerMixin:
             except ConversionCancelledError:
                 self._send_error_text(HTTPStatus.SERVICE_UNAVAILABLE, "Server is stopping", head_only=head_only)
                 return
-            except (AuthRequiredError, OnlineLibraryError, Exception) as exc:
+            except AuthRequiredError:
                 logger.warning(
-                    "Ошибка on-demand скачивания облачной книги rowid=%s (%s)",
+                    "Ошибка on-demand скачивания облачной книги rowid=%s (AuthRequiredError — требуется повторная авторизация)",
+                    rowid,
+                )
+                self._send_error_text(
+                    HTTPStatus.BAD_GATEWAY,
+                    "Failed to download book from cloud library",
+                    head_only=head_only,
+                )
+                return
+            except (OnlineLibraryError, Exception) as exc:
+                logger.warning(
+                    "Ошибка on-demand скачивания облачной книги rowid=%s (%s: %s)",
                     rowid,
                     type(exc).__name__,
+                    sanitize_log_error(exc),
                 )
                 self._send_error_text(
                     HTTPStatus.BAD_GATEWAY,
@@ -670,17 +692,29 @@ class _LanOpdsHandlerMixin:
                 if entry and entry.get("path") and os.path.isfile(str(entry["path"])):
                     cand = str(entry["path"])
                     if owner._is_local_path_within_source(book.source_id, cand):
-                        self._stream_file(cand, os.path.basename(cand), head_only=head_only, mode=mode_direct)
-                        return
+                        if fmt not in _EPUB_FORMATS or is_valid_epub_archive(cand):
+                            self._stream_file(cand, os.path.basename(cand), head_only=head_only, mode=mode_direct)
+                            return
+                        logger.warning(
+                            "Скачанный EPUB rowid=%s (%s) не содержит META-INF/container.xml — переключение на конвертацию",
+                            rowid,
+                            os.path.basename(cand),
+                        )
             _, dl_ext_raw = os.path.splitext(downloaded_path)
             dl_ext = dl_ext_raw.lstrip(".").lower()
             if downloaded_path.lower().endswith(".fb2.zip"):
                 dl_ext = "fb2"
             if dl_ext in expand_equivalent_formats(fmt):
-                self._stream_file(
-                    downloaded_path, os.path.basename(downloaded_path), head_only=head_only, mode=mode_direct
+                if fmt not in _EPUB_FORMATS or is_valid_epub_archive(downloaded_path):
+                    self._stream_file(
+                        downloaded_path, os.path.basename(downloaded_path), head_only=head_only, mode=mode_direct
+                    )
+                    return
+                logger.warning(
+                    "Скачанный файл rowid=%s (%s) не является валидным EPUB — переключение на конвертацию",
+                    rowid,
+                    os.path.basename(downloaded_path),
                 )
-                return
             if fmt not in (_OPDS_CONVERT_FORMATS | {"epub"}):
                 self._stream_file(
                     downloaded_path, os.path.basename(downloaded_path), head_only=head_only, mode=mode_direct
