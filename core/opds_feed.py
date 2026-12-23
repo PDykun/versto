@@ -309,8 +309,10 @@ def _format_mime_for_convert_format(fmt: str) -> str:
     low = str(fmt or "").strip().lower()
     if low in ("epub2", "epub3", "kepub", "kepub3", "epub"):
         return "application/epub+zip"
-    if low == "fb3":
+    if low in ("fb3", "fb3.zip"):
         return "application/fb3+zip"
+    if low == "fb2.zip":
+        return "application/fb2+zip"
     if low == "azw3":
         return "application/x-mobi8-ebook"
     if low in ("mobi", "prc", "azw"):
@@ -400,6 +402,7 @@ def _add_local_book_entry(
     now: str,
     conv_fmt: str,
     offer_convert: bool,
+    can_convert: bool = False,
 ) -> None:
     if rowid <= 0 or book is None:
         return
@@ -484,20 +487,35 @@ def _add_local_book_entry(
         ET.SubElement(entry, _atom_tag("link"), {"rel": REL_IMAGE, "href": cov_href, "type": "image/jpeg"})
         ET.SubElement(entry, _atom_tag("link"), {"rel": REL_THUMBNAIL, "href": cov_href, "type": "image/jpeg"})
 
+    emitted_epub = False
     for fk in fmt_keys:
+        mime = _format_mime_for_convert_format(fk)
+        if mime == "application/epub+zip":
+            emitted_epub = True
         ET.SubElement(entry, _atom_tag("link"), {
             "rel": REL_ACQ,
             "href": f"{prefix}/opds/local/book/{rowid}/{urllib.parse.quote(fk, safe='')}",
-            "type": _format_mime_for_convert_format(fk),
+            "type": mime,
             "title": "BOOK" if fk == "source" else fk.upper(),
         })
 
-    if offer_convert and conv_fmt not in fmt_keys and any(fk not in ("cbz", "cbr", "pdf") for fk in fmt_keys):
+    has_convertible = any(fk not in ("cbz", "cbr", "pdf") for fk in fmt_keys)
+    if offer_convert and conv_fmt not in fmt_keys and has_convertible:
+        conv_mime = _format_mime_for_convert_format(conv_fmt)
+        if conv_mime == "application/epub+zip":
+            emitted_epub = True
         ET.SubElement(entry, _atom_tag("link"), {
             "rel": REL_ACQ,
             "href": f"{prefix}/opds/local/book/{rowid}/{conv_fmt}",
-            "type": _format_mime_for_convert_format(conv_fmt),
+            "type": conv_mime,
             "title": conv_fmt.upper(),
+        })
+    if can_convert and has_convertible and not emitted_epub:
+        ET.SubElement(entry, _atom_tag("link"), {
+            "rel": REL_ACQ,
+            "href": f"{prefix}/opds/local/book/{rowid}/epub3",
+            "type": "application/epub+zip",
+            "title": "EPUB3",
         })
 
 
@@ -540,6 +558,7 @@ def render_inpx_acquisition_feed(
                 now=now,
                 conv_fmt=conv_fmt,
                 offer_convert=offer_convert,
+                can_convert=can_convert,
             )
             continue
         bid = int(row.get("id") or 0)

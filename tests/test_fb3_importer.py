@@ -1076,6 +1076,57 @@ class TestFb3Integration(unittest.TestCase):
             finally:
                 srv.stop()
 
+    def test_litres_fb3_cover_via_body_rels_cover_image_and_filename_fallback(self):
+        cover_jpg = _make_jpeg_bytes(10, 14)
+
+        # Вариант 1: обложка указана только в body.xml.rels через /cover-image (формат LitRes)
+        fb3_body_rels = _build_zip_bytes(
+            {
+                "[Content_Types].xml": "<Types/>",
+                "_rels/.rels": (
+                    '<?xml version="1.0" encoding="utf-8"?>'
+                    '<Relationships xmlns="urn:opc:relationships">'
+                    '<Relationship Id="r1" Type="urn:fb3/Book" Target="fb3/description.xml"/>'
+                    "</Relationships>"
+                ),
+                "fb3/description.xml": "<fb3-description><title><main>Книга Литрес</main></title></fb3-description>",
+                "fb3/_rels/description.xml.rels": (
+                    '<?xml version="1.0" encoding="utf-8"?>'
+                    '<Relationships xmlns="urn:opc:relationships">'
+                    '<Relationship Id="r2" Type="urn:fb3/body" Target="body.xml"/>'
+                    "</Relationships>"
+                ),
+                "fb3/body.xml": "<fb3-body><section><p>Текст</p></section></fb3-body>",
+                "fb3/_rels/body.xml.rels": (
+                    '<?xml version="1.0" encoding="utf-8"?>'
+                    '<Relationships xmlns="urn:opc:relationships">'
+                    '<Relationship Id="rCov" Type="urn:fb3/cover-image" Target="img/c1.jpg"/>'
+                    "</Relationships>"
+                ),
+                "fb3/img/c1.jpg": cover_jpg,
+            }
+        )
+        _meta1, cov1, mime1 = extract_fb3_metadata_and_cover(fb3_body_rels)
+        self.assertIsNotNone(cov1)
+        self.assertEqual(mime1, "image/jpeg")
+
+        fb2_1 = fb3_bytes_to_fb2_bytes(fb3_body_rels)
+        root1 = ET.fromstring(fb2_1)
+        self.assertIsNotNone(root1.find(f".//{_tag('coverpage')}/{_tag('image')}"))
+
+        # Вариант 2: обложка не указана в rels, но лежит как fb3/img/cover.jpg
+        fb3_filename_fallback = _build_zip_bytes(
+            {
+                "[Content_Types].xml": "<Types/>",
+                "fb3/description.xml": "<fb3-description><title><main>Книга Fallback</main></title></fb3-description>",
+                "fb3/body.xml": "<fb3-body><section><p>Текст</p></section></fb3-body>",
+                "fb3/img/cover.jpg": cover_jpg,
+            }
+        )
+        _meta2, cov2, mime2 = extract_fb3_metadata_and_cover(fb3_filename_fallback)
+        self.assertIsNotNone(cov2)
+        self.assertEqual(mime2, "image/jpeg")
+
 
 if __name__ == "__main__":
     unittest.main()

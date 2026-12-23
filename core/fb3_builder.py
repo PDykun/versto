@@ -804,6 +804,8 @@ def _convert_fb3_zip(zf: zipfile.ZipFile, source_name: str = "") -> bytes:
         if body_path
         else []
     )
+    if not cover_path and body_rels:
+        _bp, cover_path = _find_body_and_cover_paths(index, root_rels, desc_rels, body_rels=body_rels)
 
     body_root: ET.Element | None = None
     if body_path:

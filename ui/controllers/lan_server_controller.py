@@ -32,9 +32,10 @@ _LOOPBACK_HOST = "127.0.0.1"
 
 
 class _ClipperSignalBridge(QObject):
-    """Потокобезопасный Qt-мост для доставки событий веб-клиппера из фонового потока в UI-поток."""
+    """Потокобезопасный Qt-мост для доставки событий веб-клиппера и OPDS-скачивания в UI-поток."""
 
     article_saved = pyqtSignal(dict)
+    cloud_book_downloaded = pyqtSignal(str, str, str)
 
 
 class LanServerController(ContextAwareController):
@@ -67,6 +68,9 @@ class LanServerController(ContextAwareController):
             bridge_parent = parent if isinstance(parent, QObject) else None
             bridge = _ClipperSignalBridge(bridge_parent)
             bridge.article_saved.connect(self._on_clipper_saved_ui, Qt.ConnectionType.QueuedConnection)
+            bridge.cloud_book_downloaded.connect(
+                self._on_cloud_book_downloaded_ui, Qt.ConnectionType.QueuedConnection
+            )
             self._clipper_bridge = bridge
 
     def is_lan_server_running(self) -> bool:
@@ -172,6 +176,32 @@ class LanServerController(ContextAwareController):
             bridge.article_saved.emit(dict(event))
         except RuntimeError:
             pass
+
+    def _on_cloud_book_downloaded_from_worker(self, source_id: str, remote_id: str, local_path: str) -> None:
+        """Callback из HTTP-потока LAN-сервера после on-demand скачивания облачной книги."""
+        if getattr(self, "_closing", False):
+            return
+        bridge = getattr(self, "_clipper_bridge", None)
+        if bridge is None:
+            return
+        try:
+            bridge.cloud_book_downloaded.emit(str(source_id or ""), str(remote_id or ""), str(local_path or ""))
+        except RuntimeError:
+            pass
+
+    def _on_cloud_book_downloaded_ui(self, source_id: str, _remote_id: str, _local_path: str) -> None:
+        """Обновляет таблицу онлайн-библиотеки в UI после on-demand скачивания книги по OPDS/Wi-Fi."""
+        if getattr(self, "_closing", False):
+            return
+        if (
+            source_id
+            and getattr(self, "_active_library_source_id", "") == source_id
+            and hasattr(self, "_refresh_online_books_view")
+        ):
+            try:
+                self._refresh_online_books_view()
+            except Exception as exc:
+                logger.debug("Ошибка обновления списка онлайн-библиотеки после OPDS-скачивания: %s", exc)
 
     def _index_clipped_file_in_library(self, saved_path: str) -> None:
         """Инкрементально регистрирует сохранённый FB2-файл клиппера в индексе Библиотеки URL."""
@@ -532,6 +562,8 @@ class LanServerController(ContextAwareController):
             app_data_dir=str(getattr(self, "base_dir", ".") or "."),
             opds_enabled=opds_enabled,
             on_demand_download=opds_on_demand,
+            online_credentials=getattr(self, "_online_credentials", None),
+            on_cloud_book_downloaded=self._on_cloud_book_downloaded_from_worker,
             filename_tokens=self.app_settings.get("filename_tokens"),
             app_filename_mode=str(self.app_settings.get("filename_mode", "default") or "default"),
             on_transfer=self._on_lan_transfer_event,

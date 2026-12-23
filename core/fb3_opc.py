@@ -182,10 +182,20 @@ def _find_description_path(index: dict[str, zipfile.ZipInfo], root_rels: list[di
     return ""
 
 
+def _is_raster_image_path(path: str) -> bool:
+    norm = _norm_zip_path(path)
+    if not norm:
+        return False
+    ext = posixpath.splitext(norm)[1].lower()
+    mime = _IMAGE_MIMES.get(ext, "")
+    return bool(mime and mime != "image/svg+xml")
+
+
 def _find_body_and_cover_paths(
     index: dict[str, zipfile.ZipInfo],
     root_rels: list[dict[str, str]],
     desc_rels: list[dict[str, str]],
+    body_rels: list[dict[str, str]] | None = None,
 ) -> tuple[str, str]:
     body_path = ""
     cover_path = ""
@@ -199,7 +209,12 @@ def _find_body_and_cover_paths(
             rtype.endswith("/body") or rtype.endswith("/fb3-body") or "fb3-body" in rtype
         ):
             body_path = resolved
-        if not cover_path and (rtype.endswith("/thumbnail") or rtype.endswith("/cover")):
+        if not cover_path and (
+            rtype.endswith("/thumbnail")
+            or rtype.endswith("/cover")
+            or rtype.endswith("/cover-image")
+            or (("thumbnail" in rtype or "cover" in rtype) and _is_raster_image_path(resolved))
+        ):
             cover_path = resolved
 
     if not body_path:
@@ -211,6 +226,36 @@ def _find_body_and_cover_paths(
         for path_key in index:
             if path_key.endswith("body.xml") and "_rels/" not in path_key:
                 body_path = path_key
+                break
+
+    if not cover_path:
+        all_rels = desc_rels + root_rels + list(body_rels or ())
+        for rel in all_rels:
+            resolved = rel["resolved"]
+            if not resolved or (resolved not in index and resolved.lower() not in index):
+                continue
+            if not _is_raster_image_path(resolved):
+                continue
+            rtype = rel["type"]
+            rid = rel.get("id", "").lower()
+            bname = posixpath.basename(resolved).lower()
+            if (
+                "thumbnail" in rtype
+                or "cover" in rtype
+                or "cover" in rid
+                or "thumbnail" in rid
+                or bname.startswith("cover")
+            ):
+                cover_path = resolved
+                break
+
+    if not cover_path:
+        for path_key in sorted(index):
+            if "_rels/" in path_key or not _is_raster_image_path(path_key):
+                continue
+            stem = posixpath.splitext(posixpath.basename(path_key))[0].lower()
+            if stem == "cover" or stem.startswith(("cover_", "cover-")):
+                cover_path = path_key
                 break
 
     return body_path, cover_path
@@ -457,6 +502,12 @@ def _extract_fb3_meta_cover_from_zip(
     _body_path, cover_path = _find_body_and_cover_paths(index, root_rels, desc_rels)
     if not desc_path and not _body_path:
         raise Fb3Error("FB3 description.xml and body.xml not found in archive")
+    if include_cover and not cover_path and _body_path:
+        body_rels = _parse_opc_rels(zf, index, _rels_path_for_part(_body_path), _body_path, budget=budget)
+        if body_rels:
+            _body_path, cover_path = _find_body_and_cover_paths(
+                index, root_rels, desc_rels, body_rels=body_rels
+            )
 
     raw_meta: dict = {
         "title": "",

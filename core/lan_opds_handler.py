@@ -648,7 +648,9 @@ class _LanOpdsHandlerMixin:
                 return
             except (AuthRequiredError, OnlineLibraryError, Exception) as exc:
                 logger.warning(
-                    "Ошибка on-demand скачивания облачной книги rowid=%s: %s", rowid, type(exc).__name__
+                    "Ошибка on-demand скачивания облачной книги rowid=%s (%s)",
+                    rowid,
+                    type(exc).__name__,
                 )
                 self._send_error_text(
                     HTTPStatus.BAD_GATEWAY,
@@ -679,7 +681,7 @@ class _LanOpdsHandlerMixin:
                     downloaded_path, os.path.basename(downloaded_path), head_only=head_only, mode=mode_direct
                 )
                 return
-            if fmt not in _OPDS_CONVERT_FORMATS:
+            if fmt not in (_OPDS_CONVERT_FORMATS | {"epub"}):
                 self._stream_file(
                     downloaded_path, os.path.basename(downloaded_path), head_only=head_only, mode=mode_direct
                 )
@@ -691,7 +693,7 @@ class _LanOpdsHandlerMixin:
             if fk not in ("cbz", "cbr", "pdf") and info.get("path"):
                 convertible_path = str(info["path"])
                 break
-        if fmt in _OPDS_CONVERT_FORMATS and convertible_path:
+        if fmt in (_OPDS_CONVERT_FORMATS | {"epub"}) and convertible_path:
             if not owner._is_local_path_within_source(book.source_id, convertible_path):
                 self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
                 return

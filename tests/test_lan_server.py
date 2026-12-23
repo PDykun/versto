@@ -1832,6 +1832,230 @@ class TestLanOnDemandCloudDownload(unittest.TestCase):
         self.assertIs(captured.get("online_catalog_index"), self.online_index)
         self.assertEqual([s.source_id for s in captured.get("local_folder_sources") or []], ["src_litres"])
 
+    def test_local_cover_cache_invalidates_when_fb2_added_after_coverless_fb3_and_remote_fallback(self):
+        from core.online_libraries.models import RemoteBook
+
+        # 1. Изначально скачан только FB3 без обложки — OPDS /cover возвращает 404 и НЕ кэширует None навечно
+        coverless_fb3 = os.path.join(self.litres_dir, "koma.fb3")
+        with zipfile.ZipFile(coverless_fb3, "w") as zf:
+            zf.writestr("fb3/description.xml", "<fb3-description><title><main>Кома</main></title></fb3-description>")
+            zf.writestr("fb3/body.xml", "<fb3-body><section><p>Text</p></section></fb3-body>")
+
+        self.online_index.upsert_books(
+            "src_litres",
+            [
+                RemoteBook(
+                    source_id="src_litres",
+                    remote_id="lt_koma",
+                    title="Кома",
+                    authors=("Ledy $maille",),
+                    available_formats=("fb3", "fb2.zip"),
+                    local_path=coverless_fb3,
+                    local_format="fb3",
+                    extra_json=json.dumps({"local_files": {"fb3": {"path": coverless_fb3, "size": 100}}}),
+                ),
+            ],
+            prune_missing=False,
+        )
+        koma_rid = self._rowid_for("lt_koma")
+        srv = LanDeliveryServer(
+            auth_mode="none",
+            lan_only=True,
+            online_catalog_index=self.online_index,
+            local_folder_sources=[self.src_litres],
+            app_data_dir=self.app_data_dir,
+            opds_enabled=True,
+            on_demand_download=True,
+        )
+        try:
+            st1, _h1, _ = _dispatch_http(srv, "GET", f"/opds/local/cover/{koma_rid}")
+            self.assertEqual(st1, 404)
+
+            # 2. Пользователь докачал FB2 с обложкой — /opds/local/cover сразу отдаёт 200 с обложкой
+            cov_bytes = bytes([0xFF, 0xD8, 0xFF, 0xE0]) + b"KOMAFB2COVER"
+            b64_cov = base64.b64encode(cov_bytes).decode("ascii")
+            koma_fb2 = os.path.join(self.litres_dir, "koma.fb2")
+            with open(koma_fb2, "wb") as fh:
+                fh.write(
+                    (
+                        '<?xml version="1.0" encoding="utf-8"?>'
+                        '<FictionBook xmlns="urn:fb2" xmlns:l="urn:xlink">'
+                        "<description><title-info>"
+                        "<book-title>Кома</book-title>"
+                        '<coverpage><image l:href="#c.jpg"/></coverpage>'
+                        "</title-info></description>"
+                        "<body><section><p>Text</p></section></body>"
+                        f'<binary id="c.jpg" content-type="image/jpeg">{b64_cov}</binary>'
+                        "</FictionBook>"
+                    ).encode()
+                )
+            self.online_index.mark_downloaded(
+                "src_litres",
+                "lt_koma",
+                koma_fb2,
+                local_format="fb2",
+                local_size=os.path.getsize(koma_fb2),
+            )
+            st2, hdrs2, body2 = _dispatch_http(srv, "GET", f"/opds/local/cover/{koma_rid}")
+            self.assertEqual(st2, 200)
+            self.assertEqual(hdrs2.get("Content-Type"), "image/jpeg")
+            self.assertEqual(body2, cov_bytes)
+        finally:
+            srv.stop()
+
+    def test_opds_fb2_zip_mime_and_epub_fallback_for_non_epub_convert_format_and_on_the_fly_convert(self):
+        from core.online_libraries.models import RemoteBook
+
+        fake_fbc = os.path.join(self.tmp_dir, "fbc_fake")
+        with open(fake_fbc, "wb") as fh:
+            fh.write(b"fake")
+
+        fb2_zip_path = os.path.join(self.litres_dir, "book_fb2.fb2.zip")
+        with zipfile.ZipFile(fb2_zip_path, "w") as zf:
+            zf.writestr("book.fb2", "<FictionBook><body><p>Hello</p></body></FictionBook>")
+
+        self.online_index.upsert_books(
+            "src_litres",
+            [
+                RemoteBook(
+                    source_id="src_litres",
+                    remote_id="lt_fb2zip",
+                    title="Книга в FB2.ZIP",
+                    authors=("Автор",),
+                    available_formats=("fb2.zip", "fb3"),
+                    local_path=fb2_zip_path,
+                    local_format="fb2.zip",
+                    extra_json=json.dumps({"local_files": {"fb2.zip": {"path": fb2_zip_path, "size": 100}}}),
+                ),
+            ],
+            prune_missing=False,
+        )
+        rid = self._rowid_for("lt_fb2zip")
+
+        # Целевой формат конвертера — kfx (не EPUB!), но OPDS всё равно должен добавить EPUB для Thorium
+        srv = LanDeliveryServer(
+            auth_mode="none",
+            lan_only=True,
+            online_catalog_index=self.online_index,
+            local_folder_sources=[self.src_litres],
+            app_data_dir=self.app_data_dir,
+            opds_enabled=True,
+            on_demand_download=True,
+            convert_context_provider=lambda: {
+                "fbc_cmd": fake_fbc,
+                "fbc_config": "",
+                "base_dir": self.tmp_dir,
+                "title_style_params": {},
+                "selected_format": "kfx",
+            },
+        )
+        srv._cache = _LanConversionCache()
+        try:
+            ns = {"a": "http://www.w3.org/2005/Atom"}
+            st, _h, xml_b = _dispatch_http(srv, "GET", "/opds/local/src_litres")
+            self.assertEqual(st, 200)
+            feed = self.ET.fromstring(xml_b)
+            entry = next(
+                e for e in feed.findall("a:entry", ns)
+                if (e.findtext("a:title", default="", namespaces=ns) or "") == "Книга в FB2.ZIP"
+            )
+            acq_links = [
+                (el.attrib.get("href", ""), el.attrib.get("type", ""))
+                for el in entry.findall("a:link", ns)
+                if "acquisition" in el.attrib.get("rel", "")
+            ]
+            self.assertIn((f"/opds/local/book/{rid}/fb2.zip", "application/fb2+zip"), acq_links)
+            self.assertIn((f"/opds/local/book/{rid}/epub3", "application/epub+zip"), acq_links)
+
+            # Запрос /epub для скачанного fb2.zip конвертирует на лету в epub3
+            seen_fmts: list[str] = []
+
+            def _fake_convert(_fbc_cmd, _cfg, _base, _data, dest_dir, fmt, _styles, **_kwargs):
+                seen_fmts.append(fmt)
+                out_fp = os.path.join(dest_dir, "converted.epub")
+                with open(out_fp, "wb") as fh:
+                    fh.write(b"PK\x03\x04EPUB-FROM-FB2ZIP")
+                return [out_fp]
+
+            with patch("core.lan_server.convert_book_file", side_effect=_fake_convert):
+                st_ep, _he, body_ep = _dispatch_http(srv, "GET", f"/opds/local/book/{rid}/epub")
+                self.assertEqual(st_ep, 200)
+                self.assertEqual(body_ep, b"PK\x03\x04EPUB-FROM-FB2ZIP")
+            self.assertEqual(seen_fmts, ["epub3"])
+        finally:
+            srv.stop()
+
+    def test_on_demand_default_downloader_uses_shared_credentials_fallback_format_converts_and_notifies(self):
+        fake_fbc = os.path.join(self.tmp_dir, "fbc_fake")
+        with open(fake_fbc, "wb") as fh:
+            fh.write(b"fake")
+
+        shared_creds = object()
+        notified: list[tuple[str, str, str]] = []
+        created_with: list = []
+
+        class _FakeProvider:
+            def __init__(self, src):
+                self.source = src
+
+            def select_best_format(self, _book, preferred_formats=None):
+                prefs = tuple(preferred_formats or ())
+                # Имитируем LitRes: epub недоступен DRM-free, доступен fb2.zip
+                if "fb2.zip" in prefs or "fb2" in prefs:
+                    return "fb2.zip"
+                return ""
+
+            def download_book(self, book, dest_path, **_kwargs):
+                with zipfile.ZipFile(dest_path, "w") as zf:
+                    zf.writestr("book.fb2", "<FictionBook><body><p>CLOUD-FB2</p></body></FictionBook>")
+                return dest_path, "fb2.zip"
+
+        def _fake_create_provider(src, credentials=None):
+            created_with.append(credentials)
+            return _FakeProvider(src)
+
+        def _fake_convert(_fbc_cmd, _cfg, _base, _data, dest_dir, _fmt, _styles, **_kwargs):
+            out_fp = os.path.join(dest_dir, "cloud_converted.epub")
+            with open(out_fp, "wb") as fh:
+                fh.write(b"PK\x03\x04CLOUD-CONVERTED-EPUB")
+            return [out_fp]
+
+        srv = LanDeliveryServer(
+            auth_mode="none",
+            lan_only=True,
+            online_catalog_index=self.online_index,
+            local_folder_sources=[self.src_litres],
+            app_data_dir=self.app_data_dir,
+            opds_enabled=True,
+            on_demand_download=True,
+            online_credentials=shared_creds,
+            on_cloud_book_downloaded=lambda sid, rid, path: notified.append((sid, rid, path)),
+            convert_context_provider=lambda: {
+                "fbc_cmd": fake_fbc,
+                "fbc_config": "",
+                "base_dir": self.tmp_dir,
+                "title_style_params": {},
+                "selected_format": "epub3",
+            },
+        )
+        srv._cache = _LanConversionCache()
+        try:
+            cloud_rid = self._rowid_for("lt_cloud")
+            with (
+                patch("core.online_libraries.create_provider", side_effect=_fake_create_provider),
+                patch("core.lan_server.convert_book_file", side_effect=_fake_convert),
+            ):
+                st, _h, body = _dispatch_http(srv, "GET", f"/opds/local/book/{cloud_rid}/epub")
+            self.assertEqual(st, 200)
+            self.assertEqual(body, b"PK\x03\x04CLOUD-CONVERTED-EPUB")
+            self.assertEqual(created_with, [shared_creds])
+            self.assertEqual(len(notified), 1)
+            self.assertEqual(notified[0][0], "src_litres")
+            self.assertEqual(notified[0][1], "lt_cloud")
+            self.assertTrue(os.path.isfile(notified[0][2]))
+        finally:
+            srv.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

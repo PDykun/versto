@@ -250,6 +250,38 @@ class OnlineBookPreviewWorker(QThread):
         if self.book.local_path:
             updated_book = self.book
             details = extract_local_file_preview(self.book.local_path, self.book.local_format)
+            if not details.get("cover_bytes") and not self.isInterruptionRequested():
+                from core.online_libraries.models import get_book_local_files
+
+                for alt_fmt, info in get_book_local_files(self.book, verify_exists=True).items():
+                    alt_path = str(info.get("path") or "")
+                    if not alt_path or alt_path == self.book.local_path:
+                        continue
+                    alt_details = extract_local_file_preview(alt_path, alt_fmt)
+                    if alt_details.get("cover_bytes"):
+                        details["cover_bytes"] = alt_details["cover_bytes"]
+                        details["cover_mime"] = alt_details.get("cover_mime", "")
+                        if not details.get("annotation") and alt_details.get("annotation"):
+                            details["annotation"] = alt_details["annotation"]
+                        break
+            if (
+                not details.get("cover_bytes")
+                and self.book.cover_url
+                and self.source is not None
+                and not self.isInterruptionRequested()
+            ):
+                cov_bytes = _get_cached_remote_cover(self.book.cover_url)
+                if cov_bytes is None:
+                    try:
+                        provider = create_provider(self.source, credentials=self.credentials)
+                        cov_bytes = provider.fetch_cover_bytes(self.book.cover_url)
+                    except Exception as exc:
+                        logger.debug("Не удалось догрузить удалённую обложку для %s: %s", self.book.remote_id, exc)
+                        cov_bytes = None
+                    if cov_bytes:
+                        _put_cached_remote_cover(self.book.cover_url, cov_bytes)
+                if cov_bytes:
+                    details["cover_bytes"] = cov_bytes
         else:
             updated_book, details = _load_remote_book_preview(
                 self.book,

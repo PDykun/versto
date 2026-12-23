@@ -180,6 +180,8 @@ class LanDeliveryServer:
         on_clipper_saved=None,
         on_demand_download: bool = False,
         on_demand_downloader=None,
+        online_credentials=None,
+        on_cloud_book_downloaded=None,
         filename_tokens=None,
         app_filename_mode: str = "",
     ) -> None:
@@ -229,6 +231,8 @@ class LanDeliveryServer:
         self._on_clipper_saved = on_clipper_saved
         self.on_demand_download = bool(on_demand_download)
         self._on_demand_downloader = on_demand_downloader
+        self._online_credentials = online_credentials
+        self._on_cloud_book_downloaded = on_cloud_book_downloaded
         self._filename_tokens = filename_tokens
         self._app_filename_mode = str(app_filename_mode or "")
 
@@ -751,33 +755,74 @@ class LanDeliveryServer:
         return self._convert_snapshot_on_the_fly(book_snapshot, cache_key, fmt, ctx=ctx)
 
     def _get_local_book_cover(self, rowid: int, book) -> tuple[bytes | None, str | None]:
-        from core.online_libraries.models import resolve_book_local_file
+        from core.online_libraries.models import get_book_local_files, resolve_book_local_file
 
-        local_path, local_fmt = resolve_book_local_file(book, verify_exists=True)
-        if not local_path:
-            local_path = str(getattr(book, "local_path", "") or "")
-            local_fmt = str(getattr(book, "local_format", "") or "")
-        if not self._is_local_path_within_source(getattr(book, "source_id", ""), local_path):
+        source_id = getattr(book, "source_id", "")
+        candidates: list[tuple[str, str]] = []
+        seen_paths: set[str] = set()
+        primary_path, primary_fmt = resolve_book_local_file(book, verify_exists=True)
+        if not primary_path:
+            primary_path = str(getattr(book, "local_path", "") or "")
+            primary_fmt = str(getattr(book, "local_format", "") or "")
+        if primary_path and os.path.isfile(primary_path) and self._is_local_path_within_source(source_id, primary_path):
+            candidates.append((primary_path, primary_fmt))
+            seen_paths.add(primary_path)
+        for fk, info in get_book_local_files(book, verify_exists=True).items():
+            cand_p = str(info.get("path") or "")
+            if cand_p and cand_p not in seen_paths and os.path.isfile(cand_p) and self._is_local_path_within_source(source_id, cand_p):
+                candidates.append((cand_p, fk))
+                seen_paths.add(cand_p)
+        if not candidates:
             return None, None
+
+        sig_parts: list[tuple[str, int, int]] = []
+        for cand_p, _cand_fmt in candidates:
+            try:
+                st = os.stat(cand_p)
+                sig_parts.append((cand_p, st.st_mtime_ns, st.st_size))
+            except OSError:
+                sig_parts.append((cand_p, 0, 0))
+        cache_sig = tuple(sig_parts)
         with self._lock:
-            if rowid in self._local_cover_cache:
-                return self._local_cover_cache[rowid]
-        if not local_path or not os.path.isfile(local_path):
-            return None, None
+            cached = self._local_cover_cache.get(rowid)
+            if cached is not None and cached[0] == cache_sig and cached[1]:
+                return cached[1], cached[2]
+
+        cov_bytes: bytes | None = None
+        cov_mime: str | None = None
         try:
             from core.online_libraries import extract_local_file_preview
 
-            preview = extract_local_file_preview(local_path, local_fmt)
-            cov_bytes = preview.get("cover_bytes")
-            cov_mime = preview.get("cover_mime") or ("image/jpeg" if cov_bytes else None)
+            for cand_p, cand_fmt in candidates:
+                preview = extract_local_file_preview(cand_p, cand_fmt)
+                if preview.get("cover_bytes"):
+                    cov_bytes = preview.get("cover_bytes")
+                    cov_mime = preview.get("cover_mime") or "image/jpeg"
+                    break
         except Exception as e:
             logger.debug("Ошибка извлечения обложки локальной книги %s: %s", rowid, e)
-            cov_bytes, cov_mime = None, None
-        with self._lock:
-            if len(self._local_cover_cache) >= MAX_OPDS_COVER_CACHE:
-                oldest = next(iter(self._local_cover_cache))
-                self._local_cover_cache.pop(oldest, None)
-            self._local_cover_cache[rowid] = (cov_bytes, cov_mime)
+
+        if not cov_bytes and getattr(book, "cover_url", ""):
+            src = self.get_local_folder_source(source_id)
+            if src is not None:
+                try:
+                    from core.online_libraries import OnlineLibraryCredentials, create_provider
+
+                    creds = self._online_credentials if self._online_credentials is not None else OnlineLibraryCredentials()
+                    provider = create_provider(src, creds)
+                    remote_cov = provider.fetch_cover_bytes(str(book.cover_url))
+                    if remote_cov:
+                        cov_bytes = remote_cov
+                        cov_mime = "image/jpeg"
+                except Exception as e:
+                    logger.debug("Ошибка загрузки удалённой обложки для локальной книги %s: %s", rowid, e)
+
+        if cov_bytes:
+            with self._lock:
+                if len(self._local_cover_cache) >= MAX_OPDS_COVER_CACHE:
+                    oldest = next(iter(self._local_cover_cache))
+                    self._local_cover_cache.pop(oldest, None)
+                self._local_cover_cache[rowid] = (cache_sig, cov_bytes, cov_mime)
         return cov_bytes, cov_mime
 
     def _convert_local_book_on_the_fly(self, rowid: int, book, fmt: str) -> str:
@@ -785,6 +830,7 @@ class LanDeliveryServer:
             raise RuntimeError("Конвертация на лету недоступна.")
         from core.online_libraries.models import get_book_local_files, resolve_book_local_file
 
+        target_fmt = "epub3" if str(fmt or "").strip().lower() == "epub" else str(fmt or "").strip().lower()
         local_path = ""
         local_fmt = ""
         local_files = get_book_local_files(book, verify_exists=True)
@@ -825,8 +871,8 @@ class LanDeliveryServer:
             sig = f"{st.st_mtime_ns}:{st.st_size}"
         except OSError:
             sig = ""
-        cache_key = f"local:{rowid}:{fmt}:{int(bool(no_cover))}:{image_color_profile}:{sig}"
-        return self._convert_snapshot_on_the_fly(book_snapshot, cache_key, fmt, ctx=ctx)
+        cache_key = f"local:{rowid}:{target_fmt}:{int(bool(no_cover))}:{image_color_profile}:{sig}"
+        return self._convert_snapshot_on_the_fly(book_snapshot, cache_key, target_fmt, ctx=ctx)
 
     def _acquire_on_demand_lock(self, key: str) -> threading.Lock:
         with self._lock:
@@ -857,18 +903,23 @@ class LanDeliveryServer:
             OnlineLibraryCredentials,
             OnlineLibraryDownloadManager,
             OnlineLibraryError,
+            clean_downloaded_fb2,
             create_provider,
         )
-        from core.online_libraries.base import DrmRestrictedError
-        from core.online_libraries.fb2_postprocess import clean_downloaded_fb2
-        from core.online_libraries.models import PROVIDER_AUTHOR_TODAY
+        from core.online_libraries.base import AuthRequiredError, DrmRestrictedError
+        from core.online_libraries.models import (
+            DEFAULT_FORMAT_PRIORITY,
+            PROVIDER_AUTHOR_TODAY,
+            expand_equivalent_formats,
+        )
         from core.online_libraries.path_templates import resolve_source_storage_dir
 
         storage_root = resolve_source_storage_dir(src, self.app_data_dir)
         if not storage_root:
             raise OnlineLibraryError("Library storage directory is not configured")
         os.makedirs(storage_root, exist_ok=True)
-        provider = create_provider(src, OnlineLibraryCredentials())
+        creds = self._online_credentials if self._online_credentials is not None else OnlineLibraryCredentials()
+        provider = create_provider(src, creds)
 
         norm_req = str(req_fmt or "").strip().lstrip(".").lower()
         remote_fmts = {
@@ -880,46 +931,65 @@ class LanDeliveryServer:
             for k in (getattr(book, "download_urls", None) or {})
             if str(k).strip()
         }
-        if not norm_req or norm_req == "source":
-            pref_fmts = None
-        elif norm_req in _OPDS_CONVERT_FORMATS and norm_req not in remote_fmts:
-            pref_fmts = None
-        else:
-            pref_fmts = (norm_req,)
+        req_equiv = expand_equivalent_formats(norm_req) if (norm_req and norm_req != "source") else ()
+        attempts: list[tuple[str, ...]] = []
+        if req_equiv and (any(eq in remote_fmts for eq in req_equiv) or norm_req not in (_OPDS_CONVERT_FORMATS | {"epub"})):
+            attempts.append(req_equiv)
+        attempts.append(DEFAULT_FORMAT_PRIORITY)
 
-        manager = OnlineLibraryDownloadManager(
-            provider,
-            self.online_catalog_index,
-            storage_root,
-            max_workers=1,
-            path_template=getattr(src, "path_template", None) or None,
-            filename_mode=getattr(src, "filename_mode", None) or None,
-            filename_tokens=self._filename_tokens,
-            app_filename_mode=self._app_filename_mode,
-            preferred_formats=pref_fmts,
-            skip_existing=True,
-        )
-        summary = manager.download_books([book], cancel_event=cancel_event)
-        if not summary.tasks:
-            raise OnlineLibraryError("Download manager returned no tasks")
-        task = summary.tasks[0]
-        if task.status == "cancelled":
-            raise ConversionCancelledError("LAN server is stopping")
-        if task.status == "done" or (task.status == "skipped" and task.local_path and os.path.isfile(task.local_path)):
-            local_path = str(task.local_path)
-            if (
-                getattr(src, "auto_clean_fb2", False)
-                and getattr(src, "provider_type", "") != PROVIDER_AUTHOR_TODAY
-                and local_path.lower().endswith((".fb2", ".fb2.zip"))
-            ):
-                try:
-                    clean_downloaded_fb2(local_path)
-                except Exception as exc:
-                    logger.debug("Ошибка автоочистки FB2 после on-demand скачивания %s: %s", local_path, exc)
-            return local_path
-        if task.status == "skipped":
-            raise DrmRestrictedError(task.error or "DRM restricted")
-        raise OnlineLibraryError(task.error or "Cloud download failed")
+        last_error = "Cloud download failed"
+        for idx_att, pref_fmts in enumerate(attempts):
+            manager = OnlineLibraryDownloadManager(
+                provider,
+                self.online_catalog_index,
+                storage_root,
+                max_workers=1,
+                path_template=getattr(src, "path_template", None) or None,
+                filename_mode=getattr(src, "filename_mode", None) or None,
+                filename_tokens=self._filename_tokens,
+                app_filename_mode=self._app_filename_mode,
+                preferred_formats=pref_fmts,
+                skip_existing=True,
+            )
+            summary = manager.download_books([book], cancel_event=cancel_event)
+            if not summary.tasks:
+                last_error = "Download manager returned no tasks"
+                continue
+            task = summary.tasks[0]
+            if task.status == "cancelled":
+                raise ConversionCancelledError("LAN server is stopping")
+            if task.status == "done" or (task.status == "skipped" and task.local_path and os.path.isfile(task.local_path)):
+                local_path = str(task.local_path)
+                if (
+                    getattr(src, "auto_clean_fb2", False)
+                    and getattr(src, "provider_type", "") != PROVIDER_AUTHOR_TODAY
+                    and local_path.lower().endswith((".fb2", ".fb2.zip"))
+                ):
+                    try:
+                        clean_downloaded_fb2(local_path)
+                    except Exception as exc:
+                        logger.debug("Ошибка автоочистки FB2 после on-demand скачивания %s: %s", local_path, exc)
+                cb = self._on_cloud_book_downloaded
+                if cb is not None:
+                    try:
+                        cb(str(getattr(src, "source_id", "") or ""), str(getattr(book, "remote_id", "") or ""), local_path)
+                    except Exception as exc:
+                        logger.debug("Ошибка callback on_cloud_book_downloaded: %s", exc)
+                return local_path
+            if task.status == "skipped":
+                raise DrmRestrictedError(task.error or "DRM restricted")
+            last_error = task.error or "Cloud download failed"
+            low_err = last_error.lower()
+            if "авториз" in low_err or "401" in low_err or "session" in low_err:
+                raise AuthRequiredError(last_error)
+            if idx_att + 1 < len(attempts):
+                logger.debug(
+                    "On-demand download fallback for %s (fmt=%s failed: %s) -> trying DEFAULT_FORMAT_PRIORITY",
+                    getattr(book, "remote_id", ""),
+                    norm_req,
+                    last_error,
+                )
+        raise OnlineLibraryError(last_error)
 
     def _ensure_cloud_book_downloaded(self, rowid: int, book, req_fmt: str) -> str:
         from core.fb2_processor import ConversionCancelledError
