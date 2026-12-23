@@ -969,5 +969,395 @@ class TestLanServerDialogUI(unittest.TestCase):
         self.assertLess(len(srv._auth_blocked_until), 512)
 
 
+class TestLanOpdsOnlineLibraries(unittest.TestCase):
+    """Тесты Stage 1: отдача скачанных книг всех библиотек (LitRes, Author.Today и др.) в OPDS."""
+
+    def setUp(self):
+        import xml.etree.ElementTree as ET
+
+        from core.online_libraries.models import (
+            PROVIDER_AUTHOR_TODAY,
+            PROVIDER_LITRES,
+            STORAGE_MODE_APP,
+            STORAGE_MODE_CUSTOM,
+            LibrarySourceConfig,
+            RemoteBook,
+        )
+        from core.online_libraries.storage import OnlineLibraryCatalogIndex
+        from core.user_state import UserStateStore
+
+        self.ET = ET
+        self._tmp = tempfile.TemporaryDirectory(prefix="fbc_test_opds_online_")
+        self.tmp_dir = self._tmp.name
+        self.app_data_dir = os.path.join(self.tmp_dir, "appdata")
+        self.litres_dir = os.path.join(self.app_data_dir, "online_libraries", "src_litres")
+        self.at_dir = os.path.join(self.tmp_dir, "author_today_custom")
+        os.makedirs(self.litres_dir, exist_ok=True)
+        os.makedirs(self.at_dir, exist_ok=True)
+
+        fake_jpeg = bytes([0xFF, 0xD8, 0xFF, 0xE0]) + b"LITRESCOVERJPEG"
+        self.fake_jpeg = fake_jpeg
+        b64_cov = base64.b64encode(fake_jpeg).decode("ascii")
+
+        self.litres_fb2 = os.path.join(self.litres_dir, "litres_book.fb2")
+        with open(self.litres_fb2, "wb") as fh:
+            fh.write(
+                (
+                    '<?xml version="1.0" encoding="utf-8"?>'
+                    '<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" '
+                    'xmlns:l="http://www.w3.org/1999/xlink">'
+                    "<description><title-info>"
+                    "<author><first-name>Сергей</first-name><last-name>Лукьяненко</last-name></author>"
+                    "<book-title>Ночной Дозор</book-title>"
+                    '<coverpage><image l:href="#cover.jpg"/></coverpage>'
+                    "<lang>ru</lang>"
+                    "</title-info></description>"
+                    "<body><section><p>LITRES-FB2-PAYLOAD</p></section></body>"
+                    f'<binary id="cover.jpg" content-type="image/jpeg">{b64_cov}</binary>'
+                    "</FictionBook>"
+                ).encode()
+            )
+
+        self.litres_epub = os.path.join(self.litres_dir, "litres_book.epub")
+        with open(self.litres_epub, "wb") as fh:
+            fh.write(b"PK\x03\x04LITRES-EPUB-PAYLOAD")
+
+        self.at_fb2 = os.path.join(self.at_dir, "at_book.fb2")
+        with open(self.at_fb2, "wb") as fh:
+            fh.write(
+                (
+                    '<?xml version="1.0" encoding="utf-8"?>'
+                    '<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">'
+                    "<description><title-info>"
+                    "<author><first-name>Дмитрий</first-name><last-name>Рус</last-name></author>"
+                    "<book-title>Играть чтобы жить</book-title>"
+                    "<lang>ru</lang>"
+                    "</title-info></description>"
+                    "<body><section><p>AUTHOR-TODAY-PAYLOAD</p></section></body>"
+                    "</FictionBook>"
+                ).encode()
+            )
+
+        # Файл вне корня библиотеки для проверки path-traversal -> 403
+        self.outside_fb2 = os.path.join(self.tmp_dir, "outside_secret.fb2")
+        with open(self.outside_fb2, "wb") as fh:
+            fh.write(b"<FictionBook><body><p>OUTSIDE</p></body></FictionBook>")
+
+        self.src_litres = LibrarySourceConfig(
+            source_id="src_litres",
+            provider_type=PROVIDER_LITRES,
+            name="Мой Литрес",
+            storage_mode=STORAGE_MODE_APP,
+            enabled=True,
+        )
+        self.src_at = LibrarySourceConfig(
+            source_id="src_at",
+            provider_type=PROVIDER_AUTHOR_TODAY,
+            name="Author.Today",
+            storage_mode=STORAGE_MODE_CUSTOM,
+            custom_dir=self.at_dir,
+            enabled=True,
+        )
+
+        self.online_index = OnlineLibraryCatalogIndex(os.path.join(self.tmp_dir, "online_cache.sqlite"))
+        self.online_index.upsert_books(
+            "src_litres",
+            [
+                RemoteBook(
+                    source_id="src_litres",
+                    remote_id="lt_1",
+                    title="Ночной Дозор",
+                    authors=("Сергей Лукьяненко",),
+                    series="Дозоры",
+                    series_index="1",
+                    available_formats=("fb2", "epub"),
+                    local_path=self.litres_fb2,
+                    local_format="fb2",
+                    extra_json=json.dumps({"local_files": {"fb2": self.litres_fb2, "epub": self.litres_epub}}),
+                ),
+                RemoteBook(
+                    source_id="src_litres",
+                    remote_id="lt_cloud",
+                    title="Облачная книга Литрес",
+                    authors=("Сергей Лукьяненко",),
+                    available_formats=("fb2",),
+                    local_path="",
+                ),
+                RemoteBook(
+                    source_id="src_litres",
+                    remote_id="lt_drm",
+                    title="DRM книга Литрес",
+                    authors=("Сергей Лукьяненко",),
+                    available_formats=("fb2",),
+                    is_drm_only=True,
+                    local_path="",
+                ),
+                RemoteBook(
+                    source_id="src_litres",
+                    remote_id="lt_escape",
+                    title="Побег из песочницы",
+                    authors=("Тест",),
+                    available_formats=("fb2",),
+                    local_path=self.outside_fb2,
+                    local_format="fb2",
+                ),
+            ],
+            prune_missing=True,
+        )
+        self.online_index.upsert_books(
+            "src_at",
+            [
+                RemoteBook(
+                    source_id="src_at",
+                    remote_id="at_1",
+                    title="Играть чтобы жить",
+                    authors=("Дмитрий Рус",),
+                    series="Играть чтобы жить",
+                    series_index="1",
+                    available_formats=("fb2",),
+                    local_path=self.at_fb2,
+                    local_format="fb2",
+                ),
+            ],
+            prune_missing=True,
+        )
+
+        self.store = UserStateStore(os.path.join(self.tmp_dir, "user_state.db"))
+        # Отмечаем скачанную книгу Литрес и облачную книгу Литрес как reading
+        self.store.set_status({"book_key": "lib:src_litres:lt_1", "title": "Ночной Дозор", "author": "Сергей Лукьяненко"}, "reading")
+        self.store.set_status({"book_key": "lib:src_litres:lt_cloud", "title": "Облачная книга Литрес", "author": "Сергей Лукьяненко"}, "reading")
+
+        self.srv = LanDeliveryServer(
+            auth_mode="none",
+            lan_only=True,
+            user_state_store=self.store,
+            online_catalog_index=self.online_index,
+            local_folder_sources=[self.src_litres, self.src_at],
+            app_data_dir=self.app_data_dir,
+            opds_enabled=True,
+            opds_page_size=20,
+        )
+
+    def tearDown(self):
+        self.srv.stop()
+        self.store.close()
+        self._tmp.cleanup()
+
+    def _rowid_for(self, source_id: str, remote_id: str) -> int:
+        res = self.online_index.search_with_rowids(source_id, limit=50)
+        for rid, book in res["items"]:
+            if book.remote_id == remote_id:
+                return rid
+        raise AssertionError(f"Book {source_id}:{remote_id} not found")
+
+    def test_downloaded_online_books_multiformat_traversal_shelves_and_search(self):
+        ns = {"a": "http://www.w3.org/2005/Atom"}
+
+        # get_local_folders_summary считает только скачанные (lt_1, lt_escape, at_1 = 3, без lt_cloud и lt_drm)
+        self.assertEqual(self.srv.get_local_folders_summary(), (2, 3))
+
+        # /opds содержит раздел /opds/local и /opds/shelves
+        st, _h, root_xml = _dispatch_http(self.srv, "GET", "/opds")
+        self.assertEqual(st, 200)
+        root_hrefs = [el.attrib.get("href", "") for el in self.ET.fromstring(root_xml).findall("a:entry/a:link", ns)]
+        self.assertIn("/opds/local", root_hrefs)
+        self.assertIn("/opds/shelves", root_hrefs)
+
+        # /opds/local показывает обе библиотеки (Литрес и Author.Today)
+        st, _h, list_xml = _dispatch_http(self.srv, "GET", "/opds/local")
+        self.assertEqual(st, 200)
+        list_txt = list_xml.decode("utf-8")
+        self.assertIn("Мой Литрес", list_txt)
+        self.assertIn("Author.Today", list_txt)
+
+        # /opds/local/src_litres показывает только скачанные книги, исключая облачную и DRM
+        st, _h, litres_xml = _dispatch_http(self.srv, "GET", "/opds/local/src_litres")
+        self.assertEqual(st, 200)
+        litres_txt = litres_xml.decode("utf-8")
+        self.assertIn("Ночной Дозор", litres_txt)
+        self.assertNotIn("Облачная книга Литрес", litres_txt)
+        self.assertNotIn("DRM книга Литрес", litres_txt)
+
+        # Мультиформатная книга отдаёт ссылки на оба скачанных формата (fb2 и epub)
+        lt1_rid = self._rowid_for("src_litres", "lt_1")
+        litres_feed = self.ET.fromstring(litres_xml)
+        lt1_entry = next(
+            e for e in litres_feed.findall("a:entry", ns)
+            if (e.findtext("a:title", default="", namespaces=ns) or "") == "Ночной Дозор"
+        )
+        acq_hrefs = [
+            el.attrib.get("href", "")
+            for el in lt1_entry.findall("a:link", ns)
+            if "acquisition" in el.attrib.get("rel", "")
+        ]
+        self.assertIn(f"/opds/local/book/{lt1_rid}/fb2", acq_hrefs)
+        self.assertIn(f"/opds/local/book/{lt1_rid}/epub", acq_hrefs)
+
+        # Скачивание обоих форматов отдаёт точный файл
+        st_fb2, _h, b_fb2 = _dispatch_http(self.srv, "GET", f"/opds/local/book/{lt1_rid}/fb2")
+        self.assertEqual(st_fb2, 200)
+        self.assertIn(b"LITRES-FB2-PAYLOAD", b_fb2)
+
+        st_epub, _h, b_epub = _dispatch_http(self.srv, "GET", f"/opds/local/book/{lt1_rid}/epub")
+        self.assertEqual(st_epub, 200)
+        self.assertEqual(b_epub, b"PK\x03\x04LITRES-EPUB-PAYLOAD")
+
+        # Обложка скачанной книги Литрес из storage_mode="app" отдаётся корректно
+        st_cov, hdrs_cov, cov_bytes = _dispatch_http(self.srv, "GET", f"/opds/local/cover/{lt1_rid}")
+        self.assertEqual(st_cov, 200)
+        self.assertEqual(hdrs_cov.get("Content-Type"), "image/jpeg")
+        self.assertEqual(cov_bytes, self.fake_jpeg)
+
+        # Скачивание книги Author.Today (storage_mode="custom")
+        at1_rid = self._rowid_for("src_at", "at_1")
+        st_at, _h, b_at = _dispatch_http(self.srv, "GET", f"/opds/local/book/{at1_rid}/fb2")
+        self.assertEqual(st_at, 200)
+        self.assertIn(b"AUTHOR-TODAY-PAYLOAD", b_at)
+
+        # Path-traversal вне корня библиотеки заблокирован (403) для книги и обложки
+        esc_rid = self._rowid_for("src_litres", "lt_escape")
+        st_esc, _h, _ = _dispatch_http(self.srv, "GET", f"/opds/local/book/{esc_rid}/fb2")
+        self.assertEqual(st_esc, 403)
+        st_esc_cov, _h, _ = _dispatch_http(self.srv, "GET", f"/opds/local/cover/{esc_rid}")
+        self.assertEqual(st_esc_cov, 403)
+
+        # Полка /opds/shelves/status/reading включает скачанную книгу Литрес и пропускает облачную
+        st_sh, _h, sh_xml = _dispatch_http(self.srv, "GET", "/opds/shelves/status/reading")
+        self.assertEqual(st_sh, 200)
+        sh_txt = sh_xml.decode("utf-8")
+        self.assertIn("Ночной Дозор", sh_txt)
+        self.assertNotIn("Облачная книга Литрес", sh_txt)
+
+        # Поиск /opds/search находит скачанные книги Литрес и не возвращает облачные/DRM
+        st_q, _h, q_xml = _dispatch_http(
+            self.srv,
+            "GET",
+            "/opds/search?q=%D0%9B%D1%83%D0%BA%D1%8C%D1%8F%D0%BD%D0%B5%D0%BD%D0%BA%D0%BE",
+        )
+        self.assertEqual(st_q, 200)
+        q_txt = q_xml.decode("utf-8")
+        self.assertIn("Ночной Дозор", q_txt)
+        self.assertNotIn("Облачная книга Литрес", q_txt)
+        self.assertNotIn("DRM книга Литрес", q_txt)
+
+    def test_opds_search_combines_inpx_and_online_downloaded_books(self):
+        from core.inpx_library import InpxLibraryIndex
+
+        inpx_path = os.path.join(self.tmp_dir, "combo.inpx")
+        sep = "\x04"
+        row = sep.join([
+            "Лукьяненко,Сергей,:", "sf:", "Дневной Дозор", "Дозоры", "2",
+            "201", "250000", "6001", "0", "fb2", "2022-05-01", "ru", "5", "",
+        ])
+        with zipfile.ZipFile(inpx_path, "w") as zf:
+            zf.writestr("collection.info", b"ComboLib\r\ncombo\r\n0\r\nTest\r\n")
+            zf.writestr("version.info", b"20261205\r\n")
+            zf.writestr("fb2-01.inp", (row + "\r\n").encode("utf-8"))
+
+        inpx_idx = InpxLibraryIndex(os.path.join(self.tmp_dir, "combo_inpx.sqlite"))
+        inpx_idx.build_index(inpx_path)
+        srv = LanDeliveryServer(
+            auth_mode="none",
+            lan_only=True,
+            inpx_index=inpx_idx,
+            inpx_path=inpx_path,
+            online_catalog_index=self.online_index,
+            local_folder_sources=[self.src_litres, self.src_at],
+            app_data_dir=self.app_data_dir,
+            opds_enabled=True,
+            opds_page_size=20,
+        )
+        try:
+            st, _h, xml_bytes = _dispatch_http(
+                srv,
+                "GET",
+                "/opds/search?q=%D0%9B%D1%83%D0%BA%D1%8C%D1%8F%D0%BD%D0%B5%D0%BD%D0%BA%D0%BE",
+            )
+            self.assertEqual(st, 200)
+            txt = xml_bytes.decode("utf-8")
+            self.assertIn("Дневной Дозор", txt)
+            self.assertIn("Ночной Дозор", txt)
+            self.assertNotIn("Облачная книга Литрес", txt)
+        finally:
+            srv.stop()
+            inpx_idx.close()
+
+    def test_controller_passes_all_enabled_non_inpx_sources_and_app_data_dir(self):
+        from core.online_libraries.models import PROVIDER_INPX, LibrarySourceConfig
+        from ui.controllers.lan_server_controller import LanServerController
+
+        captured: dict = {}
+
+        class _CaptureServer(LanDeliveryServer):
+            def __init__(self, **kwargs):
+                captured.update(kwargs)
+                super().__init__(**kwargs)
+
+            def start(self, *, bind_host="0.0.0.0", port=8787, fallback_random_port=True) -> int:
+                self._port = int(port or 8787)
+                return self._port
+
+            @property
+            def is_running(self) -> bool:
+                return self._port > 0
+
+        disabled_src = LibrarySourceConfig(
+            source_id="src_disabled",
+            provider_type="litres",
+            name="Disabled",
+            enabled=False,
+        )
+        inpx_src = LibrarySourceConfig(
+            source_id="src_inpx",
+            provider_type=PROVIDER_INPX,
+            name="INPX",
+            enabled=True,
+        )
+
+        class _Host(LanServerController):
+            def __init__(self, base_dir, sources, online_idx):
+                self.base_dir = base_dir
+                self.app_settings = get_default_app_settings()
+                self.files_data = {}
+                self._lan_server = None
+                self._sources = sources
+                self._online_idx = online_idx
+
+            def _get_online_library_sources(self):
+                return self._sources
+
+            def _get_online_catalog_index(self):
+                return self._online_idx
+
+            def _get_library_index(self):
+                return None
+
+            def _get_active_inpx_path(self):
+                return ""
+
+            def _get_user_state_store(self):
+                return None
+
+            def _build_lan_convert_context(self):
+                return {}
+
+            def _on_lan_transfer_event(self, _ev):
+                pass
+
+            def _on_kosync_progress_event(self, _ev):
+                pass
+
+            def _on_lan_server_state_changed(self):
+                pass
+
+        host = _Host(self.app_data_dir, [inpx_src, self.src_litres, self.src_at, disabled_src], self.online_index)
+        with patch("ui.controllers.lan_server_controller.LanDeliveryServer", _CaptureServer):
+            srv, _books_cnt, _ready_cnt = host._start_lan_server_instance()
+        self.assertIsNotNone(srv)
+        passed_ids = [s.source_id for s in captured.get("local_folder_sources") or []]
+        self.assertEqual(passed_ids, ["src_litres", "src_at"])
+        self.assertEqual(captured.get("app_data_dir"), self.app_data_dir)
+
+
 if __name__ == "__main__":
     unittest.main()

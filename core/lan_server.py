@@ -161,6 +161,7 @@ class LanDeliveryServer:
         user_state_store=None,
         online_catalog_index=None,
         local_folder_sources: list | None = None,
+        app_data_dir: str = "",
         opds_enabled: bool = True,
         kosync_enabled: bool = True,
         opds_page_size: int = OPDS_PAGE_SIZE,
@@ -202,6 +203,7 @@ class LanDeliveryServer:
             for src in self._local_folder_sources
             if str(getattr(src, "source_id", "")).strip()
         }
+        self.app_data_dir = str(app_data_dir or "").strip()
         self.opds_enabled = bool(opds_enabled)
         self.kosync_enabled = bool(kosync_enabled)
         self.opds_page_size = max(5, min(200, int(opds_page_size or OPDS_PAGE_SIZE)))
@@ -274,10 +276,16 @@ class LanDeliveryServer:
 
     def _is_local_path_within_source(self, source_id: str, local_path: str) -> bool:
         src = self.get_local_folder_source(source_id)
-        if src is None:
+        if src is None or not local_path:
             return False
-        root_dir = str(getattr(src, "custom_dir", "") or "").strip()
-        if not root_dir or not local_path:
+        storage_mode = str(getattr(src, "storage_mode", "") or "").strip().lower()
+        if storage_mode and (storage_mode == "custom" or self.app_data_dir):
+            from core.online_libraries.path_templates import resolve_source_storage_dir
+
+            root_dir = resolve_source_storage_dir(src, self.app_data_dir)
+        else:
+            root_dir = os.path.expanduser(str(getattr(src, "custom_dir", "") or "").strip())
+        if not root_dir:
             return False
         try:
             real_root = os.path.realpath(root_dir)
@@ -297,7 +305,7 @@ class LanDeliveryServer:
             if sid:
                 try:
                     mtypes = tuple(getattr(src, "include_media_types", ()) or (MEDIA_TYPE_TEXT, MEDIA_TYPE_COMIC))
-                    total += int(self.online_catalog_index.get_counts(sid, media_types=mtypes).get("total", 0))
+                    total += int(self.online_catalog_index.get_counts(sid, media_types=mtypes).get("downloaded", 0))
                 except Exception:
                     pass
         return len(self._local_folder_sources), total
@@ -707,7 +715,12 @@ class LanDeliveryServer:
         return self._convert_snapshot_on_the_fly(book_snapshot, cache_key, fmt, ctx=ctx)
 
     def _get_local_book_cover(self, rowid: int, book) -> tuple[bytes | None, str | None]:
-        local_path = str(getattr(book, "local_path", "") or "")
+        from core.online_libraries.models import resolve_book_local_file
+
+        local_path, local_fmt = resolve_book_local_file(book, verify_exists=True)
+        if not local_path:
+            local_path = str(getattr(book, "local_path", "") or "")
+            local_fmt = str(getattr(book, "local_format", "") or "")
         if not self._is_local_path_within_source(getattr(book, "source_id", ""), local_path):
             return None, None
         with self._lock:
@@ -718,7 +731,7 @@ class LanDeliveryServer:
         try:
             from core.online_libraries import extract_local_file_preview
 
-            preview = extract_local_file_preview(local_path, str(getattr(book, "local_format", "") or ""))
+            preview = extract_local_file_preview(local_path, local_fmt)
             cov_bytes = preview.get("cover_bytes")
             cov_mime = preview.get("cover_mime") or ("image/jpeg" if cov_bytes else None)
         except Exception as e:
@@ -734,7 +747,21 @@ class LanDeliveryServer:
     def _convert_local_book_on_the_fly(self, rowid: int, book, fmt: str) -> str:
         if self._cache is None or self._convert_context_provider is None:
             raise RuntimeError("Конвертация на лету недоступна.")
-        local_path = str(getattr(book, "local_path", "") or "")
+        from core.online_libraries.models import get_book_local_files, resolve_book_local_file
+
+        local_path = ""
+        local_fmt = ""
+        local_files = get_book_local_files(book, verify_exists=True)
+        for fk, info in local_files.items():
+            if fk not in ("cbz", "cbr", "pdf") and info.get("path"):
+                local_path = str(info["path"])
+                local_fmt = fk
+                break
+        if not local_path:
+            local_path, local_fmt = resolve_book_local_file(book, verify_exists=True)
+        if not local_path:
+            local_path = str(getattr(book, "local_path", "") or "")
+            local_fmt = str(getattr(book, "local_format", "") or "")
         if not self._is_local_path_within_source(getattr(book, "source_id", ""), local_path):
             raise PermissionError("Путь локальной книги выходит за пределы каталога библиотеки.")
         if not local_path or not os.path.isfile(local_path):
@@ -750,7 +777,7 @@ class LanDeliveryServer:
             "path": local_path,
             "archive_entry": None,
             "display_name": str(file_meta.get("title") or getattr(book, "title", "") or os.path.basename(local_path)),
-            "source_format": str(getattr(book, "local_format", "") or "fb2").lower(),
+            "source_format": str(local_fmt or "fb2").lower(),
             "meta": file_meta,
             "orig_meta": copy_meta_dict(file_meta) if file_meta else None,
             "cover_bytes": None,
@@ -773,6 +800,8 @@ class LanDeliveryServer:
                 by_lid = self.inpx_index.get_books_by_libids(libids)
                 rows.extend(by_lid.values())
         if self.has_local_folders:
+            from core.online_libraries.models import get_book_local_files
+
             lib_keys = [k for k in book_keys if isinstance(k, str) and k.startswith("lib:")]
             if lib_keys:
                 pairs = self.online_catalog_index.get_books_by_tracker_keys(
@@ -780,6 +809,8 @@ class LanDeliveryServer:
                     allowed_source_ids=list(self._local_sources_by_id.keys()),
                 )
                 for rowid, book in pairs:
+                    if not (str(getattr(book, "local_path", "") or "").strip() or get_book_local_files(book, verify_exists=False)):
+                        continue
                     rows.append({
                         "_local_rowid": rowid,
                         "_remote_book": book,

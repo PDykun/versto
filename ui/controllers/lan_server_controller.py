@@ -20,7 +20,7 @@ from core.lan_server import DEFAULT_LAN_PORT, LanDeliveryServer, LanQueueBook, g
 from core.logger import get_logger
 from core.notifier import send_system_notification
 from core.online_libraries.local_folder_provider import build_remote_book_from_local_file
-from core.online_libraries.models import PROVIDER_LOCAL_FOLDER
+from core.online_libraries.services import is_inpx_source
 from core.web_article import WEB_ARTICLES_SOURCE_ID, ensure_web_articles_library_source
 from ui.app_runtime import AppContext, ContextAwareController
 from ui.dialogs import LanServerDialog, show_themed_message
@@ -458,8 +458,6 @@ class LanServerController(ContextAwareController):
             active_inpx = self._get_active_inpx_source() if hasattr(self, "_get_active_inpx_source") else None
             target_inpx_src = active_inpx
             if target_inpx_src is None and hasattr(self, "_get_online_library_sources"):
-                from core.online_libraries.services import is_inpx_source
-
                 for cand in (self._get_online_library_sources() or []):
                     if is_inpx_source(cand) and getattr(cand, "enabled", True):
                         target_inpx_src = cand
@@ -500,12 +498,12 @@ class LanServerController(ContextAwareController):
                 local_folder_sources = [
                     src
                     for src in (self._get_online_library_sources() or [])
-                    if getattr(src, "provider_type", "") == PROVIDER_LOCAL_FOLDER and getattr(src, "enabled", True)
+                    if (not is_inpx_source(src)) and getattr(src, "enabled", True)
                 ]
                 if local_folder_sources:
                     online_catalog_index = self._get_online_catalog_index()
             except Exception as e:
-                logger.debug("Не удалось подключить локальные папки к OPDS: %s", e)
+                logger.debug("Не удалось подключить библиотеки каталога к OPDS: %s", e)
 
         user_state_store = None
         if hasattr(self, "_get_user_state_store"):
@@ -530,6 +528,7 @@ class LanServerController(ContextAwareController):
             user_state_store=user_state_store,
             online_catalog_index=online_catalog_index,
             local_folder_sources=local_folder_sources,
+            app_data_dir=str(getattr(self, "base_dir", ".") or "."),
             opds_enabled=opds_enabled,
             on_transfer=self._on_lan_transfer_event,
             **clipper_kwargs,

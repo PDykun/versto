@@ -444,12 +444,20 @@ def _add_local_book_entry(
     serno = str(getattr(book, "series_index", "") or "").strip()
     if series:
         summary_parts.append(f"{series} #{serno}" if serno else series)
-    native_ext = str(getattr(book, "local_format", "") or "").strip().lstrip(".").lower()
-    if not native_ext:
-        local_p = str(getattr(book, "local_path", "") or "")
-        _, ext_raw = os.path.splitext(local_p)
-        native_ext = ext_raw.lstrip(".").lower() or "fb2"
-    summary_parts.append(native_ext.upper())
+    from core.online_libraries.models import get_book_local_files
+
+    local_files = get_book_local_files(book, verify_exists=False)
+    if local_files:
+        fmt_keys = list(local_files.keys())
+        summary_parts.append("/".join(k.upper() for k in fmt_keys))
+    else:
+        native_ext = str(getattr(book, "local_format", "") or "").strip().lstrip(".").lower()
+        if not native_ext:
+            local_p = str(getattr(book, "local_path", "") or "")
+            _, ext_raw = os.path.splitext(local_p)
+            native_ext = ext_raw.lstrip(".").lower() or "fb2"
+        fmt_keys = [native_ext]
+        summary_parts.append(native_ext.upper())
     size_b = int(getattr(book, "local_size", 0) or getattr(book, "size_bytes", 0) or 0)
     if size_b > 0:
         kb = max(1, size_b // 1024)
@@ -461,14 +469,15 @@ def _add_local_book_entry(
     ET.SubElement(entry, _atom_tag("link"), {"rel": REL_IMAGE, "href": cov_href, "type": "image/jpeg"})
     ET.SubElement(entry, _atom_tag("link"), {"rel": REL_THUMBNAIL, "href": cov_href, "type": "image/jpeg"})
 
-    ET.SubElement(entry, _atom_tag("link"), {
-        "rel": REL_ACQ,
-        "href": f"{prefix}/opds/local/book/{rowid}/{urllib.parse.quote(native_ext, safe='')}",
-        "type": _format_mime_for_convert_format(native_ext),
-        "title": native_ext.upper(),
-    })
+    for fk in fmt_keys:
+        ET.SubElement(entry, _atom_tag("link"), {
+            "rel": REL_ACQ,
+            "href": f"{prefix}/opds/local/book/{rowid}/{urllib.parse.quote(fk, safe='')}",
+            "type": _format_mime_for_convert_format(fk),
+            "title": fk.upper(),
+        })
 
-    if offer_convert and conv_fmt != native_ext and native_ext not in ("cbz", "cbr", "pdf"):
+    if offer_convert and conv_fmt not in fmt_keys and any(fk not in ("cbz", "cbr", "pdf") for fk in fmt_keys):
         ET.SubElement(entry, _atom_tag("link"), {
             "rel": REL_ACQ,
             "href": f"{prefix}/opds/local/book/{rowid}/{conv_fmt}",

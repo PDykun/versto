@@ -63,25 +63,40 @@ class _LanOpdsHandlerMixin:
         items: list[dict] = []
         has_next = False
         if q_text:
+            inpx_total = 0
             if owner.has_inpx:
                 res = owner.inpx_index.search(q_text, limit=page_size, offset=offset)
                 items = list(res["items"])
-                has_next = (offset + len(items)) < int(res.get("total") or 0)
-            if not items and owner.has_local_folders:
+                inpx_total = int(res.get("total") or 0)
+            local_total = 0
+            if owner.has_local_folders:
                 local_sids = [str(getattr(s, "source_id", "")) for s in owner.get_local_folder_sources()]
-                local_res = owner.online_catalog_index.search_across_sources_with_rowids(
-                    local_sids,
-                    q_text,
-                    limit=page_size,
-                    offset=offset,
-                )
-                local_rows = list(local_res.get("items") or [])
-                local_total = int(local_res.get("total") or 0)
-                items = [
-                    {"_local_rowid": rid, "_remote_book": bk, "author": bk.author_display, "title": bk.title}
-                    for rid, bk in local_rows
-                ]
-                has_next = (offset + len(items)) < local_total
+                remaining = page_size - len(items)
+                if remaining > 0:
+                    local_offset = max(0, offset - inpx_total)
+                    local_res = owner.online_catalog_index.search_across_sources_with_rowids(
+                        local_sids,
+                        q_text,
+                        status_filter="downloaded",
+                        limit=remaining,
+                        offset=local_offset,
+                    )
+                    local_rows = list(local_res.get("items") or [])
+                    local_total = int(local_res.get("total") or 0)
+                    items.extend(
+                        {"_local_rowid": rid, "_remote_book": bk, "author": bk.author_display, "title": bk.title}
+                        for rid, bk in local_rows
+                    )
+                else:
+                    local_res = owner.online_catalog_index.search_across_sources_with_rowids(
+                        local_sids,
+                        q_text,
+                        status_filter="downloaded",
+                        limit=1,
+                        offset=0,
+                    )
+                    local_total = int(local_res.get("total") or 0)
+            has_next = (offset + len(items)) < (inpx_total + local_total)
         base = f"{prefix}/opds/search"
         extra = {"q": q_text} if q_text else {}
         body = render_inpx_acquisition_feed(
@@ -540,7 +555,7 @@ class _LanOpdsHandlerMixin:
                 if not sid:
                     continue
                 mtypes = tuple(getattr(src, "include_media_types", ()) or (MEDIA_TYPE_TEXT, MEDIA_TYPE_COMIC))
-                cnt = int(owner.online_catalog_index.get_counts(sid, media_types=mtypes).get("total", 0))
+                cnt = int(owner.online_catalog_index.get_counts(sid, media_types=mtypes).get("downloaded", 0))
                 nav_items.append({
                     "id": f"urn:versto:opds:local:{sid}",
                     "title": str(getattr(src, "name", "") or sid),
@@ -560,12 +575,19 @@ class _LanOpdsHandlerMixin:
             return True
 
         if len(opds_segments) == 3 and opds_segments[1] == "cover" and opds_segments[2].isdigit():
+            from core.online_libraries.models import resolve_book_local_file
+
             rowid = int(opds_segments[2])
             book = owner.online_catalog_index.get_book_by_rowid(rowid)
             if book is None or owner.get_local_folder_source(book.source_id) is None:
                 self._send_error_text(HTTPStatus.NOT_FOUND, "Book not found", head_only=head_only)
                 return True
-            local_path = str(getattr(book, "local_path", "") or "")
+            local_path, _ = resolve_book_local_file(book, verify_exists=True)
+            if not local_path:
+                local_path = str(getattr(book, "local_path", "") or "")
+            if not local_path:
+                self._send_error_text(HTTPStatus.NOT_FOUND, "No cover", head_only=head_only)
+                return True
             if not owner._is_local_path_within_source(book.source_id, local_path):
                 self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
                 return True
@@ -583,28 +605,52 @@ class _LanOpdsHandlerMixin:
             return True
 
         if len(opds_segments) == 4 and opds_segments[1] == "book" and opds_segments[2].isdigit():
+            from core.online_libraries.models import (
+                expand_equivalent_formats,
+                get_book_local_files,
+                resolve_book_local_file,
+            )
+
             rowid = int(opds_segments[2])
             fmt = opds_segments[3].strip().lower()
             book = owner.online_catalog_index.get_book_by_rowid(rowid)
             if book is None or owner.get_local_folder_source(book.source_id) is None:
                 self._send_error_text(HTTPStatus.NOT_FOUND, "Book not found", head_only=head_only)
                 return True
-            local_path = str(getattr(book, "local_path", "") or "")
-            if not owner._is_local_path_within_source(book.source_id, local_path):
-                self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
+            local_files = get_book_local_files(book, verify_exists=False)
+            direct_path = ""
+            if fmt == "source":
+                direct_path, _ = resolve_book_local_file(book, verify_exists=False)
+                if not direct_path:
+                    direct_path = str(getattr(book, "local_path", "") or "")
+            else:
+                for eq in expand_equivalent_formats(fmt):
+                    entry = local_files.get(eq)
+                    if entry and entry.get("path"):
+                        direct_path = str(entry["path"])
+                        break
+            if direct_path:
+                if not owner._is_local_path_within_source(book.source_id, direct_path):
+                    self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
+                    return True
+                if not os.path.isfile(direct_path):
+                    self._send_error_text(HTTPStatus.NOT_FOUND, "Source book file not found", head_only=head_only)
+                    return True
+                dl_name = os.path.basename(direct_path)
+                self._stream_file(direct_path, dl_name, head_only=head_only, mode="opds")
                 return True
-            if not local_path or not os.path.isfile(local_path):
+            if not local_files:
                 self._send_error_text(HTTPStatus.NOT_FOUND, "Source book file not found", head_only=head_only)
                 return True
-            native_ext = str(getattr(book, "local_format", "") or "").strip().lstrip(".").lower()
-            if not native_ext:
-                _, ext_raw = os.path.splitext(local_path)
-                native_ext = ext_raw.lstrip(".").lower() or "fb2"
-            if fmt in (native_ext, "source"):
-                dl_name = os.path.basename(local_path)
-                self._stream_file(local_path, dl_name, head_only=head_only, mode="opds")
-                return True
-            if fmt in _OPDS_CONVERT_FORMATS and native_ext not in ("cbz", "cbr", "pdf"):
+            convertible_path = ""
+            for fk, info in local_files.items():
+                if fk not in ("cbz", "cbr", "pdf") and info.get("path"):
+                    convertible_path = str(info["path"])
+                    break
+            if fmt in _OPDS_CONVERT_FORMATS and convertible_path:
+                if not owner._is_local_path_within_source(book.source_id, convertible_path):
+                    self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
+                    return True
                 try:
                     out_path = owner._convert_local_book_on_the_fly(rowid, book, fmt)
                 except PermissionError:
@@ -622,17 +668,26 @@ class _LanOpdsHandlerMixin:
                     return True
                 self._stream_file(out_path, os.path.basename(out_path), head_only=head_only, mode="opds_convert")
                 return True
+            primary_path, _ = resolve_book_local_file(book, verify_exists=False)
+            if primary_path and not owner._is_local_path_within_source(book.source_id, primary_path):
+                self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
+                return True
             self._send_error_text(HTTPStatus.BAD_REQUEST, "Unsupported OPDS format", head_only=head_only)
             return True
 
         if len(opds_segments) == 2:
+            from core.online_libraries.models import MEDIA_TYPE_COMIC, MEDIA_TYPE_TEXT
+
             source_id = opds_segments[1]
             src = owner.get_local_folder_source(source_id)
             if src is None:
                 self._send_error_text(HTTPStatus.NOT_FOUND, "Local folder not found", head_only=head_only)
                 return True
+            mtypes = tuple(getattr(src, "include_media_types", ()) or (MEDIA_TYPE_TEXT, MEDIA_TYPE_COMIC))
             local_res = owner.online_catalog_index.search_with_rowids(
                 source_id,
+                media_types=mtypes,
+                status_filter="downloaded",
                 limit=page_size,
                 offset=offset,
             )

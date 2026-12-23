@@ -690,9 +690,10 @@ def get_book_local_files(
     """Возвращает словарь локально скачанных форматов книги {fmt: {path, size, mtime_ns, downloaded_at}}."""
     result: dict[str, dict[str, Any]] = {}
     raw_extra: dict[str, Any] = {}
-    if book.extra_json:
+    extra_json = getattr(book, "extra_json", "")
+    if extra_json:
         try:
-            parsed = json.loads(book.extra_json)
+            parsed = json.loads(extra_json)
             if isinstance(parsed, dict):
                 raw_extra = parsed
         except (ValueError, TypeError):
@@ -723,18 +724,19 @@ def get_book_local_files(
                 continue
             result[fmt] = info
 
-    if book.local_path:
+    local_path = str(getattr(book, "local_path", "") or "").strip()
+    if local_path:
         primary_fmt = (
-            str(book.local_format or "").strip().lower().lstrip(".")
-            or _infer_format_from_path(book.local_path)
+            str(getattr(book, "local_format", "") or "").strip().lower().lstrip(".")
+            or _infer_format_from_path(local_path)
         )
         if primary_fmt and primary_fmt not in result:
-            if not verify_exists or _is_valid_existing_file(book.local_path, file_exists):
+            if not verify_exists or _is_valid_existing_file(local_path, file_exists):
                 result[primary_fmt] = {
-                    "path": book.local_path,
-                    "size": max(0, int(book.local_size or 0)),
-                    "mtime_ns": max(0, int(book.local_mtime_ns or 0)),
-                    "downloaded_at": max(0.0, float(book.downloaded_at or 0.0)),
+                    "path": local_path,
+                    "size": max(0, int(getattr(book, "local_size", 0) or 0)),
+                    "mtime_ns": max(0, int(getattr(book, "local_mtime_ns", 0) or 0)),
+                    "downloaded_at": max(0.0, float(getattr(book, "downloaded_at", 0.0) or 0.0)),
                 }
     return result
 
@@ -776,7 +778,7 @@ def resolve_book_local_file(
                 entry = local_files.get(eq)
                 if entry and entry.get("path"):
                     return str(entry["path"]), eq
-    primary_fmt = str(book.local_format or "").strip().lower().lstrip(".")
+    primary_fmt = str(getattr(book, "local_format", "") or "").strip().lower().lstrip(".")
     if primary_fmt and primary_fmt in local_files and local_files[primary_fmt].get("path"):
         return str(local_files[primary_fmt]["path"]), primary_fmt
     for fmt in DEFAULT_FORMAT_PRIORITY:
