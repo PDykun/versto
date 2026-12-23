@@ -1358,6 +1358,93 @@ class TestLanOpdsOnlineLibraries(unittest.TestCase):
         self.assertEqual(passed_ids, ["src_litres", "src_at"])
         self.assertEqual(captured.get("app_data_dir"), self.app_data_dir)
 
+    def test_web_shelf_libraries_page_filter_search_download_and_security(self):
+        # Главная страница веб-полки показывает вкладку/кнопку перехода в /libraries
+        st_root, hdrs_root, root_html_b = _dispatch_http(self.srv, "GET", "/")
+        self.assertEqual(st_root, 200)
+        self.assertIn("default-src 'none'", hdrs_root.get("Content-Security-Policy", ""))
+        root_html = root_html_b.decode("utf-8")
+        self.assertIn('href="/libraries"', root_html)
+        self.assertNotIn(self.tmp_dir, root_html)
+
+        # /libraries показывает скачанные книги всех библиотек и скрывает облачные/DRM
+        st_lib, hdrs_lib, lib_html_b = _dispatch_http(self.srv, "GET", "/libraries")
+        self.assertEqual(st_lib, 200)
+        self.assertIn("text/html", hdrs_lib.get("Content-Type", ""))
+        self.assertIn("default-src 'none'", hdrs_lib.get("Content-Security-Policy", ""))
+        lib_html = lib_html_b.decode("utf-8")
+        self.assertIn("Ночной Дозор", lib_html)
+        self.assertIn("Играть чтобы жить", lib_html)
+        self.assertNotIn("Облачная книга Литрес", lib_html)
+        self.assertNotIn("DRM книга Литрес", lib_html)
+        self.assertNotIn(self.tmp_dir, lib_html)
+
+        # Мультиформатные ссылки скачивания на карточке
+        lt1_rid = self._rowid_for("src_litres", "lt_1")
+        self.assertIn(f"/libraries/book/{lt1_rid}/fb2", lib_html)
+        self.assertIn(f"/libraries/book/{lt1_rid}/epub", lib_html)
+        self.assertIn(f"/libraries/cover/{lt1_rid}", lib_html)
+
+        # Фильтр по библиотеке ?source=src_at и 404 для несуществующего источника
+        st_at, _h, at_html_b = _dispatch_http(self.srv, "GET", "/libraries?source=src_at")
+        self.assertEqual(st_at, 200)
+        at_html = at_html_b.decode("utf-8")
+        self.assertIn("Играть чтобы жить", at_html)
+        self.assertNotIn("Ночной Дозор", at_html)
+
+        st_404, _h, _ = _dispatch_http(self.srv, "GET", "/libraries?source=no_such_source")
+        self.assertEqual(st_404, 404)
+
+        # Поиск ?q=Лукьяненко находит только скачанную книгу
+        st_q, _h, q_html_b = _dispatch_http(
+            self.srv,
+            "GET",
+            "/libraries?q=%D0%9B%D1%83%D0%BA%D1%8C%D1%8F%D0%BD%D0%B5%D0%BD%D0%BA%D0%BE",
+        )
+        self.assertEqual(st_q, 200)
+        q_html = q_html_b.decode("utf-8")
+        self.assertIn("Ночной Дозор", q_html)
+        self.assertNotIn("Играть чтобы жить", q_html)
+        self.assertNotIn("Облачная книга Литрес", q_html)
+
+        # Скачивание обоих форматов, обложки и защита 403 от path-traversal
+        st_fb2, _h, b_fb2 = _dispatch_http(self.srv, "GET", f"/libraries/book/{lt1_rid}/fb2")
+        self.assertEqual(st_fb2, 200)
+        self.assertIn(b"LITRES-FB2-PAYLOAD", b_fb2)
+
+        st_epub, _h, b_epub = _dispatch_http(self.srv, "GET", f"/libraries/book/{lt1_rid}/epub")
+        self.assertEqual(st_epub, 200)
+        self.assertEqual(b_epub, b"PK\x03\x04LITRES-EPUB-PAYLOAD")
+
+        st_cov, hdrs_cov, cov_bytes = _dispatch_http(self.srv, "GET", f"/libraries/cover/{lt1_rid}")
+        self.assertEqual(st_cov, 200)
+        self.assertEqual(hdrs_cov.get("Content-Type"), "image/jpeg")
+        self.assertEqual(cov_bytes, self.fake_jpeg)
+
+        esc_rid = self._rowid_for("src_litres", "lt_escape")
+        st_esc, _h, _ = _dispatch_http(self.srv, "GET", f"/libraries/book/{esc_rid}/fb2")
+        self.assertEqual(st_esc, 403)
+        st_esc_cov, _h, _ = _dispatch_http(self.srv, "GET", f"/libraries/cover/{esc_rid}")
+        self.assertEqual(st_esc_cov, 403)
+
+        # Веб-полка /libraries работает даже при opds_enabled=False
+        srv_no_opds = LanDeliveryServer(
+            auth_mode="none",
+            lan_only=True,
+            online_catalog_index=self.online_index,
+            local_folder_sources=[self.src_litres, self.src_at],
+            app_data_dir=self.app_data_dir,
+            opds_enabled=False,
+        )
+        try:
+            st_opds_off, _h, _ = _dispatch_http(srv_no_opds, "GET", "/opds")
+            self.assertEqual(st_opds_off, 404)
+            st_web_on, _h, web_on_b = _dispatch_http(srv_no_opds, "GET", "/libraries")
+            self.assertEqual(st_web_on, 200)
+            self.assertIn("Ночной Дозор", web_on_b.decode("utf-8"))
+        finally:
+            srv_no_opds.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

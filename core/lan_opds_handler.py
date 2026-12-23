@@ -530,6 +530,111 @@ class _LanOpdsHandlerMixin:
 
         self._send_error_text(HTTPStatus.BAD_REQUEST, "Unsupported OPDS format", head_only=head_only)
 
+    def _serve_local_book_cover(self, owner: LanDeliveryServer, rowid: int, *, head_only: bool) -> None:
+        from core.online_libraries.models import resolve_book_local_file
+
+        book = owner.online_catalog_index.get_book_by_rowid(rowid)
+        if book is None or owner.get_local_folder_source(book.source_id) is None:
+            self._send_error_text(HTTPStatus.NOT_FOUND, "Book not found", head_only=head_only)
+            return
+        local_path, _ = resolve_book_local_file(book, verify_exists=True)
+        if not local_path:
+            local_path = str(getattr(book, "local_path", "") or "")
+        if not local_path:
+            self._send_error_text(HTTPStatus.NOT_FOUND, "No cover", head_only=head_only)
+            return
+        if not owner._is_local_path_within_source(book.source_id, local_path):
+            self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
+            return
+        cov_bytes, cov_mime = owner._get_local_book_cover(rowid, book)
+        if not cov_bytes:
+            self._send_error_text(HTTPStatus.NOT_FOUND, "No cover", head_only=head_only)
+            return
+        self._send_bytes(
+            HTTPStatus.OK,
+            cov_bytes,
+            sanitize_cover_mime(cov_mime),
+            extra_headers={"Cache-Control": "private, max-age=3600"},
+            head_only=head_only,
+        )
+
+    def _serve_local_book_download(
+        self,
+        owner: LanDeliveryServer,
+        rowid: int,
+        fmt: str,
+        *,
+        mode_direct: str = "opds",
+        mode_convert: str = "opds_convert",
+        head_only: bool = False,
+    ) -> None:
+        from core.online_libraries.models import (
+            expand_equivalent_formats,
+            get_book_local_files,
+            resolve_book_local_file,
+        )
+
+        book = owner.online_catalog_index.get_book_by_rowid(rowid)
+        if book is None or owner.get_local_folder_source(book.source_id) is None:
+            self._send_error_text(HTTPStatus.NOT_FOUND, "Book not found", head_only=head_only)
+            return
+        local_files = get_book_local_files(book, verify_exists=False)
+        direct_path = ""
+        if fmt == "source":
+            direct_path, _ = resolve_book_local_file(book, verify_exists=False)
+            if not direct_path:
+                direct_path = str(getattr(book, "local_path", "") or "")
+        else:
+            for eq in expand_equivalent_formats(fmt):
+                entry = local_files.get(eq)
+                if entry and entry.get("path"):
+                    direct_path = str(entry["path"])
+                    break
+        if direct_path:
+            if not owner._is_local_path_within_source(book.source_id, direct_path):
+                self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
+                return
+            if not os.path.isfile(direct_path):
+                self._send_error_text(HTTPStatus.NOT_FOUND, "Source book file not found", head_only=head_only)
+                return
+            dl_name = os.path.basename(direct_path)
+            self._stream_file(direct_path, dl_name, head_only=head_only, mode=mode_direct)
+            return
+        if not local_files:
+            self._send_error_text(HTTPStatus.NOT_FOUND, "Source book file not found", head_only=head_only)
+            return
+        convertible_path = ""
+        for fk, info in local_files.items():
+            if fk not in ("cbz", "cbr", "pdf") and info.get("path"):
+                convertible_path = str(info["path"])
+                break
+        if fmt in _OPDS_CONVERT_FORMATS and convertible_path:
+            if not owner._is_local_path_within_source(book.source_id, convertible_path):
+                self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
+                return
+            try:
+                out_path = owner._convert_local_book_on_the_fly(rowid, book, fmt)
+            except PermissionError:
+                self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
+                return
+            except FileNotFoundError:
+                self._send_error_text(HTTPStatus.NOT_FOUND, "Source book file not found", head_only=head_only)
+                return
+            except ConversionCancelledError:
+                self._send_error_text(HTTPStatus.SERVICE_UNAVAILABLE, "Server is stopping", head_only=head_only)
+                return
+            except Exception as e:
+                logger.warning("Ошибка on-the-fly конвертации для локальной книги %s: %s", rowid, e)
+                self._send_error_text(HTTPStatus.INTERNAL_SERVER_ERROR, "Conversion failed", head_only=head_only)
+                return
+            self._stream_file(out_path, os.path.basename(out_path), head_only=head_only, mode=mode_convert)
+            return
+        primary_path, _ = resolve_book_local_file(book, verify_exists=False)
+        if primary_path and not owner._is_local_path_within_source(book.source_id, primary_path):
+            self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
+            return
+        self._send_error_text(HTTPStatus.BAD_REQUEST, "Unsupported OPDS format", head_only=head_only)
+
     def _opds_handle_local_folders(
         self,
         owner: LanDeliveryServer,
@@ -575,104 +680,18 @@ class _LanOpdsHandlerMixin:
             return True
 
         if len(opds_segments) == 3 and opds_segments[1] == "cover" and opds_segments[2].isdigit():
-            from core.online_libraries.models import resolve_book_local_file
-
-            rowid = int(opds_segments[2])
-            book = owner.online_catalog_index.get_book_by_rowid(rowid)
-            if book is None or owner.get_local_folder_source(book.source_id) is None:
-                self._send_error_text(HTTPStatus.NOT_FOUND, "Book not found", head_only=head_only)
-                return True
-            local_path, _ = resolve_book_local_file(book, verify_exists=True)
-            if not local_path:
-                local_path = str(getattr(book, "local_path", "") or "")
-            if not local_path:
-                self._send_error_text(HTTPStatus.NOT_FOUND, "No cover", head_only=head_only)
-                return True
-            if not owner._is_local_path_within_source(book.source_id, local_path):
-                self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
-                return True
-            cov_bytes, cov_mime = owner._get_local_book_cover(rowid, book)
-            if not cov_bytes:
-                self._send_error_text(HTTPStatus.NOT_FOUND, "No cover", head_only=head_only)
-                return True
-            self._send_bytes(
-                HTTPStatus.OK,
-                cov_bytes,
-                sanitize_cover_mime(cov_mime),
-                extra_headers={"Cache-Control": "private, max-age=3600"},
-                head_only=head_only,
-            )
+            self._serve_local_book_cover(owner, int(opds_segments[2]), head_only=head_only)
             return True
 
         if len(opds_segments) == 4 and opds_segments[1] == "book" and opds_segments[2].isdigit():
-            from core.online_libraries.models import (
-                expand_equivalent_formats,
-                get_book_local_files,
-                resolve_book_local_file,
+            self._serve_local_book_download(
+                owner,
+                int(opds_segments[2]),
+                opds_segments[3].strip().lower(),
+                mode_direct="opds",
+                mode_convert="opds_convert",
+                head_only=head_only,
             )
-
-            rowid = int(opds_segments[2])
-            fmt = opds_segments[3].strip().lower()
-            book = owner.online_catalog_index.get_book_by_rowid(rowid)
-            if book is None or owner.get_local_folder_source(book.source_id) is None:
-                self._send_error_text(HTTPStatus.NOT_FOUND, "Book not found", head_only=head_only)
-                return True
-            local_files = get_book_local_files(book, verify_exists=False)
-            direct_path = ""
-            if fmt == "source":
-                direct_path, _ = resolve_book_local_file(book, verify_exists=False)
-                if not direct_path:
-                    direct_path = str(getattr(book, "local_path", "") or "")
-            else:
-                for eq in expand_equivalent_formats(fmt):
-                    entry = local_files.get(eq)
-                    if entry and entry.get("path"):
-                        direct_path = str(entry["path"])
-                        break
-            if direct_path:
-                if not owner._is_local_path_within_source(book.source_id, direct_path):
-                    self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
-                    return True
-                if not os.path.isfile(direct_path):
-                    self._send_error_text(HTTPStatus.NOT_FOUND, "Source book file not found", head_only=head_only)
-                    return True
-                dl_name = os.path.basename(direct_path)
-                self._stream_file(direct_path, dl_name, head_only=head_only, mode="opds")
-                return True
-            if not local_files:
-                self._send_error_text(HTTPStatus.NOT_FOUND, "Source book file not found", head_only=head_only)
-                return True
-            convertible_path = ""
-            for fk, info in local_files.items():
-                if fk not in ("cbz", "cbr", "pdf") and info.get("path"):
-                    convertible_path = str(info["path"])
-                    break
-            if fmt in _OPDS_CONVERT_FORMATS and convertible_path:
-                if not owner._is_local_path_within_source(book.source_id, convertible_path):
-                    self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
-                    return True
-                try:
-                    out_path = owner._convert_local_book_on_the_fly(rowid, book, fmt)
-                except PermissionError:
-                    self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
-                    return True
-                except FileNotFoundError:
-                    self._send_error_text(HTTPStatus.NOT_FOUND, "Source book file not found", head_only=head_only)
-                    return True
-                except ConversionCancelledError:
-                    self._send_error_text(HTTPStatus.SERVICE_UNAVAILABLE, "Server is stopping", head_only=head_only)
-                    return True
-                except Exception as e:
-                    logger.warning("Ошибка on-the-fly конвертации OPDS для локальной книги %s: %s", rowid, e)
-                    self._send_error_text(HTTPStatus.INTERNAL_SERVER_ERROR, "Conversion failed", head_only=head_only)
-                    return True
-                self._stream_file(out_path, os.path.basename(out_path), head_only=head_only, mode="opds_convert")
-                return True
-            primary_path, _ = resolve_book_local_file(book, verify_exists=False)
-            if primary_path and not owner._is_local_path_within_source(book.source_id, primary_path):
-                self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
-                return True
-            self._send_error_text(HTTPStatus.BAD_REQUEST, "Unsupported OPDS format", head_only=head_only)
             return True
 
         if len(opds_segments) == 2:

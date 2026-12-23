@@ -468,6 +468,45 @@ class _OpdsCoverCache:
             self._entries.clear()
 
 
+_WEB_SHELF_BASE_CSS = (
+    "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"
+    "margin:0;padding:14px;background:#fff;color:#111;line-height:1.4;}"
+    "header{display:flex;justify-content:space-between;align-items:center;"
+    "border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:14px;gap:10px;flex-wrap:wrap;}"
+    "h1{font-size:20px;margin:0;}"
+    ".sub{font-size:14px;color:#444;margin-top:2px;}"
+    ".nav-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;}"
+    ".tab{display:inline-block;padding:7px 13px;border-radius:6px;text-decoration:none;"
+    "font-size:14px;font-weight:600;border:2px solid #111;background:#fff;color:#111;}"
+    ".tab-active{background:#111;color:#fff;}"
+    ".pills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;}"
+    ".pill{display:inline-block;padding:5px 11px;border-radius:16px;text-decoration:none;"
+    "font-size:13px;font-weight:600;border:1px solid #333;background:#fff;color:#111;}"
+    ".pill-active{background:#111;color:#fff;border-color:#111;}"
+    ".search-bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;}"
+    ".search-input{flex:1;min-width:180px;padding:8px 10px;font-size:14px;border:2px solid #111;border-radius:6px;}"
+    ".card{display:flex;gap:12px;border:1px solid #bbb;border-radius:8px;"
+    "padding:10px;margin-bottom:10px;align-items:flex-start;}"
+    ".cov{width:56px;height:80px;object-fit:cover;border:1px solid #ccc;border-radius:4px;flex-shrink:0;background:#f3f3f3;}"
+    ".cov-empty{display:flex;align-items:center;justify-content:center;font-size:24px;background:#f3f3f3;}"
+    ".info{flex:1;min-width:0;}"
+    ".title{font-size:16px;font-weight:700;word-wrap:break-word;}"
+    ".author{font-size:14px;color:#333;margin-top:2px;}"
+    ".series{font-size:13px;color:#555;font-style:italic;margin-top:2px;}"
+    ".src-badge{display:inline-block;font-size:12px;color:#333;background:#eee;"
+    "border:1px solid #ccc;border-radius:4px;padding:1px 6px;margin-top:4px;}"
+    ".actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;}"
+    ".btn{display:inline-block;padding:8px 14px;border-radius:6px;text-decoration:none;"
+    "font-size:14px;font-weight:600;border:2px solid #111;cursor:pointer;}"
+    ".btn-primary{background:#111;color:#fff;}"
+    ".btn-secondary{background:#fff;color:#111;}"
+    ".empty{padding:28px 12px;text-align:center;color:#444;border:1px dashed #999;border-radius:8px;}"
+    ".pager{display:flex;justify-content:space-between;align-items:center;gap:10px;"
+    "margin-top:16px;padding-top:12px;border-top:1px solid #ccc;flex-wrap:wrap;}"
+    ".pager-info{font-size:14px;color:#444;}"
+)
+
+
 def render_queue_html(
     books: list[LanQueueBook],
     *,
@@ -475,6 +514,8 @@ def render_queue_html(
     prefix: str,
     can_convert: bool,
     opds_enabled: bool,
+    has_libraries: bool = False,
+    libraries_books_count: int = 0,
 ) -> bytes:
     """Формирует лёгкую HTML-страницу с очередью конвертера (оптимизирована для браузеров e-ink)."""
     title_txt = html.escape(f"{app_name} — {tr('lan_server.web_title')}", quote=True)
@@ -548,34 +589,32 @@ def render_queue_html(
             "</article>"
         )
 
-    body_content = "".join(cards) if cards else f'<div class="empty">{empty_lbl}</div>'
+    nav_html = ""
+    if has_libraries:
+        q_tab = html.escape(tr("lan_server.web_tab_queue", count=len(books)), quote=True)
+        l_tab = html.escape(tr("lan_server.web_tab_libraries", count=libraries_books_count), quote=True)
+        nav_html = (
+            '<nav class="nav-tabs">'
+            f'<a class="tab tab-active" href="{prefix}/">{q_tab}</a>'
+            f'<a class="tab" href="{prefix}/libraries">{l_tab}</a>'
+            "</nav>"
+        )
+
+    if cards:
+        body_content = "".join(cards)
+    else:
+        cta_html = ""
+        if has_libraries and libraries_books_count > 0:
+            cta_lbl = html.escape(tr("lan_server.web_open_libraries_btn", count=libraries_books_count), quote=True)
+            cta_html = f'<div style="margin-top:14px;"><a class="btn btn-primary" href="{prefix}/libraries">{cta_lbl}</a></div>'
+        body_content = f'<div class="empty">{empty_lbl}{cta_html}</div>'
+
     page = (
         "<!DOCTYPE html>"
         '<html lang="ru"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f"<title>{title_txt}</title>"
-        "<style>"
-        "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"
-        "margin:0;padding:14px;background:#fff;color:#111;line-height:1.4;}"
-        "header{display:flex;justify-content:space-between;align-items:center;"
-        "border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:14px;gap:10px;flex-wrap:wrap;}"
-        "h1{font-size:20px;margin:0;}"
-        ".sub{font-size:14px;color:#444;margin-top:2px;}"
-        ".card{display:flex;gap:12px;border:1px solid #bbb;border-radius:8px;"
-        "padding:10px;margin-bottom:10px;align-items:flex-start;}"
-        ".cov{width:56px;height:80px;object-fit:cover;border:1px solid #ccc;border-radius:4px;flex-shrink:0;}"
-        ".cov-empty{display:flex;align-items:center;justify-content:center;font-size:24px;background:#f3f3f3;}"
-        ".info{flex:1;min-width:0;}"
-        ".title{font-size:16px;font-weight:700;word-wrap:break-word;}"
-        ".author{font-size:14px;color:#333;margin-top:2px;}"
-        ".series{font-size:13px;color:#555;font-style:italic;margin-top:2px;}"
-        ".actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;}"
-        ".btn{display:inline-block;padding:8px 14px;border-radius:6px;text-decoration:none;"
-        "font-size:14px;font-weight:600;border:2px solid #111;}"
-        ".btn-primary{background:#111;color:#fff;}"
-        ".btn-secondary{background:#fff;color:#111;}"
-        ".empty{padding:28px 12px;text-align:center;color:#444;border:1px dashed #999;border-radius:8px;}"
-        "</style></head><body>"
+        f"<style>{_WEB_SHELF_BASE_CSS}</style></head><body>"
         "<header>"
         f'<div><h1>{hdr_title}</h1><div class="sub">{hdr_sub}</div></div>'
         '<div class="actions" style="margin-top:0;">'
@@ -583,7 +622,193 @@ def render_queue_html(
         + f'<a class="btn btn-secondary" href="{prefix}/">{refresh_lbl}</a>'
         "</div>"
         "</header>"
+        f"{nav_html}"
         f"<main>{body_content}</main>"
         "</body></html>"
     )
     return page.encode("utf-8")
+
+
+def render_libraries_html(
+    items: list[tuple[int, object]],
+    *,
+    sources: list[tuple[str, str, int]],
+    total_all: int,
+    total_filtered: int,
+    selected_source_id: str = "",
+    query: str = "",
+    page: int = 1,
+    page_size: int = 20,
+    queue_count: int = 0,
+    app_name: str = "Versto",
+    prefix: str = "",
+    can_convert: bool = False,
+    convert_format: str = "",
+    opds_enabled: bool = True,
+) -> bytes:
+    """Формирует лёгкую HTML-страницу скачанных книг всех подключённых библиотек (без JS, e-ink friendly)."""
+    from core.online_libraries.models import get_book_local_files
+
+    title_txt = html.escape(f"{app_name} — {tr('lan_server.web_libraries_title')}", quote=True)
+    hdr_title = html.escape(tr("lan_server.web_heading"), quote=True)
+    hdr_sub = html.escape(tr("lan_server.web_libraries_count", count=total_filtered), quote=True)
+    refresh_lbl = html.escape(tr("lan_server.web_btn_refresh"), quote=True)
+    empty_lbl = html.escape(tr("lan_server.web_libraries_empty"), quote=True)
+
+    source_names = {sid: sname for sid, sname, _cnt in sources}
+
+    def _lib_href(*, src: str = "", q: str = "", pg: int = 1) -> str:
+        params: dict[str, str] = {}
+        if src:
+            params["source"] = src
+        if q:
+            params["q"] = q
+        if pg > 1:
+            params["page"] = str(pg)
+        if not params:
+            return f"{prefix}/libraries"
+        return f"{prefix}/libraries?{urllib.parse.urlencode(params)}"
+
+    q_tab = html.escape(tr("lan_server.web_tab_queue", count=queue_count), quote=True)
+    l_tab = html.escape(tr("lan_server.web_tab_libraries", count=total_all), quote=True)
+    nav_html = (
+        '<nav class="nav-tabs">'
+        f'<a class="tab" href="{prefix}/">{q_tab}</a>'
+        f'<a class="tab tab-active" href="{prefix}/libraries">{l_tab}</a>'
+        "</nav>"
+    )
+
+    pills: list[str] = []
+    all_cls = "pill pill-active" if not selected_source_id else "pill"
+    all_lbl = html.escape(tr("lan_server.web_libraries_all", count=total_all), quote=True)
+    pills.append(f'<a class="{all_cls}" href="{html.escape(_lib_href(q=query), quote=True)}">{all_lbl}</a>')
+    for sid, sname, scnt in sources:
+        p_cls = "pill pill-active" if sid == selected_source_id else "pill"
+        p_lbl = html.escape(f"{sname} ({scnt})", quote=True)
+        pills.append(f'<a class="{p_cls}" href="{html.escape(_lib_href(src=sid, q=query), quote=True)}">{p_lbl}</a>')
+    pills_html = f'<div class="pills">{"".join(pills)}</div>' if len(sources) > 1 else ""
+
+    hidden_src = (
+        f'<input type="hidden" name="source" value="{html.escape(selected_source_id, quote=True)}">'
+        if selected_source_id
+        else ""
+    )
+    search_ph = html.escape(tr("lan_server.web_libraries_search_placeholder"), quote=True)
+    search_btn = html.escape(tr("lan_server.web_libraries_search_btn"), quote=True)
+    reset_html = ""
+    if query:
+        reset_lbl = html.escape(tr("lan_server.web_libraries_reset_btn"), quote=True)
+        reset_html = f'<a class="btn btn-secondary" href="{html.escape(_lib_href(src=selected_source_id), quote=True)}">{reset_lbl}</a>'
+    search_html = (
+        f'<form class="search-bar" method="GET" action="{prefix}/libraries">'
+        f"{hidden_src}"
+        f'<input class="search-input" type="search" name="q" value="{html.escape(query, quote=True)}" placeholder="{search_ph}">'
+        f'<button class="btn btn-primary" type="submit">{search_btn}</button>'
+        f"{reset_html}"
+        "</form>"
+    )
+
+    conv_fmt = str(convert_format or "").strip().lower()
+    cards: list[str] = []
+    for rowid, book in items:
+        b_title = html.escape(str(getattr(book, "title", "") or "Untitled"), quote=True)
+        b_author = html.escape(str(getattr(book, "author_display", "") or ""), quote=True)
+        series = str(getattr(book, "series", "") or "").strip()
+        ser_idx = str(getattr(book, "series_index", "") or "").strip()
+        ser_text = f"{series} #{ser_idx}" if (series and ser_idx) else series
+        b_series = html.escape(ser_text, quote=True)
+        b_sid = str(getattr(book, "source_id", "") or "")
+
+        cov_html = f'<img class="cov" src="{prefix}/libraries/cover/{rowid}" alt="" loading="lazy">'
+
+        local_files = get_book_local_files(book, verify_exists=False)
+        actions: list[str] = []
+        convertible = False
+        for idx, (fk, info) in enumerate(local_files.items()):
+            path = str(info.get("path") or "")
+            if fk not in ("cbz", "cbr", "pdf"):
+                convertible = True
+            sz = int(info.get("size") or 0)
+            if sz <= 0 and path and os.path.isfile(path):
+                try:
+                    sz = os.path.getsize(path)
+                except OSError:
+                    sz = 0
+            ext_lbl = fk.upper()
+            sz_txt = format_bytes_human(sz) if sz > 0 else ""
+            btn_lbl = html.escape(
+                tr("lan_server.web_btn_download_ready", fmt=ext_lbl, size=sz_txt)
+                if sz_txt
+                else tr("lan_server.web_btn_download_fmt", fmt=ext_lbl),
+                quote=True,
+            )
+            cls = "btn btn-primary" if idx == 0 else "btn btn-secondary"
+            qfmt = urllib.parse.quote(fk, safe="")
+            actions.append(f'<a class="{cls}" href="{prefix}/libraries/book/{rowid}/{qfmt}">{btn_lbl}</a>')
+
+        if can_convert and convertible and conv_fmt in _OPDS_CONVERT_FORMATS and conv_fmt not in local_files:
+            conv_lbl = html.escape(tr("lan_server.web_btn_convert_download", fmt=conv_fmt.upper()), quote=True)
+            actions.append(
+                f'<a class="btn btn-secondary" href="{prefix}/libraries/book/{rowid}/{conv_fmt}">{conv_lbl}</a>'
+            )
+
+        meta_lines = []
+        if b_author:
+            meta_lines.append(f'<div class="author">{b_author}</div>')
+        if b_series:
+            meta_lines.append(f'<div class="series">{b_series}</div>')
+        if not selected_source_id and b_sid in source_names:
+            meta_lines.append(f'<div class="src-badge">{html.escape(source_names[b_sid], quote=True)}</div>')
+
+        cards.append(
+            '<article class="card">'
+            f"{cov_html}"
+            '<div class="info">'
+            f'<div class="title">{b_title}</div>'
+            f'{"".join(meta_lines)}'
+            f'<div class="actions">{"".join(actions)}</div>'
+            "</div>"
+            "</article>"
+        )
+
+    body_content = "".join(cards) if cards else f'<div class="empty">{empty_lbl}</div>'
+
+    total_pages = max(1, (total_filtered + max(1, page_size) - 1) // max(1, page_size))
+    pager_html = ""
+    if total_pages > 1:
+        prev_html = (
+            f'<a class="btn btn-secondary" href="{html.escape(_lib_href(src=selected_source_id, q=query, pg=page - 1), quote=True)}">'
+            f"{html.escape(tr('lan_server.web_page_prev'), quote=True)}</a>"
+            if page > 1
+            else "<span></span>"
+        )
+        next_html = (
+            f'<a class="btn btn-secondary" href="{html.escape(_lib_href(src=selected_source_id, q=query, pg=page + 1), quote=True)}">'
+            f"{html.escape(tr('lan_server.web_page_next'), quote=True)}</a>"
+            if page < total_pages
+            else "<span></span>"
+        )
+        info_txt = html.escape(tr("lan_server.web_page_info", page=page, pages=total_pages), quote=True)
+        pager_html = f'<nav class="pager">{prev_html}<span class="pager-info">{info_txt}</span>{next_html}</nav>'
+
+    cur_href = html.escape(_lib_href(src=selected_source_id, q=query, pg=page), quote=True)
+    page_html = (
+        "<!DOCTYPE html>"
+        '<html lang="ru"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"<title>{title_txt}</title>"
+        f"<style>{_WEB_SHELF_BASE_CSS}</style></head><body>"
+        "<header>"
+        f'<div><h1>{hdr_title}</h1><div class="sub">{hdr_sub}</div></div>'
+        '<div class="actions" style="margin-top:0;">'
+        + (f'<a class="btn btn-secondary" href="{prefix}/opds">OPDS</a>' if opds_enabled else "")
+        + f'<a class="btn btn-secondary" href="{cur_href}">{refresh_lbl}</a>'
+        "</div>"
+        "</header>"
+        f"{nav_html}"
+        f"{pills_html}"
+        f"{search_html}"
+        f"<main>{body_content}{pager_html}</main>"
+        "</body></html>"
+    )
+    return page_html.encode("utf-8")

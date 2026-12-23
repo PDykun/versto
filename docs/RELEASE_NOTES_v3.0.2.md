@@ -1,10 +1,11 @@
-# Versto v3.0.2 (build 515)
+# Versto v3.0.2 (build 516)
 
 ## Русская версия
 
-**Доступ к скачанным книгам всех библиотек через встроенный OPDS-сервер, а также усиление защиты импорта веб-статей, политики активации локальных плагинов и фильтрация локальных AI-провайдеров.**
+**Доступ к скачанным книгам всех библиотек через встроенный OPDS-сервер и веб-полку, а также усиление защиты импорта веб-статей, политики активации локальных плагинов и фильтрация локальных AI-провайдеров.**
 
 ### _Улучшения_
+- _Веб-полка Wi-Fi-сервера: добавлена вкладка «Библиотеки» для браузеров e-ink и смартфонов с просмотром скачанных книг из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS и плагинов), фильтром по источникам, поиском, постраничной навигацией, скачиванием всех форматов и конвертацией на лету._
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
 ### _Исправления ошибок и безопасность_
@@ -14,9 +15,10 @@
 
 ## English Version
 
-**Access to downloaded books from all libraries via the built-in OPDS server, plus hardened web-article import protection, local plugin activation policy, and local AI provider filtering.**
+**Access to downloaded books from all libraries via the built-in OPDS server and Web Shelf, plus hardened web-article import protection, local plugin activation policy, and local AI provider filtering.**
 
 ### _Improvements_
+- _Wi-Fi Server Web Shelf: added a “Libraries” tab for e-ink and mobile browsers to browse downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS, and plugins) with source filtering, search, pagination, multi-format downloads, and on-the-fly conversion._
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 
 ### _Bug Fixes & Security_

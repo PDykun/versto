@@ -51,6 +51,7 @@ from core.lan_http_utils import (
     is_allowed_lan_client,
     parse_byte_range,
 )
+from core.lan_http_utils import render_libraries_html as _render_libraries_html
 from core.lan_http_utils import render_queue_html as _render_queue_html
 from core.lan_web_handler import _LanRequestHandler
 from core.logger import get_logger
@@ -260,13 +261,16 @@ class LanDeliveryServer:
         )
 
     @property
-    def has_local_folders(self) -> bool:
+    def has_downloaded_libraries(self) -> bool:
         return bool(
-            self.opds_enabled
-            and self.online_catalog_index is not None
+            self.online_catalog_index is not None
             and self._local_sources_by_id
             and os.path.isfile(self.online_catalog_index.db_path)
         )
+
+    @property
+    def has_local_folders(self) -> bool:
+        return bool(self.opds_enabled and self.has_downloaded_libraries)
 
     def get_local_folder_sources(self) -> list:
         return list(self._local_folder_sources)
@@ -294,21 +298,33 @@ class LanDeliveryServer:
         except (OSError, ValueError):
             return False
 
-    def get_local_folders_summary(self) -> tuple[int, int]:
-        if not self.has_local_folders:
-            return 0, 0
+    def get_downloaded_libraries_counts(self) -> tuple[list[tuple[str, str, int]], int]:
+        if not self.has_downloaded_libraries:
+            return [], 0
         from core.online_libraries.models import MEDIA_TYPE_COMIC, MEDIA_TYPE_TEXT
 
+        entries: list[tuple[str, str, int]] = []
         total = 0
         for src in self._local_folder_sources:
             sid = str(getattr(src, "source_id", "") or "")
-            if sid:
-                try:
-                    mtypes = tuple(getattr(src, "include_media_types", ()) or (MEDIA_TYPE_TEXT, MEDIA_TYPE_COMIC))
-                    total += int(self.online_catalog_index.get_counts(sid, media_types=mtypes).get("downloaded", 0))
-                except Exception:
-                    pass
-        return len(self._local_folder_sources), total
+            if not sid:
+                continue
+            sname = str(getattr(src, "name", "") or sid)
+            cnt = 0
+            try:
+                mtypes = tuple(getattr(src, "include_media_types", ()) or (MEDIA_TYPE_TEXT, MEDIA_TYPE_COMIC))
+                cnt = int(self.online_catalog_index.get_counts(sid, media_types=mtypes).get("downloaded", 0))
+            except Exception:
+                cnt = 0
+            entries.append((sid, sname, cnt))
+            total += cnt
+        return entries, total
+
+    def get_local_folders_summary(self) -> tuple[int, int]:
+        if not self.has_local_folders:
+            return 0, 0
+        entries, total = self.get_downloaded_libraries_counts()
+        return len(entries), total
 
     def get_inpx_summary(self) -> tuple[str, int]:
         if not self.has_inpx:
@@ -822,10 +838,71 @@ class LanDeliveryServer:
 
     def render_queue_html(self) -> bytes:
         """Формирует лёгкую HTML-страницу с очередью конвертера (оптимизирована для браузеров e-ink)."""
+        has_libs = self.has_downloaded_libraries
+        _entries, total_libs = self.get_downloaded_libraries_counts() if has_libs else ([], 0)
         return _render_queue_html(
             self.get_queue_snapshot(),
             app_name=self.app_name,
             prefix=self.url_prefix(),
             can_convert=self._can_convert_on_the_fly(),
+            opds_enabled=self.opds_enabled,
+            has_libraries=has_libs,
+            libraries_books_count=total_libs,
+        )
+
+    def render_libraries_html(self, *, source_id: str = "", query: str = "", page: int = 1) -> bytes:
+        """Формирует HTML-страницу скачанных книг всех подключённых библиотек для веб-полки."""
+        from core.online_libraries.models import MEDIA_TYPE_COMIC, MEDIA_TYPE_TEXT
+
+        entries, total_all = self.get_downloaded_libraries_counts()
+        page_size = self.opds_page_size
+        eff_page = max(1, int(page or 1))
+        offset = (eff_page - 1) * page_size
+        clean_q = str(query or "").strip()
+        clean_sid = str(source_id or "").strip()
+
+        items: list[tuple[int, object]] = []
+        total_filtered = 0
+        if self.has_downloaded_libraries:
+            if clean_sid:
+                src = self.get_local_folder_source(clean_sid)
+                if src is not None:
+                    mtypes = tuple(getattr(src, "include_media_types", ()) or (MEDIA_TYPE_TEXT, MEDIA_TYPE_COMIC))
+                    res = self.online_catalog_index.search_with_rowids(
+                        clean_sid,
+                        query=clean_q,
+                        media_types=mtypes,
+                        status_filter="downloaded",
+                        limit=page_size,
+                        offset=offset,
+                    )
+                    items = list(res.get("items") or [])
+                    total_filtered = int(res.get("total") or 0)
+            else:
+                all_sids = [sid for sid, _sname, _cnt in entries]
+                res = self.online_catalog_index.search_across_sources_with_rowids(
+                    all_sids,
+                    clean_q,
+                    status_filter="downloaded",
+                    limit=page_size,
+                    offset=offset,
+                )
+                items = list(res.get("items") or [])
+                total_filtered = int(res.get("total") or 0)
+
+        return _render_libraries_html(
+            items,
+            sources=entries,
+            total_all=total_all,
+            total_filtered=total_filtered,
+            selected_source_id=clean_sid,
+            query=clean_q,
+            page=eff_page,
+            page_size=page_size,
+            queue_count=len(self.get_queue_snapshot()),
+            app_name=self.app_name,
+            prefix=self.url_prefix(),
+            can_convert=self._can_convert_on_the_fly(),
+            convert_format=self._get_selected_convert_format(),
             opds_enabled=self.opds_enabled,
         )
