@@ -447,7 +447,21 @@ def _add_local_book_entry(
     from core.online_libraries.models import get_book_local_files
 
     local_files = get_book_local_files(book, verify_exists=False)
-    if local_files:
+    has_local = bool(local_files or str(getattr(book, "local_path", "") or "").strip())
+    if not has_local:
+        summary_parts.insert(0, tr("lan_server.opds_cloud_badge"))
+        raw_fmts = [
+            str(f).strip().lstrip(".").lower()
+            for f in (getattr(book, "available_formats", ()) or ())
+            if str(f).strip()
+        ]
+        if not raw_fmts:
+            dl_urls = getattr(book, "download_urls", None) or {}
+            raw_fmts = [str(k).strip().lstrip(".").lower() for k in dl_urls if str(k).strip()]
+        fmt_keys = list(dict.fromkeys(raw_fmts)) or ["source"]
+        if fmt_keys != ["source"]:
+            summary_parts.append("/".join(k.upper() for k in fmt_keys))
+    elif local_files:
         fmt_keys = list(local_files.keys())
         summary_parts.append("/".join(k.upper() for k in fmt_keys))
     else:
@@ -465,16 +479,17 @@ def _add_local_book_entry(
     if summary_parts:
         ET.SubElement(entry, _atom_tag("summary"), {"type": "text"}).text = " • ".join(summary_parts)
 
-    cov_href = f"{prefix}/opds/local/cover/{rowid}"
-    ET.SubElement(entry, _atom_tag("link"), {"rel": REL_IMAGE, "href": cov_href, "type": "image/jpeg"})
-    ET.SubElement(entry, _atom_tag("link"), {"rel": REL_THUMBNAIL, "href": cov_href, "type": "image/jpeg"})
+    if has_local:
+        cov_href = f"{prefix}/opds/local/cover/{rowid}"
+        ET.SubElement(entry, _atom_tag("link"), {"rel": REL_IMAGE, "href": cov_href, "type": "image/jpeg"})
+        ET.SubElement(entry, _atom_tag("link"), {"rel": REL_THUMBNAIL, "href": cov_href, "type": "image/jpeg"})
 
     for fk in fmt_keys:
         ET.SubElement(entry, _atom_tag("link"), {
             "rel": REL_ACQ,
             "href": f"{prefix}/opds/local/book/{rowid}/{urllib.parse.quote(fk, safe='')}",
             "type": _format_mime_for_convert_format(fk),
-            "title": fk.upper(),
+            "title": "BOOK" if fk == "source" else fk.upper(),
         })
 
     if offer_convert and conv_fmt not in fmt_keys and any(fk not in ("cbz", "cbr", "pdf") for fk in fmt_keys):

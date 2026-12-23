@@ -59,9 +59,12 @@ from core.opds_feed import OPDS_PAGE_SIZE
 
 logger = get_logger("lan_server")
 
+MAX_CONCURRENT_ON_DEMAND_DOWNLOADS = 2
+
 __all__ = [
     "DEFAULT_LAN_PORT",
     "MAX_CONCURRENT_CONVERSIONS",
+    "MAX_CONCURRENT_ON_DEMAND_DOWNLOADS",
     "MAX_CACHE_FILES",
     "MAX_CACHE_BYTES",
     "MAX_ARCHIVE_BOOK_BYTES",
@@ -175,6 +178,10 @@ class LanDeliveryServer:
         clipper_include_images: bool = True,
         clipper_library_dir: str = "",
         on_clipper_saved=None,
+        on_demand_download: bool = False,
+        on_demand_downloader=None,
+        filename_tokens=None,
+        app_filename_mode: str = "",
     ) -> None:
         self.app_name = app_name
         self.app_version = app_version
@@ -220,6 +227,10 @@ class LanDeliveryServer:
         self.clipper_include_images = bool(clipper_include_images)
         self.clipper_library_dir = str(clipper_library_dir or "").strip()
         self._on_clipper_saved = on_clipper_saved
+        self.on_demand_download = bool(on_demand_download)
+        self._on_demand_downloader = on_demand_downloader
+        self._filename_tokens = filename_tokens
+        self._app_filename_mode = str(app_filename_mode or "")
 
         self._lock = threading.RLock()
         self._books: list[LanQueueBook] = []
@@ -230,6 +241,9 @@ class LanDeliveryServer:
         self._clipper_jobs: ClipperJobManager | None = None
         self._cover_cache = _OpdsCoverCache()
         self._local_cover_cache: dict[int, tuple[bytes | None, str | None]] = {}
+        self._on_demand_sem = threading.Semaphore(MAX_CONCURRENT_ON_DEMAND_DOWNLOADS)
+        self._on_demand_locks: dict[str, tuple[threading.Lock, int]] = {}
+        self._on_demand_cancel_event = threading.Event()
         self._auth_failures: dict[str, collections.deque[float]] = {}
         self._auth_blocked_until: dict[str, float] = {}
         self._port: int = 0
@@ -313,7 +327,11 @@ class LanDeliveryServer:
             cnt = 0
             try:
                 mtypes = tuple(getattr(src, "include_media_types", ()) or (MEDIA_TYPE_TEXT, MEDIA_TYPE_COMIC))
-                cnt = int(self.online_catalog_index.get_counts(sid, media_types=mtypes).get("downloaded", 0))
+                counts = self.online_catalog_index.get_counts(sid, media_types=mtypes)
+                if self.on_demand_download:
+                    cnt = int(counts.get("downloaded", 0)) + int(counts.get("cloud", 0))
+                else:
+                    cnt = int(counts.get("downloaded", 0))
             except Exception:
                 cnt = 0
             entries.append((sid, sname, cnt))
@@ -421,6 +439,7 @@ class LanDeliveryServer:
         if not (0 <= req_port <= 65535):
             req_port = DEFAULT_LAN_PORT
 
+        self._on_demand_cancel_event.clear()
         self._cache = _LanConversionCache()
         self._init_clipper_jobs()
         try:
@@ -459,6 +478,7 @@ class LanDeliveryServer:
         return self._port
 
     def stop(self, timeout: float = 3.0) -> None:
+        self._on_demand_cancel_event.set()
         clipper_jobs = self._clipper_jobs
         self._clipper_jobs = None
         if clipper_jobs is not None:
@@ -808,6 +828,162 @@ class LanDeliveryServer:
         cache_key = f"local:{rowid}:{fmt}:{int(bool(no_cover))}:{image_color_profile}:{sig}"
         return self._convert_snapshot_on_the_fly(book_snapshot, cache_key, fmt, ctx=ctx)
 
+    def _acquire_on_demand_lock(self, key: str) -> threading.Lock:
+        with self._lock:
+            entry = self._on_demand_locks.get(key)
+            if entry is None:
+                lk = threading.Lock()
+                self._on_demand_locks[key] = (lk, 1)
+            else:
+                lk, refcount = entry
+                self._on_demand_locks[key] = (lk, refcount + 1)
+            return lk
+
+    def _release_on_demand_lock(self, key: str) -> None:
+        with self._lock:
+            entry = self._on_demand_locks.get(key)
+            if entry is None:
+                return
+            lk, refcount = entry
+            new_ref = refcount - 1
+            if new_ref <= 0:
+                self._on_demand_locks.pop(key, None)
+            else:
+                self._on_demand_locks[key] = (lk, new_ref)
+
+    def _download_cloud_book_default(self, src, book, req_fmt: str, cancel_event: threading.Event) -> str:
+        from core.fb2_processor import ConversionCancelledError
+        from core.online_libraries import (
+            OnlineLibraryCredentials,
+            OnlineLibraryDownloadManager,
+            OnlineLibraryError,
+            create_provider,
+        )
+        from core.online_libraries.base import DrmRestrictedError
+        from core.online_libraries.fb2_postprocess import clean_downloaded_fb2
+        from core.online_libraries.models import PROVIDER_AUTHOR_TODAY
+        from core.online_libraries.path_templates import resolve_source_storage_dir
+
+        storage_root = resolve_source_storage_dir(src, self.app_data_dir)
+        if not storage_root:
+            raise OnlineLibraryError("Library storage directory is not configured")
+        os.makedirs(storage_root, exist_ok=True)
+        provider = create_provider(src, OnlineLibraryCredentials())
+
+        norm_req = str(req_fmt or "").strip().lstrip(".").lower()
+        remote_fmts = {
+            str(f).strip().lstrip(".").lower()
+            for f in (getattr(book, "available_formats", ()) or ())
+            if str(f).strip()
+        } | {
+            str(k).strip().lstrip(".").lower()
+            for k in (getattr(book, "download_urls", None) or {})
+            if str(k).strip()
+        }
+        if not norm_req or norm_req == "source":
+            pref_fmts = None
+        elif norm_req in _OPDS_CONVERT_FORMATS and norm_req not in remote_fmts:
+            pref_fmts = None
+        else:
+            pref_fmts = (norm_req,)
+
+        manager = OnlineLibraryDownloadManager(
+            provider,
+            self.online_catalog_index,
+            storage_root,
+            max_workers=1,
+            path_template=getattr(src, "path_template", None) or None,
+            filename_mode=getattr(src, "filename_mode", None) or None,
+            filename_tokens=self._filename_tokens,
+            app_filename_mode=self._app_filename_mode,
+            preferred_formats=pref_fmts,
+            skip_existing=True,
+        )
+        summary = manager.download_books([book], cancel_event=cancel_event)
+        if not summary.tasks:
+            raise OnlineLibraryError("Download manager returned no tasks")
+        task = summary.tasks[0]
+        if task.status == "cancelled":
+            raise ConversionCancelledError("LAN server is stopping")
+        if task.status == "done" or (task.status == "skipped" and task.local_path and os.path.isfile(task.local_path)):
+            local_path = str(task.local_path)
+            if (
+                getattr(src, "auto_clean_fb2", False)
+                and getattr(src, "provider_type", "") != PROVIDER_AUTHOR_TODAY
+                and local_path.lower().endswith((".fb2", ".fb2.zip"))
+            ):
+                try:
+                    clean_downloaded_fb2(local_path)
+                except Exception as exc:
+                    logger.debug("Ошибка автоочистки FB2 после on-demand скачивания %s: %s", local_path, exc)
+            return local_path
+        if task.status == "skipped":
+            raise DrmRestrictedError(task.error or "DRM restricted")
+        raise OnlineLibraryError(task.error or "Cloud download failed")
+
+    def _ensure_cloud_book_downloaded(self, rowid: int, book, req_fmt: str) -> str:
+        from core.fb2_processor import ConversionCancelledError
+        from core.online_libraries.base import DrmRestrictedError
+        from core.online_libraries.models import (
+            expand_equivalent_formats,
+            get_book_local_files,
+            resolve_book_local_file,
+        )
+
+        if self._on_demand_cancel_event.is_set():
+            raise ConversionCancelledError("LAN server is stopping")
+        if getattr(book, "is_drm_only", False):
+            raise DrmRestrictedError("DRM restricted")
+        src = self.get_local_folder_source(getattr(book, "source_id", ""))
+        if src is None:
+            raise FileNotFoundError("Library source not found")
+
+        norm_fmt = str(req_fmt or "source").strip().lstrip(".").lower() or "source"
+        lock_key = f"{book.source_id}:{book.remote_id}:{norm_fmt}"
+        key_lock = self._acquire_on_demand_lock(lock_key)
+        try:
+            with key_lock:
+                if self._on_demand_cancel_event.is_set():
+                    raise ConversionCancelledError("LAN server is stopping")
+                refreshed = self.online_catalog_index.get_book_by_rowid(rowid) or book
+                if getattr(refreshed, "is_drm_only", False):
+                    raise DrmRestrictedError("DRM restricted")
+                local_files = get_book_local_files(refreshed, verify_exists=True)
+                if norm_fmt == "source":
+                    existing_path, _ = resolve_book_local_file(refreshed, verify_exists=True)
+                    if existing_path and self._is_local_path_within_source(refreshed.source_id, existing_path):
+                        return existing_path
+                else:
+                    for eq in expand_equivalent_formats(norm_fmt):
+                        entry = local_files.get(eq)
+                        if entry and entry.get("path") and os.path.isfile(str(entry["path"])):
+                            cand = str(entry["path"])
+                            if self._is_local_path_within_source(refreshed.source_id, cand):
+                                return cand
+                    if norm_fmt in _OPDS_CONVERT_FORMATS and local_files:
+                        existing_path, _ = resolve_book_local_file(refreshed, verify_exists=True)
+                        if existing_path and self._is_local_path_within_source(refreshed.source_id, existing_path):
+                            return existing_path
+
+                with self._on_demand_sem:
+                    if self._on_demand_cancel_event.is_set():
+                        raise ConversionCancelledError("LAN server is stopping")
+                    if self._on_demand_downloader is not None:
+                        downloaded_path = str(
+                            self._on_demand_downloader(src, refreshed, norm_fmt, self._on_demand_cancel_event) or ""
+                        )
+                    else:
+                        downloaded_path = self._download_cloud_book_default(
+                            src, refreshed, norm_fmt, self._on_demand_cancel_event
+                        )
+                if not downloaded_path or not os.path.isfile(downloaded_path):
+                    raise FileNotFoundError("Downloaded book file not found")
+                if not self._is_local_path_within_source(refreshed.source_id, downloaded_path):
+                    raise PermissionError("Path outside library root")
+                return downloaded_path
+        finally:
+            self._release_on_demand_lock(lock_key)
+
     def _get_user_state_books_by_libid_keys(self, book_keys) -> list[dict]:
         rows: list[dict] = []
         if self.has_inpx:
@@ -825,7 +1001,11 @@ class LanDeliveryServer:
                     allowed_source_ids=list(self._local_sources_by_id.keys()),
                 )
                 for rowid, book in pairs:
-                    if not (str(getattr(book, "local_path", "") or "").strip() or get_book_local_files(book, verify_exists=False)):
+                    has_local = bool(
+                        str(getattr(book, "local_path", "") or "").strip()
+                        or get_book_local_files(book, verify_exists=False)
+                    )
+                    if not has_local and not (self.on_demand_download and not getattr(book, "is_drm_only", False)):
                         continue
                     rows.append({
                         "_local_rowid": rowid,
@@ -860,6 +1040,7 @@ class LanDeliveryServer:
         offset = (eff_page - 1) * page_size
         clean_q = str(query or "").strip()
         clean_sid = str(source_id or "").strip()
+        st_filter = "available" if self.on_demand_download else "downloaded"
 
         items: list[tuple[int, object]] = []
         total_filtered = 0
@@ -872,7 +1053,7 @@ class LanDeliveryServer:
                         clean_sid,
                         query=clean_q,
                         media_types=mtypes,
-                        status_filter="downloaded",
+                        status_filter=st_filter,
                         limit=page_size,
                         offset=offset,
                     )
@@ -883,7 +1064,7 @@ class LanDeliveryServer:
                 res = self.online_catalog_index.search_across_sources_with_rowids(
                     all_sids,
                     clean_q,
-                    status_filter="downloaded",
+                    status_filter=st_filter,
                     limit=page_size,
                     offset=offset,
                 )
@@ -905,4 +1086,5 @@ class LanDeliveryServer:
             can_convert=self._can_convert_on_the_fly(),
             convert_format=self._get_selected_convert_format(),
             opds_enabled=self.opds_enabled,
+            on_demand_download=self.on_demand_download,
         )

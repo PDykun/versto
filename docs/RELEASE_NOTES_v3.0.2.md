@@ -1,10 +1,11 @@
-# Versto v3.0.2 (build 516)
+# Versto v3.0.2 (build 517)
 
 ## Русская версия
 
-**Доступ к скачанным книгам всех библиотек через встроенный OPDS-сервер и веб-полку, а также усиление защиты импорта веб-статей, политики активации локальных плагинов и фильтрация локальных AI-провайдеров.**
+**Сквозной доступ к скачанным и облачным книгам всех библиотек через встроенный OPDS-сервер и веб-полку с автодокачкой по запросу, а также усиление защиты импорта веб-статей, политики активации локальных плагинов и фильтрация локальных AI-провайдеров.**
 
 ### _Улучшения_
+- _Сквозной OPDS и веб-полка (облачные книги по запросу): в OPDS-каталоге, едином поиске, пользовательских полках и вкладке «Библиотеки» веб-полки теперь отображаются нескачанные DRM-free книги из онлайн-библиотек (Литрес, Author.Today, внешние OPDS-каталоги и плагины) с пометкой «☁ Облако»; при запросе с удалённого устройства книга автоматически скачивается, сохраняется на диск с привязкой в каталоге и отдаётся (включая конвертацию на лету), с защитой от повторных скачиваний (дедупликация и кэш на диске) и переключателем «Облачные книги по запросу» в настройках._
 - _Веб-полка Wi-Fi-сервера: добавлена вкладка «Библиотеки» для браузеров e-ink и смартфонов с просмотром скачанных книг из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS и плагинов), фильтром по источникам, поиском, постраничной навигацией, скачиванием всех форматов и конвертацией на лету._
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
@@ -15,9 +16,10 @@
 
 ## English Version
 
-**Access to downloaded books from all libraries via the built-in OPDS server and Web Shelf, plus hardened web-article import protection, local plugin activation policy, and local AI provider filtering.**
+**End-to-end access to downloaded and cloud books from all libraries via the built-in OPDS server and Web Shelf with on-demand downloading, plus hardened web-article import protection, local plugin activation policy, and local AI provider filtering.**
 
 ### _Improvements_
+- _End-to-End OPDS & Web Shelf (On-Demand Cloud Books): OPDS catalog, unified search, reading shelves, and the Web Shelf “Libraries” tab now surface undownloaded DRM-free books from online libraries (LitRes, Author.Today, external OPDS catalogs, and plugins) tagged “☁ Cloud”; requesting a cloud book from a remote device automatically downloads and caches it to disk (with catalog persistence, on-the-fly conversion, and concurrent-request deduplication), controlled by the “Cloud books on demand” setting._
 - _Wi-Fi Server Web Shelf: added a “Libraries” tab for e-ink and mobile browsers to browse downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS, and plugins) with source filtering, search, pagination, multi-format downloads, and on-the-fly conversion._
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 

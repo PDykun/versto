@@ -383,6 +383,7 @@ def get_default_app_settings():
         "lan_server_username": "fbc",
         "lan_server_password": "",
         "lan_server_opds_enabled": "true",
+        "lan_server_opds_on_demand": "true",
         "lan_server_background_mode": "false",
         "lan_server_autostart": "false",
         "clipper_enabled": "false",

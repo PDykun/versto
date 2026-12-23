@@ -553,6 +553,18 @@ def _build_lan_server_section(win, s_layout):
         win.lan_opds_enabled_selector,
     )
 
+    win.lan_opds_on_demand_selector = PillSelector(
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
+        default=str(win.app_settings.get("lan_server_opds_on_demand", "true")),
+        callback=lambda v: win.on_lan_server_setting_changed("lan_server_opds_on_demand", v),
+    )
+    _register_row(
+        win, card_lan, "delivery", l_lan,
+        tr("settings.lbl_lan_opds_on_demand"),
+        tr("settings.desc_lan_opds_on_demand"),
+        win.lan_opds_on_demand_selector,
+    )
+
     win.lan_bg_mode_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("lan_server_background_mode", "false")),

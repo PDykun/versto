@@ -447,6 +447,7 @@ class LanServerController(ContextAwareController):
         auth_mode = str(self.app_settings.get("lan_server_auth_mode", "none") or "none").strip().lower()
         lan_only = str(self.app_settings.get("lan_server_lan_only", "true")).strip().lower() != "false"
         opds_enabled = str(self.app_settings.get("lan_server_opds_enabled", "true")).strip().lower() != "false"
+        opds_on_demand = str(self.app_settings.get("lan_server_opds_on_demand", "true")).strip().lower() != "false"
         username = str(self.app_settings.get("lan_server_username", "fbc") or "fbc").strip()
         password = str(self.app_settings.get("lan_server_password", "") or "")
 
@@ -493,7 +494,7 @@ class LanServerController(ContextAwareController):
 
         local_folder_sources: list = []
         online_catalog_index = None
-        if opds_enabled and hasattr(self, "_get_online_library_sources") and hasattr(self, "_get_online_catalog_index"):
+        if hasattr(self, "_get_online_library_sources") and hasattr(self, "_get_online_catalog_index"):
             try:
                 local_folder_sources = [
                     src
@@ -503,7 +504,7 @@ class LanServerController(ContextAwareController):
                 if local_folder_sources:
                     online_catalog_index = self._get_online_catalog_index()
             except Exception as e:
-                logger.debug("Не удалось подключить библиотеки каталога к OPDS: %s", e)
+                logger.debug("Не удалось подключить библиотеки каталога к LAN-серверу: %s", e)
 
         user_state_store = None
         if hasattr(self, "_get_user_state_store"):
@@ -530,6 +531,9 @@ class LanServerController(ContextAwareController):
             local_folder_sources=local_folder_sources,
             app_data_dir=str(getattr(self, "base_dir", ".") or "."),
             opds_enabled=opds_enabled,
+            on_demand_download=opds_on_demand,
+            filename_tokens=self.app_settings.get("filename_tokens"),
+            app_filename_mode=str(self.app_settings.get("filename_mode", "default") or "default"),
             on_transfer=self._on_lan_transfer_event,
             **clipper_kwargs,
         )

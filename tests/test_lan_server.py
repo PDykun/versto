@@ -1446,5 +1446,392 @@ class TestLanOpdsOnlineLibraries(unittest.TestCase):
             srv_no_opds.stop()
 
 
+class TestLanOnDemandCloudDownload(unittest.TestCase):
+    """Тесты Stage 3: сквозной OPDS и веб-полка с on-demand автоскачиванием облачных книг."""
+
+    def setUp(self):
+        import xml.etree.ElementTree as ET
+
+        from core.online_libraries.models import (
+            PROVIDER_LITRES,
+            STORAGE_MODE_APP,
+            LibrarySourceConfig,
+            RemoteBook,
+        )
+        from core.online_libraries.storage import OnlineLibraryCatalogIndex
+        from core.user_state import UserStateStore
+
+        self.ET = ET
+        self._tmp = tempfile.TemporaryDirectory(prefix="fbc_test_ondemand_")
+        self.tmp_dir = self._tmp.name
+        self.app_data_dir = os.path.join(self.tmp_dir, "appdata")
+        self.litres_dir = os.path.join(self.app_data_dir, "online_libraries", "src_litres")
+        os.makedirs(self.litres_dir, exist_ok=True)
+
+        self.local_fb2 = os.path.join(self.litres_dir, "local_book.fb2")
+        with open(self.local_fb2, "wb") as fh:
+            fh.write(b"<FictionBook><body><p>LOCAL-BOOK</p></body></FictionBook>")
+
+        self.src_litres = LibrarySourceConfig(
+            source_id="src_litres",
+            provider_type=PROVIDER_LITRES,
+            name="Мой Литрес",
+            storage_mode=STORAGE_MODE_APP,
+            enabled=True,
+        )
+
+        self.online_index = OnlineLibraryCatalogIndex(os.path.join(self.tmp_dir, "online_cache.sqlite"))
+        self.online_index.upsert_books(
+            "src_litres",
+            [
+                RemoteBook(
+                    source_id="src_litres",
+                    remote_id="lt_local",
+                    title="Локальная книга",
+                    authors=("Иван Тестов",),
+                    available_formats=("fb2",),
+                    local_path=self.local_fb2,
+                    local_format="fb2",
+                ),
+                RemoteBook(
+                    source_id="src_litres",
+                    remote_id="lt_cloud",
+                    title="Облачный Роман",
+                    authors=("Иван Тестов",),
+                    available_formats=("fb2", "epub"),
+                    local_path="",
+                ),
+                RemoteBook(
+                    source_id="src_litres",
+                    remote_id="lt_lazy",
+                    title="Ленивые Форматы",
+                    authors=("Иван Тестов",),
+                    available_formats=(),
+                    local_path="",
+                ),
+                RemoteBook(
+                    source_id="src_litres",
+                    remote_id="lt_drm",
+                    title="Защищённая DRM Книга",
+                    authors=("Иван Тестов",),
+                    available_formats=("fb2",),
+                    is_drm_only=True,
+                    local_path="",
+                ),
+            ],
+            prune_missing=True,
+        )
+
+        self.store = UserStateStore(os.path.join(self.tmp_dir, "user_state.db"))
+        self.store.set_status(
+            {"book_key": "lib:src_litres:lt_cloud", "title": "Облачный Роман", "author": "Иван Тестов"},
+            "reading",
+        )
+        self.store.set_status(
+            {"book_key": "lib:src_litres:lt_drm", "title": "Защищённая DRM Книга", "author": "Иван Тестов"},
+            "reading",
+        )
+
+    def tearDown(self):
+        self.store.close()
+        self._tmp.cleanup()
+
+    def _rowid_for(self, remote_id: str) -> int:
+        res = self.online_index.search_with_rowids("src_litres", limit=50)
+        for rid, book in res["items"]:
+            if book.remote_id == remote_id:
+                return rid
+        raise AssertionError(f"Book {remote_id} not found")
+
+    def test_cloud_books_exposed_in_opds_webshelf_search_shelves_and_drm_excluded(self):
+        ns = {"a": "http://www.w3.org/2005/Atom"}
+        srv = LanDeliveryServer(
+            auth_mode="none",
+            lan_only=True,
+            user_state_store=self.store,
+            online_catalog_index=self.online_index,
+            local_folder_sources=[self.src_litres],
+            app_data_dir=self.app_data_dir,
+            opds_enabled=True,
+            on_demand_download=True,
+        )
+        try:
+            # Счётчик включает локальную + 2 облачные (без DRM) = 3
+            self.assertEqual(srv.get_local_folders_summary(), (1, 3))
+
+            # OPDS фид библиотеки показывает локальную и обе облачные, исключает DRM
+            st, _h, xml_b = _dispatch_http(srv, "GET", "/opds/local/src_litres")
+            self.assertEqual(st, 200)
+            txt = xml_b.decode("utf-8")
+            self.assertIn("Локальная книга", txt)
+            self.assertIn("Облачный Роман", txt)
+            self.assertIn("Ленивые Форматы", txt)
+            self.assertNotIn("Защищённая DRM Книга", txt)
+
+            # У облачной книги нет ссылки на обложку (чтобы не спамить 404), у lazy-книги ссылка /source
+            feed = self.ET.fromstring(xml_b)
+            cloud_entry = next(
+                e for e in feed.findall("a:entry", ns)
+                if (e.findtext("a:title", default="", namespaces=ns) or "") == "Облачный Роман"
+            )
+            cloud_rels = [el.attrib.get("rel", "") for el in cloud_entry.findall("a:link", ns)]
+            self.assertNotIn("http://opds-spec.org/image", cloud_rels)
+
+            lazy_rid = self._rowid_for("lt_lazy")
+            lazy_entry = next(
+                e for e in feed.findall("a:entry", ns)
+                if (e.findtext("a:title", default="", namespaces=ns) or "") == "Ленивые Форматы"
+            )
+            lazy_hrefs = [el.attrib.get("href", "") for el in lazy_entry.findall("a:link", ns)]
+            self.assertIn(f"/opds/local/book/{lazy_rid}/source", lazy_hrefs)
+
+            # Поиск OPDS находит облачные книги, но не DRM
+            st_q, _h, q_xml = _dispatch_http(
+                srv, "GET", "/opds/search?q=%D0%A2%D0%B5%D1%81%D1%82%D0%BE%D0%B2"
+            )
+            self.assertEqual(st_q, 200)
+            q_txt = q_xml.decode("utf-8")
+            self.assertIn("Облачный Роман", q_txt)
+            self.assertNotIn("Защищённая DRM Книга", q_txt)
+
+            # Полка OPDS включает облачную книгу и исключает DRM
+            st_sh, _h, sh_xml = _dispatch_http(srv, "GET", "/opds/shelves/status/reading")
+            self.assertEqual(st_sh, 200)
+            sh_txt = sh_xml.decode("utf-8")
+            self.assertIn("Облачный Роман", sh_txt)
+            self.assertNotIn("Защищённая DRM Книга", sh_txt)
+
+            # Веб-полка /libraries показывает облачные книги с плейсхолдером ☁ и ссылкой /source для lazy
+            st_w, _h, w_b = _dispatch_http(srv, "GET", "/libraries")
+            self.assertEqual(st_w, 200)
+            w_html = w_b.decode("utf-8")
+            self.assertIn("Облачный Роман", w_html)
+            self.assertIn("Ленивые Форматы", w_html)
+            self.assertNotIn("Защищённая DRM Книга", w_html)
+            self.assertIn(f"/libraries/book/{lazy_rid}/source", w_html)
+            self.assertIn("☁", w_html)
+        finally:
+            srv.stop()
+
+    def test_head_does_not_download_and_get_downloads_persists_and_caches(self):
+        dl_calls: list[tuple[str, str]] = []
+
+        def _fake_downloader(src, book, req_fmt, _cancel_ev):
+            dl_calls.append((book.remote_id, req_fmt))
+            ext = "fb2" if req_fmt in ("source", "fb2") else req_fmt
+            target = os.path.join(self.litres_dir, f"{book.remote_id}.{ext}")
+            with open(target, "wb") as fh:
+                fh.write(f"CLOUD-PAYLOAD-{book.remote_id}-{ext}".encode())
+            self.online_index.mark_downloaded(
+                src.source_id,
+                book.remote_id,
+                target,
+                local_format=ext,
+                local_size=os.path.getsize(target),
+            )
+            return target
+
+        srv = LanDeliveryServer(
+            auth_mode="none",
+            lan_only=True,
+            online_catalog_index=self.online_index,
+            local_folder_sources=[self.src_litres],
+            app_data_dir=self.app_data_dir,
+            opds_enabled=True,
+            on_demand_download=True,
+            on_demand_downloader=_fake_downloader,
+        )
+        try:
+            cloud_rid = self._rowid_for("lt_cloud")
+            lazy_rid = self._rowid_for("lt_lazy")
+            drm_rid = self._rowid_for("lt_drm")
+
+            # HEAD возвращает 200 OK без вызова загрузчика
+            st_head, hdrs_head, body_head = _dispatch_http(srv, "HEAD", f"/opds/local/book/{cloud_rid}/fb2")
+            self.assertEqual(st_head, 200)
+            self.assertEqual(body_head, b"")
+            self.assertIn("attachment;", hdrs_head.get("Content-Disposition", ""))
+            self.assertEqual(dl_calls, [])
+
+            # Первый GET скачивает из облака, сохраняет на диск и обновляет индекс
+            st1, _h1, b1 = _dispatch_http(srv, "GET", f"/opds/local/book/{cloud_rid}/fb2")
+            self.assertEqual(st1, 200)
+            self.assertEqual(b1, b"CLOUD-PAYLOAD-lt_cloud-fb2")
+            self.assertEqual(len(dl_calls), 1)
+
+            # Второй GET отдаёт уже с диска без повторного обращения к облаку
+            st2, _h2, b2 = _dispatch_http(srv, "GET", f"/libraries/book/{cloud_rid}/fb2")
+            self.assertEqual(st2, 200)
+            self.assertEqual(b2, b"CLOUD-PAYLOAD-lt_cloud-fb2")
+            self.assertEqual(len(dl_calls), 1)
+
+            # Lazy-формат /source работает аналогично
+            st_lazy, _hl, b_lazy = _dispatch_http(srv, "GET", f"/libraries/book/{lazy_rid}/source")
+            self.assertEqual(st_lazy, 200)
+            self.assertEqual(b_lazy, b"CLOUD-PAYLOAD-lt_lazy-fb2")
+            self.assertEqual(len(dl_calls), 2)
+
+            # DRM-книга возвращает 403
+            st_drm, _hd, _ = _dispatch_http(srv, "GET", f"/opds/local/book/{drm_rid}/fb2")
+            self.assertEqual(st_drm, 403)
+        finally:
+            srv.stop()
+
+    def test_concurrent_on_demand_downloads_deduplicated(self):
+        import threading
+
+        started = threading.Event()
+        release = threading.Event()
+        dl_calls = {"n": 0}
+        lock = threading.Lock()
+
+        def _slow_downloader(src, book, req_fmt, _cancel_ev):
+            with lock:
+                dl_calls["n"] += 1
+            started.set()
+            release.wait(timeout=3.0)
+            target = os.path.join(self.litres_dir, f"{book.remote_id}.fb2")
+            with open(target, "wb") as fh:
+                fh.write(b"CONCURRENT-CLOUD-FB2")
+            self.online_index.mark_downloaded(
+                src.source_id,
+                book.remote_id,
+                target,
+                local_format="fb2",
+                local_size=os.path.getsize(target),
+            )
+            return target
+
+        srv = LanDeliveryServer(
+            auth_mode="none",
+            lan_only=True,
+            online_catalog_index=self.online_index,
+            local_folder_sources=[self.src_litres],
+            app_data_dir=self.app_data_dir,
+            opds_enabled=True,
+            on_demand_download=True,
+            on_demand_downloader=_slow_downloader,
+        )
+        try:
+            cloud_rid = self._rowid_for("lt_cloud")
+            results: list[tuple[int, bytes]] = []
+
+            def _worker():
+                st, _h, body = _dispatch_http(srv, "GET", f"/opds/local/book/{cloud_rid}/fb2")
+                results.append((st, body))
+
+            t1 = threading.Thread(target=_worker)
+            t2 = threading.Thread(target=_worker)
+            t1.start()
+            self.assertTrue(started.wait(timeout=2.0))
+            t2.start()
+            import time
+
+            time.sleep(0.05)
+            release.set()
+            t1.join(timeout=5.0)
+            t2.join(timeout=5.0)
+
+            self.assertEqual(len(results), 2)
+            self.assertTrue(all(st == 200 and body == b"CONCURRENT-CLOUD-FB2" for st, body in results))
+            self.assertEqual(dl_calls["n"], 1)
+        finally:
+            srv.stop()
+
+    def test_error_mapping_hides_secrets_and_disabled_mode_returns_404(self):
+        from core.online_libraries.base import AuthRequiredError
+
+        secret_tok = "SUPER_SECRET_SID_TOKEN_999"
+
+        def _failing_downloader(_src, _book, _req_fmt, _cancel_ev):
+            raise AuthRequiredError(f"Session expired for {secret_tok}")
+
+        srv_err = LanDeliveryServer(
+            auth_mode="none",
+            lan_only=True,
+            online_catalog_index=self.online_index,
+            local_folder_sources=[self.src_litres],
+            app_data_dir=self.app_data_dir,
+            opds_enabled=True,
+            on_demand_download=True,
+            on_demand_downloader=_failing_downloader,
+        )
+        try:
+            cloud_rid = self._rowid_for("lt_cloud")
+            st, _h, body = _dispatch_http(srv_err, "GET", f"/opds/local/book/{cloud_rid}/fb2")
+            self.assertEqual(st, 502)
+            self.assertNotIn(secret_tok, body.decode("utf-8", errors="replace"))
+        finally:
+            srv_err.stop()
+
+        # При on_demand_download=False облачная книга не видна и возвращает 404
+        srv_off = LanDeliveryServer(
+            auth_mode="none",
+            lan_only=True,
+            online_catalog_index=self.online_index,
+            local_folder_sources=[self.src_litres],
+            app_data_dir=self.app_data_dir,
+            opds_enabled=True,
+            on_demand_download=False,
+        )
+        try:
+            cloud_rid = self._rowid_for("lt_cloud")
+            st_off, _h, _ = _dispatch_http(srv_off, "GET", f"/opds/local/book/{cloud_rid}/fb2")
+            self.assertEqual(st_off, 404)
+        finally:
+            srv_off.stop()
+
+    def test_controller_wires_on_demand_and_loads_libraries_when_opds_disabled(self):
+        from ui.controllers.lan_server_controller import LanServerController
+
+        captured: dict = {}
+
+        class _CaptureServer(LanDeliveryServer):
+            def __init__(self, **kwargs):
+                captured.update(kwargs)
+                super().__init__(**kwargs)
+
+            def start(self, *, bind_host="0.0.0.0", port=8787, fallback_random_port=True) -> int:
+                self._port = int(port or 8787)
+                return self._port
+
+            @property
+            def is_running(self) -> bool:
+                return self._port > 0
+
+        class _Host(LanServerController):
+            def __init__(self, base_dir, sources, online_idx):
+                self.base_dir = base_dir
+                self.app_settings = get_default_app_settings()
+                self.app_settings["lan_server_opds_enabled"] = "false"
+                self.app_settings["lan_server_opds_on_demand"] = "true"
+                self.files_data = {}
+                self._lan_server = None
+                self._sources = sources
+                self._online_idx = online_idx
+
+            def _get_online_library_sources(self):
+                return self._sources
+
+            def _get_online_catalog_index(self):
+                return self._online_idx
+
+            def _get_user_state_store(self):
+                return None
+
+            def _build_lan_convert_context(self):
+                return {}
+
+            def _on_lan_transfer_event(self, _ev):
+                pass
+
+        host = _Host(self.app_data_dir, [self.src_litres], self.online_index)
+        with patch("ui.controllers.lan_server_controller.LanDeliveryServer", _CaptureServer):
+            host._start_lan_server_instance()
+        self.assertTrue(captured.get("on_demand_download"))
+        self.assertIs(captured.get("online_catalog_index"), self.online_index)
+        self.assertEqual([s.source_id for s in captured.get("local_folder_sources") or []], ["src_litres"])
+
+
 if __name__ == "__main__":
     unittest.main()

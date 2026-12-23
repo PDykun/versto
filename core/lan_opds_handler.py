@@ -14,12 +14,19 @@ from typing import TYPE_CHECKING
 from core.fb2_processor import ConversionCancelledError
 from core.i18n import tr
 from core.inpx_library import resolve_book_source
-from core.lan_http_utils import _OPDS_CONVERT_FORMATS, MAX_ARCHIVE_BOOK_BYTES, guess_ebook_mime, sanitize_cover_mime
+from core.lan_http_utils import (
+    _OPDS_CONVERT_FORMATS,
+    MAX_ARCHIVE_BOOK_BYTES,
+    build_content_disposition,
+    guess_ebook_mime,
+    sanitize_cover_mime,
+)
 from core.logger import get_logger
 from core.opds_feed import (
     MIME_ACQ,
     MIME_NAV,
     MIME_OPENSEARCH,
+    _format_mime_for_convert_format,
     render_alphabet_feed,
     render_inpx_acquisition_feed,
     render_navigation_feed,
@@ -71,13 +78,14 @@ class _LanOpdsHandlerMixin:
             local_total = 0
             if owner.has_local_folders:
                 local_sids = [str(getattr(s, "source_id", "")) for s in owner.get_local_folder_sources()]
+                st_filter = "available" if owner.on_demand_download else "downloaded"
                 remaining = page_size - len(items)
                 if remaining > 0:
                     local_offset = max(0, offset - inpx_total)
                     local_res = owner.online_catalog_index.search_across_sources_with_rowids(
                         local_sids,
                         q_text,
-                        status_filter="downloaded",
+                        status_filter=st_filter,
                         limit=remaining,
                         offset=local_offset,
                     )
@@ -91,7 +99,7 @@ class _LanOpdsHandlerMixin:
                     local_res = owner.online_catalog_index.search_across_sources_with_rowids(
                         local_sids,
                         q_text,
-                        status_filter="downloaded",
+                        status_filter=st_filter,
                         limit=1,
                         offset=0,
                     )
@@ -601,8 +609,83 @@ class _LanOpdsHandlerMixin:
             self._stream_file(direct_path, dl_name, head_only=head_only, mode=mode_direct)
             return
         if not local_files:
-            self._send_error_text(HTTPStatus.NOT_FOUND, "Source book file not found", head_only=head_only)
-            return
+            if not owner.on_demand_download:
+                self._send_error_text(HTTPStatus.NOT_FOUND, "Source book file not found", head_only=head_only)
+                return
+            if getattr(book, "is_drm_only", False):
+                self._send_error_text(HTTPStatus.FORBIDDEN, "DRM restricted", head_only=head_only)
+                return
+            if head_only:
+                raw_title = str(getattr(book, "title", "") or f"book_{rowid}").strip().replace("/", "_").replace("\\", "_")
+                ext_s = fmt if (fmt and fmt != "source") else "bin"
+                dl_name = f"{raw_title}.{ext_s}"
+                self._send_bytes(
+                    HTTPStatus.OK,
+                    b"",
+                    _format_mime_for_convert_format(fmt),
+                    extra_headers={
+                        "Content-Disposition": build_content_disposition(dl_name),
+                        "Cache-Control": "no-store",
+                    },
+                    head_only=True,
+                )
+                return
+            from core.online_libraries.base import AuthRequiredError, DrmRestrictedError, OnlineLibraryError
+
+            try:
+                downloaded_path = owner._ensure_cloud_book_downloaded(rowid, book, fmt)
+            except DrmRestrictedError:
+                self._send_error_text(HTTPStatus.FORBIDDEN, "DRM restricted", head_only=head_only)
+                return
+            except PermissionError:
+                self._send_error_text(HTTPStatus.FORBIDDEN, "Path outside library root", head_only=head_only)
+                return
+            except FileNotFoundError:
+                self._send_error_text(HTTPStatus.NOT_FOUND, "Source book file not found", head_only=head_only)
+                return
+            except ConversionCancelledError:
+                self._send_error_text(HTTPStatus.SERVICE_UNAVAILABLE, "Server is stopping", head_only=head_only)
+                return
+            except (AuthRequiredError, OnlineLibraryError, Exception) as exc:
+                logger.warning(
+                    "Ошибка on-demand скачивания облачной книги rowid=%s: %s", rowid, type(exc).__name__
+                )
+                self._send_error_text(
+                    HTTPStatus.BAD_GATEWAY,
+                    "Failed to download book from cloud library",
+                    head_only=head_only,
+                )
+                return
+            book = owner.online_catalog_index.get_book_by_rowid(rowid) or book
+            local_files = get_book_local_files(book, verify_exists=True)
+            if fmt == "source":
+                self._stream_file(
+                    downloaded_path, os.path.basename(downloaded_path), head_only=head_only, mode=mode_direct
+                )
+                return
+            for eq in expand_equivalent_formats(fmt):
+                entry = local_files.get(eq)
+                if entry and entry.get("path") and os.path.isfile(str(entry["path"])):
+                    cand = str(entry["path"])
+                    if owner._is_local_path_within_source(book.source_id, cand):
+                        self._stream_file(cand, os.path.basename(cand), head_only=head_only, mode=mode_direct)
+                        return
+            _, dl_ext_raw = os.path.splitext(downloaded_path)
+            dl_ext = dl_ext_raw.lstrip(".").lower()
+            if downloaded_path.lower().endswith(".fb2.zip"):
+                dl_ext = "fb2"
+            if dl_ext in expand_equivalent_formats(fmt):
+                self._stream_file(
+                    downloaded_path, os.path.basename(downloaded_path), head_only=head_only, mode=mode_direct
+                )
+                return
+            if fmt not in _OPDS_CONVERT_FORMATS:
+                self._stream_file(
+                    downloaded_path, os.path.basename(downloaded_path), head_only=head_only, mode=mode_direct
+                )
+                return
+            if not local_files:
+                local_files = {dl_ext or "fb2": {"path": downloaded_path}}
         convertible_path = ""
         for fk, info in local_files.items():
             if fk not in ("cbz", "cbr", "pdf") and info.get("path"):
@@ -652,22 +735,17 @@ class _LanOpdsHandlerMixin:
             return True
 
         if opds_segments == ["local"]:
-            from core.online_libraries.models import MEDIA_TYPE_COMIC, MEDIA_TYPE_TEXT
-
-            nav_items = []
-            for src in owner.get_local_folder_sources():
-                sid = str(getattr(src, "source_id", "") or "")
-                if not sid:
-                    continue
-                mtypes = tuple(getattr(src, "include_media_types", ()) or (MEDIA_TYPE_TEXT, MEDIA_TYPE_COMIC))
-                cnt = int(owner.online_catalog_index.get_counts(sid, media_types=mtypes).get("downloaded", 0))
-                nav_items.append({
+            entries, _total = owner.get_downloaded_libraries_counts()
+            nav_items = [
+                {
                     "id": f"urn:versto:opds:local:{sid}",
-                    "title": str(getattr(src, "name", "") or sid),
+                    "title": sname,
                     "href": f"{prefix}/opds/local/{urllib.parse.quote(sid, safe='')}",
                     "link_type": MIME_ACQ,
                     "summary": tr("lan_server.web_books_count", count=cnt),
-                })
+                }
+                for sid, sname, cnt in entries
+            ]
             body = render_navigation_feed(
                 prefix,
                 feed_id="urn:versto:opds:local",
@@ -706,7 +784,7 @@ class _LanOpdsHandlerMixin:
             local_res = owner.online_catalog_index.search_with_rowids(
                 source_id,
                 media_types=mtypes,
-                status_filter="downloaded",
+                status_filter="available" if owner.on_demand_download else "downloaded",
                 limit=page_size,
                 offset=offset,
             )

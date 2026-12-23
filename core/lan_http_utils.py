@@ -645,6 +645,7 @@ def render_libraries_html(
     can_convert: bool = False,
     convert_format: str = "",
     opds_enabled: bool = True,
+    on_demand_download: bool = False,
 ) -> bytes:
     """Формирует лёгкую HTML-страницу скачанных книг всех подключённых библиотек (без JS, e-ink friendly)."""
     from core.online_libraries.models import get_book_local_files
@@ -719,38 +720,69 @@ def render_libraries_html(
         b_series = html.escape(ser_text, quote=True)
         b_sid = str(getattr(book, "source_id", "") or "")
 
-        cov_html = f'<img class="cov" src="{prefix}/libraries/cover/{rowid}" alt="" loading="lazy">'
-
         local_files = get_book_local_files(book, verify_exists=False)
+        is_cloud_only = not local_files
         actions: list[str] = []
         convertible = False
-        for idx, (fk, info) in enumerate(local_files.items()):
-            path = str(info.get("path") or "")
-            if fk not in ("cbz", "cbr", "pdf"):
+        if is_cloud_only:
+            cov_html = '<div class="cov cov-empty">☁</div>'
+            raw_fmts = [
+                str(f).strip().lstrip(".").lower()
+                for f in (getattr(book, "available_formats", ()) or ())
+                if str(f).strip()
+            ]
+            if not raw_fmts:
+                dl_urls = getattr(book, "download_urls", None) or {}
+                raw_fmts = [str(k).strip().lstrip(".").lower() for k in dl_urls if str(k).strip()]
+            remote_fmts = list(dict.fromkeys(raw_fmts))
+            if remote_fmts:
+                for idx, fk in enumerate(remote_fmts):
+                    if fk not in ("cbz", "cbr", "pdf"):
+                        convertible = True
+                    btn_lbl = html.escape(
+                        tr("lan_server.web_btn_download_cloud_fmt", fmt=fk.upper()),
+                        quote=True,
+                    )
+                    cls = "btn btn-primary" if idx == 0 else "btn btn-secondary"
+                    qfmt = urllib.parse.quote(fk, safe="")
+                    actions.append(f'<a class="{cls}" href="{prefix}/libraries/book/{rowid}/{qfmt}">{btn_lbl}</a>')
+            else:
                 convertible = True
-            sz = int(info.get("size") or 0)
-            if sz <= 0 and path and os.path.isfile(path):
-                try:
-                    sz = os.path.getsize(path)
-                except OSError:
-                    sz = 0
-            ext_lbl = fk.upper()
-            sz_txt = format_bytes_human(sz) if sz > 0 else ""
-            btn_lbl = html.escape(
-                tr("lan_server.web_btn_download_ready", fmt=ext_lbl, size=sz_txt)
-                if sz_txt
-                else tr("lan_server.web_btn_download_fmt", fmt=ext_lbl),
-                quote=True,
-            )
-            cls = "btn btn-primary" if idx == 0 else "btn btn-secondary"
-            qfmt = urllib.parse.quote(fk, safe="")
-            actions.append(f'<a class="{cls}" href="{prefix}/libraries/book/{rowid}/{qfmt}">{btn_lbl}</a>')
-
-        if can_convert and convertible and conv_fmt in _OPDS_CONVERT_FORMATS and conv_fmt not in local_files:
-            conv_lbl = html.escape(tr("lan_server.web_btn_convert_download", fmt=conv_fmt.upper()), quote=True)
-            actions.append(
-                f'<a class="btn btn-secondary" href="{prefix}/libraries/book/{rowid}/{conv_fmt}">{conv_lbl}</a>'
-            )
+                btn_lbl = html.escape(tr("lan_server.web_btn_download_cloud"), quote=True)
+                actions.append(f'<a class="btn btn-primary" href="{prefix}/libraries/book/{rowid}/source">{btn_lbl}</a>')
+            if can_convert and convertible and conv_fmt in _OPDS_CONVERT_FORMATS and conv_fmt not in remote_fmts:
+                conv_lbl = html.escape(tr("lan_server.web_btn_convert_download", fmt=conv_fmt.upper()), quote=True)
+                actions.append(
+                    f'<a class="btn btn-secondary" href="{prefix}/libraries/book/{rowid}/{conv_fmt}">{conv_lbl}</a>'
+                )
+        else:
+            cov_html = f'<img class="cov" src="{prefix}/libraries/cover/{rowid}" alt="" loading="lazy">'
+            for idx, (fk, info) in enumerate(local_files.items()):
+                path = str(info.get("path") or "")
+                if fk not in ("cbz", "cbr", "pdf"):
+                    convertible = True
+                sz = int(info.get("size") or 0)
+                if sz <= 0 and path and os.path.isfile(path):
+                    try:
+                        sz = os.path.getsize(path)
+                    except OSError:
+                        sz = 0
+                ext_lbl = fk.upper()
+                sz_txt = format_bytes_human(sz) if sz > 0 else ""
+                btn_lbl = html.escape(
+                    tr("lan_server.web_btn_download_ready", fmt=ext_lbl, size=sz_txt)
+                    if sz_txt
+                    else tr("lan_server.web_btn_download_fmt", fmt=ext_lbl),
+                    quote=True,
+                )
+                cls = "btn btn-primary" if idx == 0 else "btn btn-secondary"
+                qfmt = urllib.parse.quote(fk, safe="")
+                actions.append(f'<a class="{cls}" href="{prefix}/libraries/book/{rowid}/{qfmt}">{btn_lbl}</a>')
+            if can_convert and convertible and conv_fmt in _OPDS_CONVERT_FORMATS and conv_fmt not in local_files:
+                conv_lbl = html.escape(tr("lan_server.web_btn_convert_download", fmt=conv_fmt.upper()), quote=True)
+                actions.append(
+                    f'<a class="btn btn-secondary" href="{prefix}/libraries/book/{rowid}/{conv_fmt}">{conv_lbl}</a>'
+                )
 
         meta_lines = []
         if b_author:
@@ -759,6 +791,8 @@ def render_libraries_html(
             meta_lines.append(f'<div class="series">{b_series}</div>')
         if not selected_source_id and b_sid in source_names:
             meta_lines.append(f'<div class="src-badge">{html.escape(source_names[b_sid], quote=True)}</div>')
+        if is_cloud_only and on_demand_download:
+            meta_lines.append(f'<div class="src-badge">{html.escape(tr("lan_server.web_badge_cloud"), quote=True)}</div>')
 
         cards.append(
             '<article class="card">'

@@ -127,6 +127,8 @@ class CatalogSearchMixin:
             where.append("b.local_path != ''")
         elif st_f == "cloud":
             where.append("b.local_path = '' AND b.is_drm_only = 0")
+        elif st_f == "available":
+            where.append("(b.local_path != '' OR b.is_drm_only = 0)")
         elif st_f == "drm":
             where.append("b.is_drm_only = 1")
 
@@ -253,6 +255,8 @@ class CatalogSearchMixin:
             where.append("b.local_path != ''")
         elif st_f == "cloud":
             where.append("b.local_path = '' AND b.is_drm_only = 0")
+        elif st_f == "available":
+            where.append("(b.local_path != '' OR b.is_drm_only = 0)")
         elif st_f == "drm":
             where.append("b.is_drm_only = 1")
 
