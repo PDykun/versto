@@ -35,6 +35,8 @@ jobs:
           pip install --require-hashes -r requirements-ci-tools.txt
       - name: Lint (ruff)
         run: ruff check versto.py versto_cli.py core ui tests
+      - name: Typecheck (mypy)
+        run: python -m mypy
       - name: Run unittest with core/ coverage
         env:
           QT_QPA_PLATFORM: offscreen

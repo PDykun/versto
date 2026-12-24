@@ -1,0 +1,253 @@
+"""Контрактные и unit-тесты типизированных View-объектов страниц (WindowViews / *PageRefs)."""
+
+from __future__ import annotations
+
+import ast
+import os
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+UI_PAGES_DIR = ROOT_DIR / "ui" / "pages"
+
+# Убывающий список ещё не мигрированных модулей ui/pages/, которые пока пишут виджеты в win.<attr>.
+# По мере перевода каждой страницы на *PageRefs соответствующий путь обязан удаляться отсюда.
+_UNMIGRATED_PAGE_FILES: frozenset[str] = frozenset(
+    {
+        "ui/pages/converter_page.py",
+        "ui/pages/css_page.py",
+        "ui/pages/library_page.py",
+        "ui/pages/preview_page.py",
+        "ui/pages/reader_page.py",
+        "ui/pages/settings/__init__.py",
+        "ui/pages/settings/ai.py",
+        "ui/pages/settings/automation.py",
+        "ui/pages/settings/common.py",
+        "ui/pages/settings/delivery.py",
+        "ui/pages/settings/format_text.py",
+        "ui/pages/settings/general.py",
+        "ui/pages/settings/images.py",
+        "ui/pages/settings/library.py",
+        "ui/pages/settings/plugins.py",
+    }
+)
+
+
+def _find_win_attr_writes(py_path: Path) -> list[tuple[int, str]]:
+    """Возвращает список (line, target) записей вида `win.<attr> = ...` или `setattr(win, ...)`."""
+    tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
+    writes: list[tuple[int, str]] = []
+
+    def _check_target(node: ast.AST, lineno: int) -> None:
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "win":
+            writes.append((lineno, f"win.{node.attr}"))
+        elif isinstance(node, (ast.Tuple, ast.List)):
+            for elt in node.elts:
+                _check_target(elt, lineno)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                _check_target(target, node.lineno)
+        elif isinstance(node, ast.AnnAssign):
+            _check_target(node.target, node.lineno)
+        elif isinstance(node, ast.AugAssign):
+            _check_target(node.target, node.lineno)
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "setattr"
+            and node.args
+            and isinstance(node.args[0], ast.Name)
+            and node.args[0].id == "win"
+        ):
+            attr_repr = ast.unparse(node.args[1]) if len(node.args) > 1 else "?"
+            writes.append((node.lineno, f"setattr(win, {attr_repr}, ...)"))
+    return writes
+
+
+class TestPageRefsContract(unittest.TestCase):
+    def test_migrated_ui_pages_do_not_write_widgets_onto_win(self):
+        all_page_files = sorted(
+            p.relative_to(ROOT_DIR).as_posix()
+            for p in UI_PAGES_DIR.rglob("*.py")
+            if p.name != "__pycache__"
+        )
+        violations: list[str] = []
+        stale_whitelist: list[str] = []
+
+        for rel_path in all_page_files:
+            writes = _find_win_attr_writes(ROOT_DIR / rel_path)
+            if rel_path in _UNMIGRATED_PAGE_FILES:
+                if not writes:
+                    stale_whitelist.append(rel_path)
+            elif writes:
+                sample = ", ".join(f"L{ln}:{tgt}" for ln, tgt in writes[:5])
+                violations.append(f"{rel_path} ({len(writes)} writes: {sample})")
+
+        missing_whitelist = sorted(p for p in _UNMIGRATED_PAGE_FILES if not (ROOT_DIR / p).is_file())
+        self.assertEqual(missing_whitelist, [], f"Non-existent entries in _UNMIGRATED_PAGE_FILES: {missing_whitelist}")
+        self.assertEqual(
+            stale_whitelist,
+            [],
+            f"Remove already-migrated files from _UNMIGRATED_PAGE_FILES: {stale_whitelist}",
+        )
+        self.assertEqual(
+            violations,
+            [],
+            "Migrated ui/pages/ modules must return *PageRefs instead of writing to win.<attr>:\n"
+            + "\n".join(violations),
+        )
+
+    def test_build_about_page_returns_typed_refs_without_mutating_win(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
+
+        from ui.pages.about_page import build_about_page
+        from ui.pages.refs import AboutPageRefs
+
+        app = QApplication.instance() or QApplication([])
+
+        class _StubWin:
+            def __init__(self):
+                self.calls: list[str] = []
+
+            def is_debug_logging_enabled(self) -> bool:
+                return False
+
+            def on_debug_logging_toggled(self, checked: bool) -> None:
+                self.calls.append(f"debug:{checked}")
+
+            def open_user_guide(self) -> None:
+                self.calls.append("docs")
+
+            def open_log_file(self) -> None:
+                self.calls.append("log")
+
+            def check_for_updates(self, manual: bool = False) -> None:
+                self.calls.append(f"updates:{manual}")
+
+            def install_recommended_fbc(self) -> None:
+                self.calls.append("install_fbc")
+
+            def choose_custom_fbc_binary(self) -> None:
+                self.calls.append("choose_fbc")
+
+        win = _StubWin()
+        before_attrs = set(win.__dict__.keys())
+        parent = QWidget()
+        try:
+            refs = build_about_page(
+                win,
+                parent,
+                "Versto",
+                "3.1.0",
+                "Author",
+                "a@example.com",
+                "example.com",
+                "fb2cng",
+                "2.1.1",
+                "https://github.com/rupor-github/fb2cng",
+                build_number=530,
+            )
+            self.assertIsInstance(refs, AboutPageRefs)
+            self.assertIsInstance(refs.lbl_app_version, QLabel)
+            self.assertIsInstance(refs.btn_check_updates, QPushButton)
+            self.assertIsInstance(refs.lbl_third_party_ver, QLabel)
+            self.assertIsInstance(refs.btn_manage_fbc, QPushButton)
+            self.assertEqual(set(win.__dict__.keys()), before_attrs)
+            self.assertIn("3.1.0", refs.lbl_app_version.text())
+            self.assertIn("530", refs.lbl_app_version.text())
+            self.assertFalse(refs.btn_manage_fbc.isVisible())
+        finally:
+            parent.deleteLater()
+            app.processEvents()
+
+    def test_updates_controller_uses_views_about_refs(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication, QLabel, QPushButton
+
+        from ui.app_runtime import AppContext, AppRuntimePaths
+        from ui.controllers.updates_controller import UpdatesController
+        from ui.pages.refs import AboutPageRefs, WindowViews
+
+        app = QApplication.instance() or QApplication([])
+        about_refs = AboutPageRefs(
+            lbl_app_version=QLabel("Versto 3.1.0"),
+            btn_check_updates=QPushButton("Check"),
+            lbl_third_party_ver=QLabel("fb2cng 2.1.1"),
+            btn_manage_fbc=QPushButton("Install"),
+        )
+        about_refs.btn_manage_fbc.setVisible(False)
+        ctx = AppContext(
+            runtime=AppRuntimePaths(fbc_detected_version="2.1.1"),
+            views=WindowViews(about=about_refs),
+            app_name="Versto",
+            app_version="3.1.0",
+            build_number=530,
+        )
+        ctrl = UpdatesController(ctx)
+        try:
+            # 1. _update_fbc_ui_status обновляет lbl_third_party_ver и показывает btn_manage_fbc при mismatch
+            ctrl._update_fbc_ui_status(version="2.2.0", mismatch=True, path="/custom/fbc")
+            self.assertIn("2.2.0", about_refs.lbl_third_party_ver.text())
+            self.assertEqual(about_refs.lbl_third_party_ver.toolTip(), "/custom/fbc")
+            self.assertFalse(about_refs.btn_manage_fbc.isHidden())
+
+            ctrl._update_fbc_ui_status(version="2.1.1", mismatch=False)
+            self.assertTrue(about_refs.btn_manage_fbc.isHidden())
+
+            # 2. check_for_updates(manual=True) блокирует кнопку, а _on_update_check_finished восстанавливает её
+            with patch("ui.controllers.updates_controller.UpdateCheckWorker") as worker_cls:
+                worker_cls.return_value.isRunning.return_value = False
+                ctrl.check_for_updates(manual=True)
+            self.assertFalse(about_refs.btn_check_updates.isEnabled())
+
+            ctrl._on_update_check_finished({"error": None, "has_update": False}, manual=False)
+            self.assertTrue(about_refs.btn_check_updates.isEnabled())
+        finally:
+            about_refs.lbl_app_version.deleteLater()
+            about_refs.btn_check_updates.deleteLater()
+            about_refs.lbl_third_party_ver.deleteLater()
+            about_refs.btn_manage_fbc.deleteLater()
+            app.processEvents()
+
+    def test_apply_language_rebuilds_views_about_refs(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtCore import QEvent
+        from PyQt6.QtWidgets import QApplication
+
+        import versto
+
+        app = QApplication.instance() or QApplication([])
+        with (
+            patch.object(versto.SettingsController, "load_app_settings", lambda self: None),
+            patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+            patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+        ):
+            win = versto.MainWindow()
+            try:
+                first_about = win.views.about
+                self.assertIsNotNone(first_about)
+                self.assertIs(win.views, win.app_context.views)
+                self.assertFalse(hasattr(win, "lbl_app_version"))
+                self.assertFalse(hasattr(win, "btn_check_updates"))
+                self.assertFalse(hasattr(win, "lbl_third_party_ver"))
+                self.assertFalse(hasattr(win, "btn_manage_fbc"))
+
+                win.apply_language("en", save=False)
+                second_about = win.views.about
+                self.assertIsNotNone(second_about)
+                self.assertIsNot(second_about, first_about)
+                self.assertIs(win.updates_controller.views.about, second_about)
+            finally:
+                win._force_quit = True
+                win.close()
+                win.deleteLater()
+                app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                app.processEvents()
+
+
+if __name__ == "__main__":
+    unittest.main()

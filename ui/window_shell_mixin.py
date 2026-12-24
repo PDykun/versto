@@ -628,7 +628,7 @@ class MainWindowShellMixin:
         self.pages.addWidget(self.page_settings)
 
         self.page_about = QWidget()
-        build_about_page(
+        about_refs = build_about_page(
             self,
             self.page_about,
             self.app_name,
@@ -641,6 +641,10 @@ class MainWindowShellMixin:
             THIRD_PARTY_URL,
             build_number=self.build_number,
         )
+        if hasattr(self, "app_context") and self.app_context is not None:
+            self.app_context.views.about = about_refs
+        elif hasattr(self, "views") and self.views is not None:
+            self.views.about = about_refs
         self.pages.addWidget(self.page_about)
 
         self.page_library = QWidget()

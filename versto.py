@@ -276,6 +276,7 @@ class MainWindow(
             build_number=self.build_number,
             third_party_version=self.third_party_version,
         )
+        self.views = self.app_context.views
         self.updates_controller = UpdatesController(self.app_context)
         self.lan_server_controller = LanServerController(self.app_context)
         self.tray_watch_controller = TrayWatchController(self.app_context)

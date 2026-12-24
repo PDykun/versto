@@ -1,7 +1,10 @@
+from __future__ import annotations
+
 import os
 import sys
 import time
 import webbrowser
+from typing import Any
 
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog
@@ -32,6 +35,7 @@ from ui.dialogs import (
     show_themed_message,
     show_update_dialog,
 )
+from ui.pages.refs import AboutPageRefs
 
 logger = get_logger("app")
 
@@ -59,18 +63,18 @@ class UpdatesController(ContextAwareController):
     def __init__(self, ctx: AppContext | None = None, *args, **kwargs):
         super().__init__(ctx, *args, **kwargs)
         if ctx is not None and ctx.host is None:
-            self._closing = False
-            self._wizard_open = False
-            self._pending_first_run_wizard = False
-            self._fbc_worker = None
-            self._fbc_setup_dlg = None
-            self._fbc_ready_callback = None
-            self._warned_unverified_fbc = False
-            self._update_worker = None
-            self._update_dl_worker = None
-            self._update_dl_dlg = None
-            self.fbc_cmd = ctx.runtime.fbc_cmd
-            self.fbc_version = ctx.runtime.fbc_detected_version or ctx.third_party_version
+            self._closing: bool = False
+            self._wizard_open: bool = False
+            self._pending_first_run_wizard: bool = False
+            self._fbc_worker: Any = None
+            self._fbc_setup_dlg: Any = None
+            self._fbc_ready_callback: Any = None
+            self._warned_unverified_fbc: bool = False
+            self._update_worker: Any = None
+            self._update_dl_worker: Any = None
+            self._update_dl_dlg: Any = None
+            self.fbc_cmd: str = ctx.runtime.fbc_cmd
+            self.fbc_version: str = ctx.runtime.fbc_detected_version or ctx.third_party_version
 
     def _notify_message(self, title: str, text: str, kind: str = "info"):
         ctx = self.__dict__.get("_ctx")
@@ -102,25 +106,29 @@ class UpdatesController(ContextAwareController):
             return ctx.dialog_service.show_fbc_pinned_missing_dialog(self._qt_parent(), **kwargs)
         return show_fbc_pinned_missing_dialog(self._qt_parent(), **kwargs)
 
+    def _about_view(self) -> AboutPageRefs | None:
+        return self.views.about
+
     def _update_fbc_ui_status(self, *, version: str | None = None, mismatch: bool | None = None, path: str | None = None):
         ver = str(version or getattr(self, "fbc_version", "") or FBC_TARGET_VERSION)
         is_mismatch = bool(mismatch) if mismatch is not None else (ver != FBC_TARGET_VERSION)
-        if hasattr(self, "lbl_third_party_ver"):
-            try:
-                if is_mismatch:
-                    text = tr("about.third_party_ver_mismatch", ver=ver, target=FBC_TARGET_VERSION)
-                else:
-                    text = tr("about.third_party_ver", ver=ver)
-                self.lbl_third_party_ver.setText(f"<b>{text}</b>")
-                if path:
-                    self.lbl_third_party_ver.setToolTip(str(path))
-            except RuntimeError:
-                pass
-        if hasattr(self, "btn_manage_fbc"):
-            try:
-                self.btn_manage_fbc.setVisible(is_mismatch)
-            except RuntimeError:
-                pass
+        about_view = self._about_view()
+        if about_view is None:
+            return
+        try:
+            if is_mismatch:
+                text = tr("about.third_party_ver_mismatch", ver=ver, target=FBC_TARGET_VERSION)
+            else:
+                text = tr("about.third_party_ver", ver=ver)
+            about_view.lbl_third_party_ver.setText(f"<b>{text}</b>")
+            if path:
+                about_view.lbl_third_party_ver.setToolTip(str(path))
+        except RuntimeError:
+            pass
+        try:
+            about_view.btn_manage_fbc.setVisible(is_mismatch)
+        except RuntimeError:
+            pass
 
     def _should_show_first_run_wizard(self) -> bool:
         raw = self.app_settings.get("onboarding_completed", "false")
@@ -186,7 +194,7 @@ class UpdatesController(ContextAwareController):
         finally:
             dlg.deleteLater()
             self._wizard_open = False
-            if restart_update_timer and not getattr(self, "_closing", False):
+            if restart_update_timer and update_timer is not None and not getattr(self, "_closing", False):
                 update_timer.start()
         return accepted
 
@@ -451,9 +459,13 @@ class UpdatesController(ContextAwareController):
             return
         if self._update_dl_worker is not None and self._update_dl_worker.isRunning():
             return
-        if manual and hasattr(self, "btn_check_updates"):
-            self.btn_check_updates.setEnabled(False)
-            self.btn_check_updates.setText(tr("about.updates_checking"))
+        about_view = self._about_view()
+        if manual and about_view is not None:
+            try:
+                about_view.btn_check_updates.setEnabled(False)
+                about_view.btn_check_updates.setText(tr("about.updates_checking"))
+            except RuntimeError:
+                pass
 
         worker = UpdateCheckWorker(
             self.app_version,
@@ -473,10 +485,11 @@ class UpdatesController(ContextAwareController):
         self._update_worker = None
         if getattr(self, "_closing", False):
             return
-        if hasattr(self, "btn_check_updates"):
+        about_view = self._about_view()
+        if about_view is not None:
             try:
-                self.btn_check_updates.setEnabled(True)
-                self.btn_check_updates.setText(tr("about.btn_check_updates"))
+                about_view.btn_check_updates.setEnabled(True)
+                about_view.btn_check_updates.setText(tr("about.btn_check_updates"))
             except RuntimeError:
                 pass
 

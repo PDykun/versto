@@ -195,8 +195,9 @@ class TestControllers(unittest.TestCase):
                 self.assertEqual(win.pages.count(), 6)
                 self.assertFalse(hasattr(win, "_page_preview_legacy_slot"))
                 self.assertTrue(win.nav_buttons[PAGE_LIBRARY_INDEX].isHidden())
-                self.assertIn(versto.APP_VERSION, win.lbl_app_version.text())
-                self.assertIn(str(versto.BUILD_NUMBER), win.lbl_app_version.text())
+                self.assertIsNotNone(win.views.about)
+                self.assertIn(versto.APP_VERSION, win.views.about.lbl_app_version.text())
+                self.assertIn(str(versto.BUILD_NUMBER), win.views.about.lbl_app_version.text())
                 for idx in (PAGE_CONVERTER_INDEX, PAGE_STYLES_INDEX, PAGE_SETTINGS_INDEX, PAGE_ABOUT_INDEX):
                     win.switch_page(idx)
                     self.assertEqual(win.pages.currentIndex(), idx)

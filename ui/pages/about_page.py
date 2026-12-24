@@ -1,27 +1,31 @@
+from __future__ import annotations
+
 import webbrowser
+from typing import Any
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core.app_identity import APP_FORMER_NAME
 from core.i18n import tr
+from ui.pages.refs import AboutPageRefs
 from ui.theme import add_setting_row, create_section_card
 
 
 def build_about_page(
-    win,
-    parent,
-    app_name,
-    app_version,
-    app_author,
-    app_email,
-    app_url,
-    third_party_name,
-    third_party_version,
-    third_party_url,
-    build_number=None,
-    app_former_name=APP_FORMER_NAME,
-):
+    win: Any,
+    parent: QWidget,
+    app_name: str,
+    app_version: str,
+    app_author: str,
+    app_email: str,
+    app_url: str,
+    third_party_name: str,
+    third_party_version: str,
+    third_party_url: str,
+    build_number: int | None = None,
+    app_former_name: str | None = APP_FORMER_NAME,
+) -> AboutPageRefs:
     layout = QVBoxLayout(parent)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(14)
@@ -44,42 +48,42 @@ def build_about_page(
         if build_number is not None
         else str(app_version)
     )
-    win.lbl_app_version = QLabel(f"<b>{version_text}</b>")
-    win.lbl_app_version.setProperty("mono", True)
-    add_setting_row(l_app, tr("about.lbl_version"), tr("about.desc_version"), win.lbl_app_version)
+    lbl_app_version = QLabel(f"<b>{version_text}</b>")
+    lbl_app_version.setProperty("mono", True)
+    add_setting_row(l_app, tr("about.lbl_version"), tr("about.desc_version"), lbl_app_version)
 
-    win.btn_check_updates = QPushButton(tr("about.btn_check_updates"))
-    win.btn_check_updates.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_check_updates.clicked.connect(lambda: win.check_for_updates(manual=True))
-    add_setting_row(l_app, tr("about.lbl_updates"), tr("about.desc_updates"), win.btn_check_updates)
+    btn_check_updates = QPushButton(tr("about.btn_check_updates"))
+    btn_check_updates.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_check_updates.clicked.connect(lambda: win.check_for_updates(manual=True))
+    add_setting_row(l_app, tr("about.lbl_updates"), tr("about.desc_updates"), btn_check_updates)
     l_app.addStretch()
     grid.addWidget(card_app, 0, 0)
 
     # 2. Карточка «Документация и журнал» (левый низ)
     card_docs, l_docs = create_section_card(tr("about.sec_docs_logs"))
-    win.btn_open_docs = QPushButton(tr("about.btn_open_docs"))
-    win.btn_open_docs.setObjectName("SecondaryButton")
-    win.btn_open_docs.setProperty("variant", "secondary")
-    win.btn_open_docs.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_open_docs.clicked.connect(win.open_user_guide)
-    add_setting_row(l_docs, tr("about.lbl_docs"), tr("about.desc_docs"), win.btn_open_docs)
+    btn_open_docs = QPushButton(tr("about.btn_open_docs"))
+    btn_open_docs.setObjectName("SecondaryButton")
+    btn_open_docs.setProperty("variant", "secondary")
+    btn_open_docs.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_open_docs.clicked.connect(win.open_user_guide)
+    add_setting_row(l_docs, tr("about.lbl_docs"), tr("about.desc_docs"), btn_open_docs)
 
     log_widget = QWidget()
     log_layout = QHBoxLayout(log_widget)
     log_layout.setContentsMargins(0, 0, 0, 0)
     log_layout.setSpacing(12)
 
-    win.chk_debug_log = QCheckBox(tr("about.chk_debug_log"))
-    win.chk_debug_log.setChecked(win.is_debug_logging_enabled())
-    win.chk_debug_log.setToolTip(tr("about.chk_debug_log_tip"))
-    win.chk_debug_log.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.chk_debug_log.toggled.connect(win.on_debug_logging_toggled)
-    log_layout.addWidget(win.chk_debug_log)
+    chk_debug_log = QCheckBox(tr("about.chk_debug_log"))
+    chk_debug_log.setChecked(win.is_debug_logging_enabled())
+    chk_debug_log.setToolTip(tr("about.chk_debug_log_tip"))
+    chk_debug_log.setCursor(Qt.CursorShape.PointingHandCursor)
+    chk_debug_log.toggled.connect(win.on_debug_logging_toggled)
+    log_layout.addWidget(chk_debug_log)
 
-    win.btn_open_log = QPushButton(tr("about.btn_open_log"))
-    win.btn_open_log.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_open_log.clicked.connect(win.open_log_file)
-    log_layout.addWidget(win.btn_open_log)
+    btn_open_log = QPushButton(tr("about.btn_open_log"))
+    btn_open_log.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_open_log.clicked.connect(win.open_log_file)
+    log_layout.addWidget(btn_open_log)
 
     add_setting_row(l_docs, tr("about.lbl_log"), tr("about.desc_log"), log_widget)
     l_docs.addStretch()
@@ -110,9 +114,9 @@ def build_about_page(
     tp_top.setContentsMargins(0, 0, 0, 0)
     tp_top.setSpacing(10)
 
-    win.lbl_third_party_ver = QLabel(f"<b>{tr('about.third_party_ver', ver=third_party_version)}</b>")
-    win.lbl_third_party_ver.setProperty("mono", True)
-    tp_top.addWidget(win.lbl_third_party_ver)
+    lbl_third_party_ver = QLabel(f"<b>{tr('about.third_party_ver', ver=third_party_version)}</b>")
+    lbl_third_party_ver.setProperty("mono", True)
+    tp_top.addWidget(lbl_third_party_ver)
 
     tp_label = third_party_url.replace("https://", "").replace("http://", "")
     btn_tp_url = QPushButton(tp_label)
@@ -126,18 +130,18 @@ def build_about_page(
     tp_actions.setContentsMargins(0, 0, 0, 0)
     tp_actions.setSpacing(8)
 
-    win.btn_manage_fbc = QPushButton(tr("about.btn_install_recommended_fbc", ver=third_party_version))
-    win.btn_manage_fbc.setObjectName("SecondaryButton")
-    win.btn_manage_fbc.setProperty("variant", "secondary")
-    win.btn_manage_fbc.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_manage_fbc.setVisible(False)
-    win.btn_manage_fbc.clicked.connect(lambda: win.install_recommended_fbc())
-    tp_actions.addWidget(win.btn_manage_fbc)
+    btn_manage_fbc = QPushButton(tr("about.btn_install_recommended_fbc", ver=third_party_version))
+    btn_manage_fbc.setObjectName("SecondaryButton")
+    btn_manage_fbc.setProperty("variant", "secondary")
+    btn_manage_fbc.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_manage_fbc.setVisible(False)
+    btn_manage_fbc.clicked.connect(lambda: win.install_recommended_fbc())
+    tp_actions.addWidget(btn_manage_fbc)
 
-    win.btn_choose_fbc = QPushButton(tr("about.btn_choose_fbc"))
-    win.btn_choose_fbc.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_choose_fbc.clicked.connect(lambda: win.choose_custom_fbc_binary())
-    tp_actions.addWidget(win.btn_choose_fbc)
+    btn_choose_fbc = QPushButton(tr("about.btn_choose_fbc"))
+    btn_choose_fbc.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_choose_fbc.clicked.connect(lambda: win.choose_custom_fbc_binary())
+    tp_actions.addWidget(btn_choose_fbc)
     tp_actions.addStretch()
     tp_col.addLayout(tp_actions)
 
@@ -147,3 +151,10 @@ def build_about_page(
 
     layout.addLayout(grid)
     layout.addStretch()
+
+    return AboutPageRefs(
+        lbl_app_version=lbl_app_version,
+        btn_check_updates=btn_check_updates,
+        lbl_third_party_ver=lbl_third_party_ver,
+        btn_manage_fbc=btn_manage_fbc,
+    )

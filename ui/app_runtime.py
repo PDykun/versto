@@ -23,6 +23,7 @@ from core.logger import get_logger
 from core.migrations import run_startup_migrations
 from core.updater import DEFAULT_RELEASES_URL
 from core.version import __build__
+from ui.pages.refs import WindowViews
 
 logger = get_logger("app")
 
@@ -145,6 +146,7 @@ class AppContext:
     dialog_service: Any = None
     desktop_service: Any = field(default_factory=DesktopService)
     host: Any = None
+    views: WindowViews = field(default_factory=WindowViews)
     signals: dict[str, Any] = field(default_factory=dict)
     controllers: dict[str, Any] = field(default_factory=dict)
     app_name: str = ""
@@ -176,6 +178,26 @@ class ContextAwareController:
         object.__setattr__(self, "_ctx", ctx)
         if ctx is None:
             super().__init__(*args, **kwargs)
+
+    @property
+    def views(self) -> WindowViews:
+        """Возвращает актуальный контейнер типизированных View-объектов страниц."""
+        ctx = self.__dict__.get("_ctx")
+        if ctx is not None:
+            return ctx.views
+        local_views = self.__dict__.get("_views")
+        if local_views is None:
+            local_views = WindowViews()
+            object.__setattr__(self, "_views", local_views)
+        return local_views
+
+    @views.setter
+    def views(self, value: WindowViews) -> None:
+        ctx = self.__dict__.get("_ctx")
+        if ctx is not None:
+            ctx.views = value
+        else:
+            object.__setattr__(self, "_views", value)
 
     def _qt_parent(self) -> Any:
         ctx = object.__getattribute__(self, "_ctx") if "_ctx" in self.__dict__ else None

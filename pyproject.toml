@@ -20,3 +20,16 @@ source = ["core"]
 [tool.coverage.report]
 show_missing = true
 skip_empty = true
+
+[tool.mypy]
+python_version = "3.12"
+files = [
+    "ui/pages/refs.py",
+    "ui/pages/about_page.py",
+    "ui/controllers/updates_controller.py",
+]
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+ignore_missing_imports = true
+follow_imports = "silent"
