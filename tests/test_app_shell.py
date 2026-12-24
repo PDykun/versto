@@ -637,7 +637,7 @@ class TestAppShellMainWindowIntegration(unittest.TestCase):
         )
 
         self._patches = [
-            patch.object(versto.MainWindow, "init_reader_monitor", lambda self: None),
+            patch.object(versto.ReaderController, "init_reader_monitor", lambda self: None),
             patch.object(versto.TrayWatchController, "init_tray_and_watch", lambda self: None),
             patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
             patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self: None),
@@ -694,7 +694,7 @@ class TestAppShellMainWindowIntegration(unittest.TestCase):
         self.assertIn("Kobo Libra Colour", reader_btn.toolTip())
 
         # Переход на вкладку «Ридер»
-        with patch.object(self.win, "refresh_reader_books", lambda *a, **kw: None):
+        with patch.object(self.win.reader_controller, "refresh_reader_books", lambda *a, **kw: None):
             self.win.switch_page(PAGE_READER_INDEX)
         self.assertEqual(self.win.pages.currentIndex(), PAGE_READER_INDEX)
 

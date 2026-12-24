@@ -302,7 +302,7 @@ class TestReaderReverseSyncMixin(unittest.TestCase):
                 "book_key_1",
                 title="Dune",
                 author="Herbert",
-                parent=host,
+                parent=None,
             )
 
 

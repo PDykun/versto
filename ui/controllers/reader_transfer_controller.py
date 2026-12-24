@@ -51,6 +51,7 @@ from core.remarkable_driver import (
     sync_to_remarkable_usb_web,
 )
 from core.workers import BackgroundTaskWorker
+from ui.app_runtime import ContextAwareController
 from ui.controllers.reader_tree_controller import _rc_attr
 from ui.dialogs import ask_themed_item, ask_themed_text, show_themed_confirm, show_themed_message
 
@@ -89,7 +90,7 @@ class _NumericTableItem(QTableWidgetItem):
         return super().__lt__(other)
 
 
-class ReaderTransferControllerMixin:
+class ReaderTransferControllerMixin(ContextAwareController):
     """Сканирование каталога ридера, таблица книг, фильтрация и перенос/удаление файлов."""
 
     def cancel_reader_scan(self, _checked=False, *, cancel_ops: bool = True):
@@ -187,7 +188,7 @@ class ReaderTransferControllerMixin:
                         books, folders = [], []
                 return {"dev_info": dev_info, "books": books, "folders": folders, "sig": sig}
 
-        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self)
+        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self._qt_parent())
         self._reader_scan_worker = worker
 
         def _on_done(res, err, w=worker):
@@ -391,7 +392,7 @@ class ReaderTransferControllerMixin:
             getattr(self, "_reader_selected_folder_key", "") == READER_FOLDER_TRASH
             and bool(caps.has_trash)
         )
-        menu = QMenu(self)
+        menu = QMenu(self._qt_parent())
         act_dl = menu.addAction(tr("reader.btn_download")) if can_download else None
         act_move = (
             menu.addAction(tr("reader.ctx_move_books", count=len(books)))
@@ -488,7 +489,7 @@ class ReaderTransferControllerMixin:
                 return len(done)
             return 0
 
-        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self)
+        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self._qt_parent())
         self._reader_op_worker = worker
 
         def _on_done(res, err, w=worker):
@@ -504,7 +505,7 @@ class ReaderTransferControllerMixin:
                     if hasattr(self, "lbl_reader_status"):
                         self.lbl_reader_status.setText(tr("reader.status_cancelled"))
                     return
-                _rc_attr("show_themed_message", show_themed_message)(self, tr("common.error"), tr("reader.err_move_books", e=err), "error")
+                _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_move_books", e=err), "error")
                 return
             if hasattr(self, "show_toast"):
                 self.show_toast(tr("reader.msg_move_books_ok", count=int(res or 0), target=target_label), kind="success")
@@ -530,7 +531,7 @@ class ReaderTransferControllerMixin:
         targets = self._collect_reader_move_targets()
         labels = [t[0] for t in targets]
         chosen_label, ok = _rc_attr("ask_themed_item", ask_themed_item)(
-            self,
+            self._qt_parent(),
             tr("reader.dlg_move_books_title"),
             tr("reader.dlg_move_books_prompt", count=len(books)),
             labels,
@@ -592,7 +593,7 @@ class ReaderTransferControllerMixin:
                 else tr("reader.dlg_upload_filter_all")
             )
             picked, _ = _rc_attr("QFileDialog", QFileDialog).getOpenFileNames(
-                self,
+                self._qt_parent(),
                 tr("reader.dlg_upload_books_title"),
                 start_dir,
                 file_filter,
@@ -664,7 +665,7 @@ class ReaderTransferControllerMixin:
                     uploaded += 1
             return uploaded
 
-        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self)
+        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self._qt_parent())
         self._reader_op_worker = worker
 
         def _on_done(res, err, w=worker):
@@ -680,7 +681,7 @@ class ReaderTransferControllerMixin:
                     if hasattr(self, "lbl_reader_status"):
                         self.lbl_reader_status.setText(tr("reader.status_cancelled"))
                     return
-                _rc_attr("show_themed_message", show_themed_message)(self, tr("common.error"), tr("reader.err_upload_books", e=err), "error")
+                _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_upload_books", e=err), "error")
                 return
             if hasattr(self, "show_toast"):
                 self.show_toast(
@@ -708,7 +709,7 @@ class ReaderTransferControllerMixin:
 
         book = books[0]
         new_name, ok = _rc_attr("ask_themed_text", ask_themed_text)(
-            self,
+            self._qt_parent(),
             tr("reader.dlg_rename_book_title"),
             tr("reader.dlg_rename_book_prompt"),
             initial_text=book.entry.name,
@@ -731,7 +732,7 @@ class ReaderTransferControllerMixin:
             _rc_attr("rename_remarkable_item_ssh", rename_remarkable_item_ssh)(book.entry.object_id, clean_name, settings=cfg_snap)
             return clean_name
 
-        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self)
+        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self._qt_parent())
         self._reader_op_worker = worker
 
         def _on_done(res, err, w=worker):
@@ -741,7 +742,7 @@ class ReaderTransferControllerMixin:
                 return
             self._set_reader_busy(False)
             if err is not None:
-                _rc_attr("show_themed_message", show_themed_message)(self, tr("common.error"), tr("reader.err_rename_book", e=err), "error")
+                _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_rename_book", e=err), "error")
                 return
             if hasattr(self, "show_toast"):
                 self.show_toast(tr("reader.msg_book_renamed", name=str(res or clean_name)), kind="success")
@@ -776,7 +777,7 @@ class ReaderTransferControllerMixin:
             )
         else:
             msg = tr("reader.confirm_delete", count=len(books))
-        if not _rc_attr("show_themed_confirm", show_themed_confirm)(self, tr("common.warning"), msg):
+        if not _rc_attr("show_themed_confirm", show_themed_confirm)(self._qt_parent(), tr("common.warning"), msg):
             return
         if getattr(self, "_closing", False) or self._is_reader_op_running():
             return
@@ -839,7 +840,7 @@ class ReaderTransferControllerMixin:
                 dev_info = mtp.get_device_info(refresh=True)
                 return deleted_ids, dev_info
 
-        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self)
+        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self._qt_parent())
         self._reader_op_worker = worker
 
         def _apply_deleted(ids: set[str], dev_info=None):
@@ -878,7 +879,7 @@ class ReaderTransferControllerMixin:
                     if hasattr(self, "lbl_reader_status"):
                         self.lbl_reader_status.setText(tr("reader.status_cancelled"))
                     return
-                _rc_attr("show_themed_message", show_themed_message)(self, tr("common.error"), tr("reader.err_delete", e=err), "error")
+                _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_delete", e=err), "error")
                 return
             done_ids, dev_info = res
             _apply_deleted(done_ids, dev_info)
@@ -914,12 +915,12 @@ class ReaderTransferControllerMixin:
         start_dir = self.app_settings.get("custom_output_dir") or os.path.expanduser("~")
         if len(books) == 1:
             default_fp = os.path.join(start_dir, _default_dl_name(books[0]))
-            dest_path, _ = _rc_attr("QFileDialog", QFileDialog).getSaveFileName(self, tr("reader.dlg_save_book"), default_fp)
+            dest_path, _ = _rc_attr("QFileDialog", QFileDialog).getSaveFileName(self._qt_parent(), tr("reader.dlg_save_book"), default_fp)
             if not dest_path:
                 return
             targets = [(books[0], dest_path)]
         else:
-            dest_dir = _rc_attr("QFileDialog", QFileDialog).getExistingDirectory(self, tr("reader.dlg_save_folder"), start_dir)
+            dest_dir = _rc_attr("QFileDialog", QFileDialog).getExistingDirectory(self._qt_parent(), tr("reader.dlg_save_folder"), start_dir)
             if not dest_dir:
                 return
             targets = [(bk, os.path.join(dest_dir, _default_dl_name(bk))) for bk in books]
@@ -981,7 +982,7 @@ class ReaderTransferControllerMixin:
                     saved.append(dst)
                 return saved
 
-        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self)
+        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self._qt_parent())
         self._reader_op_worker = worker
 
         def _on_done(res, err, w=worker):
@@ -998,13 +999,13 @@ class ReaderTransferControllerMixin:
                     if hasattr(self, "lbl_reader_status"):
                         self.lbl_reader_status.setText(tr("reader.status_cancelled"))
                     return
-                _rc_attr("show_themed_message", show_themed_message)(self, tr("common.error"), tr("reader.err_download", e=err), "error")
+                _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_download", e=err), "error")
                 return
             msg_txt = tr("reader.msg_download_ok", count=len(res))
             if hasattr(self, "show_toast"):
                 self.show_toast(msg_txt, kind="success")
             else:
-                _rc_attr("show_themed_message", show_themed_message)(self, tr("common.success"), msg_txt, "info")
+                _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.success"), msg_txt, "info")
 
         worker.finished_task.connect(_on_done)
         worker.finished.connect(worker.deleteLater)

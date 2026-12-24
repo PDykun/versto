@@ -121,6 +121,26 @@ class ReaderController(
 ):
     """Контроллер вкладки «Ридер», событийного монитора подключения и подсветки книг «На ридере»."""
 
+    _HOST_SYNC_ATTRS: frozenset[str] = frozenset(
+        {
+            "_connected_readers",
+            "_last_converter_compat_report",
+            "_last_reader_compat_report",
+            "_reader_book_match_keys",
+            "_reader_books",
+            "_reader_capabilities",
+            "_reader_folder_tree_nodes",
+            "_reader_folders",
+            "_reader_loaded_signature",
+            "_reader_monitor",
+            "_reader_op_cancel",
+            "_reader_op_worker",
+            "_reader_scan_cancel",
+            "_reader_scan_worker",
+            "_reader_selected_folder_key",
+        }
+    )
+
     def _detect_readers_passive(self, cancel_event=None):
         rm_host = str(
             (getattr(self, "app_settings", None) or {}).get("remarkable_host") or REMARKABLE_DEFAULT_HOST
@@ -146,7 +166,7 @@ class ReaderController(
 
         monitor = getattr(self, "_reader_monitor", None)
         if monitor is None:
-            monitor = ReaderDeviceMonitor(parent=self, detector=self._detect_readers_passive)
+            monitor = ReaderDeviceMonitor(parent=self._qt_parent(), detector=self._detect_readers_passive)
             monitor.readers_changed.connect(self._on_connected_readers_changed)
             self._reader_monitor = monitor
         if start_watcher:
@@ -399,7 +419,7 @@ class ReaderController(
                     if hasattr(self, "show_toast"):
                         self.show_toast(msg, kind="success")
                     else:
-                        show_themed_message(self, tr("common.success"), msg, "info")
+                        show_themed_message(self._qt_parent(), tr("common.success"), msg, "info")
                 return True
         return False
 

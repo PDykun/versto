@@ -18,6 +18,7 @@ from core.reader_sync import (
     read_remarkable_ssh_reading_state,
 )
 from core.workers import BackgroundTaskWorker
+from ui.app_runtime import ContextAwareController
 from ui.controllers.reader_tree_controller import _rc_attr
 from ui.dialogs import show_themed_message
 from ui.dialogs.book_highlights_dialog import BookHighlightsDialog
@@ -26,7 +27,7 @@ from ui.dialogs.reverse_sync_dialog import ReverseSyncDialog
 logger = get_logger("app")
 
 
-class ReaderReverseSyncMixin:
+class ReaderReverseSyncMixin(ContextAwareController):
     """Чтение прогресса чтения и цитат с подключённого ридера и просмотр цитат книги."""
 
     def _get_online_catalog_for_sync(self):
@@ -112,7 +113,7 @@ class ReaderReverseSyncMixin:
                 conflict_policy=conflict_policy,
             )
 
-        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self)
+        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self._qt_parent())
         self._reader_op_worker = worker
 
         def _on_done(plan, err, w=worker):
@@ -127,7 +128,7 @@ class ReaderReverseSyncMixin:
             if err is not None:
                 if isinstance(err, FileNotFoundError):
                     _rc_attr("show_themed_message", show_themed_message)(
-                        self,
+                        self._qt_parent(),
                         tr("common.info"),
                         tr("reader.err_reverse_sync_unsupported", device=device_name),
                         "info",
@@ -135,7 +136,7 @@ class ReaderReverseSyncMixin:
                     return
                 logger.warning("Ошибка обратной синхронизации с ридера (%s): %s", device_name, err)
                 _rc_attr("show_themed_message", show_themed_message)(
-                    self,
+                    self._qt_parent(),
                     tr("common.error"),
                     tr("reader.err_reverse_sync", e=err),
                     "error",
@@ -147,10 +148,10 @@ class ReaderReverseSyncMixin:
                 if hasattr(self, "show_toast"):
                     self.show_toast(msg, kind="info")
                 else:
-                    _rc_attr("show_themed_message", show_themed_message)(self, tr("common.info"), msg, "info")
+                    _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.info"), msg, "info")
                 return
 
-            selected_ids = ReverseSyncDialog.open_modal(plan, parent=self)
+            selected_ids = ReverseSyncDialog.open_modal(plan, parent=self._qt_parent())
             if not selected_ids:
                 return
 
@@ -167,7 +168,7 @@ class ReaderReverseSyncMixin:
             if hasattr(self, "show_toast"):
                 self.show_toast(msg, kind="success")
             else:
-                _rc_attr("show_themed_message", show_themed_message)(self, tr("common.success"), msg, "info")
+                _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.success"), msg, "info")
 
         worker.finished_task.connect(_on_done)
         worker.finished.connect(worker.deleteLater)
@@ -183,5 +184,5 @@ class ReaderReverseSyncMixin:
             book_key,
             title=title,
             author=author,
-            parent=self,
+            parent=self._qt_parent(),
         )

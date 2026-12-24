@@ -321,7 +321,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
         import versto
 
         with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
-            versto.MainWindow, "init_reader_monitor"
+            versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
         ):
@@ -466,7 +466,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
         from ui.widgets import FontPreviewDelegate
 
         with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
-            versto.MainWindow, "init_reader_monitor"
+            versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
         ):
@@ -522,7 +522,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
         from ui.pages.settings import SETTINGS_CATEGORIES
 
         with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
-            versto.MainWindow, "init_reader_monitor"
+            versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
         ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
@@ -748,7 +748,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
         from ui.shell import ActivityRailButton
 
         with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
-            versto.MainWindow, "init_reader_monitor"
+            versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
         ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
@@ -842,7 +842,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
         from ui.controllers.reader_controller import PAGE_READER_INDEX
 
         with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
-            versto.MainWindow, "init_reader_monitor"
+            versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
         ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
@@ -1010,7 +1010,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
         from ui.widgets import NavTabButton
 
         with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
-            versto.MainWindow, "init_reader_monitor"
+            versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
         ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
@@ -1175,7 +1175,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                     return {"collection_name": "TestLib", "total_books": 2, "version": "1"}
 
             with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
-                versto.MainWindow, "init_reader_monitor"
+                versto.ReaderController, "init_reader_monitor"
             ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
                 versto.UpdatesController, "_schedule_startup_update_check"
             ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
@@ -1272,7 +1272,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
         # 2. Библиотека и Ридер в MainWindow
         with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
-            versto.MainWindow, "init_reader_monitor"
+            versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
         ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
@@ -1435,7 +1435,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
             from ui.pages import PAGE_CONVERTER_INDEX, PAGE_STYLES_INDEX
 
             with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
-                versto.MainWindow, "init_reader_monitor"
+                versto.ReaderController, "init_reader_monitor"
             ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
                 versto.UpdatesController, "_schedule_startup_update_check"
             ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
@@ -1586,7 +1586,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
             self._app.processEvents()
 
         with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
-            versto.MainWindow, "init_reader_monitor"
+            versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
         ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
@@ -1628,7 +1628,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
         prev_lang = LOCALE.lang_code
         with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
-            versto.MainWindow, "init_reader_monitor"
+            versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
         ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
@@ -1705,7 +1705,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
         prev_lang = LOCALE.lang_code
         with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
-            versto.MainWindow, "init_reader_monitor"
+            versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
         ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
@@ -1866,7 +1866,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
         prev_lang = LOCALE.lang_code
         with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
-            versto.MainWindow, "init_reader_monitor"
+            versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
         ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
@@ -2005,7 +2005,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as td,
             patch.object(versto.TrayWatchController, "init_tray_and_watch"),
-            patch.object(versto.MainWindow, "init_reader_monitor"),
+            patch.object(versto.ReaderController, "init_reader_monitor"),
             patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"),
             patch.object(versto.UpdatesController, "_schedule_startup_update_check"),
             patch.object(versto.MainWindow, "update_fbc_config_file", lambda self: None),

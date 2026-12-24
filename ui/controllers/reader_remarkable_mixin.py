@@ -14,11 +14,12 @@ from core.remarkable_driver import (
     restore_remarkable_items_ssh,
 )
 from core.workers import BackgroundTaskWorker
+from ui.app_runtime import ContextAwareController
 from ui.controllers.reader_tree_controller import _rc_attr
 from ui.dialogs import show_themed_confirm, show_themed_message
 
 
-class ReaderRemarkableMixin:
+class ReaderRemarkableMixin(ContextAwareController):
     """Операции Корзины и перезапуска UI для устройств reMarkable."""
 
     def restart_remarkable_ui(self) -> bool:
@@ -29,7 +30,7 @@ class ReaderRemarkableMixin:
         caps = self._get_active_reader_capabilities()
         if reader is None or not caps.requires_ui_reload:
             return False
-        if not _rc_attr("show_themed_confirm", show_themed_confirm)(self, tr("common.warning"), tr("reader.confirm_reload_ui")):
+        if not _rc_attr("show_themed_confirm", show_themed_confirm)(self._qt_parent(), tr("common.warning"), tr("reader.confirm_reload_ui")):
             return False
         if getattr(self, "_closing", False) or self._is_reader_op_running():
             return False
@@ -41,7 +42,7 @@ class ReaderRemarkableMixin:
 
         worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(
             lambda: _rc_attr("restart_remarkable_xochitl_ssh", restart_remarkable_xochitl_ssh)(settings=cfg_snap),
-            parent=self,
+            parent=self._qt_parent(),
         )
         self._reader_op_worker = worker
 
@@ -53,7 +54,7 @@ class ReaderRemarkableMixin:
             self._set_reader_busy(False)
             self.apply_reader_filter()
             if err is not None:
-                _rc_attr("show_themed_message", show_themed_message)(self, tr("common.error"), tr("reader.err_reload_ui", e=err), "error")
+                _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_reload_ui", e=err), "error")
                 return
             if hasattr(self, "show_toast"):
                 self.show_toast(tr("reader.msg_reload_ui_ok"), kind="success")
@@ -93,7 +94,7 @@ class ReaderRemarkableMixin:
         if not trash_ids:
             return False
         if not _rc_attr("show_themed_confirm", show_themed_confirm)(
-            self,
+            self._qt_parent(),
             tr("common.warning"),
             tr("reader.confirm_empty_trash", count=len(trash_ids)),
         ):
@@ -115,7 +116,7 @@ class ReaderRemarkableMixin:
                 settings=cfg_snap,
                 cancel_event=cancel_ev,
             ),
-            parent=self,
+            parent=self._qt_parent(),
         )
         self._reader_op_worker = worker
 
@@ -132,7 +133,7 @@ class ReaderRemarkableMixin:
                     if hasattr(self, "lbl_reader_status"):
                         self.lbl_reader_status.setText(tr("reader.status_cancelled"))
                     return
-                _rc_attr("show_themed_message", show_themed_message)(self, tr("common.error"), tr("reader.err_empty_trash", e=err), "error")
+                _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_empty_trash", e=err), "error")
                 return
             done_count = len(res or ())
             if hasattr(self, "show_toast"):
@@ -166,7 +167,7 @@ class ReaderRemarkableMixin:
         ids = [bk.entry.object_id for bk in books]
         worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(
             lambda: _rc_attr("restore_remarkable_items_ssh", restore_remarkable_items_ssh)(ids, parent_id="", settings=cfg_snap, cancel_event=cancel_ev),
-            parent=self,
+            parent=self._qt_parent(),
         )
         self._reader_op_worker = worker
 
@@ -183,7 +184,7 @@ class ReaderRemarkableMixin:
                     if hasattr(self, "lbl_reader_status"):
                         self.lbl_reader_status.setText(tr("reader.status_cancelled"))
                     return
-                _rc_attr("show_themed_message", show_themed_message)(self, tr("common.error"), tr("reader.err_restore", e=err), "error")
+                _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_restore", e=err), "error")
                 return
             restored_ids = set(res or ())
             if restored_ids:

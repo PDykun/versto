@@ -5,6 +5,7 @@ from ui.controllers import (
     PresetsController,
     PreviewController,
     QueueController,
+    ReaderController,
     SettingsController,
     UpdatesController,
 )
@@ -99,6 +100,7 @@ class TestControllers(unittest.TestCase):
             PresetsController,
             ConversionController,
             PreviewController,
+            ReaderController,
         ):
             self.assertFalse(issubclass(versto.MainWindow, composed_ctrl))
 
@@ -116,6 +118,9 @@ class TestControllers(unittest.TestCase):
             "refresh_preview",
             "save_visual_css",
             "register_all_fonts",
+            "init_reader_monitor",
+            "refresh_reader_books",
+            "pull_reader_reading_state",
         ):
             self.assertIn(delegated_sym, versto.MainWindow._CONTROLLER_DISPATCH)
             self.assertNotIn(delegated_sym, versto.MainWindow.__dict__)

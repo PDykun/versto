@@ -173,7 +173,6 @@ class MainWindow(
     SettingsController,
     QueueController,
     LibraryController,
-    ReaderController,
     QMainWindow,
 ):
     """Главное окно Versto — тонкий координатор страниц, тем, жизненного цикла и контроллеров."""
@@ -189,6 +188,7 @@ class MainWindow(
         ("conversion_controller", ConversionController),
         ("presets_controller", PresetsController),
         ("preview_controller", PreviewController),
+        ("reader_controller", ReaderController),
     )
     _CONTROLLER_DISPATCH: dict[str, str] = build_controller_dispatch_map(_CONTROLLER_SPECS)
 
@@ -288,6 +288,7 @@ class MainWindow(
         self.conversion_controller = ConversionController(self.app_context)
         self.presets_controller = PresetsController(self.app_context)
         self.preview_controller = PreviewController(self.app_context)
+        self.reader_controller = ReaderController(self.app_context)
         self.app_context.controllers.update(
             {
                 "updates": self.updates_controller,
@@ -296,6 +297,7 @@ class MainWindow(
                 "conversion": self.conversion_controller,
                 "presets": self.presets_controller,
                 "preview": self.preview_controller,
+                "reader": self.reader_controller,
             }
         )
 

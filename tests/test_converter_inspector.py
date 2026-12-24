@@ -232,7 +232,7 @@ class TestConverterInspectorUI(unittest.TestCase):
         )
 
         self._patches = [
-            patch.object(versto.MainWindow, "init_reader_monitor", lambda self: None),
+            patch.object(versto.ReaderController, "init_reader_monitor", lambda self: None),
             patch.object(versto.TrayWatchController, "init_tray_and_watch", lambda self: None),
             patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
             patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self: None),

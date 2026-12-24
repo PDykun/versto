@@ -31,6 +31,7 @@ from core.remarkable_driver import (
     rename_remarkable_item_ssh,
 )
 from core.workers import BackgroundTaskWorker
+from ui.app_runtime import ContextAwareController
 from ui.dialogs import ask_themed_item, ask_themed_text, show_themed_confirm, show_themed_message
 from ui.dialogs.common import batch_widget_updates
 from ui.svg_icons import render_svg_icon
@@ -45,7 +46,7 @@ def _rc_attr(name: str, default):
     return getattr(mod, name, default) if mod is not None else default
 
 
-class ReaderTreeControllerMixin:
+class ReaderTreeControllerMixin(ContextAwareController):
     """Управление деревом папок, целевой папкой загрузки и CRUD папок на ридере."""
 
     def _get_reader_tree_icon_color(self) -> QColor:
@@ -396,7 +397,7 @@ class ReaderTreeControllerMixin:
         can_manage = bool(caps.can_manage_folders) and reader is not None
         can_rename = can_manage and reader.kind in ("folder", "remarkable")
 
-        menu = QMenu(self)
+        menu = QMenu(self._qt_parent())
         act_set_target = None
         act_upload_here = None
         if node is not None and node.kind in ("root", "folder"):
@@ -484,7 +485,7 @@ class ReaderTreeControllerMixin:
                 parent_node = sel
 
         name, ok = _rc_attr("ask_themed_text", ask_themed_text)(
-            self,
+            self._qt_parent(),
             tr("reader.dlg_new_folder_title"),
             tr("reader.dlg_new_folder_prompt"),
         )
@@ -513,7 +514,7 @@ class ReaderTreeControllerMixin:
                 mtp.create_folder(clean_name, parent_path=mtp_parent)
             return clean_name
 
-        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self)
+        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self._qt_parent())
         self._reader_op_worker = worker
 
         def _on_done(res, err, w=worker):
@@ -523,7 +524,7 @@ class ReaderTreeControllerMixin:
                 return
             self._set_reader_busy(False)
             if err is not None:
-                _rc_attr("show_themed_message", show_themed_message)(self, tr("common.error"), tr("reader.err_folder_op", e=err), "error")
+                _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_folder_op", e=err), "error")
                 return
             if hasattr(self, "show_toast"):
                 self.show_toast(tr("reader.msg_folder_created", name=res), kind="success")
@@ -548,7 +549,7 @@ class ReaderTreeControllerMixin:
             return False
 
         new_name, ok = _rc_attr("ask_themed_text", ask_themed_text)(
-            self,
+            self._qt_parent(),
             tr("reader.dlg_rename_folder_title"),
             tr("reader.dlg_rename_folder_prompt"),
             initial_text=node.name,
@@ -575,7 +576,7 @@ class ReaderTreeControllerMixin:
             _rc_attr("rename_remarkable_item_ssh", rename_remarkable_item_ssh)(node.object_id, clean_name, settings=cfg_snap)
             return "", new_rel
 
-        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self)
+        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self._qt_parent())
         self._reader_op_worker = worker
 
         def _on_done(res, err, w=worker):
@@ -585,7 +586,7 @@ class ReaderTreeControllerMixin:
                 return
             self._set_reader_busy(False)
             if err is not None:
-                _rc_attr("show_themed_message", show_themed_message)(self, tr("common.error"), tr("reader.err_folder_op", e=err), "error")
+                _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_folder_op", e=err), "error")
                 return
             new_abs, new_rel = res
             if was_selected:
@@ -624,7 +625,7 @@ class ReaderTreeControllerMixin:
         targets = self._collect_reader_move_targets(exclude_prefix=node.path)
         labels = [t[0] for t in targets]
         chosen_label, ok = _rc_attr("ask_themed_item", ask_themed_item)(
-            self,
+            self._qt_parent(),
             tr("reader.dlg_move_folder_title"),
             tr("reader.dlg_move_folder_prompt", name=node.name),
             labels,
@@ -654,7 +655,7 @@ class ReaderTreeControllerMixin:
             _rc_attr("move_remarkable_items_ssh", move_remarkable_items_ssh)([node.object_id], parent_id=target_id, settings=cfg_snap)
             return "", new_rel
 
-        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self)
+        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self._qt_parent())
         self._reader_op_worker = worker
 
         def _on_done(res, err, w=worker):
@@ -664,7 +665,7 @@ class ReaderTreeControllerMixin:
                 return
             self._set_reader_busy(False)
             if err is not None:
-                _rc_attr("show_themed_message", show_themed_message)(self, tr("common.error"), tr("reader.err_folder_op", e=err), "error")
+                _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_folder_op", e=err), "error")
                 return
             new_abs, moved_rel = res
             if sel_key == old_path:
@@ -710,7 +711,7 @@ class ReaderTreeControllerMixin:
         else:
             confirm_txt = tr("reader.confirm_delete_folder_empty", name=node.name)
 
-        if not _rc_attr("show_themed_confirm", show_themed_confirm)(self, tr("common.warning"), confirm_txt):
+        if not _rc_attr("show_themed_confirm", show_themed_confirm)(self._qt_parent(), tr("common.warning"), confirm_txt):
             return False
         if getattr(self, "_closing", False) or self._is_reader_op_running():
             return False
@@ -734,7 +735,7 @@ class ReaderTreeControllerMixin:
                 mtp.delete_object(node.object_id, recursive=True)
             return False
 
-        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self)
+        worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(_work, parent=self._qt_parent())
         self._reader_op_worker = worker
 
         def _on_done(trashed, err, w=worker):
@@ -744,7 +745,7 @@ class ReaderTreeControllerMixin:
                 return
             self._set_reader_busy(False)
             if err is not None:
-                _rc_attr("show_themed_message", show_themed_message)(self, tr("common.error"), tr("reader.err_folder_op", e=err), "error")
+                _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_folder_op", e=err), "error")
                 return
             sel_key = getattr(self, "_reader_selected_folder_key", READER_FOLDER_ALL)
             if sel_key == deleted_key or sel_key.startswith(deleted_key + "/"):
