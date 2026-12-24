@@ -15,7 +15,6 @@ UI_PAGES_DIR = ROOT_DIR / "ui" / "pages"
 # По мере перевода каждой страницы на *PageRefs соответствующий путь обязан удаляться отсюда.
 _UNMIGRATED_PAGE_FILES: frozenset[str] = frozenset(
     {
-        "ui/pages/library_page.py",
         "ui/pages/settings/__init__.py",
         "ui/pages/settings/ai.py",
         "ui/pages/settings/automation.py",
@@ -399,6 +398,50 @@ class TestPageRefsContract(unittest.TestCase):
             self.assertIsInstance(refs.custom_css_edit, QTextEdit)
             self.assertIsInstance(refs.vignettes_enabled_cb, QCheckBox)
             self.assertEqual(len(refs.vignette_slot_combos), 8)
+            self.assertEqual(set(win.__dict__.keys()), before_attrs)
+        finally:
+            parent.deleteLater()
+            app.processEvents()
+
+    def test_build_library_page_returns_typed_refs_without_mutating_win(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import (
+            QApplication,
+            QComboBox,
+            QLineEdit,
+            QListWidget,
+            QSplitter,
+            QStackedWidget,
+            QTreeWidget,
+            QWidget,
+        )
+
+        from ui.pages.library_page import build_library_page
+        from ui.pages.refs import LibraryPageRefs
+
+        app = QApplication.instance() or QApplication([])
+
+        class _StubLibraryWin:
+            def __init__(self):
+                self.app_settings = {}
+
+            def __getattr__(self, _name):
+                return lambda *a, **kw: None
+
+        win = _StubLibraryWin()
+        before_attrs = set(win.__dict__.keys())
+        parent = QWidget()
+        try:
+            refs = build_library_page(win, parent)
+            self.assertIsInstance(refs, LibraryPageRefs)
+            self.assertIsInstance(refs.lib_source_stack, QStackedWidget)
+            self.assertIsInstance(refs.lib_main_splitter, QSplitter)
+            self.assertIsInstance(refs.lib_entity_list, QListWidget)
+            self.assertIsInstance(refs.lib_book_tree, QTreeWidget)
+            self.assertIsInstance(refs.lib_adv_title_edit, QLineEdit)
+            self.assertIsInstance(refs.lib_source_combo, QComboBox)
+            self.assertIsInstance(refs.online_lib_tree, QTreeWidget)
+            self.assertIsInstance(refs.online_lib_search_edit, QLineEdit)
             self.assertEqual(set(win.__dict__.keys()), before_attrs)
         finally:
             parent.deleteLater()

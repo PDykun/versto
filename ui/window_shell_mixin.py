@@ -663,7 +663,11 @@ class MainWindowShellMixin:
         self.pages.addWidget(self.page_about)
 
         self.page_library = QWidget()
-        build_library_page(self, self.page_library)
+        library_refs = build_library_page(self, self.page_library)
+        if hasattr(self, "app_context") and self.app_context is not None:
+            self.app_context.views.library = library_refs
+        elif hasattr(self, "views") and self.views is not None:
+            self.views.library = library_refs
         self.pages.addWidget(self.page_library)
 
         self.page_reader = QWidget()
@@ -704,22 +708,26 @@ class MainWindowShellMixin:
     def _sync_library_inspector_panel_visibility(self):
         settings = getattr(self, "app_settings", None) or {}
         collapsed = str(settings.get("library_inspector_collapsed", "false")).lower() == "true"
+        lib_view = getattr(getattr(self, "views", None), "library", None)
+        if lib_view is None:
+            return
         for attr in ("online_lib_inspector_panel", "lib_inspector_panel"):
-            panel = getattr(self, attr, None)
+            panel = getattr(lib_view, attr, None)
             if panel is not None:
                 panel.setVisible(not collapsed)
 
     def _get_active_library_details_panel(self):
-        stack = getattr(self, "lib_source_stack", None)
+        lib_view = getattr(getattr(self, "views", None), "library", None)
+        stack = getattr(lib_view, "lib_source_stack", None) if lib_view is not None else None
         if stack is None:
             return None
         cur = stack.currentIndex()
         if cur == LIB_SOURCE_VIEW_ONLINE:
-            return getattr(self, "online_lib_inspector_panel", None) or getattr(
-                self, "online_lib_details_frame", None
+            return getattr(lib_view, "online_lib_inspector_panel", None) or getattr(
+                lib_view, "online_lib_details_frame", None
             )
         if cur == LIB_SOURCE_VIEW_LOCAL:
-            return getattr(self, "lib_inspector_panel", None) or getattr(self, "lib_details_frame", None)
+            return getattr(lib_view, "lib_inspector_panel", None) or getattr(lib_view, "lib_details_frame", None)
         return None
 
     def _get_active_left_right_panel_state(self) -> tuple[bool, bool, bool, bool]:
@@ -747,9 +755,14 @@ class MainWindowShellMixin:
             )
 
         if idx == PAGE_LIBRARY_INDEX:
-            stack = getattr(self, "lib_source_stack", None)
+            lib_view = getattr(getattr(self, "views", None), "library", None)
+            stack = getattr(lib_view, "lib_source_stack", None) if lib_view is not None else None
             cur_view = stack.currentIndex() if stack is not None else -1
-            left_pane = getattr(self, "lib_left_panel", None) if cur_view == LIB_SOURCE_VIEW_LOCAL else None
+            left_pane = (
+                getattr(lib_view, "lib_left_panel", None)
+                if (lib_view is not None and cur_view == LIB_SOURCE_VIEW_LOCAL)
+                else None
+            )
             right_pane = self._get_active_library_details_panel()
             return (
                 left_pane is not None,
@@ -785,9 +798,10 @@ class MainWindowShellMixin:
         if idx == PAGE_STYLES_INDEX and hasattr(self, "toggle_styles_left_panel"):
             self.toggle_styles_left_panel()
         elif idx == PAGE_LIBRARY_INDEX:
-            stack = getattr(self, "lib_source_stack", None)
+            lib_view = getattr(getattr(self, "views", None), "library", None)
+            stack = getattr(lib_view, "lib_source_stack", None) if lib_view is not None else None
             if stack is not None and stack.currentIndex() == LIB_SOURCE_VIEW_LOCAL:
-                pane = getattr(self, "lib_left_panel", None)
+                pane = getattr(lib_view, "lib_left_panel", None)
                 if pane is not None:
                     pane.setVisible(pane.isHidden())
         elif idx == PAGE_READER_INDEX:
@@ -822,8 +836,9 @@ class MainWindowShellMixin:
             if panel is not None:
                 now_visible = panel.isHidden()
                 toggled_any = False
+                lib_view = getattr(getattr(self, "views", None), "library", None)
                 for attr in ("online_lib_inspector_panel", "lib_inspector_panel"):
-                    p = getattr(self, attr, None)
+                    p = getattr(lib_view, attr, None) if lib_view is not None else None
                     if p is not None:
                         p.setVisible(now_visible)
                         toggled_any = True

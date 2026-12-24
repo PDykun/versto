@@ -64,7 +64,8 @@ class OnlineLibraryActionsMixin(ContextAwareController):
 
         status_key = "online_lib.status_scanning" if is_local_folder_source(src) else "online_lib.status_syncing"
         self._set_online_busy_ui(True, tr(status_key, name=src.name))
-        prog = getattr(self, "online_lib_progress_bar", None)
+        lib_view = getattr(getattr(self, "views", None), "library", None)
+        prog = getattr(lib_view, "online_lib_progress_bar", None) if lib_view is not None else None
         if prog is not None:
             prog.setRange(0, 0)
 
@@ -214,7 +215,8 @@ class OnlineLibraryActionsMixin(ContextAwareController):
         fn_mode = str(self.app_settings.get("filename_mode", "default") or "default")
 
         self._set_online_busy_ui(True, tr("online_lib.status_downloading", cur=0, total=len(books), title=""))
-        prog = getattr(self, "online_lib_progress_bar", None)
+        lib_view = getattr(getattr(self, "views", None), "library", None)
+        prog = getattr(lib_view, "online_lib_progress_bar", None) if lib_view is not None else None
         if prog is not None:
             prog.setRange(0, len(books))
             prog.setValue(0)
@@ -250,10 +252,11 @@ class OnlineLibraryActionsMixin(ContextAwareController):
 
     def _cancel_online_library_task(self) -> None:
         self._get_online_library_task_runner().cancel_active()
-        cancel_btn = getattr(self, "online_lib_cancel_btn", None)
+        lib_view = getattr(getattr(self, "views", None), "library", None)
+        cancel_btn = getattr(lib_view, "online_lib_cancel_btn", None) if lib_view is not None else None
         if cancel_btn is not None:
             cancel_btn.setEnabled(False)
-        lbl = getattr(self, "online_lib_status_lbl", None)
+        lbl = getattr(lib_view, "online_lib_status_lbl", None) if lib_view is not None else None
         if lbl is not None:
             lbl.setText(tr("online_lib.status_cancelling"))
 

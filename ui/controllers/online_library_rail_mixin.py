@@ -45,6 +45,10 @@ _ROLE_ONLINE_RAW_TITLE = Qt.ItemDataRole.UserRole + 102
 class OnlineLibraryRailMixin(ContextAwareController):
     """Миксин левой панели источников, прогресса и карточки превью/трекера книги."""
 
+    def _libv(self, name: str):
+        lib_view = getattr(getattr(self, "views", None), "library", None)
+        return getattr(lib_view, name, None) if lib_view is not None else None
+
     def _is_library_rail_collapsed(self) -> bool:
         return str(self.app_settings.get("online_libraries_sidebar_collapsed", "false")).strip().lower() == "true"
 
@@ -58,7 +62,7 @@ class OnlineLibraryRailMixin(ContextAwareController):
             self.app_settings["online_libraries_sidebar_collapsed"] = "true" if is_col else "false"
             self.save_app_settings()
 
-        rail = getattr(self, "lib_source_rail", None)
+        rail = self._libv("lib_source_rail")
         if rail is None:
             return
         rail.setFixedWidth(ONLINE_RAIL_WIDTH_COLLAPSED if is_col else ONLINE_RAIL_WIDTH_EXPANDED)
@@ -68,11 +72,11 @@ class OnlineLibraryRailMixin(ContextAwareController):
             st.unpolish(rail)
             st.polish(rail)
 
-        title_lbl = getattr(self, "lib_rail_title_lbl", None)
+        title_lbl = self._libv("lib_rail_title_lbl")
         if title_lbl is not None:
             title_lbl.setVisible(not is_col)
 
-        toggle_btn = getattr(self, "lib_rail_toggle_btn", None)
+        toggle_btn = self._libv("lib_rail_toggle_btn")
         if toggle_btn is not None:
             toggle_btn.set_icon_name("sidebar_expand" if is_col else "sidebar_collapse")
             toggle_btn.setToolTip(
@@ -82,12 +86,12 @@ class OnlineLibraryRailMixin(ContextAwareController):
         for btn in self._online_rail_buttons.values():
             btn.set_icon_only(is_col)
 
-        add_btn = getattr(self, "lib_rail_add_btn", None)
+        add_btn = self._libv("lib_rail_add_btn")
         if add_btn is not None:
             add_btn.set_icon_only(is_col)
             add_btn.setToolTip(tr("online_lib.btn_add_source"))
 
-        io_btn = getattr(self, "lib_rail_io_btn", None)
+        io_btn = self._libv("lib_rail_io_btn")
         if io_btn is not None:
             io_btn.set_icon_only(is_col)
             io_btn.setToolTip(tr("online_lib.btn_io_menu"))
@@ -123,7 +127,7 @@ class OnlineLibraryRailMixin(ContextAwareController):
             sorted_sources = sort_online_library_sources(self._get_online_library_sources())
         active_id = self._active_library_source_id or ""
         for attr in ("lib_source_combo", "online_lib_source_combo"):
-            cb = getattr(self, attr, None)
+            cb = self._libv(attr)
             if cb is None:
                 continue
             cb.blockSignals(True)
@@ -151,7 +155,7 @@ class OnlineLibraryRailMixin(ContextAwareController):
 
     def _rebuild_library_source_rail(self) -> None:
         self._ensure_online_library_state()
-        lay = getattr(self, "lib_rail_sources_layout", None)
+        lay = self._libv("lib_rail_sources_layout")
         if lay is None:
             return
 
@@ -191,7 +195,7 @@ class OnlineLibraryRailMixin(ContextAwareController):
                 st.unpolish(btn)
                 st.polish(btn)
         for attr in ("lib_source_combo", "online_lib_source_combo"):
-            cb = getattr(self, attr, None)
+            cb = self._libv(attr)
             if cb is None:
                 continue
             idx = cb.findData(active_id)
@@ -212,23 +216,23 @@ class OnlineLibraryRailMixin(ContextAwareController):
             "online_lib_send_reader_btn",
             "online_lib_delete_books_btn",
         ):
-            w = getattr(self, attr, None)
+            w = self._libv(attr)
             if w is not None:
                 w.setEnabled(not busy)
 
-        prog = getattr(self, "online_lib_progress_bar", None)
+        prog = self._libv("online_lib_progress_bar")
         if prog is not None:
             prog.setVisible(busy)
             if not busy:
                 prog.setRange(0, 100)
                 prog.setValue(0)
-        cancel_btn = getattr(self, "online_lib_cancel_btn", None)
+        cancel_btn = self._libv("online_lib_cancel_btn")
         if cancel_btn is not None:
             cancel_btn.setVisible(busy)
             cancel_btn.setEnabled(busy)
 
         if status_text:
-            lbl = getattr(self, "online_lib_status_lbl", None)
+            lbl = self._libv("online_lib_status_lbl")
             if lbl is not None:
                 lbl.setText(status_text)
 
@@ -236,23 +240,23 @@ class OnlineLibraryRailMixin(ContextAwareController):
             self._update_online_selection_buttons()
 
     def _on_online_sync_progress(self, cur: int, total: int, msg: str) -> None:
-        prog = getattr(self, "online_lib_progress_bar", None)
+        prog = self._libv("online_lib_progress_bar")
         if prog is not None:
             if total > 0:
                 prog.setRange(0, total)
                 prog.setValue(min(cur, total))
             else:
                 prog.setRange(0, 0)
-        lbl = getattr(self, "online_lib_status_lbl", None)
+        lbl = self._libv("online_lib_status_lbl")
         if lbl is not None:
             lbl.setText(tr("online_lib.status_sync_progress", count=cur, detail=msg))
 
     def _on_online_dl_progress(self, done: int, total: int, _dl_b: int, _exp_b: int, title: str) -> None:
-        prog = getattr(self, "online_lib_progress_bar", None)
+        prog = self._libv("online_lib_progress_bar")
         if prog is not None:
             prog.setRange(0, max(1, total))
             prog.setValue(min(done, max(1, total)))
-        lbl = getattr(self, "online_lib_status_lbl", None)
+        lbl = self._libv("online_lib_status_lbl")
         if lbl is not None:
             lbl.setText(tr("online_lib.status_downloading", cur=done, total=total, title=title))
 
@@ -269,19 +273,19 @@ class OnlineLibraryRailMixin(ContextAwareController):
             "online_lib_select_undownloaded_btn",
             "online_lib_export_html_btn",
         ):
-            w = getattr(self, attr, None)
+            w = self._libv(attr)
             if w is not None:
                 w.setVisible(not is_local)
 
-        del_books_btn = getattr(self, "online_lib_delete_books_btn", None)
+        del_books_btn = self._libv("online_lib_delete_books_btn")
         if del_books_btn is not None:
             del_books_btn.setVisible(is_local)
 
-        sync_btn = getattr(self, "online_lib_sync_btn", None)
+        sync_btn = self._libv("online_lib_sync_btn")
         if sync_btn is not None:
             sync_btn.setText(tr("online_lib.btn_rescan") if is_local else tr("online_lib.btn_sync"))
 
-        status_combo = getattr(self, "online_lib_status_filter", None)
+        status_combo = self._libv("online_lib_status_filter")
         target_mode = "local" if is_local else "cloud"
         if status_combo is not None and getattr(self, "_online_filter_mode", None) != target_mode:
             self._online_filter_mode = target_mode
@@ -311,33 +315,33 @@ class OnlineLibraryRailMixin(ContextAwareController):
         return tr(key, **params)
 
     def _get_online_tracker_filters(self) -> tuple[str, int | None]:
-        st_cb = getattr(self, "online_lib_reading_filter", None)
-        sh_cb = getattr(self, "online_lib_shelf_filter", None)
+        st_cb = self._libv("online_lib_reading_filter")
+        sh_cb = self._libv("online_lib_shelf_filter")
         st = str(st_cb.currentData() or "all") if st_cb is not None else "all"
         sh_raw = sh_cb.currentData() if sh_cb is not None else None
         sh = int(sh_raw) if sh_raw else None
         return st, sh
 
     def _sync_online_card_tracker(self, book: RemoteBook | None) -> None:
-        bar = getattr(self, "online_lib_tracker_bar", None)
+        bar = self._libv("online_lib_tracker_bar")
         if bar is None:
             return
         self._online_syncing_card = True
         try:
             if book is None or not hasattr(self, "_get_user_state_store"):
                 bar.setEnabled(False)
-                st_cb = getattr(self, "online_lib_tracker_status_combo", None)
+                st_cb = self._libv("online_lib_tracker_status_combo")
                 if st_cb is not None:
                     st_cb.setCurrentIndex(0)
-                rat = getattr(self, "online_lib_tracker_rating", None)
+                rat = self._libv("online_lib_tracker_rating")
                 if rat is not None:
                     rat.set_rating(None, emit=False)
-                sh_btn = getattr(self, "online_lib_tracker_shelves_btn", None)
+                sh_btn = self._libv("online_lib_tracker_shelves_btn")
                 if sh_btn is not None:
                     sh_btn.setText(tr("library.btn_shelves"))
                     if hasattr(sh_btn, "set_badge_count"):
                         sh_btn.set_badge_count(0)
-                note_ed = getattr(self, "online_lib_tracker_note_edit", None)
+                note_ed = self._libv("online_lib_tracker_note_edit")
                 if note_ed is not None:
                     note_ed.clear()
                 return
@@ -349,20 +353,20 @@ class OnlineLibraryRailMixin(ContextAwareController):
             bk_key = item.book_key if item is not None else make_online_book_key(book)
             shelf_ids = store.get_book_shelf_ids(bk_key)
 
-            st_cb = getattr(self, "online_lib_tracker_status_combo", None)
+            st_cb = self._libv("online_lib_tracker_status_combo")
             if st_cb is not None:
                 st_val = item.status if item is not None else ""
                 idx = st_cb.findData(st_val)
                 st_cb.setCurrentIndex(idx if idx >= 0 else 0)
-            rat = getattr(self, "online_lib_tracker_rating", None)
+            rat = self._libv("online_lib_tracker_rating")
             if rat is not None:
                 rat.set_rating(item.rating if item is not None else None, emit=False)
-            sh_btn = getattr(self, "online_lib_tracker_shelves_btn", None)
+            sh_btn = self._libv("online_lib_tracker_shelves_btn")
             if sh_btn is not None:
                 sh_btn.setText(tr("library.btn_shelves"))
                 if hasattr(sh_btn, "set_badge_count"):
                     sh_btn.set_badge_count(len(shelf_ids))
-            note_ed = getattr(self, "online_lib_tracker_note_edit", None)
+            note_ed = self._libv("online_lib_tracker_note_edit")
             if note_ed is not None:
                 note_ed.setText(item.user_note if item is not None else "")
         finally:
@@ -375,20 +379,20 @@ class OnlineLibraryRailMixin(ContextAwareController):
         self._online_preview_req_id = int(getattr(self, "_online_preview_req_id", 0)) + 1
         self._online_current_book = None
         self._sync_online_card_tracker(None)
-        strip = getattr(self, "online_lib_formats_strip", None)
+        strip = self._libv("online_lib_formats_strip")
         if strip is not None:
             strip.clear()
-        det = getattr(self, "online_lib_book_details", None)
+        det = self._libv("online_lib_book_details")
         if det is not None:
             det.clear()
-        cov = getattr(self, "online_lib_book_cover", None)
+        cov = self._libv("online_lib_book_cover")
         if cov is not None:
             cov.setPixmap(QPixmap())
             cov.setText(tr("library.cover_placeholder"))
 
     def _render_online_book_details(self, book: RemoteBook, details: dict | None = None) -> None:
         src = self._get_online_source_by_id(self._active_library_source_id)
-        strip = getattr(self, "online_lib_formats_strip", None)
+        strip = self._libv("online_lib_formats_strip")
         if strip is not None:
             badges, overflow = build_book_format_badges(book, max_items=12)
             strip.set_badges(
@@ -396,7 +400,7 @@ class OnlineLibraryRailMixin(ContextAwareController):
                 overflow=overflow,
                 tooltip=describe_book_formats_tooltip(book, tr_fn=tr),
             )
-        det = getattr(self, "online_lib_book_details", None)
+        det = self._libv("online_lib_book_details")
         if det is not None:
             html_txt = build_online_book_details_html(
                 book,
@@ -405,7 +409,7 @@ class OnlineLibraryRailMixin(ContextAwareController):
                 is_local_folder=is_local_folder_source(src),
             )
             det.setHtml(html_txt)
-        cov = getattr(self, "online_lib_book_cover", None)
+        cov = self._libv("online_lib_book_cover")
         if cov is not None:
             if details is None:
                 cov.setPixmap(QPixmap())
@@ -488,7 +492,7 @@ class OnlineLibraryRailMixin(ContextAwareController):
             self._online_books_by_rid[book.remote_id] = book
         if self._online_current_book is not None and self._online_current_book.remote_id == book.remote_id:
             self._online_current_book = book
-        tree = getattr(self, "online_lib_tree", None)
+        tree = self._libv("online_lib_tree")
         if tree is not None:
             cur_it = tree.currentItem()
             if cur_it is not None and str(cur_it.data(0, _ROLE_REMOTE_ID) or "") == book.remote_id:

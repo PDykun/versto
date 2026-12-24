@@ -60,6 +60,15 @@ class _FakeLibraryHost(LibraryController):
         self.chk_lib_hide_deleted = _DummyCheck(True)
         self.lib_left_filter_edit = _DummySignalObj("")
         self.lbl_lib_results_info = _DummySignalObj("")
+        self.views = SimpleNamespace(
+            library=SimpleNamespace(
+                lib_entity_list=self.lib_entity_list,
+                lib_lang_combo=self.lib_lang_combo,
+                chk_lib_hide_deleted=self.chk_lib_hide_deleted,
+                lib_left_filter_edit=self.lib_left_filter_edit,
+                lbl_lib_results_info=self.lbl_lib_results_info,
+            )
+        )
         self._lib_alpha_prefix = "*"
         self.bg_calls = []
         self.applied_left = []

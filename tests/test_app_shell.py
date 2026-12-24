@@ -734,17 +734,17 @@ class TestAppShellMainWindowIntegration(unittest.TestCase):
         from ui.pages.library_page import LIB_SOURCE_VIEW_LOCAL, LIB_SOURCE_VIEW_ONLINE, LibraryInspectorPanel
 
         self.win.switch_page(PAGE_LIBRARY_INDEX)
-        self.win.lib_source_stack.setCurrentIndex(LIB_SOURCE_VIEW_ONLINE)
+        self.win.views.library.lib_source_stack.setCurrentIndex(LIB_SOURCE_VIEW_ONLINE)
         self.win._sync_titlebar_panel_toggles()
         self.app.processEvents()
 
         # Боковая колонка источников скрыта (Вариант A: выбор источника перенесён в BannerCard)
-        self.assertTrue(self.win.lib_source_rail.isHidden())
+        self.assertTrue(self.win.views.library.lib_source_rail.isHidden())
 
         # Инспектор книги оформлен в едином стиле с Конвертером (280 px, CoverPanel 160x214)
         for panel, cover in (
-            (self.win.online_lib_inspector_panel, self.win.online_lib_book_cover),
-            (self.win.lib_inspector_panel, self.win.lib_book_cover),
+            (self.win.views.library.online_lib_inspector_panel, self.win.views.library.online_lib_book_cover),
+            (self.win.views.library.lib_inspector_panel, self.win.views.library.lib_book_cover),
         ):
             self.assertIsInstance(panel, LibraryInspectorPanel)
             self.assertEqual(panel.objectName(), "ConverterInspectorPanel")
@@ -758,38 +758,38 @@ class TestAppShellMainWindowIntegration(unittest.TestCase):
         self.assertTrue(self.win.unified_titlebar.btn_toggle_right_panel.isEnabled())
 
         # Переключение правого инспектора скрывает оба инспектора и сохраняет состояние
-        self.assertFalse(self.win.online_lib_inspector_panel.isHidden())
+        self.assertFalse(self.win.views.library.online_lib_inspector_panel.isHidden())
         self.win.toggle_active_right_panel()
-        self.assertTrue(self.win.online_lib_inspector_panel.isHidden())
-        self.assertTrue(self.win.lib_inspector_panel.isHidden())
+        self.assertTrue(self.win.views.library.online_lib_inspector_panel.isHidden())
+        self.assertTrue(self.win.views.library.lib_inspector_panel.isHidden())
         self.assertEqual(self.win.app_settings.get("library_inspector_collapsed"), "true")
 
         # В локальном INPX-виде обе кнопки активны: левая скрывает/показывает панель навигации (Авторы/Серии/Жанры)
-        self.win.lib_source_stack.setCurrentIndex(LIB_SOURCE_VIEW_LOCAL)
+        self.win.views.library.lib_source_stack.setCurrentIndex(LIB_SOURCE_VIEW_LOCAL)
         self.win._sync_titlebar_panel_toggles()
         self.assertTrue(self.win.unified_titlebar.btn_toggle_left_panel.isEnabled())
         self.assertTrue(self.win.unified_titlebar.btn_toggle_left_panel.isChecked())
-        self.assertFalse(self.win.lib_left_panel.isHidden())
+        self.assertFalse(self.win.views.library.lib_left_panel.isHidden())
         self.win.toggle_active_left_panel()
-        self.assertTrue(self.win.lib_left_panel.isHidden())
+        self.assertTrue(self.win.views.library.lib_left_panel.isHidden())
         self.assertFalse(self.win.unified_titlebar.btn_toggle_left_panel.isChecked())
         self.win.toggle_active_left_panel()
-        self.assertFalse(self.win.lib_left_panel.isHidden())
+        self.assertFalse(self.win.views.library.lib_left_panel.isHidden())
         self.assertTrue(self.win.unified_titlebar.btn_toggle_left_panel.isChecked())
 
         # Повторное переключение правого инспектора возвращает оба инспектора
         self.assertFalse(self.win.unified_titlebar.btn_toggle_right_panel.isChecked())
         self.win.toggle_active_right_panel()
-        self.assertFalse(self.win.lib_inspector_panel.isHidden())
-        self.assertFalse(self.win.online_lib_inspector_panel.isHidden())
+        self.assertFalse(self.win.views.library.lib_inspector_panel.isHidden())
+        self.assertFalse(self.win.views.library.online_lib_inspector_panel.isHidden())
         self.assertEqual(self.win.app_settings.get("library_inspector_collapsed"), "false")
         self.assertTrue(self.win.unified_titlebar.btn_toggle_right_panel.isChecked())
 
         # Контекстный SelectionBar скрыт при 0 выбранных и появляется при выборе книги
-        self.assertEqual(self.win.online_lib_action_bar.objectName(), "SelectionBar")
-        self.assertEqual(self.win.lib_action_bar.objectName(), "SelectionBar")
-        self.assertTrue(self.win.online_lib_action_bar.isHidden())
-        self.assertTrue(self.win.lib_action_bar.isHidden())
+        self.assertEqual(self.win.views.library.online_lib_action_bar.objectName(), "SelectionBar")
+        self.assertEqual(self.win.views.library.lib_action_bar.objectName(), "SelectionBar")
+        self.assertTrue(self.win.views.library.online_lib_action_bar.isHidden())
+        self.assertTrue(self.win.views.library.lib_action_bar.isHidden())
 
         from core.online_libraries import RemoteBook
         from ui.controllers.online_library_view import _ROLE_REMOTE_ID
@@ -804,13 +804,13 @@ class TestAppShellMainWindowIntegration(unittest.TestCase):
         online_item = QTreeWidgetItem(["Тестовая книга", "Автор", "", "FB2", "Скачано"])
         online_item.setFlags(online_item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsSelectable)
         online_item.setData(0, _ROLE_REMOTE_ID, "book_1")
-        self.win.online_lib_tree.addTopLevelItem(online_item)
+        self.win.views.library.online_lib_tree.addTopLevelItem(online_item)
         online_item.setSelected(True)
         self.win._update_online_selection_buttons()
-        self.assertFalse(self.win.online_lib_action_bar.isHidden())
+        self.assertFalse(self.win.views.library.online_lib_action_bar.isHidden())
         online_item.setSelected(False)
         self.win._update_online_selection_buttons()
-        self.assertTrue(self.win.online_lib_action_bar.isHidden())
+        self.assertTrue(self.win.views.library.online_lib_action_bar.isHidden())
 
 
 class TestBackgroundTaskRegistryThreadSafety(unittest.TestCase):

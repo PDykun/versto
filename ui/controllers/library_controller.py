@@ -164,7 +164,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         return ""
 
     def _refresh_compilations_tab_visibility(self) -> None:
-        if not hasattr(self, "lib_mode_selector"):
+        if self._libv("lib_mode_selector") is None:
             return
         inpx_path = self._get_active_inpx_path()
         has_comp = False
@@ -173,7 +173,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
                 has_comp = bool(self._get_library_index().has_compilations())
             except Exception:
                 has_comp = False
-        self.lib_mode_selector.set_option_visible("compilations", has_comp)
+        self._libv("lib_mode_selector").set_option_visible("compilations", has_comp)
         if hasattr(self, "_sync_library_left_panel_width"):
             self._sync_library_left_panel_width()
 
@@ -240,7 +240,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
             self._load_active_inpx_view()
 
     def _on_inpx_source_selected(self, src):
-        title_lbl = getattr(self, "lbl_lib_source_title", None)
+        title_lbl = self._libv("lbl_lib_source_title")
         if title_lbl is not None:
             badge = (
                 tr("online_lib.provider_inpx_7z_short")
@@ -252,10 +252,10 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
 
     def _load_active_inpx_view(self):
         inpx_path = self._get_active_inpx_path()
-        if hasattr(self, "lib_inpx_path_edit"):
-            self.lib_inpx_path_edit.setText(inpx_path)
-        if hasattr(self, "lbl_lib_status"):
-            self.lbl_lib_status.setToolTip(inpx_path)
+        if self._libv("lib_inpx_path_edit") is not None:
+            self._libv("lib_inpx_path_edit").setText(inpx_path)
+        if self._libv("lbl_lib_status") is not None:
+            self._libv("lbl_lib_status").setToolTip(inpx_path)
         if not inpx_path:
             self._set_library_status(tr("library.status_not_configured"))
             self._clear_library_views()
@@ -288,8 +288,8 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
                 prev_key is None and getattr(self, "_lib_loaded_inpx_path", None) == abs_inpx
             )
             already_loaded = same_loaded and (
-                (hasattr(self, "lib_entity_list") and self.lib_entity_list.count() > 0)
-                or (hasattr(self, "lib_book_tree") and self.lib_book_tree.topLevelItemCount() > 0)
+                (self._libv("lib_entity_list") is not None and self._libv("lib_entity_list").count() > 0)
+                or (self._libv("lib_book_tree") is not None and self._libv("lib_book_tree").topLevelItemCount() > 0)
                 or self._get_library_mode() == "search"
             )
             if already_loaded:
@@ -379,8 +379,8 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         self._notify_online_toast(tr("online_lib.toast_source_deleted", name=src.name), kind="info")
 
     def _set_library_status(self, text):
-        if hasattr(self, "lbl_lib_status"):
-            self.lbl_lib_status.setText(text)
+        if self._libv("lbl_lib_status") is not None:
+            self._libv("lbl_lib_status").setText(text)
 
     def _refresh_library_status_from_meta(self, meta):
         if not meta:
@@ -395,10 +395,10 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
             self._set_library_status(tr("library.status_ready", name=col_name, count=total))
 
     def _refresh_library_languages(self):
-        if not hasattr(self, "lib_lang_combo"):
+        if self._libv("lib_lang_combo") is None:
             return
-        cur_data = self.lib_lang_combo.currentData() or "all"
-        hide_del = self.chk_lib_hide_deleted.isChecked() if hasattr(self, "chk_lib_hide_deleted") else True
+        cur_data = self._libv("lib_lang_combo").currentData() or "all"
+        hide_del = self._libv("chk_lib_hide_deleted").isChecked() if self._libv("chk_lib_hide_deleted") is not None else True
         index = self._get_library_index()
 
         def _fetch():
@@ -408,18 +408,18 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
             if err is not None:
                 logger.error("Ошибка загрузки языков библиотеки: %s", err)
                 return
-            if not hasattr(self, "lib_lang_combo"):
+            if self._libv("lib_lang_combo") is None:
                 return
-            self.lib_lang_combo.blockSignals(True)
+            self._libv("lib_lang_combo").blockSignals(True)
             try:
-                self.lib_lang_combo.clear()
-                self.lib_lang_combo.addItem(tr("library.lang_all"), "all")
+                self._libv("lib_lang_combo").clear()
+                self._libv("lib_lang_combo").addItem(tr("library.lang_all"), "all")
                 for code in (langs or []):
-                    self.lib_lang_combo.addItem(code.upper(), code)
-                idx = self.lib_lang_combo.findData(cur_data)
-                self.lib_lang_combo.setCurrentIndex(idx if idx >= 0 else 0)
+                    self._libv("lib_lang_combo").addItem(code.upper(), code)
+                idx = self._libv("lib_lang_combo").findData(cur_data)
+                self._libv("lib_lang_combo").setCurrentIndex(idx if idx >= 0 else 0)
             finally:
-                self.lib_lang_combo.blockSignals(False)
+                self._libv("lib_lang_combo").blockSignals(False)
             self._update_library_filters_badge()
 
         self._run_library_bg_query("_lib_lang_req_id", _fetch, _on_done)
@@ -447,10 +447,10 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         else:
             self.app_settings["library_inpx_path"] = path
             self.save_app_settings()
-        if hasattr(self, "lib_inpx_path_edit"):
-            self.lib_inpx_path_edit.setText(path)
-        if hasattr(self, "lbl_lib_status"):
-            self.lbl_lib_status.setToolTip(path)
+        if self._libv("lib_inpx_path_edit") is not None:
+            self._libv("lib_inpx_path_edit").setText(path)
+        if self._libv("lbl_lib_status") is not None:
+            self._libv("lbl_lib_status").setToolTip(path)
         self._start_library_indexing(path)
 
     def reindex_library_clicked(self):
@@ -514,37 +514,37 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
     # --- Режимы навигации (Авторы / Серии / Жанры / Поиск) и алфавит ---
 
     def _get_library_mode(self):
-        if hasattr(self, "lib_mode_selector"):
-            return self.lib_mode_selector.get() or "authors"
+        if self._libv("lib_mode_selector") is not None:
+            return self._libv("lib_mode_selector").get() or "authors"
         return "authors"
 
     def _get_library_lang_and_del(self):
-        lang = self.lib_lang_combo.currentData() if hasattr(self, "lib_lang_combo") else "all"
-        hide_del = self.chk_lib_hide_deleted.isChecked() if hasattr(self, "chk_lib_hide_deleted") else True
+        lang = self._libv("lib_lang_combo").currentData() if self._libv("lib_lang_combo") is not None else "all"
+        hide_del = self._libv("chk_lib_hide_deleted").isChecked() if self._libv("chk_lib_hide_deleted") is not None else True
         return (lang or "all"), hide_del
 
     def on_library_mode_changed(self, mode):
-        if hasattr(self, "lib_left_stack"):
-            self.lib_left_stack.setCurrentIndex(1 if mode == "search" else 0)
-        if hasattr(self, "lib_alpha_container"):
-            self.lib_alpha_container.setVisible(mode in ("authors", "series"))
+        if self._libv("lib_left_stack") is not None:
+            self._libv("lib_left_stack").setCurrentIndex(1 if mode == "search" else 0)
+        if self._libv("lib_alpha_container") is not None:
+            self._libv("lib_alpha_container").setVisible(mode in ("authors", "series"))
 
         if mode == "search":
             self._clear_library_book_tree()
             self._clear_library_details()
-            if hasattr(self, "lbl_lib_results_info"):
-                self.lbl_lib_results_info.setText("")
+            if self._libv("lbl_lib_results_info") is not None:
+                self._libv("lbl_lib_results_info").setText("")
         else:
             self._reload_library_left_list()
 
     def on_library_alpha_clicked(self, letter):
         self._lib_alpha_prefix = letter
-        for ch, btn in getattr(self, "lib_alpha_buttons", {}).items():
+        for ch, btn in (self._libv("lib_alpha_buttons") or {}).items():
             btn.blockSignals(True)
             btn.setChecked(ch == letter)
             btn.blockSignals(False)
-        if self._get_library_mode() not in ("authors", "series") and hasattr(self, "lib_mode_selector"):
-            self.lib_mode_selector.set("authors")
+        if self._get_library_mode() not in ("authors", "series") and self._libv("lib_mode_selector") is not None:
+            self._libv("lib_mode_selector").set("authors")
             self.on_library_mode_changed("authors")
             return
         self._reload_library_left_list()
@@ -584,7 +584,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         )
 
     def _reload_library_left_list(self):
-        if not hasattr(self, "lib_entity_list"):
+        if self._libv("lib_entity_list") is None:
             return
         inpx_path = self._get_active_inpx_path()
         if not inpx_path or not os.path.isfile(self._get_library_db_path()):
@@ -596,7 +596,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
             return
 
         lang, hide_del = self._get_library_lang_and_del()
-        filter_txt = self.lib_left_filter_edit.text().strip() if hasattr(self, "lib_left_filter_edit") else ""
+        filter_txt = self._libv("lib_left_filter_edit").text().strip() if self._libv("lib_left_filter_edit") is not None else ""
         prefix = getattr(self, "_lib_alpha_prefix", "*")
         prefix_eff = "*" if filter_txt else prefix
         index = self._get_library_index()
@@ -612,8 +612,8 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
                 return index.list_compilations(filter_text=filter_txt, lang=lang, hide_deleted=hide_del)
             return []
 
-        if hasattr(self, "lbl_lib_results_info"):
-            self.lbl_lib_results_info.setText(tr("library.details_loading"))
+        if self._libv("lbl_lib_results_info") is not None:
+            self._libv("lbl_lib_results_info").setText(tr("library.details_loading"))
 
         def _on_done(rows, err):
             if err is not None:
@@ -636,8 +636,8 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         index = self._get_library_index()
 
         if kind == "author":
-            if hasattr(self, "lbl_lib_results_info"):
-                self.lbl_lib_results_info.setText(tr("library.details_loading"))
+            if self._libv("lbl_lib_results_info") is not None:
+                self._libv("lbl_lib_results_info").setText(tr("library.details_loading"))
 
             def _on_author_done(books, err):
                 if err is not None:
@@ -652,8 +652,8 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
                 _on_author_done,
             )
         elif kind == "series":
-            if hasattr(self, "lbl_lib_results_info"):
-                self.lbl_lib_results_info.setText(tr("library.details_loading"))
+            if self._libv("lbl_lib_results_info") is not None:
+                self._libv("lbl_lib_results_info").setText(tr("library.details_loading"))
 
             def _on_series_done(books, err):
                 if err is not None:
@@ -668,8 +668,8 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
                 _on_series_done,
             )
         elif kind == "genre":
-            if hasattr(self, "lbl_lib_results_info"):
-                self.lbl_lib_results_info.setText(tr("library.details_loading"))
+            if self._libv("lbl_lib_results_info") is not None:
+                self._libv("lbl_lib_results_info").setText(tr("library.details_loading"))
 
             def _on_done(res, err):
                 if err is not None:
@@ -684,8 +684,8 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
                 _on_done,
             )
         elif kind == "compilation":
-            if hasattr(self, "lbl_lib_results_info"):
-                self.lbl_lib_results_info.setText(tr("library.details_loading"))
+            if self._libv("lbl_lib_results_info") is not None:
+                self._libv("lbl_lib_results_info").setText(tr("library.details_loading"))
 
             def _on_comp_done(books, err):
                 if err is not None:
@@ -704,22 +704,22 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         if not os.path.isfile(self._get_library_db_path()):
             self._clear_library_book_tree()
             return
-        title = self.lib_adv_title_edit.text().strip() if hasattr(self, "lib_adv_title_edit") else ""
-        author = self.lib_adv_author_edit.text().strip() if hasattr(self, "lib_adv_author_edit") else ""
-        series = self.lib_adv_series_edit.text().strip() if hasattr(self, "lib_adv_series_edit") else ""
-        genre = self.lib_adv_genre_edit.text().strip() if hasattr(self, "lib_adv_genre_edit") else ""
+        title = self._libv("lib_adv_title_edit").text().strip() if self._libv("lib_adv_title_edit") is not None else ""
+        author = self._libv("lib_adv_author_edit").text().strip() if self._libv("lib_adv_author_edit") is not None else ""
+        series = self._libv("lib_adv_series_edit").text().strip() if self._libv("lib_adv_series_edit") is not None else ""
+        genre = self._libv("lib_adv_genre_edit").text().strip() if self._libv("lib_adv_genre_edit") is not None else ""
         if not (title or author or series or genre):
             self._lib_adv_req_id = getattr(self, "_lib_adv_req_id", 0) + 1
             self._clear_library_book_tree()
             self._clear_library_details()
-            if hasattr(self, "lbl_lib_results_info"):
-                self.lbl_lib_results_info.setText("")
+            if self._libv("lbl_lib_results_info") is not None:
+                self._libv("lbl_lib_results_info").setText("")
             return
 
         lang, hide_del = self._get_library_lang_and_del()
         index = self._get_library_index()
-        if hasattr(self, "lbl_lib_results_info"):
-            self.lbl_lib_results_info.setText(tr("library.details_loading"))
+        if self._libv("lbl_lib_results_info") is not None:
+            self._libv("lbl_lib_results_info").setText(tr("library.details_loading"))
 
         def _on_done(res, err):
             if err is not None:
@@ -743,13 +743,13 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
 
     def clear_library_advanced_search(self):
         for attr in ("lib_adv_title_edit", "lib_adv_author_edit", "lib_adv_series_edit", "lib_adv_genre_edit"):
-            ed = getattr(self, attr, None)
+            ed = self._libv(attr)
             if ed is not None:
                 ed.clear()
         self._clear_library_book_tree()
         self._clear_library_details()
-        if hasattr(self, "lbl_lib_results_info"):
-            self.lbl_lib_results_info.setText("")
+        if self._libv("lbl_lib_results_info") is not None:
+            self._libv("lbl_lib_results_info").setText("")
 
     # --- Нижняя карточка описания книги, трекер и предпросмотр обложки ---
 
@@ -793,9 +793,9 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         if getattr(self, "_lib_syncing_card", False):
             return
         book = getattr(self, "_lib_current_book", None)
-        if not book or not hasattr(self, "lib_tracker_status_combo"):
+        if not book or self._libv("lib_tracker_status_combo") is None:
             return
-        val = self.lib_tracker_status_combo.currentData() or ""
+        val = self._libv("lib_tracker_status_combo").currentData() or ""
         store = self._get_user_state_store()
         if val:
             store.set_status(book, val)
@@ -832,10 +832,10 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         if timer is not None and timer.isActive():
             timer.stop()
         book = getattr(self, "_lib_dirty_note_book", None)
-        if not book or not hasattr(self, "lib_tracker_note_edit"):
+        if not book or self._libv("lib_tracker_note_edit") is None:
             return
         self._lib_dirty_note_book = None
-        note_text = self.lib_tracker_note_edit.text()
+        note_text = self._libv("lib_tracker_note_edit").text()
         self._get_user_state_store().set_note(book, note_text)
         self._after_library_state_mutated(recheck_filter=False)
 
@@ -856,9 +856,9 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
 
     def _schedule_book_details_load(self, book):
         self._lib_pending_preview_book = dict(book)
-        if hasattr(self, "lib_book_cover"):
-            self.lib_book_cover.setPixmap(QPixmap())
-            self.lib_book_cover.setText(tr("library.cover_loading"))
+        if self._libv("lib_book_cover") is not None:
+            self._libv("lib_book_cover").setPixmap(QPixmap())
+            self._libv("lib_book_cover").setText(tr("library.cover_loading"))
         timer = getattr(self, "_lib_preview_timer", None)
         if timer is None:
             timer = QTimer(self._qt_parent())
@@ -946,16 +946,16 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
             self._jump_to_library_entity("compilations", val)
 
     def _jump_to_library_entity(self, mode, filter_value):
-        if hasattr(self, "lib_mode_selector"):
-            self.lib_mode_selector.set(mode)
-        if hasattr(self, "lib_left_stack"):
-            self.lib_left_stack.setCurrentIndex(0)
-        if hasattr(self, "lib_alpha_container"):
-            self.lib_alpha_container.setVisible(mode in ("authors", "series"))
-        if hasattr(self, "lib_left_filter_edit"):
-            self.lib_left_filter_edit.blockSignals(True)
-            self.lib_left_filter_edit.setText(filter_value)
-            self.lib_left_filter_edit.blockSignals(False)
+        if self._libv("lib_mode_selector") is not None:
+            self._libv("lib_mode_selector").set(mode)
+        if self._libv("lib_left_stack") is not None:
+            self._libv("lib_left_stack").setCurrentIndex(0)
+        if self._libv("lib_alpha_container") is not None:
+            self._libv("lib_alpha_container").setVisible(mode in ("authors", "series"))
+        if self._libv("lib_left_filter_edit") is not None:
+            self._libv("lib_left_filter_edit").blockSignals(True)
+            self._libv("lib_left_filter_edit").setText(filter_value)
+            self._libv("lib_left_filter_edit").blockSignals(False)
         self._reload_library_left_list()
 
     # --- Передача книг в конвертер, на ридер и пакетные действия с сериями ---
@@ -970,7 +970,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         series_name = str((book_row or {}).get("series") or "").strip()
         if not series_name:
             return []
-        hide_del = self.chk_lib_hide_deleted.isChecked() if hasattr(self, "chk_lib_hide_deleted") else True
+        hide_del = self._libv("chk_lib_hide_deleted").isChecked() if self._libv("chk_lib_hide_deleted") is not None else True
         return self._get_library_index().get_series_books(
             series_name,
             author_hint=book_row.get("author") or "",
@@ -981,7 +981,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         series_name = str((book_row or {}).get("series") or "").strip()
         if not series_name:
             return
-        hide_del = self.chk_lib_hide_deleted.isChecked() if hasattr(self, "chk_lib_hide_deleted") else True
+        hide_del = self._libv("chk_lib_hide_deleted").isChecked() if self._libv("chk_lib_hide_deleted") is not None else True
         index = self._get_library_index()
         author_hint = (book_row or {}).get("author") or ""
         store = self._get_user_state_store() if filter_unread else None
@@ -1065,8 +1065,8 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         if not rows:
             return
         is_7z = is_inpx_7z_source(self._get_active_inpx_source())
-        if hasattr(self, "lbl_lib_results_info"):
-            self.lbl_lib_results_info.setText(tr("library.details_loading"))
+        if self._libv("lbl_lib_results_info") is not None:
+            self._libv("lbl_lib_results_info").setText(tr("library.details_loading"))
         cancel_ev = threading.Event() if is_7z else None
         self._run_library_bg_query(
             "_lib_resolve_req_id",
@@ -1146,8 +1146,8 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         if not rows:
             return
         is_7z = is_inpx_7z_source(self._get_active_inpx_source())
-        if hasattr(self, "lbl_lib_results_info"):
-            self.lbl_lib_results_info.setText(tr("library.details_loading"))
+        if self._libv("lbl_lib_results_info") is not None:
+            self._libv("lbl_lib_results_info").setText(tr("library.details_loading"))
         cancel_ev = threading.Event() if is_7z else None
         self._run_library_bg_query(
             "_lib_resolve_req_id",
@@ -1179,11 +1179,11 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
 
         self.enqueue_library_entries(resolved)
         added_msg = tr("library.msg_added_to_converter", count=len(resolved))
-        if hasattr(self, "lbl_lib_results_info"):
+        if self._libv("lbl_lib_results_info") is not None:
             msg = added_msg
             if missing:
                 msg += "  •  " + tr("library.msg_missing_suffix", missing=len(missing))
-            self.lbl_lib_results_info.setText(msg)
+            self._libv("lbl_lib_results_info").setText(msg)
         if missing:
             show_themed_message(
                 self._qt_parent(),

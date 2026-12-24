@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
     QFrame,
     QLabel,
     QLineEdit,
+    QListWidget,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -18,15 +19,19 @@ from PyQt6.QtWidgets import (
     QSplitter,
     QStackedWidget,
     QTableWidget,
+    QTextBrowser,
     QTextEdit,
+    QTreeWidget,
     QVBoxLayout,
     QWidget,
 )
 
 if TYPE_CHECKING:
+    from ui.dialogs.common import ItemViewCheckboxProxyStyle
     from ui.pages.css_page import FontDropZone, VignettesToggleCheckBox
+    from ui.pages.library_page import LibraryInspectorPanel, StarRatingWidget
     from ui.pages.reader_page import ReaderBookTableWidget, ReaderFolderTreeWidget
-    from ui.svg_icons import SvgIconButton, SvgIconLabel
+    from ui.svg_icons import SvgIconButton, SvgIconLabel, SvgTextButton
     from ui.theme import (
         AdaptiveProfileInfoLabel,
         BadgeButton,
@@ -35,6 +40,7 @@ if TYPE_CHECKING:
         PillSelector,
         RoundedRowDelegate,
     )
+    from ui.widgets import FormatBadgesStrip
     from ui.widgets.converter_inspector import ConverterInspectorPanel, InspectorCoverDropLabel
     from ui.widgets.converter_queue_cards import (
         ConverterQueueCardDelegate,
@@ -291,12 +297,117 @@ class CssPageRefs:
 
 
 @dataclass(slots=True)
+class LibraryPageRefs:
+    """Ссылки на виджеты вкладки «Библиотека» (INPX/7z, сетевые/папки, пустое состояние и инспектор)."""
+
+    lib_source_rail: QFrame
+    lib_rail_title_lbl: QLabel
+    lib_rail_toggle_btn: SvgIconButton
+    lib_rail_sources_layout: QVBoxLayout
+    lib_rail_add_btn: SvgTextButton
+    lib_rail_io_btn: SvgTextButton
+    lib_source_stack: QStackedWidget
+    lib_empty_add_btn: QPushButton
+    lib_empty_import_btn: QPushButton
+    lib_source_combo: FormatComboBox
+    lib_banner_add_btn: SvgIconButton
+    lib_banner_io_btn: SvgIconButton
+    btn_lib_reindex: QPushButton
+    btn_lib_lan_opds: SvgIconButton
+    btn_lib_edit_inpx: SvgIconButton
+    btn_lib_delete_inpx: SvgIconButton
+    lbl_lib_status: QLabel
+    lbl_lib_source_title: QLabel
+    lib_inpx_path_edit: QLineEdit
+    lib_main_splitter: QSplitter
+    lib_left_panel: QWidget
+    lib_mode_selector: PillSelector
+    lib_left_stack: QStackedWidget
+    lib_left_filter_edit: QLineEdit
+    lib_entity_list: QListWidget
+    lib_adv_title_edit: QLineEdit
+    lib_adv_author_edit: QLineEdit
+    lib_adv_series_edit: QLineEdit
+    lib_adv_genre_edit: QLineEdit
+    btn_lib_adv_search: QPushButton
+    btn_lib_adv_clear: QPushButton
+    lbl_lib_search_hint: QLabel
+    btn_lib_filters: BadgeButton
+    lbl_lib_results_info: QLabel
+    lib_filters_popover: QFrame
+    btn_lib_filters_reset: QPushButton
+    lib_lang_combo: FormatComboBox
+    lib_status_filter_combo: FormatComboBox
+    lbl_lib_shelf_filter: QLabel
+    lib_shelf_filter_combo: FormatComboBox
+    chk_lib_hide_deleted: QCheckBox
+    lib_action_bar: QFrame
+    lbl_lib_sel_count: QLabel
+    btn_lib_send_to_reader: BadgeButton
+    btn_lib_add_to_converter: BadgeButton
+    btn_lib_clear_checks: BadgeButton
+    lib_alpha_container: QWidget
+    lib_alpha_buttons: dict[str, QPushButton]
+    lib_book_tree: QTreeWidget
+    lib_book_tree_style: ItemViewCheckboxProxyStyle
+    lib_tracker_bar: QWidget
+    lib_tracker_status_combo: FormatComboBox
+    lib_tracker_rating: StarRatingWidget
+    btn_lib_tracker_shelves: BadgeButton
+    lib_tracker_note_edit: QLineEdit
+    lib_book_details: QTextBrowser
+    lib_book_cover: QLabel
+    lib_inspector_panel: LibraryInspectorPanel
+    lib_details_frame: LibraryInspectorPanel
+    online_lib_source_combo: FormatComboBox
+    online_lib_banner_add_btn: SvgIconButton
+    online_lib_banner_io_btn: SvgIconButton
+    online_lib_sync_btn: QPushButton
+    online_lib_folder_btn: SvgIconButton
+    online_lib_lan_opds_btn: SvgIconButton
+    online_lib_edit_btn: SvgIconButton
+    online_lib_delete_btn: SvgIconButton
+    online_lib_status_lbl: QLabel
+    online_lib_progress_bar: QProgressBar
+    online_lib_cancel_btn: QPushButton
+    online_lib_title_lbl: QLabel
+    online_lib_search_edit: QLineEdit
+    online_lib_status_filter: FormatComboBox
+    online_lib_reading_filter: FormatComboBox
+    online_lib_shelf_filter: FormatComboBox
+    online_lib_download_all_btn: SvgIconButton
+    online_lib_select_undownloaded_btn: SvgIconButton
+    online_lib_export_html_btn: SvgIconButton
+    online_lib_count_lbl: QLabel
+    online_lib_action_bar: QFrame
+    lbl_online_sel_count: QLabel
+    online_lib_send_reader_btn: BadgeButton
+    online_lib_add_conv_btn: BadgeButton
+    online_lib_download_sel_btn: BadgeButton
+    online_lib_delete_books_btn: BadgeButton
+    online_lib_clear_checks_btn: BadgeButton
+    online_lib_tree: QTreeWidget
+    online_lib_tree_style: ItemViewCheckboxProxyStyle
+    online_lib_tracker_bar: QWidget
+    online_lib_tracker_status_combo: FormatComboBox
+    online_lib_tracker_rating: StarRatingWidget
+    online_lib_tracker_shelves_btn: BadgeButton
+    online_lib_tracker_note_edit: QLineEdit
+    online_lib_book_details: QTextBrowser
+    online_lib_formats_strip: FormatBadgesStrip
+    online_lib_book_cover: QLabel
+    online_lib_inspector_panel: LibraryInspectorPanel
+    online_lib_details_frame: LibraryInspectorPanel
+
+
+@dataclass(slots=True)
 class WindowViews:
     """Корневой контейнер типизированных ссылок на виджеты страниц главного окна."""
 
     about: AboutPageRefs | None = None
     converter: ConverterPageRefs | None = None
     css: CssPageRefs | None = None
+    library: LibraryPageRefs | None = None
     preview: PreviewPageRefs | None = None
     reader: ReaderPageRefs | None = None
 
@@ -305,6 +416,7 @@ __all__ = [
     "AboutPageRefs",
     "ConverterPageRefs",
     "CssPageRefs",
+    "LibraryPageRefs",
     "PreviewPageRefs",
     "ReaderPageRefs",
     "WindowViews",

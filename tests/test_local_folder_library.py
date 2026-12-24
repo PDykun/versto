@@ -10,6 +10,7 @@ import threading
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
+from types import SimpleNamespace
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -1028,6 +1029,35 @@ class _DummyLocalFolderWindow(QWidget, OnlineLibraryControllerMixin):
         self.online_lib_tracker_rating = StarRatingWidget()
         self.online_lib_tracker_shelves_btn = QPushButton()
         self.online_lib_tracker_note_edit = QLineEdit()
+        self.views = SimpleNamespace(
+            library=SimpleNamespace(
+                lib_rail_sources_layout=self.lib_rail_sources_layout,
+                online_lib_title_lbl=self.online_lib_title_lbl,
+                online_lib_status_lbl=self.online_lib_status_lbl,
+                online_lib_count_lbl=self.online_lib_count_lbl,
+                online_lib_search_edit=self.online_lib_search_edit,
+                online_lib_status_filter=self.online_lib_status_filter,
+                online_lib_reading_filter=self.online_lib_reading_filter,
+                online_lib_shelf_filter=self.online_lib_shelf_filter,
+                online_lib_tree=self.online_lib_tree,
+                online_lib_sync_btn=self.online_lib_sync_btn,
+                online_lib_download_sel_btn=self.online_lib_download_sel_btn,
+                online_lib_download_all_btn=self.online_lib_download_all_btn,
+                online_lib_select_undownloaded_btn=self.online_lib_select_undownloaded_btn,
+                online_lib_export_html_btn=self.online_lib_export_html_btn,
+                online_lib_add_conv_btn=self.online_lib_add_conv_btn,
+                online_lib_send_reader_btn=self.online_lib_send_reader_btn,
+                online_lib_delete_books_btn=self.online_lib_delete_books_btn,
+                online_lib_clear_checks_btn=self.online_lib_clear_checks_btn,
+                online_lib_book_details=self.online_lib_book_details,
+                online_lib_book_cover=self.online_lib_book_cover,
+                online_lib_tracker_bar=self.online_lib_tracker_bar,
+                online_lib_tracker_status_combo=self.online_lib_tracker_status_combo,
+                online_lib_tracker_rating=self.online_lib_tracker_rating,
+                online_lib_tracker_shelves_btn=self.online_lib_tracker_shelves_btn,
+                online_lib_tracker_note_edit=self.online_lib_tracker_note_edit,
+            )
+        )
         self._ensure_online_library_state()
 
     def _get_user_state_store(self) -> UserStateStore:

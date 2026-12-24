@@ -546,18 +546,18 @@ class TestThemeRegistry(unittest.TestCase):
                 win.switch_page(PAGE_LIBRARY_INDEX)
                 app.processEvents()
 
-                initial_hdr = win.lib_book_tree.header().geometry()
-                initial_cm = win.lib_book_tree.contentsMargins()
+                initial_hdr = win.views.library.lib_book_tree.header().geometry()
+                initial_cm = win.views.library.lib_book_tree.contentsMargins()
                 self.assertEqual(initial_cm.top(), 1)
                 self.assertEqual(initial_hdr.top(), 1)
 
                 for mode in ("light", "dark", "light", "auto"):
                     win.on_header_day_night_toggled(mode)
                     app.processEvents()
-                    self.assertEqual(win.lib_book_tree.contentsMargins().top(), 1)
-                    self.assertEqual(win.lib_book_tree.contentsMargins().left(), 1)
-                    self.assertEqual(win.lib_book_tree.header().geometry().top(), initial_hdr.top())
-                    self.assertEqual(win.lib_book_tree.header().geometry().left(), initial_hdr.left())
+                    self.assertEqual(win.views.library.lib_book_tree.contentsMargins().top(), 1)
+                    self.assertEqual(win.views.library.lib_book_tree.contentsMargins().left(), 1)
+                    self.assertEqual(win.views.library.lib_book_tree.header().geometry().top(), initial_hdr.top())
+                    self.assertEqual(win.views.library.lib_book_tree.header().geometry().left(), initial_hdr.left())
                     for tbl in (win.views.converter.table, win.views.reader.reader_table, win.watch_table):
                         cm = tbl.contentsMargins()
                         self.assertEqual((cm.left(), cm.top(), cm.right()), (1, 1, 1))

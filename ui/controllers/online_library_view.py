@@ -68,7 +68,7 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
         is_local = is_local_folder_source(src)
         self._sync_online_toolbar_for_source(src)
 
-        title_lbl = getattr(self, "online_lib_title_lbl", None)
+        title_lbl = self._libv("online_lib_title_lbl")
         if title_lbl is not None:
             if src.provider_type == PROVIDER_AUTHOR_TODAY:
                 ptype_label = "Author.Today"
@@ -90,10 +90,10 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
         media_types = tuple(src.include_media_types or (MEDIA_TYPE_TEXT,))
         allow_comics = MEDIA_TYPE_COMIC in media_types
 
-        search_edit = getattr(self, "online_lib_search_edit", None)
+        search_edit = self._libv("online_lib_search_edit")
         query = search_edit.text().strip() if search_edit is not None else ""
 
-        status_combo = getattr(self, "online_lib_status_filter", None)
+        status_combo = self._libv("online_lib_status_filter")
         status_filter = str(status_combo.currentData() or "all") if status_combo is not None else "all"
         query_media_types = media_types
         if is_local and status_filter == "text":
@@ -182,7 +182,7 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
         media_counts = payload.get("media_counts")
         res = payload.get("search") or {}
 
-        status_lbl = getattr(self, "online_lib_status_lbl", None)
+        status_lbl = self._libv("online_lib_status_lbl")
         if status_lbl is not None and not self._is_online_library_busy():
             active_src = self._get_online_source_by_id(source_id)
             if (
@@ -248,7 +248,7 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
             except Exception:
                 pass
 
-        tree = getattr(self, "online_lib_tree", None)
+        tree = self._libv("online_lib_tree")
         if tree is None:
             return
 
@@ -297,7 +297,7 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
         )
         self._cached_undownloaded_cache_key = (source_id, bool(allow_comics), len(self._online_books_by_rid))
 
-        count_lbl = getattr(self, "online_lib_count_lbl", None)
+        count_lbl = self._libv("online_lib_count_lbl")
         if count_lbl is not None:
             if truncated:
                 count_lbl.setText(tr("online_lib.results_truncated_compact", shown=len(items), total=total))
@@ -315,7 +315,7 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
     def _refresh_online_library_reader_highlights(self, *, _from_view: bool = False) -> None:
         self._ensure_online_library_state()
         if not _from_view:
-            status_combo = getattr(self, "online_lib_status_filter", None)
+            status_combo = self._libv("online_lib_status_filter")
             active_src = self._get_online_source_by_id(self._active_library_source_id)
             if (
                 active_src is not None
@@ -326,7 +326,7 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
                 self._refresh_online_books_view()
                 return
 
-        tree = getattr(self, "online_lib_tree", None)
+        tree = self._libv("online_lib_tree")
         if tree is None:
             return
 
@@ -399,7 +399,7 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
     def _clear_online_checked_books(self) -> None:
         self._ensure_online_library_state()
         self._online_checked_rids.clear()
-        tree = getattr(self, "online_lib_tree", None)
+        tree = self._libv("online_lib_tree")
         if tree is not None:
             tree.blockSignals(True)
             for i in range(tree.topLevelItemCount()):
@@ -420,7 +420,7 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
             self._notify_online_toast(tr("online_lib.msg_no_undownloaded"), kind="info")
             return
         self._online_checked_rids = set(undownloaded_rids)
-        tree = getattr(self, "online_lib_tree", None)
+        tree = self._libv("online_lib_tree")
         if tree is not None:
             tree.blockSignals(True)
             for i in range(tree.topLevelItemCount()):
@@ -502,7 +502,7 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
                 for rid in self._online_checked_rids
                 if rid in self._online_books_by_rid
             ]
-        tree = getattr(self, "online_lib_tree", None)
+        tree = self._libv("online_lib_tree")
         if tree is None:
             return []
         selected: list[RemoteBook] = []
@@ -541,43 +541,43 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
         )
 
         checked_cnt = len(self._online_checked_rids)
-        clear_btn = getattr(self, "online_lib_clear_checks_btn", None)
+        clear_btn = self._libv("online_lib_clear_checks_btn")
         if clear_btn is not None:
             clear_btn.setVisible(checked_cnt > 0)
             clear_btn.setText(tr("library.btn_clear_checks"))
             if hasattr(clear_btn, "set_badge_count"):
                 clear_btn.set_badge_count(checked_cnt)
 
-        sel_undl_btn = getattr(self, "online_lib_select_undownloaded_btn", None)
+        sel_undl_btn = self._libv("online_lib_select_undownloaded_btn")
         if sel_undl_btn is not None:
             sel_undl_btn.setEnabled(has_undownloaded_visible)
 
-        export_html_btn = getattr(self, "online_lib_export_html_btn", None)
+        export_html_btn = self._libv("online_lib_export_html_btn")
         if export_html_btn is not None:
             export_html_btn.setEnabled(has_undownloaded_target)
 
-        dl_sel_btn = getattr(self, "online_lib_download_sel_btn", None)
+        dl_sel_btn = self._libv("online_lib_download_sel_btn")
         if dl_sel_btn is not None:
             dl_sel_btn.setEnabled((not busy) and to_dl > 0)
             dl_sel_btn.setText(tr("online_lib.btn_download_sel"))
             if hasattr(dl_sel_btn, "set_badge_count"):
                 dl_sel_btn.set_badge_count(to_dl)
 
-        add_btn = getattr(self, "online_lib_add_conv_btn", None)
+        add_btn = self._libv("online_lib_add_conv_btn")
         if add_btn is not None:
             add_btn.setEnabled(downloaded_sel > 0)
             add_btn.setText(tr("library.btn_add_to_converter_empty"))
             if hasattr(add_btn, "set_badge_count"):
                 add_btn.set_badge_count(downloaded_sel)
 
-        send_btn = getattr(self, "online_lib_send_reader_btn", None)
+        send_btn = self._libv("online_lib_send_reader_btn")
         if send_btn is not None:
             send_btn.setEnabled((not busy) and downloaded_sel > 0)
             send_btn.setText(tr("library.btn_send_to_reader_empty"))
             if hasattr(send_btn, "set_badge_count"):
                 send_btn.set_badge_count(downloaded_sel)
 
-        del_books_btn = getattr(self, "online_lib_delete_books_btn", None)
+        del_books_btn = self._libv("online_lib_delete_books_btn")
         if del_books_btn is not None:
             is_local = is_local_folder_source(src)
             local_sel = len(selected_books) if is_local else 0
@@ -588,15 +588,15 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
                 del_books_btn.set_badge_count(local_sel)
 
         sel_count = len(selected_books)
-        sel_lbl = getattr(self, "lbl_online_sel_count", None)
+        sel_lbl = self._libv("lbl_online_sel_count")
         if sel_lbl is not None:
             sel_lbl.setText(tr("converter.sel_count", count=sel_count))
-        action_bar = getattr(self, "online_lib_action_bar", None)
+        action_bar = self._libv("online_lib_action_bar")
         if action_bar is not None:
             action_bar.setVisible(sel_count > 0)
 
     def _show_online_tree_context_menu(self, pos) -> None:
-        tree = getattr(self, "online_lib_tree", None)
+        tree = self._libv("online_lib_tree")
         if tree is None:
             return
         books = self._get_selected_online_books()

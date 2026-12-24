@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 import unittest
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -516,6 +517,22 @@ class _DummyTreeHost(QWidget, LibraryTreeViewMixin):
         self.lib_tracker_note_edit = QLineEdit(self)
         self.lib_book_details = QTextBrowser(self)
         self.lib_book_cover = QLabel(self)
+        self.views = SimpleNamespace(
+            library=SimpleNamespace(
+                lib_entity_list=self.lib_entity_list,
+                lib_book_tree=self.lib_book_tree,
+                lbl_lib_results_info=self.lbl_lib_results_info,
+                btn_lib_clear_checks=self.btn_lib_clear_checks,
+                btn_lib_add_to_converter=self.btn_lib_add_to_converter,
+                btn_lib_send_to_reader=self.btn_lib_send_to_reader,
+                lib_tracker_bar=self.lib_tracker_bar,
+                lib_tracker_status_combo=self.lib_tracker_status_combo,
+                btn_lib_tracker_shelves=self.btn_lib_tracker_shelves,
+                lib_tracker_note_edit=self.lib_tracker_note_edit,
+                lib_book_details=self.lib_book_details,
+                lib_book_cover=self.lib_book_cover,
+            )
+        )
 
         self.sent_to_converter: list[list[dict[str, Any]]] = []
         self.sent_to_reader: list[list[dict[str, Any]]] = []

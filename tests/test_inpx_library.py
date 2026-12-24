@@ -309,8 +309,8 @@ class TestInpxLibrary(unittest.TestCase):
                         {"id": 2, "author": "Аакер Дженнифер", "series": "Best Business", "serno": "2", "title": "Книга 2", "size": 2000, "librate": 0, "date": "2022-01-02", "genres": "comp_www", "file": "2", "ext": "fb2"},
                     ]
                     win._populate_library_book_tree(sample_books)
-                    self.assertEqual(win.lib_book_tree.topLevelItemCount(), 1)
-                    author_node = win.lib_book_tree.topLevelItem(0)
+                    self.assertEqual(win.views.library.lib_book_tree.topLevelItemCount(), 1)
+                    author_node = win.views.library.lib_book_tree.topLevelItem(0)
                     self.assertEqual(author_node.text(0), "Аакер Дженнифер")
                     series_node = author_node.child(0)
                     self.assertEqual(series_node.text(0), "Best Business")
@@ -319,11 +319,11 @@ class TestInpxLibrary(unittest.TestCase):
                     # Отмечаем серию — отмечаются обе книги
                     series_node.setCheckState(0, Qt.CheckState.Checked)
                     self.assertEqual(len(win._collect_checked_books()), 2)
-                    self.assertTrue(win.btn_lib_add_to_converter.isEnabled())
+                    self.assertTrue(win.views.library.btn_lib_add_to_converter.isEnabled())
 
                     # В режиме «Поиск» дерево очищается до явного поиска
                     win.on_library_mode_changed("search")
-                    self.assertEqual(win.lib_book_tree.topLevelItemCount(), 0)
+                    self.assertEqual(win.views.library.lib_book_tree.topLevelItemCount(), 0)
 
                     # Выключение вкладки возвращает на Конвертер
                     win.switch_page(PAGE_LIBRARY_INDEX)

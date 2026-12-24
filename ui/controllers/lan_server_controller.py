@@ -622,8 +622,9 @@ class LanServerController(ContextAwareController):
             except RuntimeError:
                 pass
 
+        lib_view = getattr(views, "library", None) if views is not None else None
         for opds_attr in ("online_lib_lan_opds_btn", "btn_lib_lan_opds"):
-            btn_opds = getattr(self, opds_attr, None)
+            btn_opds = getattr(lib_view, opds_attr, None) if lib_view is not None else None
             if (
                 btn_opds is not None
                 and callable(getattr(btn_opds, "property", None))

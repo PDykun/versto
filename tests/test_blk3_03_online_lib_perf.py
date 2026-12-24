@@ -1,5 +1,6 @@
 import os
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -31,6 +32,18 @@ class _FakeOnlineHost(OnlineLibraryViewMixin):
         self.online_lib_send_reader_btn = QPushButton()
         self.online_lib_delete_books_btn = QPushButton()
         self.online_lib_clear_checks_btn = QPushButton()
+        self.views = SimpleNamespace(
+            library=SimpleNamespace(
+                online_lib_tree=self.online_lib_tree,
+                online_lib_select_undownloaded_btn=self.online_lib_select_undownloaded_btn,
+                online_lib_export_html_btn=self.online_lib_export_html_btn,
+                online_lib_download_sel_btn=self.online_lib_download_sel_btn,
+                online_lib_add_conv_btn=self.online_lib_add_conv_btn,
+                online_lib_send_reader_btn=self.online_lib_send_reader_btn,
+                online_lib_delete_books_btn=self.online_lib_delete_books_btn,
+                online_lib_clear_checks_btn=self.online_lib_clear_checks_btn,
+            )
+        )
         self.refresh_calls = 0
 
     def _ensure_online_library_state(self):

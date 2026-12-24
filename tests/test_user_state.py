@@ -295,7 +295,7 @@ class TestUserState(unittest.TestCase):
                     win._refresh_library_shelves_filter()
                     win._populate_library_book_tree(sample_books)
 
-                    author_node = win.lib_book_tree.topLevelItem(0)
+                    author_node = win.views.library.lib_book_tree.topLevelItem(0)
                     series_node = author_node.child(0)
                     # Бейдж прогресса серии [1 / 2]
                     self.assertIn("[1 / 2]", series_node.text(0))
@@ -303,27 +303,27 @@ class TestUserState(unittest.TestCase):
                     self.assertIn("✔", series_node.child(0).text(0))
 
                     # Карточка книги синхронизирована с первой книгой
-                    self.assertTrue(win.lib_tracker_bar.isEnabled())
-                    self.assertEqual(win.lib_tracker_status_combo.currentData(), "read")
+                    self.assertTrue(win.views.library.lib_tracker_bar.isEnabled())
+                    self.assertEqual(win.views.library.lib_tracker_status_combo.currentData(), "read")
 
                     # Интерактивный рейтинг (клик и повторный клик для сброса)
-                    win.lib_tracker_rating._on_star_clicked(4)
+                    win.views.library.lib_tracker_rating._on_star_clicked(4)
                     self.assertEqual(store.get_item(book_row=sample_books[0]).rating, 4)
-                    win.lib_tracker_rating._on_star_clicked(4)
+                    win.views.library.lib_tracker_rating._on_star_clicked(4)
                     self.assertIsNone(store.get_item(book_row=sample_books[0]).rating)
 
                     # Фильтр «Непрочитанные» скрывает прочитанную книгу, оставляя 1 том
-                    idx_unread = win.lib_status_filter_combo.findData("unread")
-                    win.lib_status_filter_combo.setCurrentIndex(idx_unread)
-                    self.assertEqual(win.lib_book_tree.topLevelItem(0).child(0).childCount(), 1)
-                    self.assertIn("Дневной дозор", win.lib_book_tree.topLevelItem(0).child(0).child(0).text(0))
+                    idx_unread = win.views.library.lib_status_filter_combo.findData("unread")
+                    win.views.library.lib_status_filter_combo.setCurrentIndex(idx_unread)
+                    self.assertEqual(win.views.library.lib_book_tree.topLevelItem(0).child(0).childCount(), 1)
+                    self.assertIn("Дневной дозор", win.views.library.lib_book_tree.topLevelItem(0).child(0).child(0).text(0))
 
                     # Фильтр по полке
-                    idx_all = win.lib_status_filter_combo.findData("all")
-                    win.lib_status_filter_combo.setCurrentIndex(idx_all)
-                    idx_sh = win.lib_shelf_filter_combo.findData(sh.id)
-                    win.lib_shelf_filter_combo.setCurrentIndex(idx_sh)
-                    self.assertEqual(win.lib_book_tree.topLevelItem(0).child(0).childCount(), 1)
+                    idx_all = win.views.library.lib_status_filter_combo.findData("all")
+                    win.views.library.lib_status_filter_combo.setCurrentIndex(idx_all)
+                    idx_sh = win.views.library.lib_shelf_filter_combo.findData(sh.id)
+                    win.views.library.lib_shelf_filter_combo.setCurrentIndex(idx_sh)
+                    self.assertEqual(win.views.library.lib_book_tree.topLevelItem(0).child(0).childCount(), 1)
                 finally:
                     from PyQt6.QtCore import QEvent
 

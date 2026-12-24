@@ -89,33 +89,36 @@ def capture_ui_state(win) -> UiStateSnapshot:
         snap.reader_scope = reader_view.reader_scope_combo.currentData()
         snap.reader_search = reader_view.reader_search_edit.text()
 
-    if hasattr(win, "lib_mode_selector"):
-        snap.library_left_mode = win.lib_mode_selector.get() or "authors"
-    if hasattr(win, "lib_left_filter_edit"):
-        snap.library_left_filter = win.lib_left_filter_edit.text()
-    if hasattr(win, "lib_book_tree"):
-        tree = win.lib_book_tree
-        expanded = []
-        for i in range(tree.topLevelItemCount()):
-            top = tree.topLevelItem(i)
-            if top is not None and top.isExpanded():
-                expanded.append(top.text(0))
-        snap.library_expanded_groups = expanded
-        if hasattr(win, "_collect_checked_books"):
-            try:
-                snap.library_checked_book_ids = {
-                    int(b["id"]) for b in win._collect_checked_books() if b.get("id") is not None
-                }
-            except Exception:
-                snap.library_checked_book_ids = set()
-        sb = tree.verticalScrollBar()
-        if sb is not None:
-            snap.library_scroll = sb.value()
+    lib_view = getattr(getattr(win, "views", None), "library", None)
+    if lib_view is not None:
+        if getattr(lib_view, "lib_mode_selector", None) is not None:
+            snap.library_left_mode = lib_view.lib_mode_selector.get() or "authors"
+        if getattr(lib_view, "lib_left_filter_edit", None) is not None:
+            snap.library_left_filter = lib_view.lib_left_filter_edit.text()
+        tree = getattr(lib_view, "lib_book_tree", None)
+        if tree is not None:
+            expanded = []
+            for i in range(tree.topLevelItemCount()):
+                top = tree.topLevelItem(i)
+                if top is not None and top.isExpanded():
+                    expanded.append(top.text(0))
+            snap.library_expanded_groups = expanded
+            if hasattr(win, "_collect_checked_books"):
+                try:
+                    snap.library_checked_book_ids = {
+                        int(b["id"]) for b in win._collect_checked_books() if b.get("id") is not None
+                    }
+                except Exception:
+                    snap.library_checked_book_ids = set()
+            sb = tree.verticalScrollBar()
+            if sb is not None:
+                snap.library_scroll = sb.value()
     snap.library_active_source_id = getattr(win, "_active_library_source_id", "local") or "local"
-    if hasattr(win, "online_lib_search_edit"):
-        snap.online_lib_search = win.online_lib_search_edit.text()
-    if hasattr(win, "online_lib_status_filter"):
-        snap.online_lib_status_filter = str(win.online_lib_status_filter.currentData() or "all")
+    if lib_view is not None:
+        if getattr(lib_view, "online_lib_search_edit", None) is not None:
+            snap.online_lib_search = lib_view.online_lib_search_edit.text()
+        if getattr(lib_view, "online_lib_status_filter", None) is not None:
+            snap.online_lib_status_filter = str(lib_view.online_lib_status_filter.currentData() or "all")
     snap.online_lib_checked_rids = set(getattr(win, "_online_checked_rids", set()) or set())
 
     return snap
@@ -186,12 +189,14 @@ def restore_ui_state(win, snap: UiStateSnapshot) -> None:
             sb.setValue(snap.settings_scroll)
 
     # 5. Библиотека: режим, фильтр, раскрытые ветки, чекбоксы и скролл
-    if hasattr(win, "lib_mode_selector") and snap.library_left_mode:
-        win.lib_mode_selector.set(snap.library_left_mode)
-    if snap.library_left_filter and hasattr(win, "lib_left_filter_edit"):
-        win.lib_left_filter_edit.blockSignals(True)
-        win.lib_left_filter_edit.setText(snap.library_left_filter)
-        win.lib_left_filter_edit.blockSignals(False)
+    lib_view = getattr(getattr(win, "views", None), "library", None)
+    if lib_view is not None:
+        if getattr(lib_view, "lib_mode_selector", None) is not None and snap.library_left_mode:
+            lib_view.lib_mode_selector.set(snap.library_left_mode)
+        if snap.library_left_filter and getattr(lib_view, "lib_left_filter_edit", None) is not None:
+            lib_view.lib_left_filter_edit.blockSignals(True)
+            lib_view.lib_left_filter_edit.setText(snap.library_left_filter)
+            lib_view.lib_left_filter_edit.blockSignals(False)
     raw_books = getattr(win, "_lib_current_raw_books", None)
     if raw_books and hasattr(win, "_populate_library_book_tree"):
         win._populate_library_book_tree(
@@ -199,7 +204,7 @@ def restore_ui_state(win, snap: UiStateSnapshot) -> None:
             total=getattr(win, "_lib_current_total", None),
             truncated=bool(getattr(win, "_lib_current_truncated", False)),
         )
-        tree = getattr(win, "lib_book_tree", None)
+        tree = getattr(lib_view, "lib_book_tree", None) if lib_view is not None else None
         if tree is not None:
             from ui.controllers.library_controller import _ROLE_BOOK, _ROLE_KIND
 
@@ -228,16 +233,17 @@ def restore_ui_state(win, snap: UiStateSnapshot) -> None:
                 if sb is not None:
                     sb.setValue(snap.library_scroll)
     win._active_library_source_id = snap.library_active_source_id or "local"
-    if hasattr(win, "online_lib_search_edit"):
-        win.online_lib_search_edit.blockSignals(True)
-        win.online_lib_search_edit.setText(snap.online_lib_search)
-        win.online_lib_search_edit.blockSignals(False)
-    if hasattr(win, "online_lib_status_filter"):
-        ol_idx = win.online_lib_status_filter.findData(snap.online_lib_status_filter)
-        if ol_idx >= 0:
-            win.online_lib_status_filter.blockSignals(True)
-            win.online_lib_status_filter.setCurrentIndex(ol_idx)
-            win.online_lib_status_filter.blockSignals(False)
+    if lib_view is not None:
+        if getattr(lib_view, "online_lib_search_edit", None) is not None:
+            lib_view.online_lib_search_edit.blockSignals(True)
+            lib_view.online_lib_search_edit.setText(snap.online_lib_search)
+            lib_view.online_lib_search_edit.blockSignals(False)
+        if getattr(lib_view, "online_lib_status_filter", None) is not None:
+            ol_idx = lib_view.online_lib_status_filter.findData(snap.online_lib_status_filter)
+            if ol_idx >= 0:
+                lib_view.online_lib_status_filter.blockSignals(True)
+                lib_view.online_lib_status_filter.setCurrentIndex(ol_idx)
+                lib_view.online_lib_status_filter.blockSignals(False)
     if hasattr(win, "_online_checked_rids"):
         win._online_checked_rids = set(snap.online_lib_checked_rids)
     if hasattr(win, "_refresh_online_library_view_on_show"):

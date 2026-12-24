@@ -181,7 +181,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
             self._online_checked_rids.clear()
         self._update_library_rail_active_styles()
 
-        stack = getattr(self, "lib_source_stack", None)
+        stack = self._libv("lib_source_stack")
         if stack is None:
             return
 
@@ -514,7 +514,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
         if getattr(self, "_online_syncing_card", False):
             return
         book = getattr(self, "_online_current_book", None)
-        st_cb = getattr(self, "online_lib_tracker_status_combo", None)
+        st_cb = self._libv("online_lib_tracker_status_combo")
         if book is None or st_cb is None or not hasattr(self, "_get_user_state_store"):
             return
         val = str(st_cb.currentData() or "")
@@ -555,7 +555,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
         if timer is not None and timer.isActive():
             timer.stop()
         book = getattr(self, "_online_dirty_note_book", None)
-        note_ed = getattr(self, "online_lib_tracker_note_edit", None)
+        note_ed = self._libv("online_lib_tracker_note_edit")
         if book is None or note_ed is None or not hasattr(self, "_get_user_state_store"):
             return
         self._online_dirty_note_book = None
@@ -586,7 +586,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
 
     def _on_online_card_shelves_clicked(self) -> None:
         book = getattr(self, "_online_current_book", None)
-        btn = getattr(self, "online_lib_tracker_shelves_btn", None)
+        btn = self._libv("online_lib_tracker_shelves_btn")
         if book is None or btn is None or not hasattr(self, "_get_user_state_store"):
             return
         store = self._get_user_state_store()
@@ -618,7 +618,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
 
     def _show_library_rail_io_menu(self, _checked: bool = False, *, anchor_btn=None) -> None:
         self._ensure_online_library_state()
-        btn = anchor_btn if anchor_btn is not None else getattr(self, "lib_rail_io_btn", None)
+        btn = anchor_btn if anchor_btn is not None else self._libv("lib_rail_io_btn")
         menu = QMenu(self._qt_parent())
         try:
             act_exp = menu.addAction(tr("online_lib.menu_export_libs"))

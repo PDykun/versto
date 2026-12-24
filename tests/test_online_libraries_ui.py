@@ -47,6 +47,7 @@ from ui.pages.library_page import (
     LIB_SOURCE_VIEW_ONLINE,
     build_library_page,
 )
+from ui.pages.refs import WindowViews
 from ui.state_snapshot import capture_ui_state, restore_ui_state
 from ui.svg_icons import SvgTextButton
 
@@ -99,7 +100,7 @@ class _DummyLibraryWindow(OnlineLibraryControllerMixin, ReaderController, QMainW
 
         root = QWidget(self)
         self.setCentralWidget(root)
-        build_library_page(self, root)
+        self.views = WindowViews(library=build_library_page(self, root))
 
     def save_app_settings(self) -> None:
         self.saved_count += 1
@@ -315,35 +316,35 @@ class TestOnlineLibrariesUI(unittest.TestCase):
             win._refresh_online_library_view_on_show()
 
             # Expanded by default, first sorted source (INPX) is selected
-            self.assertEqual(win.lib_source_rail.width(), ONLINE_RAIL_WIDTH_EXPANDED)
-            self.assertTrue(win.lib_rail_title_lbl.isVisibleTo(win.lib_source_rail))
-            self.assertEqual(win.lib_source_stack.currentIndex(), LIB_SOURCE_VIEW_LOCAL)
+            self.assertEqual(win.views.library.lib_source_rail.width(), ONLINE_RAIL_WIDTH_EXPANDED)
+            self.assertTrue(win.views.library.lib_rail_title_lbl.isVisibleTo(win.views.library.lib_source_rail))
+            self.assertEqual(win.views.library.lib_source_stack.currentIndex(), LIB_SOURCE_VIEW_LOCAL)
             self.assertIn("inpx_main", win._online_rail_buttons)
             self.assertIn("opds_home", win._online_rail_buttons)
 
             # Toggle collapse
             win._toggle_library_source_rail()
-            self.assertEqual(win.lib_source_rail.width(), ONLINE_RAIL_WIDTH_COLLAPSED)
+            self.assertEqual(win.views.library.lib_source_rail.width(), ONLINE_RAIL_WIDTH_COLLAPSED)
             self.assertEqual(win.app_settings["online_libraries_sidebar_collapsed"], "true")
             self.assertEqual(win._online_rail_buttons["inpx_main"].text(), "")
             self.assertEqual(win._online_rail_buttons["opds_home"].text(), "")
-            self.assertEqual(win.lib_rail_add_btn.text(), "")
-            self.assertEqual(win.lib_rail_io_btn.text(), "")
+            self.assertEqual(win.views.library.lib_rail_add_btn.text(), "")
+            self.assertEqual(win.views.library.lib_rail_io_btn.text(), "")
             self.assertGreaterEqual(win.saved_count, 1)
 
             # Switch to online source
             win._select_library_source("opds_home")
-            self.assertEqual(win.lib_source_stack.currentIndex(), LIB_SOURCE_VIEW_ONLINE)
+            self.assertEqual(win.views.library.lib_source_stack.currentIndex(), LIB_SOURCE_VIEW_ONLINE)
             self.assertEqual(win._active_library_source_id, "opds_home")
 
             # UiStateSnapshot preserves active source across language switch
             snap = capture_ui_state(win)
             self.assertEqual(snap.library_active_source_id, "opds_home")
             win._select_library_source("inpx_main")
-            self.assertEqual(win.lib_source_stack.currentIndex(), LIB_SOURCE_VIEW_LOCAL)
+            self.assertEqual(win.views.library.lib_source_stack.currentIndex(), LIB_SOURCE_VIEW_LOCAL)
             restore_ui_state(win, snap)
             self.assertEqual(win._active_library_source_id, "opds_home")
-            self.assertEqual(win.lib_source_stack.currentIndex(), LIB_SOURCE_VIEW_ONLINE)
+            self.assertEqual(win.views.library.lib_source_stack.currentIndex(), LIB_SOURCE_VIEW_ONLINE)
         finally:
             win._close_online_catalog_index()
             win.deleteLater()
@@ -404,41 +405,41 @@ class TestOnlineLibrariesUI(unittest.TestCase):
             win._select_library_source("litres_test")
             self._wait_online_query(win)
 
-            self.assertEqual(win.online_lib_tree.topLevelItemCount(), 3)
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItemCount(), 3)
 
             # Text items (including DRM/read-only) are user-checkable for HTML export,
             # while checking only DRM keeps Download button disabled and enables HTML export.
             items_by_title = {
-                win.online_lib_tree.topLevelItem(i).text(0): win.online_lib_tree.topLevelItem(i)
-                for i in range(win.online_lib_tree.topLevelItemCount())
+                win.views.library.online_lib_tree.topLevelItem(i).text(0): win.views.library.online_lib_tree.topLevelItem(i)
+                for i in range(win.views.library.online_lib_tree.topLevelItemCount())
             }
             self.assertTrue(bool(items_by_title["Alpha Synthetic Chronicle"].flags() & Qt.ItemFlag.ItemIsUserCheckable))
             self.assertTrue(bool(items_by_title["Gamma Protected Edition"].flags() & Qt.ItemFlag.ItemIsUserCheckable))
             items_by_title["Gamma Protected Edition"].setCheckState(0, Qt.CheckState.Checked)
-            self.assertFalse(win.online_lib_download_sel_btn.isEnabled())
-            self.assertTrue(win.online_lib_export_html_btn.isEnabled())
+            self.assertFalse(win.views.library.online_lib_download_sel_btn.isEnabled())
+            self.assertTrue(win.views.library.online_lib_export_html_btn.isEnabled())
             items_by_title["Gamma Protected Edition"].setCheckState(0, Qt.CheckState.Unchecked)
 
             # Filter by status = downloaded
-            idx_dl = win.online_lib_status_filter.findData("downloaded")
-            win.online_lib_status_filter.setCurrentIndex(idx_dl)
+            idx_dl = win.views.library.online_lib_status_filter.findData("downloaded")
+            win.views.library.online_lib_status_filter.setCurrentIndex(idx_dl)
             self._wait_online_query(win)
-            self.assertEqual(win.online_lib_tree.topLevelItemCount(), 1)
-            self.assertEqual(win.online_lib_tree.topLevelItem(0).text(0), "Alpha Synthetic Chronicle")
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItemCount(), 1)
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItem(0).text(0), "Alpha Synthetic Chronicle")
 
             # Check downloaded book and send to converter
-            win.online_lib_tree.topLevelItem(0).setCheckState(0, Qt.CheckState.Checked)
-            self.assertTrue(win.online_lib_add_conv_btn.isEnabled())
+            win.views.library.online_lib_tree.topLevelItem(0).setCheckState(0, Qt.CheckState.Checked)
+            self.assertTrue(win.views.library.online_lib_add_conv_btn.isEnabled())
             win._add_online_books_to_converter()
             self.assertEqual(win.enqueued_paths, [local_book_path])
 
             # Reset filter & search via FTS5
-            idx_all = win.online_lib_status_filter.findData("all")
-            win.online_lib_status_filter.setCurrentIndex(idx_all)
-            win.online_lib_search_edit.setText("Beta")
+            idx_all = win.views.library.online_lib_status_filter.findData("all")
+            win.views.library.online_lib_status_filter.setCurrentIndex(idx_all)
+            win.views.library.online_lib_search_edit.setText("Beta")
             self._wait_online_query(win)
-            self.assertEqual(win.online_lib_tree.topLevelItemCount(), 1)
-            self.assertEqual(win.online_lib_tree.topLevelItem(0).text(0), "Beta Cloud Novel")
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItemCount(), 1)
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItem(0).text(0), "Beta Cloud Novel")
         finally:
             win._close_online_catalog_index()
             win.deleteLater()
@@ -496,9 +497,9 @@ class TestOnlineLibrariesUI(unittest.TestCase):
 
             # Initially no reader connected -> no highlights
             self.assertFalse(win.is_online_book_on_reader(books[0]))
-            self.assertEqual(win.online_lib_tree.topLevelItemCount(), 3)
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItemCount(), 3)
             for i in range(3):
-                self.assertFalse(win.online_lib_tree.topLevelItem(i).text(0).startswith("✓ "))
+                self.assertFalse(win.views.library.online_lib_tree.topLevelItem(i).text(0).startswith("✓ "))
 
             # Simulate reader with keys matching r1 by title and r2 by local filename
             win._reader_book_match_keys = {
@@ -512,8 +513,8 @@ class TestOnlineLibrariesUI(unittest.TestCase):
             self.assertFalse(win.is_online_book_on_reader(books[2]))
 
             items_by_text = {
-                win.online_lib_tree.topLevelItem(i).text(0): win.online_lib_tree.topLevelItem(i)
-                for i in range(win.online_lib_tree.topLevelItemCount())
+                win.views.library.online_lib_tree.topLevelItem(i).text(0): win.views.library.online_lib_tree.topLevelItem(i)
+                for i in range(win.views.library.online_lib_tree.topLevelItemCount())
             }
             self.assertIn("✓ Starlight Journey", items_by_text)
             self.assertIn("✓ Local Filename Match", items_by_text)
@@ -522,30 +523,30 @@ class TestOnlineLibrariesUI(unittest.TestCase):
             self.assertEqual(items_by_text["Unmatched Cloud Book"].toolTip(0), "")
 
             # Filter by on_reader shows only the 2 matched books
-            idx_on_r = win.online_lib_status_filter.findData("on_reader")
+            idx_on_r = win.views.library.online_lib_status_filter.findData("on_reader")
             self.assertGreaterEqual(idx_on_r, 0)
-            win.online_lib_status_filter.setCurrentIndex(idx_on_r)
+            win.views.library.online_lib_status_filter.setCurrentIndex(idx_on_r)
             self._wait_online_query(win)
-            self.assertEqual(win.online_lib_tree.topLevelItemCount(), 2)
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItemCount(), 2)
 
             # Removing a key from reader refreshes the on_reader filtered view live
             win._reader_book_match_keys = {normalize_book_match_key("Starlight Journey.epub")}
             win._refresh_reader_highlights_everywhere()
             self._wait_online_query(win)
-            self.assertEqual(win.online_lib_tree.topLevelItemCount(), 1)
-            self.assertEqual(win.online_lib_tree.topLevelItem(0).text(0), "✓ Starlight Journey")
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItemCount(), 1)
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItem(0).text(0), "✓ Starlight Journey")
 
             # Turning off reader highlight clears prefix and empties on_reader filter
             win.on_reader_highlight_toggled(False)
             self._wait_online_query(win)
-            self.assertEqual(win.online_lib_tree.topLevelItemCount(), 0)
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItemCount(), 0)
 
-            idx_all = win.online_lib_status_filter.findData("all")
-            win.online_lib_status_filter.setCurrentIndex(idx_all)
+            idx_all = win.views.library.online_lib_status_filter.findData("all")
+            win.views.library.online_lib_status_filter.setCurrentIndex(idx_all)
             self._wait_online_query(win)
-            self.assertEqual(win.online_lib_tree.topLevelItemCount(), 3)
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItemCount(), 3)
             for i in range(3):
-                self.assertFalse(win.online_lib_tree.topLevelItem(i).text(0).startswith("✓ "))
+                self.assertFalse(win.views.library.online_lib_tree.topLevelItem(i).text(0).startswith("✓ "))
         finally:
             win._close_online_catalog_index()
             win.deleteLater()
@@ -606,37 +607,37 @@ class TestOnlineLibrariesUI(unittest.TestCase):
             self._wait_online_query(win)
 
             # Initially disabled with zero badges
-            self.assertFalse(win.online_lib_send_reader_btn.isEnabled())
-            self.assertEqual(win.online_lib_send_reader_btn.badge_count, 0)
-            self.assertEqual(win.online_lib_add_conv_btn.badge_count, 0)
-            self.assertEqual(win.online_lib_download_sel_btn.badge_count, 0)
+            self.assertFalse(win.views.library.online_lib_send_reader_btn.isEnabled())
+            self.assertEqual(win.views.library.online_lib_send_reader_btn.badge_count, 0)
+            self.assertEqual(win.views.library.online_lib_add_conv_btn.badge_count, 0)
+            self.assertEqual(win.views.library.online_lib_download_sel_btn.badge_count, 0)
 
             # Check only the downloaded book -> buttons enabled with badge count 1 and clean labels
-            for i in range(win.online_lib_tree.topLevelItemCount()):
-                it = win.online_lib_tree.topLevelItem(i)
+            for i in range(win.views.library.online_lib_tree.topLevelItemCount()):
+                it = win.views.library.online_lib_tree.topLevelItem(i)
                 if "Reader Ready Book" in it.text(0):
                     it.setCheckState(0, Qt.CheckState.Checked)
                     break
 
-            self.assertTrue(win.online_lib_send_reader_btn.isEnabled())
-            self.assertEqual(win.online_lib_send_reader_btn.text(), tr("library.btn_send_to_reader_empty"))
-            self.assertEqual(win.online_lib_send_reader_btn.badge_count, 1)
-            self.assertEqual(win.online_lib_add_conv_btn.text(), tr("library.btn_add_to_converter_empty"))
-            self.assertEqual(win.online_lib_add_conv_btn.badge_count, 1)
-            self.assertEqual(win.online_lib_clear_checks_btn.badge_count, 1)
-            self.assertEqual(win.online_lib_download_sel_btn.badge_count, 0)
+            self.assertTrue(win.views.library.online_lib_send_reader_btn.isEnabled())
+            self.assertEqual(win.views.library.online_lib_send_reader_btn.text(), tr("library.btn_send_to_reader_empty"))
+            self.assertEqual(win.views.library.online_lib_send_reader_btn.badge_count, 1)
+            self.assertEqual(win.views.library.online_lib_add_conv_btn.text(), tr("library.btn_add_to_converter_empty"))
+            self.assertEqual(win.views.library.online_lib_add_conv_btn.badge_count, 1)
+            self.assertEqual(win.views.library.online_lib_clear_checks_btn.badge_count, 1)
+            self.assertEqual(win.views.library.online_lib_download_sel_btn.badge_count, 0)
 
             # Checking the cloud book updates Download Selected badge without altering downloaded badges
-            for i in range(win.online_lib_tree.topLevelItemCount()):
-                it = win.online_lib_tree.topLevelItem(i)
+            for i in range(win.views.library.online_lib_tree.topLevelItemCount()):
+                it = win.views.library.online_lib_tree.topLevelItem(i)
                 if "Cloud Only Book" in it.text(0):
                     it.setCheckState(0, Qt.CheckState.Checked)
                     break
-            self.assertTrue(win.online_lib_download_sel_btn.isEnabled())
-            self.assertEqual(win.online_lib_download_sel_btn.text(), tr("online_lib.btn_download_sel"))
-            self.assertEqual(win.online_lib_download_sel_btn.badge_count, 1)
-            self.assertEqual(win.online_lib_clear_checks_btn.badge_count, 2)
-            self.assertEqual(win.online_lib_send_reader_btn.badge_count, 1)
+            self.assertTrue(win.views.library.online_lib_download_sel_btn.isEnabled())
+            self.assertEqual(win.views.library.online_lib_download_sel_btn.text(), tr("online_lib.btn_download_sel"))
+            self.assertEqual(win.views.library.online_lib_download_sel_btn.badge_count, 1)
+            self.assertEqual(win.views.library.online_lib_clear_checks_btn.badge_count, 2)
+            self.assertEqual(win.views.library.online_lib_send_reader_btn.badge_count, 1)
 
             # Trigger Send to Reader and wait for FileImportWorker to finish
             win._send_online_books_to_reader()
@@ -701,18 +702,18 @@ class TestOnlineLibrariesUI(unittest.TestCase):
 
             # verify_local_files() should have cleared stale local_path
             self.assertEqual(idx.get_book("opds_offline", "off1").local_path, "")
-            idx_dl = win.online_lib_status_filter.findData("downloaded")
-            win.online_lib_status_filter.setCurrentIndex(idx_dl)
+            idx_dl = win.views.library.online_lib_status_filter.findData("downloaded")
+            win.views.library.online_lib_status_filter.setCurrentIndex(idx_dl)
             self._wait_online_query(win)
-            self.assertEqual(win.online_lib_tree.topLevelItemCount(), 0)
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItemCount(), 0)
 
             # Set search, filter, and checked item, then round-trip through UiStateSnapshot
-            idx_cloud = win.online_lib_status_filter.findData("cloud")
-            win.online_lib_status_filter.setCurrentIndex(idx_cloud)
-            win.online_lib_search_edit.setText("Vanished")
+            idx_cloud = win.views.library.online_lib_status_filter.findData("cloud")
+            win.views.library.online_lib_status_filter.setCurrentIndex(idx_cloud)
+            win.views.library.online_lib_search_edit.setText("Vanished")
             self._wait_online_query(win)
-            self.assertEqual(win.online_lib_tree.topLevelItemCount(), 1)
-            win.online_lib_tree.topLevelItem(0).setCheckState(0, Qt.CheckState.Checked)
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItemCount(), 1)
+            win.views.library.online_lib_tree.topLevelItem(0).setCheckState(0, Qt.CheckState.Checked)
             self.assertEqual(win._online_checked_rids, {"off1"})
 
             snap = capture_ui_state(win)
@@ -722,18 +723,18 @@ class TestOnlineLibrariesUI(unittest.TestCase):
 
             # Mutate state and restore snapshot (simulating apply_language())
             win._select_library_source("")
-            win.online_lib_search_edit.setText("")
-            win.online_lib_status_filter.setCurrentIndex(0)
+            win.views.library.online_lib_search_edit.setText("")
+            win.views.library.online_lib_status_filter.setCurrentIndex(0)
             win._online_checked_rids.clear()
 
             restore_ui_state(win, snap)
             self._wait_online_query(win)
             self.assertEqual(win._active_library_source_id, "opds_offline")
-            self.assertEqual(win.online_lib_search_edit.text(), "Vanished")
-            self.assertEqual(win.online_lib_status_filter.currentData(), "cloud")
+            self.assertEqual(win.views.library.online_lib_search_edit.text(), "Vanished")
+            self.assertEqual(win.views.library.online_lib_status_filter.currentData(), "cloud")
             self.assertEqual(win._online_checked_rids, {"off1"})
-            self.assertEqual(win.online_lib_tree.topLevelItemCount(), 1)
-            self.assertEqual(win.online_lib_tree.topLevelItem(0).checkState(0), Qt.CheckState.Checked)
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItemCount(), 1)
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItem(0).checkState(0), Qt.CheckState.Checked)
         finally:
             win._close_online_catalog_index()
             win.deleteLater()
@@ -925,7 +926,7 @@ class TestOnlineLibrariesUI(unittest.TestCase):
             # Select all undownloaded selects e2 and e3, not e1
             win._select_all_undownloaded_online_books()
             self.assertEqual(win._online_checked_rids, {"e2", "e3"})
-            self.assertTrue(win.online_lib_export_html_btn.isEnabled())
+            self.assertTrue(win.views.library.online_lib_export_html_btn.isEnabled())
 
             # Export HTML to file
             out_html = os.path.join(self.base_dir, "undownloaded.html")
@@ -1168,7 +1169,7 @@ class TestOnlineLibrariesUI(unittest.TestCase):
             win.app_settings["online_libraries"] = [s.to_dict() for s in sources]
             win._rebuild_library_source_rail()
 
-            layout = win.lib_rail_sources_layout
+            layout = win.views.library.lib_rail_sources_layout
             ordered_widgets = [
                 layout.itemAt(i).widget()
                 for i in range(layout.count())
@@ -1225,7 +1226,7 @@ class TestOnlineLibrariesUI(unittest.TestCase):
             win2.app_settings.update(persisted_settings)
             win2._refresh_online_library_view_on_show()
             self.assertEqual(win2._active_library_source_id, "inpx_main")
-            self.assertEqual(win2.lib_source_stack.currentIndex(), LIB_SOURCE_VIEW_LOCAL)
+            self.assertEqual(win2.views.library.lib_source_stack.currentIndex(), LIB_SOURCE_VIEW_LOCAL)
             self.assertEqual(win2._online_rail_buttons["inpx_main"].property("active"), "true")
             self.assertEqual(win2._online_rail_buttons["local_books"].property("active"), "false")
             self.assertEqual(win2.saved_count, 0)
@@ -1240,7 +1241,7 @@ class TestOnlineLibrariesUI(unittest.TestCase):
             win3.app_settings["online_libraries_active_source"] = "removed_source"
             win3._refresh_online_library_view_on_show()
             self.assertEqual(win3._active_library_source_id, "")
-            self.assertEqual(win3.lib_source_stack.currentIndex(), LIB_SOURCE_VIEW_EMPTY)
+            self.assertEqual(win3.views.library.lib_source_stack.currentIndex(), LIB_SOURCE_VIEW_EMPTY)
             self.assertEqual(win3.app_settings["online_libraries_active_source"], "")
             self.assertGreaterEqual(win3.saved_count, 1)
         finally:
@@ -1347,32 +1348,32 @@ class TestOnlineLibrariesUI(unittest.TestCase):
             win._select_library_source("litres_strip_test")
             self._wait_online_query(win)
 
-            self.assertEqual(win.online_lib_tree.columnCount(), 4)
-            self.assertEqual(win.online_lib_tree.topLevelItemCount(), 1)
-            self.assertTrue(win.online_lib_formats_strip.isHidden())
+            self.assertEqual(win.views.library.online_lib_tree.columnCount(), 4)
+            self.assertEqual(win.views.library.online_lib_tree.topLevelItemCount(), 1)
+            self.assertTrue(win.views.library.online_lib_formats_strip.isHidden())
 
             win.resize(1100, 720)
             win.show()
             self._app.processEvents()
 
-            item = win.online_lib_tree.topLevelItem(0)
-            win.online_lib_tree.setCurrentItem(item)
+            item = win.views.library.online_lib_tree.topLevelItem(0)
+            win.views.library.online_lib_tree.setCurrentItem(item)
             self._app.processEvents()
 
-            self.assertFalse(win.online_lib_formats_strip.isHidden())
-            badges = win.online_lib_formats_strip.badges()
+            self.assertFalse(win.views.library.online_lib_formats_strip.isHidden())
+            badges = win.views.library.online_lib_formats_strip.badges()
             self.assertGreaterEqual(len(badges), 2)
             self.assertEqual(badges[0], ("FB2.ZIP", True))
-            self.assertTrue(bool(win.online_lib_formats_strip.toolTip()))
+            self.assertTrue(bool(win.views.library.online_lib_formats_strip.toolTip()))
             # Лента форматов расположена строго выше обложки в инспекторе
-            strip_y = win.online_lib_formats_strip.mapTo(win.online_lib_inspector_panel, win.online_lib_formats_strip.rect().topLeft()).y()
-            cover_y = win.online_lib_book_cover.mapTo(win.online_lib_inspector_panel, win.online_lib_book_cover.rect().topLeft()).y()
+            strip_y = win.views.library.online_lib_formats_strip.mapTo(win.views.library.online_lib_inspector_panel, win.views.library.online_lib_formats_strip.rect().topLeft()).y()
+            cover_y = win.views.library.online_lib_book_cover.mapTo(win.views.library.online_lib_inspector_panel, win.views.library.online_lib_book_cover.rect().topLeft()).y()
             self.assertLess(strip_y, cover_y)
 
             # Очистка деталей скрывает ленту форматов
             win._clear_online_book_details()
-            self.assertTrue(win.online_lib_formats_strip.isHidden())
-            self.assertEqual(win.online_lib_formats_strip.badges(), [])
+            self.assertTrue(win.views.library.online_lib_formats_strip.isHidden())
+            self.assertEqual(win.views.library.online_lib_formats_strip.badges(), [])
         finally:
             win._closing = True
             runner = getattr(win, "_online_lib_task_runner", None)

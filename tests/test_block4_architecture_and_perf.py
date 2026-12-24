@@ -253,9 +253,7 @@ class TestBlock4ArchitectureAndPerf(unittest.TestCase):
         dummy3._active_library_source_id = "src1"
         dummy3._get_online_source_by_id.return_value = dummy2._get_online_source_by_id.return_value
         dummy3._online_catalog_db_path.return_value = __file__
-        dummy3.online_lib_search_edit = None
-        dummy3.online_lib_status_filter = None
-        dummy3.online_lib_title_lbl = None
+        dummy3._libv.return_value = None
         OnlineLibraryViewMixin._refresh_online_books_view(dummy3)
         dummy3._get_online_library_task_runner.return_value.start_query_task.assert_called_once()
 

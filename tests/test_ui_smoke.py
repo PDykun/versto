@@ -661,6 +661,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
         from core.i18n import LOCALE, init_locale, tr
         from ui.pages.library_page import build_library_page
+        from ui.pages.refs import WindowViews
         from ui.theme import build_theme_qss
 
         root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -684,27 +685,27 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 win = _DummyWin()
                 page = QWidget()
                 try:
-                    build_library_page(win, page)
-                    win.lib_source_stack.setCurrentIndex(0)
-                    win.lbl_lib_results_info.setText(tr("library.results_count", total=29))
-                    win.lib_action_bar.setVisible(True)
-                    win.btn_lib_add_to_converter.set_badge_count(29)
-                    win.btn_lib_send_to_reader.set_badge_count(29)
+                    win.views = WindowViews(library=build_library_page(win, page))
+                    win.views.library.lib_source_stack.setCurrentIndex(0)
+                    win.views.library.lbl_lib_results_info.setText(tr("library.results_count", total=29))
+                    win.views.library.lib_action_bar.setVisible(True)
+                    win.views.library.btn_lib_add_to_converter.set_badge_count(29)
+                    win.views.library.btn_lib_send_to_reader.set_badge_count(29)
                     page.resize(960, 680)
                     page.show()
-                    win.lib_filters_popover.show()
+                    win.views.library.lib_filters_popover.show()
                     self._app.processEvents()
 
-                    cb = win.lib_lang_combo
+                    cb = win.views.library.lib_lang_combo
                     self.assertGreaterEqual(cb.width(), cb.sizeHint().width())
 
                     for ctrl in (
-                        win.btn_lib_filters,
-                        win.btn_lib_add_to_converter,
-                        win.btn_lib_send_to_reader,
-                        win.btn_lib_lan_opds,
-                        win.chk_lib_hide_deleted,
-                        win.lib_status_filter_combo,
+                        win.views.library.btn_lib_filters,
+                        win.views.library.btn_lib_add_to_converter,
+                        win.views.library.btn_lib_send_to_reader,
+                        win.views.library.btn_lib_lan_opds,
+                        win.views.library.chk_lib_hide_deleted,
+                        win.views.library.lib_status_filter_combo,
                     ):
                         self.assertGreaterEqual(
                             ctrl.width(),
@@ -723,7 +724,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                     text_w = QFontMetrics(cb.font()).horizontalAdvance(cb.currentText())
                     self.assertGreaterEqual(edit_rect.width(), text_w)
                 finally:
-                    win.lib_filters_popover.close()
+                    win.views.library.lib_filters_popover.close()
                     page.close()
                     page.deleteLater()
                     self._app.processEvents()
@@ -782,16 +783,16 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self.assertEqual(win.views.reader.reader_search_edit.text(), "")
 
                 win.switch_page(PAGE_LIBRARY_INDEX)
-                win.lib_left_stack.setCurrentIndex(0)
+                win.views.library.lib_left_stack.setCurrentIndex(0)
                 win.focus_active_search()
-                self.assertTrue(win.lib_left_filter_edit.hasFocus())
-                win.lib_left_filter_edit.setText("Толстой")
-                self.assertTrue(win.eventFilter(win.lib_left_filter_edit, esc_ev))
-                self.assertEqual(win.lib_left_filter_edit.text(), "")
+                self.assertTrue(win.views.library.lib_left_filter_edit.hasFocus())
+                win.views.library.lib_left_filter_edit.setText("Толстой")
+                self.assertTrue(win.eventFilter(win.views.library.lib_left_filter_edit, esc_ev))
+                self.assertEqual(win.views.library.lib_left_filter_edit.text(), "")
 
-                win.lib_left_stack.setCurrentIndex(1)
+                win.views.library.lib_left_stack.setCurrentIndex(1)
                 win.focus_active_search()
-                self.assertTrue(win.lib_adv_title_edit.hasFocus())
+                self.assertTrue(win.views.library.lib_adv_title_edit.hasFocus())
 
                 # На странице «О программе» Ctrl+F переключает на Конвертер и фокусирует поиск очереди
                 win.switch_page(PAGE_ABOUT_INDEX)
@@ -807,7 +808,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 win.resize(1180, 740)
                 win.views.converter.table.setColumnWidth(1, 175)
                 win.set_converter_hidden_columns(["mid"], save=False)
-                win.lib_main_splitter.setSizes([280, 760])
+                win.views.library.lib_main_splitter.setSizes([280, 760])
                 win._save_ui_layout_state()
 
                 self.assertTrue(bool(win.app_settings["window_geometry"]))
@@ -946,7 +947,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 ])
                 # После загрузки дерева выделена 1-я книга, но чекбоксы не отмечены -> бейдж = 0
                 self.assertEqual(win.nav_buttons[PAGE_LIBRARY_INDEX].badge_count, 0)
-                author_node = win.lib_book_tree.topLevelItem(0)
+                author_node = win.views.library.lib_book_tree.topLevelItem(0)
                 author_node.setCheckState(0, Qt.CheckState.Checked)
                 self._app.processEvents()
                 self.assertEqual(win.nav_buttons[PAGE_LIBRARY_INDEX].badge_count, 2)
@@ -1191,7 +1192,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                         {"id": 10, "author": "Автор", "series": "", "title": "Книга 1", "file": "10", "ext": "fb2"},
                         {"id": 11, "author": "Автор", "series": "", "title": "Книга 2", "file": "11", "ext": "fb2"},
                     ])
-                    author_node = win.lib_book_tree.topLevelItem(0)
+                    author_node = win.views.library.lib_book_tree.topLevelItem(0)
                     author_node.setCheckState(0, Qt.CheckState.Checked)
                     self._app.processEvents()
                     self.assertEqual(len(win._collect_checked_books()), 2)
@@ -1290,19 +1291,19 @@ class TestUiDialogsSmoke(unittest.TestCase):
                     {"id": 102, "author": "Автор", "series": "", "title": "Книга 2", "file": "2", "ext": "fb2"},
                 ]
                 win._populate_library_book_tree(books)
-                self.assertTrue(win.btn_lib_clear_checks.isHidden())
+                self.assertTrue(win.views.library.btn_lib_clear_checks.isHidden())
 
-                author_node = win.lib_book_tree.topLevelItem(0)
+                author_node = win.views.library.lib_book_tree.topLevelItem(0)
                 author_node.child(0).setCheckState(0, Qt.CheckState.Checked)
                 self._app.processEvents()
-                self.assertFalse(win.btn_lib_clear_checks.isHidden())
-                self.assertEqual(win.btn_lib_clear_checks.badge_count, 1)
-                self.assertNotIn("(", win.btn_lib_clear_checks.text())
-                self.assertEqual(win.btn_lib_add_to_converter.badge_count, 1)
-                self.assertNotIn("(", win.btn_lib_add_to_converter.text())
-                self.assertEqual(win.btn_lib_send_to_reader.badge_count, 1)
-                self.assertNotIn("(", win.btn_lib_send_to_reader.text())
-                self.assertFalse(win.btn_lib_add_to_converter.grab().isNull())
+                self.assertFalse(win.views.library.btn_lib_clear_checks.isHidden())
+                self.assertEqual(win.views.library.btn_lib_clear_checks.badge_count, 1)
+                self.assertNotIn("(", win.views.library.btn_lib_clear_checks.text())
+                self.assertEqual(win.views.library.btn_lib_add_to_converter.badge_count, 1)
+                self.assertNotIn("(", win.views.library.btn_lib_add_to_converter.text())
+                self.assertEqual(win.views.library.btn_lib_send_to_reader.badge_count, 1)
+                self.assertNotIn("(", win.views.library.btn_lib_send_to_reader.text())
+                self.assertFalse(win.views.library.btn_lib_add_to_converter.grab().isNull())
                 self.assertEqual(win.nav_buttons[PAGE_LIBRARY_INDEX].badge_count, 1)
 
                 # Повторная отрисовка с _from_filter=True сохраняет отмеченную книгу и PartiallyChecked родителя
@@ -1311,15 +1312,15 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 checked = win._collect_checked_books()
                 self.assertEqual([b["id"] for b in checked], [101])
                 self.assertEqual(
-                    win.lib_book_tree.topLevelItem(0).checkState(0),
+                    win.views.library.lib_book_tree.topLevelItem(0).checkState(0),
                     Qt.CheckState.PartiallyChecked,
                 )
 
                 # Клик по «Снять (N)» очищает все чекбоксы и скрывает кнопку
-                win.btn_lib_clear_checks.click()
+                win.views.library.btn_lib_clear_checks.click()
                 self._app.processEvents()
                 self.assertEqual(win._collect_checked_books(), [])
-                self.assertTrue(win.btn_lib_clear_checks.isHidden())
+                self.assertTrue(win.views.library.btn_lib_clear_checks.isHidden())
                 self.assertEqual(win.nav_buttons[PAGE_LIBRARY_INDEX].badge_count, 0)
 
                 # Добавление книг из Библиотеки в конвертер показывает неблокирующий toast
@@ -1672,7 +1673,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 ])
                 from ui.pages import PAGE_SETTINGS_INDEX
 
-                win.lib_book_tree.topLevelItem(0).child(0).setCheckState(0, Qt.CheckState.Checked)
+                win.views.library.lib_book_tree.topLevelItem(0).child(0).setCheckState(0, Qt.CheckState.Checked)
                 win.switch_page(PAGE_SETTINGS_INDEX)
                 self._app.processEvents()
 

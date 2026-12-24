@@ -57,24 +57,29 @@ class MainWindowLifecycleMixin:
             reader_view.reader_search_edit.selectAll()
             return
         if cur_idx == PAGE_LIBRARY_INDEX:
-            src_stack = getattr(self, "lib_source_stack", None)
-            if (
-                src_stack is not None
-                and src_stack.currentIndex() == LIB_SOURCE_VIEW_ONLINE
-                and hasattr(self, "online_lib_search_edit")
-            ):
-                self.online_lib_search_edit.setFocus()
-                self.online_lib_search_edit.selectAll()
-                return
-            stack = getattr(self, "lib_left_stack", None)
-            if stack is not None and stack.currentIndex() == 1 and hasattr(self, "lib_adv_title_edit"):
-                self.lib_adv_title_edit.setFocus()
-                self.lib_adv_title_edit.selectAll()
-                return
-            if hasattr(self, "lib_left_filter_edit"):
-                self.lib_left_filter_edit.setFocus()
-                self.lib_left_filter_edit.selectAll()
-                return
+            lib_view = getattr(getattr(self, "views", None), "library", None)
+            if lib_view is not None:
+                src_stack = getattr(lib_view, "lib_source_stack", None)
+                online_search = getattr(lib_view, "online_lib_search_edit", None)
+                if (
+                    src_stack is not None
+                    and src_stack.currentIndex() == LIB_SOURCE_VIEW_ONLINE
+                    and online_search is not None
+                ):
+                    online_search.setFocus()
+                    online_search.selectAll()
+                    return
+                stack = getattr(lib_view, "lib_left_stack", None)
+                adv_title = getattr(lib_view, "lib_adv_title_edit", None)
+                if stack is not None and stack.currentIndex() == 1 and adv_title is not None:
+                    adv_title.setFocus()
+                    adv_title.selectAll()
+                    return
+                left_filter = getattr(lib_view, "lib_left_filter_edit", None)
+                if left_filter is not None:
+                    left_filter.setFocus()
+                    left_filter.selectAll()
+                    return
         self.focus_table_search()
 
     @staticmethod
@@ -112,17 +117,19 @@ class MainWindowLifecycleMixin:
                 )
             except Exception as e:
                 logger.debug("Не удалось сохранить состояние колонок таблицы: %s", e)
-        for attr, key in (
-            ("lib_main_splitter", "library_main_splitter_state"),
-            ("lib_right_splitter", "library_right_splitter_state"),
-            ("online_lib_splitter", "online_library_splitter_state"),
-        ):
-            sp = getattr(self, attr, None)
-            if sp is not None:
-                try:
-                    self.app_settings[key] = self._encode_qt_state(sp.saveState())
-                except Exception as e:
-                    logger.debug("Не удалось сохранить состояние сплиттера %s: %s", attr, e)
+        lib_view = getattr(getattr(self, "views", None), "library", None)
+        if lib_view is not None:
+            for attr, key in (
+                ("lib_main_splitter", "library_main_splitter_state"),
+                ("lib_right_splitter", "library_right_splitter_state"),
+                ("online_lib_splitter", "online_library_splitter_state"),
+            ):
+                sp = getattr(lib_view, attr, None)
+                if sp is not None:
+                    try:
+                        self.app_settings[key] = self._encode_qt_state(sp.saveState())
+                    except Exception as e:
+                        logger.debug("Не удалось сохранить состояние сплиттера %s: %s", attr, e)
         css_view = getattr(getattr(self, "views", None), "css", None)
         if css_view is not None:
             for attr, key in (
@@ -186,19 +193,21 @@ class MainWindowLifecycleMixin:
                         )
                 except Exception as e:
                     logger.debug("Не удалось восстановить состояние колонок таблицы: %s", e)
-        for attr, key in (
-            ("lib_main_splitter", "library_main_splitter_state"),
-            ("lib_right_splitter", "library_right_splitter_state"),
-            ("online_lib_splitter", "online_library_splitter_state"),
-        ):
-            sp = getattr(self, attr, None)
-            if sp is not None:
-                raw_sp = self._decode_qt_state(self.app_settings.get(key, ""))
-                if not raw_sp.isEmpty():
-                    try:
-                        sp.restoreState(raw_sp)
-                    except Exception as e:
-                        logger.debug("Не удалось восстановить состояние сплиттера %s: %s", attr, e)
+        lib_view = getattr(getattr(self, "views", None), "library", None)
+        if lib_view is not None:
+            for attr, key in (
+                ("lib_main_splitter", "library_main_splitter_state"),
+                ("lib_right_splitter", "library_right_splitter_state"),
+                ("online_lib_splitter", "online_library_splitter_state"),
+            ):
+                sp = getattr(lib_view, attr, None)
+                if sp is not None:
+                    raw_sp = self._decode_qt_state(self.app_settings.get(key, ""))
+                    if not raw_sp.isEmpty():
+                        try:
+                            sp.restoreState(raw_sp)
+                        except Exception as e:
+                            logger.debug("Не удалось восстановить состояние сплиттера %s: %s", attr, e)
         css_view = getattr(getattr(self, "views", None), "css", None)
         if css_view is not None:
             for attr, key in (
@@ -467,11 +476,12 @@ class MainWindowLifecycleMixin:
                 self.on_status_filter_changed("all")
                 return True
             reader_view = getattr(getattr(self, "views", None), "reader", None)
+            lib_view = getattr(getattr(self, "views", None), "library", None)
             if obj in (
                 getattr(self, "settings_search_edit", None),
                 reader_view.reader_search_edit if reader_view is not None else None,
-                getattr(self, "lib_left_filter_edit", None),
-                getattr(self, "online_lib_search_edit", None),
+                getattr(lib_view, "lib_left_filter_edit", None) if lib_view is not None else None,
+                getattr(lib_view, "online_lib_search_edit", None) if lib_view is not None else None,
             ):
                 obj.clear()
                 return True

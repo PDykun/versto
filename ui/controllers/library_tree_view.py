@@ -124,6 +124,10 @@ def apply_tracker_item_presentation(
 class LibraryTreeViewMixin(ContextAwareController):
     """Рендеринг QTreeWidget, левого списка, чекбоксов, подсветки, карточки трекера и меню библиотеки."""
 
+    def _libv(self, name: str):
+        lib_view = getattr(getattr(self, "views", None), "library", None)
+        return getattr(lib_view, name, None) if lib_view is not None else None
+
     def _get_tracker_status_colors(self) -> dict[str, QColor]:
         tokens = getattr(self, "_current_theme_tokens", None) or {}
         is_dark = getattr(self, "_current_eff_mode", "dark") == "dark"
@@ -139,18 +143,18 @@ class LibraryTreeViewMixin(ContextAwareController):
 
     def _clear_library_views(self) -> None:
         self._lib_loaded_inpx_path = None
-        if hasattr(self, "lib_entity_list"):
-            self.lib_entity_list.clear()
+        if self._libv("lib_entity_list") is not None:
+            self._libv("lib_entity_list").clear()
         self._clear_library_book_tree()
         self._clear_library_details()
-        if hasattr(self, "lbl_lib_results_info"):
-            self.lbl_lib_results_info.setText("")
+        if self._libv("lbl_lib_results_info") is not None:
+            self._libv("lbl_lib_results_info").setText("")
 
     def _clear_library_book_tree(self) -> None:
         self._lib_updating_tree = True
         try:
-            if hasattr(self, "lib_book_tree"):
-                self.lib_book_tree.clear()
+            if self._libv("lib_book_tree") is not None:
+                self._libv("lib_book_tree").clear()
         finally:
             self._lib_updating_tree = False
         self.on_library_selection_changed()
@@ -161,20 +165,20 @@ class LibraryTreeViewMixin(ContextAwareController):
         self._lib_current_book = None
         self._lib_preview_req_id = getattr(self, "_lib_preview_req_id", 0) + 1
         self._sync_library_card_tracker(None)
-        if hasattr(self, "lib_book_details"):
-            self.lib_book_details.clear()
-        if hasattr(self, "lib_book_cover"):
-            self.lib_book_cover.setPixmap(QPixmap())
-            self.lib_book_cover.setText(tr("library.cover_placeholder"))
+        if self._libv("lib_book_details") is not None:
+            self._libv("lib_book_details").clear()
+        if self._libv("lib_book_cover") is not None:
+            self._libv("lib_book_cover").setPixmap(QPixmap())
+            self._libv("lib_book_cover").setText(tr("library.cover_placeholder"))
 
     def _get_library_tracker_filters(self) -> tuple[str, int | None]:
-        st = self.lib_status_filter_combo.currentData() if hasattr(self, "lib_status_filter_combo") else "all"
-        sh = self.lib_shelf_filter_combo.currentData() if hasattr(self, "lib_shelf_filter_combo") else None
+        st = self._libv("lib_status_filter_combo").currentData() if self._libv("lib_status_filter_combo") is not None else "all"
+        sh = self._libv("lib_shelf_filter_combo").currentData() if self._libv("lib_shelf_filter_combo") is not None else None
         return (st or "all"), sh
 
     def _sync_library_left_panel_width(self) -> None:
-        left_panel = getattr(self, "lib_left_panel", None)
-        sel = getattr(self, "lib_mode_selector", None)
+        left_panel = self._libv("lib_left_panel")
+        sel = self._libv("lib_mode_selector")
         if left_panel is None or sel is None:
             return
         sel.ensurePolished()
@@ -183,7 +187,7 @@ class LibraryTreeViewMixin(ContextAwareController):
         sel.updateGeometry()
         req_w = max(242, sel.sizeHint().width() + 8)
         left_panel.setMinimumWidth(req_w)
-        splitter = getattr(self, "lib_main_splitter", None)
+        splitter = self._libv("lib_main_splitter")
         if splitter is not None:
             sizes = splitter.sizes()
             if len(sizes) == 2:
@@ -193,7 +197,7 @@ class LibraryTreeViewMixin(ContextAwareController):
 
     def _count_active_library_filters(self) -> int:
         count = 0
-        lang_cb = getattr(self, "lib_lang_combo", None)
+        lang_cb = self._libv("lib_lang_combo")
         if lang_cb is not None and (lang_cb.currentData() or "all") != "all":
             count += 1
         st, sh = self._get_library_tracker_filters()
@@ -201,23 +205,23 @@ class LibraryTreeViewMixin(ContextAwareController):
             count += 1
         if sh is not None:
             count += 1
-        chk_del = getattr(self, "chk_lib_hide_deleted", None)
+        chk_del = self._libv("chk_lib_hide_deleted")
         if chk_del is not None and not chk_del.isChecked():
             count += 1
         return count
 
     def _update_library_filters_badge(self) -> None:
         cnt = self._count_active_library_filters()
-        btn = getattr(self, "btn_lib_filters", None)
+        btn = self._libv("btn_lib_filters")
         if btn is not None and hasattr(btn, "set_badge_count"):
             btn.set_badge_count(cnt)
-        reset_btn = getattr(self, "btn_lib_filters_reset", None)
+        reset_btn = self._libv("btn_lib_filters_reset")
         if reset_btn is not None:
             reset_btn.setEnabled(cnt > 0)
 
     def _toggle_library_filters_popover(self) -> None:
-        pop = getattr(self, "lib_filters_popover", None)
-        btn = getattr(self, "btn_lib_filters", None)
+        pop = self._libv("lib_filters_popover")
+        btn = self._libv("btn_lib_filters")
         if pop is None or btn is None:
             return
         if pop.isVisible():
@@ -242,7 +246,7 @@ class LibraryTreeViewMixin(ContextAwareController):
         pop.raise_()
 
     def _reset_library_filters(self) -> None:
-        lang_cb = getattr(self, "lib_lang_combo", None)
+        lang_cb = self._libv("lib_lang_combo")
         if lang_cb is not None:
             lang_cb.blockSignals(True)
             try:
@@ -250,7 +254,7 @@ class LibraryTreeViewMixin(ContextAwareController):
                 lang_cb.setCurrentIndex(idx if idx >= 0 else 0)
             finally:
                 lang_cb.blockSignals(False)
-        st_cb = getattr(self, "lib_status_filter_combo", None)
+        st_cb = self._libv("lib_status_filter_combo")
         if st_cb is not None:
             st_cb.blockSignals(True)
             try:
@@ -258,14 +262,14 @@ class LibraryTreeViewMixin(ContextAwareController):
                 st_cb.setCurrentIndex(idx if idx >= 0 else 0)
             finally:
                 st_cb.blockSignals(False)
-        sh_cb = getattr(self, "lib_shelf_filter_combo", None)
+        sh_cb = self._libv("lib_shelf_filter_combo")
         if sh_cb is not None:
             sh_cb.blockSignals(True)
             try:
                 sh_cb.setCurrentIndex(0)
             finally:
                 sh_cb.blockSignals(False)
-        chk_del = getattr(self, "chk_lib_hide_deleted", None)
+        chk_del = self._libv("chk_lib_hide_deleted")
         if chk_del is not None:
             chk_del.blockSignals(True)
             try:
@@ -281,8 +285,8 @@ class LibraryTreeViewMixin(ContextAwareController):
             self.on_library_tracker_filter_changed()
 
     def _refresh_library_shelves_filter(self) -> None:
-        has_local_combo = hasattr(self, "lib_shelf_filter_combo")
-        online_combo = getattr(self, "online_lib_shelf_filter", None)
+        has_local_combo = self._libv("lib_shelf_filter_combo") is not None
+        online_combo = self._libv("online_lib_shelf_filter")
         if not has_local_combo and online_combo is None:
             return
         try:
@@ -292,20 +296,20 @@ class LibraryTreeViewMixin(ContextAwareController):
             shelves = []
         has_shelves = len(shelves) > 0
         if has_local_combo:
-            cur_id = self.lib_shelf_filter_combo.currentData()
-            self.lib_shelf_filter_combo.blockSignals(True)
+            cur_id = self._libv("lib_shelf_filter_combo").currentData()
+            self._libv("lib_shelf_filter_combo").blockSignals(True)
             try:
-                self.lib_shelf_filter_combo.clear()
-                self.lib_shelf_filter_combo.addItem(tr("library.filter_shelf_all"), None)
+                self._libv("lib_shelf_filter_combo").clear()
+                self._libv("lib_shelf_filter_combo").addItem(tr("library.filter_shelf_all"), None)
                 for sh in shelves:
-                    self.lib_shelf_filter_combo.addItem(make_color_dot_icon(sh.color_hex), sh.name, sh.id)
-                idx = self.lib_shelf_filter_combo.findData(cur_id)
-                self.lib_shelf_filter_combo.setCurrentIndex(idx if idx >= 0 else 0)
-                self.lib_shelf_filter_combo.setVisible(has_shelves)
-                if hasattr(self, "lbl_lib_shelf_filter"):
-                    self.lbl_lib_shelf_filter.setVisible(has_shelves)
+                    self._libv("lib_shelf_filter_combo").addItem(make_color_dot_icon(sh.color_hex), sh.name, sh.id)
+                idx = self._libv("lib_shelf_filter_combo").findData(cur_id)
+                self._libv("lib_shelf_filter_combo").setCurrentIndex(idx if idx >= 0 else 0)
+                self._libv("lib_shelf_filter_combo").setVisible(has_shelves)
+                if self._libv("lbl_lib_shelf_filter") is not None:
+                    self._libv("lbl_lib_shelf_filter").setVisible(has_shelves)
             finally:
-                self.lib_shelf_filter_combo.blockSignals(False)
+                self._libv("lib_shelf_filter_combo").blockSignals(False)
         if online_combo is not None:
             cur_oid = online_combo.currentData()
             online_combo.blockSignals(True)
@@ -322,41 +326,41 @@ class LibraryTreeViewMixin(ContextAwareController):
         self._update_library_filters_badge()
 
     def _apply_library_left_rows(self, mode: str, rows: Sequence[Mapping[str, Any]], filter_txt: str) -> None:
-        if not hasattr(self, "lib_entity_list"):
+        if self._libv("lib_entity_list") is None:
             return
-        self.lib_entity_list.blockSignals(True)
+        self._libv("lib_entity_list").blockSignals(True)
         try:
-            self.lib_entity_list.clear()
+            self._libv("lib_entity_list").clear()
             if mode == "authors":
                 for row in rows:
                     it = QListWidgetItem(f"{row['name']} ({row['count']})")
                     it.setData(_ROLE_ENTITY, ("author", row["id"], row["name"]))
-                    self.lib_entity_list.addItem(it)
+                    self._libv("lib_entity_list").addItem(it)
             elif mode == "series":
                 for row in rows:
                     it = QListWidgetItem(f"{row['name']} ({row['count']})")
                     it.setData(_ROLE_ENTITY, ("series", row["name"], row["name"]))
-                    self.lib_entity_list.addItem(it)
+                    self._libv("lib_entity_list").addItem(it)
             elif mode == "genres":
                 for label, code, cnt in filter_and_sort_genres(rows, filter_txt, tr):
                     it = QListWidgetItem(f"{label} ({cnt})")
                     it.setData(_ROLE_ENTITY, ("genre", code, label))
-                    self.lib_entity_list.addItem(it)
+                    self._libv("lib_entity_list").addItem(it)
             elif mode == "compilations":
                 for row in rows:
                     it = QListWidgetItem(f"{row['title']} ({row['count']})")
                     it.setData(_ROLE_ENTITY, ("compilation", row["id"], row["title"]))
-                    self.lib_entity_list.addItem(it)
+                    self._libv("lib_entity_list").addItem(it)
         finally:
-            self.lib_entity_list.blockSignals(False)
+            self._libv("lib_entity_list").blockSignals(False)
 
-        if self.lib_entity_list.count() > 0:
-            self.lib_entity_list.setCurrentRow(0)
+        if self._libv("lib_entity_list").count() > 0:
+            self._libv("lib_entity_list").setCurrentRow(0)
         else:
             self._clear_library_book_tree()
             self._clear_library_details()
-            if hasattr(self, "lbl_lib_results_info"):
-                self.lbl_lib_results_info.setText(tr("library.results_count", total=0))
+            if self._libv("lbl_lib_results_info") is not None:
+                self._libv("lbl_lib_results_info").setText(tr("library.results_count", total=0))
 
     # --- Дерево книг (Автор -> Серия -> Книги) ---
 
@@ -368,7 +372,7 @@ class LibraryTreeViewMixin(ContextAwareController):
         truncated: bool = False,
         _from_filter: bool = False,
     ) -> None:
-        if not hasattr(self, "lib_book_tree"):
+        if self._libv("lib_book_tree") is None:
             return
         if not _from_filter:
             self._lib_current_raw_books = list(books or [])
@@ -404,19 +408,19 @@ class LibraryTreeViewMixin(ContextAwareController):
         status_colors = self._get_tracker_status_colors()
         status_labels = get_tracker_status_labels()
         has_on_reader_check = hasattr(self, "is_library_book_on_reader")
-        col_count = self.lib_book_tree.columnCount()
+        col_count = self._libv("lib_book_tree").columnCount()
 
         self._lib_updating_tree = True
         first_book_item: QTreeWidgetItem | None = None
         checked_book_items: list[QTreeWidgetItem] = []
-        self.lib_book_tree.setUpdatesEnabled(False)
+        self._libv("lib_book_tree").setUpdatesEnabled(False)
         try:
-            self.lib_book_tree.clear()
+            self._libv("lib_book_tree").clear()
             bold_font = QFont()
             bold_font.setBold(True)
 
             for author_node in vm.authors:
-                a_item = QTreeWidgetItem(self.lib_book_tree)
+                a_item = QTreeWidgetItem(self._libv("lib_book_tree"))
                 a_item.setText(0, author_node.name)
                 a_item.setFont(0, bold_font)
                 a_item.setFlags(a_item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
@@ -483,27 +487,27 @@ class LibraryTreeViewMixin(ContextAwareController):
 
             for it in checked_book_items:
                 self._update_parent_check_state(it)
-            self.lib_book_tree.expandAll()
+            self._libv("lib_book_tree").expandAll()
         finally:
-            self.lib_book_tree.setUpdatesEnabled(True)
+            self._libv("lib_book_tree").setUpdatesEnabled(True)
             self._lib_updating_tree = False
 
-        if hasattr(self, "lbl_lib_results_info"):
+        if self._libv("lbl_lib_results_info") is not None:
             if vm.truncated:
-                self.lbl_lib_results_info.setText(
+                self._libv("lbl_lib_results_info").setText(
                     tr("library.results_truncated", shown=vm.shown_count, total=vm.total_count)
                 )
             else:
-                self.lbl_lib_results_info.setText(tr("library.results_count", total=vm.total_count))
+                self._libv("lbl_lib_results_info").setText(tr("library.results_count", total=vm.total_count))
 
         if first_book_item is not None:
-            self.lib_book_tree.setCurrentItem(first_book_item)
+            self._libv("lib_book_tree").setCurrentItem(first_book_item)
         else:
             self._clear_library_details()
         self.on_library_selection_changed()
 
     def _refresh_library_reader_highlights(self) -> None:
-        if not hasattr(self, "lib_book_tree"):
+        if self._libv("lib_book_tree") is None:
             return
         self._lib_updating_tree = True
         try:
@@ -523,7 +527,7 @@ class LibraryTreeViewMixin(ContextAwareController):
                 store = None
 
             status_labels = get_tracker_status_labels()
-            col_count = self.lib_book_tree.columnCount()
+            col_count = self._libv("lib_book_tree").columnCount()
 
             def _walk(node: QTreeWidgetItem) -> None:
                 kind = node.data(0, _ROLE_KIND)
@@ -573,7 +577,7 @@ class LibraryTreeViewMixin(ContextAwareController):
                 for i in range(node.childCount()):
                     _walk(node.child(i))
 
-            root = self.lib_book_tree.invisibleRootItem()
+            root = self._libv("lib_book_tree").invisibleRootItem()
             for i in range(root.childCount()):
                 _walk(root.child(i))
         finally:
@@ -619,7 +623,7 @@ class LibraryTreeViewMixin(ContextAwareController):
         self.on_library_selection_changed()
 
     def _collect_checked_books(self) -> list[dict[str, Any]]:
-        if not hasattr(self, "lib_book_tree"):
+        if self._libv("lib_book_tree") is None:
             return []
         books: list[dict[str, Any]] = []
         seen_ids: set[Any] = set()
@@ -633,7 +637,7 @@ class LibraryTreeViewMixin(ContextAwareController):
             for i in range(node.childCount()):
                 _walk(node.child(i))
 
-        root = self.lib_book_tree.invisibleRootItem()
+        root = self._libv("lib_book_tree").invisibleRootItem()
         for i in range(root.childCount()):
             _walk(root.child(i))
         return books
@@ -660,11 +664,11 @@ class LibraryTreeViewMixin(ContextAwareController):
         checked = self._collect_checked_books()
         if checked:
             return checked
-        if not hasattr(self, "lib_book_tree"):
+        if self._libv("lib_book_tree") is None:
             return []
         books: list[dict[str, Any]] = []
         seen_ids: set[Any] = set()
-        for item in self.lib_book_tree.selectedItems():
+        for item in self._libv("lib_book_tree").selectedItems():
             for bk in self._collect_books_from_item(item):
                 if bk.get("id") not in seen_ids:
                     seen_ids.add(bk.get("id"))
@@ -680,11 +684,11 @@ class LibraryTreeViewMixin(ContextAwareController):
 
     def clear_library_checked_books(self) -> None:
         """Снимает все чекбоксы в дереве книг Библиотеки и обновляет счётчики."""
-        if not hasattr(self, "lib_book_tree"):
+        if self._libv("lib_book_tree") is None:
             return
         self._lib_updating_tree = True
         try:
-            root = self.lib_book_tree.invisibleRootItem()
+            root = self._libv("lib_book_tree").invisibleRootItem()
             for i in range(root.childCount()):
                 node = root.child(i)
                 node.setCheckState(0, Qt.CheckState.Unchecked)
@@ -696,72 +700,72 @@ class LibraryTreeViewMixin(ContextAwareController):
     def on_library_selection_changed(self) -> None:
         checked_cnt = len(self._collect_checked_books())
         self._update_library_nav_badge(checked_cnt)
-        if hasattr(self, "btn_lib_clear_checks"):
-            self.btn_lib_clear_checks.setVisible(checked_cnt > 0)
-            self.btn_lib_clear_checks.setText(tr("library.btn_clear_checks"))
-            if hasattr(self.btn_lib_clear_checks, "set_badge_count"):
-                self.btn_lib_clear_checks.set_badge_count(checked_cnt)
-        has_add = hasattr(self, "btn_lib_add_to_converter")
-        has_send = hasattr(self, "btn_lib_send_to_reader")
+        if self._libv("btn_lib_clear_checks") is not None:
+            self._libv("btn_lib_clear_checks").setVisible(checked_cnt > 0)
+            self._libv("btn_lib_clear_checks").setText(tr("library.btn_clear_checks"))
+            if hasattr(self._libv("btn_lib_clear_checks"), "set_badge_count"):
+                self._libv("btn_lib_clear_checks").set_badge_count(checked_cnt)
+        has_add = self._libv("btn_lib_add_to_converter") is not None
+        has_send = self._libv("btn_lib_send_to_reader") is not None
         if not has_add and not has_send:
             return
         cnt = len(self._get_target_library_books())
         if has_add:
-            self.btn_lib_add_to_converter.setEnabled(cnt > 0)
-            self.btn_lib_add_to_converter.setText(tr("library.btn_add_to_converter_empty"))
-            if hasattr(self.btn_lib_add_to_converter, "set_badge_count"):
-                self.btn_lib_add_to_converter.set_badge_count(cnt)
+            self._libv("btn_lib_add_to_converter").setEnabled(cnt > 0)
+            self._libv("btn_lib_add_to_converter").setText(tr("library.btn_add_to_converter_empty"))
+            if hasattr(self._libv("btn_lib_add_to_converter"), "set_badge_count"):
+                self._libv("btn_lib_add_to_converter").set_badge_count(cnt)
         if has_send:
-            self.btn_lib_send_to_reader.setEnabled(cnt > 0)
-            self.btn_lib_send_to_reader.setText(tr("library.btn_send_to_reader_empty"))
-            if hasattr(self.btn_lib_send_to_reader, "set_badge_count"):
-                self.btn_lib_send_to_reader.set_badge_count(cnt)
-        sel_lbl = getattr(self, "lbl_lib_sel_count", None)
+            self._libv("btn_lib_send_to_reader").setEnabled(cnt > 0)
+            self._libv("btn_lib_send_to_reader").setText(tr("library.btn_send_to_reader_empty"))
+            if hasattr(self._libv("btn_lib_send_to_reader"), "set_badge_count"):
+                self._libv("btn_lib_send_to_reader").set_badge_count(cnt)
+        sel_lbl = self._libv("lbl_lib_sel_count")
         if sel_lbl is not None:
             sel_lbl.setText(tr("converter.sel_count", count=cnt))
-        action_bar = getattr(self, "lib_action_bar", None)
+        action_bar = self._libv("lib_action_bar")
         if action_bar is not None:
             action_bar.setVisible(cnt > 0)
 
     # --- Карточка трекера, HTML описания и превью обложки ---
 
     def _sync_library_card_tracker(self, book: Mapping[str, Any] | None) -> None:
-        if not hasattr(self, "lib_tracker_bar"):
+        if self._libv("lib_tracker_bar") is None:
             return
         self._lib_syncing_card = True
         try:
             if not book:
-                self.lib_tracker_bar.setEnabled(False)
-                if hasattr(self, "lib_tracker_status_combo"):
-                    self.lib_tracker_status_combo.setCurrentIndex(0)
-                if hasattr(self, "lib_tracker_rating"):
-                    self.lib_tracker_rating.set_rating(None, emit=False)
-                if hasattr(self, "btn_lib_tracker_shelves"):
-                    self.btn_lib_tracker_shelves.setText(tr("library.btn_shelves"))
-                    if hasattr(self.btn_lib_tracker_shelves, "set_badge_count"):
-                        self.btn_lib_tracker_shelves.set_badge_count(0)
-                if hasattr(self, "lib_tracker_note_edit"):
-                    self.lib_tracker_note_edit.clear()
+                self._libv("lib_tracker_bar").setEnabled(False)
+                if self._libv("lib_tracker_status_combo") is not None:
+                    self._libv("lib_tracker_status_combo").setCurrentIndex(0)
+                if self._libv("lib_tracker_rating") is not None:
+                    self._libv("lib_tracker_rating").set_rating(None, emit=False)
+                if self._libv("btn_lib_tracker_shelves") is not None:
+                    self._libv("btn_lib_tracker_shelves").setText(tr("library.btn_shelves"))
+                    if hasattr(self._libv("btn_lib_tracker_shelves"), "set_badge_count"):
+                        self._libv("btn_lib_tracker_shelves").set_badge_count(0)
+                if self._libv("lib_tracker_note_edit") is not None:
+                    self._libv("lib_tracker_note_edit").clear()
                 return
 
-            self.lib_tracker_bar.setEnabled(True)
+            self._libv("lib_tracker_bar").setEnabled(True)
             store = self._get_user_state_store()
             item = store.get_item(book_row=book)
             bk_key = item.book_key if item is not None else make_book_key(book)
             shelf_ids = store.get_book_shelf_ids(bk_key)
 
-            if hasattr(self, "lib_tracker_status_combo"):
+            if self._libv("lib_tracker_status_combo") is not None:
                 st_val = item.status if item is not None else ""
-                idx = self.lib_tracker_status_combo.findData(st_val)
-                self.lib_tracker_status_combo.setCurrentIndex(idx if idx >= 0 else 0)
-            if hasattr(self, "lib_tracker_rating"):
-                self.lib_tracker_rating.set_rating(item.rating if item is not None else None, emit=False)
-            if hasattr(self, "btn_lib_tracker_shelves"):
-                self.btn_lib_tracker_shelves.setText(tr("library.btn_shelves"))
-                if hasattr(self.btn_lib_tracker_shelves, "set_badge_count"):
-                    self.btn_lib_tracker_shelves.set_badge_count(len(shelf_ids))
-            if hasattr(self, "lib_tracker_note_edit"):
-                self.lib_tracker_note_edit.setText(item.user_note if item is not None else "")
+                idx = self._libv("lib_tracker_status_combo").findData(st_val)
+                self._libv("lib_tracker_status_combo").setCurrentIndex(idx if idx >= 0 else 0)
+            if self._libv("lib_tracker_rating") is not None:
+                self._libv("lib_tracker_rating").set_rating(item.rating if item is not None else None, emit=False)
+            if self._libv("btn_lib_tracker_shelves") is not None:
+                self._libv("btn_lib_tracker_shelves").setText(tr("library.btn_shelves"))
+                if hasattr(self._libv("btn_lib_tracker_shelves"), "set_badge_count"):
+                    self._libv("btn_lib_tracker_shelves").set_badge_count(len(shelf_ids))
+            if self._libv("lib_tracker_note_edit") is not None:
+                self._libv("lib_tracker_note_edit").setText(item.user_note if item is not None else "")
         finally:
             self._lib_syncing_card = False
 
@@ -770,14 +774,14 @@ class LibraryTreeViewMixin(ContextAwareController):
         book: Mapping[str, Any],
         details: Mapping[str, Any] | None = None,
     ) -> None:
-        if not hasattr(self, "lib_book_details"):
+        if self._libv("lib_book_details") is None:
             return
         self._lib_current_book_details = details
         tokens = getattr(self, "_current_theme_tokens", None) or {}
         is_dark = getattr(self, "_current_eff_mode", "dark") == "dark"
         link_color = tokens.get("accent") or ("#5E9BFF" if is_dark else "#2B6BE6")
         doc_html = build_book_details_html(book, details, link_color=link_color, tr_fn=tr)
-        self.lib_book_details.setHtml(doc_html)
+        self._libv("lib_book_details").setHtml(doc_html)
 
     def _apply_book_preview_result(
         self,
@@ -789,15 +793,15 @@ class LibraryTreeViewMixin(ContextAwareController):
             return
         try:
             self._render_book_details_html(book, details=details or {"found": False})
-            if not hasattr(self, "lib_book_cover"):
+            if self._libv("lib_book_cover") is None:
                 return
             cover_bytes = (details or {}).get("cover_bytes")
             if cover_bytes:
                 pm = QPixmap()
                 if pm.loadFromData(cover_bytes):
-                    target_w = max(140, self.lib_book_cover.width() - 8)
-                    target_h = max(180, self.lib_book_cover.height() - 8)
-                    self.lib_book_cover.setPixmap(
+                    target_w = max(140, self._libv("lib_book_cover").width() - 8)
+                    target_h = max(180, self._libv("lib_book_cover").height() - 8)
+                    self._libv("lib_book_cover").setPixmap(
                         pm.scaled(
                             target_w,
                             target_h,
@@ -805,10 +809,10 @@ class LibraryTreeViewMixin(ContextAwareController):
                             Qt.TransformationMode.SmoothTransformation,
                         )
                     )
-                    self.lib_book_cover.setText("")
+                    self._libv("lib_book_cover").setText("")
                     return
-            self.lib_book_cover.setPixmap(QPixmap())
-            self.lib_book_cover.setText(tr("library.cover_missing"))
+            self._libv("lib_book_cover").setPixmap(QPixmap())
+            self._libv("lib_book_cover").setText(tr("library.cover_missing"))
         except Exception as e:
             logger.exception("Ошибка обновления карточки предпросмотра книги: %s", e)
 
@@ -990,14 +994,14 @@ class LibraryTreeViewMixin(ContextAwareController):
 
     def on_library_card_shelves_clicked(self) -> None:
         book = getattr(self, "_lib_current_book", None)
-        if not book or not hasattr(self, "btn_lib_tracker_shelves"):
+        if not book or self._libv("btn_lib_tracker_shelves") is None:
             return
         specs = self._build_shelves_menu_specs([book])
-        anchor = self.btn_lib_tracker_shelves.mapToGlobal(self.btn_lib_tracker_shelves.rect().bottomLeft())
+        anchor = self._libv("btn_lib_tracker_shelves").mapToGlobal(self._libv("btn_lib_tracker_shelves").rect().bottomLeft())
         self._exec_library_menu(specs, anchor)
 
     def on_library_tree_context_menu(self, pos: Any) -> None:
-        item = self.lib_book_tree.itemAt(pos)
+        item = self._libv("lib_book_tree").itemAt(pos)
         if item is None:
             return
         item_kind = item.data(0, _ROLE_KIND)
@@ -1008,4 +1012,4 @@ class LibraryTreeViewMixin(ContextAwareController):
             return
         ref_book = item.data(0, _ROLE_BOOK) if item_kind in ("book", "series") else books_to_add[0]
         specs = self._build_tree_context_menu_spec(books_to_add, ref_book=ref_book)
-        self._exec_library_menu(specs, self.lib_book_tree.viewport().mapToGlobal(pos))
+        self._exec_library_menu(specs, self._libv("lib_book_tree").viewport().mapToGlobal(pos))

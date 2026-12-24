@@ -7,6 +7,7 @@ import os
 import tempfile
 import unittest
 import urllib.parse
+from types import SimpleNamespace
 
 from PyQt6.QtWidgets import QApplication, QLabel, QTreeWidget, QVBoxLayout, QWidget
 
@@ -134,6 +135,16 @@ class _DummyOnlineLibHost(QWidget, OnlineLibraryControllerMixin):
         self.online_lib_count_lbl = QLabel(self)
         self.online_lib_tree = QTreeWidget(self)
         self.online_lib_tree.setColumnCount(5)
+        self.views = SimpleNamespace(
+            library=SimpleNamespace(
+                lib_source_rail=self.lib_source_rail,
+                lib_rail_sources_layout=self.lib_rail_sources_layout,
+                online_lib_title_lbl=self.online_lib_title_lbl,
+                online_lib_status_lbl=self.online_lib_status_lbl,
+                online_lib_count_lbl=self.online_lib_count_lbl,
+                online_lib_tree=self.online_lib_tree,
+            )
+        )
 
     def save_app_settings(self):
         pass
