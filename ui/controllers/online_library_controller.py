@@ -712,16 +712,16 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
                 "online_lib.msg_import_libs_summary",
                 added=summary.added,
                 updated=summary.updated,
-                total=summary.total_after,
+                total=summary.total,
             )
         ]
-        if summary.missing_local_paths:
-            shown = summary.missing_local_paths[:5]
-            notes.append(tr("online_lib.msg_import_libs_missing_paths", items="\n• ".join(shown)))
-        if summary.reauth_required:
-            notes.append(tr("online_lib.msg_import_libs_reauth", names=", ".join(summary.reauth_required)))
+        if summary.missing_paths:
+            shown = [f"• {name}: {missing_path}" for name, missing_path in summary.missing_paths[:5]]
+            notes.append(tr("online_lib.msg_import_libs_missing_paths", items="\n".join(shown)))
+        if summary.reauth_sources:
+            notes.append(tr("online_lib.msg_import_libs_reauth", names=", ".join(summary.reauth_sources)))
 
-        if summary.missing_local_paths or summary.reauth_required:
+        if summary.missing_paths or summary.reauth_sources:
             show_themed_message(self._qt_parent(), tr("common.info"), "\n\n".join(notes), "info")
         else:
             self._notify_online_toast(notes[0], kind="success")

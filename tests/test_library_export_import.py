@@ -291,5 +291,146 @@ class TestMultiInpxSourceDialog(unittest.TestCase):
             self._app.processEvents()
 
 
+class _DummyImportHost:
+    """Минимальный хост для проверки _import_libraries_config_clicked без MainWindow."""
+
+    def __init__(self, app_settings: dict) -> None:
+        self.app_settings = app_settings
+        self.saved = 0
+        self.rebuilt = 0
+        self.selected: list[str] = []
+        self.synced = 0
+        self.toasts: list[tuple[str, str]] = []
+
+    def _qt_parent(self):
+        return None
+
+    def _is_online_library_busy(self) -> bool:
+        return False
+
+    def save_app_settings(self) -> None:
+        self.saved += 1
+
+    def _rebuild_library_source_rail(self) -> None:
+        self.rebuilt += 1
+
+    def _select_library_source(self, source_id: str, *, preserve_checks: bool = False) -> None:
+        self.selected.append(source_id)
+
+    def _sync_active_online_source(self) -> None:
+        self.synced += 1
+
+    def show_toast(self, text: str, kind: str = "info") -> None:
+        self.toasts.append((text, kind))
+
+
+class TestImportLibrariesConfigController(unittest.TestCase):
+    def setUp(self) -> None:
+        from core.i18n import LOCALE, init_locale
+        from tests import snapshot_test_global_state
+
+        self._global_snap = snapshot_test_global_state()
+        locales_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "locales"))
+        init_locale(locales_dir, locales_dir)
+        LOCALE.set_language("ru")
+        self._tmp = tempfile.TemporaryDirectory(prefix="fbc_lib_imp_ctrl_")
+        self.root = self._tmp.name
+        self.inpx_file = os.path.join(self.root, "ok.inpx")
+        with zipfile.ZipFile(self.inpx_file, "w") as zf:
+            zf.writestr("fb2-0001.inp", b"")
+
+    def tearDown(self) -> None:
+        from tests import restore_test_global_state
+
+        restore_test_global_state(self._global_snap)
+        self._tmp.cleanup()
+
+    def _make_host(self):
+        from ui.controllers.online_library_controller import OnlineLibraryControllerMixin
+
+        class _Host(_DummyImportHost, OnlineLibraryControllerMixin):
+            pass
+
+        return _Host(get_default_app_settings())
+
+    def test_import_clean_shows_success_toast(self) -> None:
+        import_fp = os.path.join(self.root, "clean.json")
+        with open(import_fp, "w", encoding="utf-8") as fh:
+            json.dump(
+                {
+                    "schema_version": 1,
+                    "sources": [
+                        {
+                            "source_id": "inpx_ok",
+                            "provider_type": PROVIDER_INPX,
+                            "name": "Флибуста",
+                            "custom_dir": self.inpx_file,
+                        }
+                    ],
+                },
+                fh,
+            )
+
+        host = self._make_host()
+        with (
+            mock.patch(
+                "ui.controllers.online_library_controller.QFileDialog.getOpenFileName",
+                return_value=(import_fp, ""),
+            ),
+            mock.patch("ui.controllers.online_library_controller.show_themed_message") as mock_msg,
+        ):
+            host._import_libraries_config_clicked()
+
+        mock_msg.assert_not_called()
+        self.assertEqual(host.saved, 1)
+        self.assertEqual(host.rebuilt, 1)
+        self.assertEqual(len(host.toasts), 1)
+        toast_text, toast_kind = host.toasts[0]
+        self.assertEqual(toast_kind, "success")
+        self.assertIn("1", toast_text)
+
+    def test_import_with_missing_paths_and_reauth_shows_dialog(self) -> None:
+        missing_path = os.path.join(self.root, "missing.inpx")
+        import_fp = os.path.join(self.root, "warnings.json")
+        with open(import_fp, "w", encoding="utf-8") as fh:
+            json.dump(
+                {
+                    "schema_version": 1,
+                    "sources": [
+                        {
+                            "source_id": "inpx_missing",
+                            "provider_type": PROVIDER_INPX_7Z,
+                            "name": "Отсутствующий 7z",
+                            "custom_dir": missing_path,
+                        },
+                        {
+                            "source_id": "litres_1",
+                            "provider_type": PROVIDER_LITRES,
+                            "name": "Мой Литрес",
+                            "auth_type": AUTH_WEB_SESSION,
+                        },
+                    ],
+                },
+                fh,
+            )
+
+        host = self._make_host()
+        with (
+            mock.patch(
+                "ui.controllers.online_library_controller.QFileDialog.getOpenFileName",
+                return_value=(import_fp, ""),
+            ),
+            mock.patch("ui.controllers.online_library_controller.show_themed_message") as mock_msg,
+        ):
+            host._import_libraries_config_clicked()
+
+        self.assertEqual(host.toasts, [])
+        mock_msg.assert_called_once()
+        _parent, _title, body, kind = mock_msg.call_args.args
+        self.assertEqual(kind, "info")
+        self.assertIn(f"• Отсутствующий 7z: {missing_path}", body)
+        self.assertIn("Мой Литрес", body)
+
+
 if __name__ == "__main__":
     unittest.main()
