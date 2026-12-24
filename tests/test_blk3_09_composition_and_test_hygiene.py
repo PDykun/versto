@@ -18,6 +18,7 @@ from ui.controllers import (
     ConversionController,
     LanServerController,
     PresetsController,
+    PreviewController,
     TrayWatchController,
     UpdatesController,
 )
@@ -86,13 +87,14 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
             self.assertFalse(issubclass(versto.MainWindow, TrayWatchController))
             self.assertFalse(issubclass(versto.MainWindow, ConversionController))
             self.assertFalse(issubclass(versto.MainWindow, PresetsController))
+            self.assertFalse(issubclass(versto.MainWindow, PreviewController))
             with (
                 patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
                 patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
                 patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
                 patch.object(versto.TrayWatchController, "init_tray_and_watch", lambda self: None),
                 patch.object(versto.MainWindow, "init_reader_monitor", lambda self: None),
-                patch.object(versto.MainWindow, "save_visual_css", lambda self, *a, **kw: None),
+                patch.object(versto.PreviewController, "save_visual_css", lambda self, *a, **kw: None),
             ):
                 win = versto.MainWindow(runtime=rt)
                 try:
@@ -104,8 +106,10 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
                     self.assertIsInstance(win.tray_watch_controller, TrayWatchController)
                     self.assertIsInstance(win.conversion_controller, ConversionController)
                     self.assertIsInstance(win.presets_controller, PresetsController)
+                    self.assertIsInstance(win.preview_controller, PreviewController)
                     self.assertIs(win.app_context.controllers["conversion"], win.conversion_controller)
                     self.assertIs(win.app_context.controllers["presets"], win.presets_controller)
+                    self.assertIs(win.app_context.controllers["preview"], win.preview_controller)
                     self.assertFalse(win.is_lan_server_running())
                 finally:
                     from PyQt6.QtCore import QEvent
@@ -339,7 +343,7 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
                 patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
                 patch.object(versto.TrayWatchController, "init_tray_and_watch", lambda self: None),
                 patch.object(versto.MainWindow, "init_reader_monitor", lambda self: None),
-                patch.object(versto.MainWindow, "save_visual_css", lambda self, *a, **kw: None),
+                patch.object(versto.PreviewController, "save_visual_css", lambda self, *a, **kw: None),
             ):
                 win = versto.MainWindow(runtime=rt)
                 try:

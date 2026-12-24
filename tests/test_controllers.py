@@ -91,7 +91,6 @@ class TestControllers(unittest.TestCase):
 
         for ctrl in (
             SettingsController,
-            PreviewController,
             QueueController,
         ):
             self.assertTrue(issubclass(versto.MainWindow, ctrl))
@@ -99,6 +98,7 @@ class TestControllers(unittest.TestCase):
         for composed_ctrl in (
             PresetsController,
             ConversionController,
+            PreviewController,
         ):
             self.assertFalse(issubclass(versto.MainWindow, composed_ctrl))
 
@@ -113,6 +113,9 @@ class TestControllers(unittest.TestCase):
             "_run_conversion",
             "apply_preset_by_name",
             "reset_to_default_preset",
+            "refresh_preview",
+            "save_visual_css",
+            "register_all_fonts",
         ):
             self.assertIn(delegated_sym, versto.MainWindow._CONTROLLER_DISPATCH)
             self.assertNotIn(delegated_sym, versto.MainWindow.__dict__)

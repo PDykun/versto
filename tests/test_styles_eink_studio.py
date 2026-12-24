@@ -508,7 +508,7 @@ class TestStylesEinkStudioUI(unittest.TestCase):
                 self.assertTrue(win.preview_real_nav_bar.isHidden())
 
                 # Включаем точный рендер (без запуска реального fb2cng в тесте)
-                with patch.object(win, "_schedule_real_preview_render") as mock_sched:
+                with patch.object(win.preview_controller, "_schedule_real_preview_render") as mock_sched:
                     win.btn_preview_real_render.setChecked(True)
                     self._app.processEvents()
                     self.assertTrue(mock_sched.called)
@@ -517,7 +517,7 @@ class TestStylesEinkStudioUI(unittest.TestCase):
                 self.assertFalse(win.preview_real_nav_bar.isHidden())
 
                 # Инспектор временно переключает обратно на HTML-слой, а при выключении возвращает реальный рендер
-                with patch.object(win, "_schedule_real_preview_render"):
+                with patch.object(win.preview_controller, "_schedule_real_preview_render"):
                     win.btn_preview_inspect.setChecked(True)
                     self._app.processEvents()
                     self.assertEqual(win.preview_stage_stack.currentIndex(), 0)

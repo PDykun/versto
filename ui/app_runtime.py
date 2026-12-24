@@ -181,7 +181,7 @@ class ContextAwareController:
         ctx = object.__getattribute__(self, "_ctx") if "_ctx" in self.__dict__ else None
         if ctx is not None:
             return ctx.parent_widget
-        return self
+        return self if isinstance(self, QWidget) else None
 
     def _host_or_self(self) -> Any:
         """Возвращает host-объект (MainWindow) в режиме композиции или self в legacy/standalone-режиме."""

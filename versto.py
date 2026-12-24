@@ -171,7 +171,6 @@ class MainWindow(
     MainWindowShellMixin,
     MainWindowLifecycleMixin,
     SettingsController,
-    PreviewController,
     QueueController,
     LibraryController,
     ReaderController,
@@ -189,6 +188,7 @@ class MainWindow(
         ("tray_watch_controller", TrayWatchController),
         ("conversion_controller", ConversionController),
         ("presets_controller", PresetsController),
+        ("preview_controller", PreviewController),
     )
     _CONTROLLER_DISPATCH: dict[str, str] = build_controller_dispatch_map(_CONTROLLER_SPECS)
 
@@ -287,6 +287,7 @@ class MainWindow(
         self.tray_watch_controller = TrayWatchController(self.app_context)
         self.conversion_controller = ConversionController(self.app_context)
         self.presets_controller = PresetsController(self.app_context)
+        self.preview_controller = PreviewController(self.app_context)
         self.app_context.controllers.update(
             {
                 "updates": self.updates_controller,
@@ -294,6 +295,7 @@ class MainWindow(
                 "tray_watch": self.tray_watch_controller,
                 "conversion": self.conversion_controller,
                 "presets": self.presets_controller,
+                "preview": self.preview_controller,
             }
         )
 

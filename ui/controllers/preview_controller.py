@@ -3,7 +3,7 @@ import hashlib
 import os
 
 from PyQt6 import sip
-from PyQt6.QtCore import QObject, Qt, QTimer, QUrl
+from PyQt6.QtCore import Qt, QTimer, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QApplication
 
@@ -16,6 +16,7 @@ from core.fb2_processor import extract_book_preview_data, get_book_xml
 from core.i18n import tr
 from core.logger import get_logger
 from core.workers import BackgroundTaskWorker
+from ui.app_runtime import ContextAwareController
 from ui.controllers.preview_assets_mixin import (  # noqa: F401
     _MAX_VIGNETTE_ICON_CACHE,
     PreviewAssetsMixin,
@@ -28,16 +29,31 @@ from ui.pages import PAGE_STYLES_INDEX
 logger = get_logger("app")
 
 
-class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMixin):
+class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMixin, ContextAwareController):
     """Контроллер шрифтов, визуального редактора CSS и предпросмотра книги."""
+
+    _HOST_SYNC_ATTRS = frozenset({
+        "_preview_refresh_timer",
+        "_real_preview_timer",
+        "_preview_resize_timer",
+        "_style_commit_timer",
+        "_custom_css_save_timer",
+        "_book_preview_workers",
+        "_real_preview_workers",
+        "_loading_css",
+        "_preview_fullscreen",
+        "_preview_dirty",
+        "_style_theme_cards",
+        "_real_preview_cancel_event",
+        "font_map",
+    })
 
     def _schedule_refresh_preview(self, delay_ms=280):
         if getattr(self, "_closing", False):
             return
         timer = getattr(self, "_preview_refresh_timer", None)
         if timer is None:
-            parent = self if isinstance(self, QObject) else None
-            timer = QTimer(parent)
+            timer = QTimer(self._qt_parent())
             timer.setSingleShot(True)
             timer.timeout.connect(self.refresh_preview)
             self._preview_refresh_timer = timer
@@ -57,8 +73,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             self.update_custom_css_validation_badge()
         timer = getattr(self, '_custom_css_save_timer', None)
         if timer is None:
-            parent = self if isinstance(self, QObject) else None
-            timer = QTimer(parent)
+            timer = QTimer(self._qt_parent())
             timer.setSingleShot(True)
             timer.timeout.connect(self._flush_custom_css_change)
             self._custom_css_save_timer = timer
@@ -111,7 +126,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
         if hasattr(self, "show_toast"):
             self.show_toast(text, kind="success")
         else:
-            show_themed_message(self, title, text, "info")
+            show_themed_message(self._qt_parent(), title, text, "info")
 
     def copy_css_to_clipboard(self):
         css_txt = ""
@@ -245,13 +260,14 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
                 cover_mime=snap.get("cover_mime"),
             )
 
-        parent_obj = self if isinstance(self, QObject) else None
+        parent_obj = self._qt_parent()
         worker = BackgroundTaskWorker(_load, parent=parent_obj)
         workers_set.add(worker)
 
         def _on_done(book_preview, err, w=worker, rid=req_id, key=cache_key):
             workers_set.discard(w)
-            if isinstance(self, QObject) and sip.isdeleted(self):
+            parent_q = self._qt_parent()
+            if parent_q is not None and sip.isdeleted(parent_q):
                 return
             if getattr(self, "_book_preview_inflight_key", None) == key:
                 self._book_preview_inflight_key = None
@@ -263,7 +279,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             if err is not None:
                 logger.warning("Ошибка асинхронной загрузки превью книги: %s", err)
                 if pending_browser:
-                    show_themed_message(self, tr("common.error"), tr("preview.err_browser", e=format_user_error(err)), "error")
+                    show_themed_message(parent_q, tr("common.error"), tr("preview.err_browser", e=format_user_error(err)), "error")
                 return
             self._book_preview_cache = (key, book_preview)
             self.refresh_preview()
@@ -376,7 +392,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             return
         self._preview_dirty = False
         try:
-            html = self._build_full_preview_html(for_browser=False)
+            html = self._call_host_or_self("_build_full_preview_html", for_browser=False)
             if hasattr(self.preview_browser, "set_preview_html"):
                 self.preview_browser.set_preview_html(html, self.base_dir)
             else:
@@ -411,8 +427,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
         self._real_preview_force_next = bool(force)
         timer = getattr(self, "_real_preview_timer", None)
         if timer is None:
-            parent = self if isinstance(self, QObject) else None
-            timer = QTimer(parent)
+            timer = QTimer(self._qt_parent())
             timer.setSingleShot(True)
             timer.timeout.connect(
                 lambda: self._start_real_preview_render(
@@ -534,13 +549,14 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             )
             return cache_key, res
 
-        parent_obj = self if isinstance(self, QObject) else None
+        parent_obj = self._qt_parent()
         worker = BackgroundTaskWorker(_work, parent=parent_obj)
         workers_set.add(worker)
 
         def _on_done(payload, err, w=worker, rid=req_id):
             workers_set.discard(w)
-            if isinstance(self, QObject) and sip.isdeleted(self):
+            parent_q = self._qt_parent()
+            if parent_q is not None and sip.isdeleted(parent_q):
                 return
             if getattr(self, "_closing", False) or rid != getattr(self, "_real_preview_req_id", 0):
                 return
@@ -568,7 +584,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             atomic_write_text(preview_html_path, html)
             QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath(preview_html_path)))
         except Exception as e:
-            show_themed_message(self, tr("common.error"), tr("preview.err_browser", e=format_user_error(e)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("preview.err_browser", e=format_user_error(e)), "error")
 
     def open_in_browser(self):
         self.save_visual_css(show_alert=False)

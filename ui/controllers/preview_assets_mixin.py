@@ -5,7 +5,7 @@ from __future__ import annotations
 import collections
 import os
 
-from PyQt6.QtCore import QObject, QSize, Qt, QTimer, QUrl
+from PyQt6.QtCore import QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QFileDialog
 
@@ -107,7 +107,7 @@ class PreviewAssetsMixin:
             logger.info("Установлены пользовательские шрифты: %s", ", ".join(installed))
         if errors:
             err_txt = "\n".join(f"{name}: {msg}" for name, msg in errors)
-            show_themed_message(self, tr("common.warning"), tr("styles.err_fonts_install", e=err_txt), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("styles.err_fonts_install", e=err_txt), "warning")
         elif installed:
             self._notify_preview_info(
                 tr("common.success"),
@@ -116,7 +116,7 @@ class PreviewAssetsMixin:
 
     def add_user_fonts_clicked(self):
         files, _ = QFileDialog.getOpenFileNames(
-            self, tr("styles.dlg_select_fonts"), "", tr("styles.filter_fonts")
+            self._qt_parent(), tr("styles.dlg_select_fonts"), "", tr("styles.filter_fonts")
         )
         if files:
             self._install_font_files(files)
@@ -234,8 +234,7 @@ class PreviewAssetsMixin:
             return
         timer = getattr(self, "_style_commit_timer", None)
         if timer is None:
-            parent = self if isinstance(self, QObject) else None
-            timer = QTimer(parent)
+            timer = QTimer(self._qt_parent())
             timer.setSingleShot(True)
             timer.timeout.connect(self._flush_pending_style_saves)
             self._style_commit_timer = timer
@@ -353,7 +352,7 @@ class PreviewAssetsMixin:
         from core.vignettes import install_user_vignettes
 
         files, _ = QFileDialog.getOpenFileNames(
-            self, tr("styles.dlg_select_vignettes"), "", tr("styles.filter_vignettes")
+            self._qt_parent(), tr("styles.dlg_select_vignettes"), "", tr("styles.filter_vignettes")
         )
         if not files:
             return
@@ -367,7 +366,7 @@ class PreviewAssetsMixin:
             logger.info("Импортированы пользовательские виньетки: %s", ", ".join(installed))
         if errors:
             err_txt = "\n".join(f"{name}: {msg}" for name, msg in errors)
-            show_themed_message(self, tr("common.warning"), tr("styles.err_vignettes_install", e=err_txt), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("styles.err_vignettes_install", e=err_txt), "warning")
         elif installed:
             self._notify_preview_info(
                 tr("common.success"),

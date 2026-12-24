@@ -301,7 +301,7 @@ class PreviewCssStateMixin:
             return True
         except Exception as e:
             logger.exception("Ошибка сброса CSS: %s", e)
-            show_themed_message(self, tr("common.error"), tr("styles.err_reset", e=format_user_error(e)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("styles.err_reset", e=format_user_error(e)), "error")
             return False
 
     def save_visual_css(self, show_alert=False):
@@ -332,7 +332,7 @@ class PreviewCssStateMixin:
                 self._notify_preview_info(tr("common.success"), tr("styles.msg_saved", path=self.css_path))
             return True
         except Exception as e:
-            show_themed_message(self, tr("common.error"), tr("styles.err_save", e=format_user_error(e)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("styles.err_save", e=format_user_error(e)), "error")
             return False
 
     def _get_title_style_params(self):

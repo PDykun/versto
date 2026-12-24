@@ -128,7 +128,7 @@ class StylesStudioMixin:
     def save_new_user_style_preset(self):
         """Сохраняет текущее состояние оформления как новый пользовательский лёгкий стиль."""
         name, ok = ask_themed_text(
-            self,
+            self._qt_parent(),
             tr("styles.dlg_new_preset_title"),
             tr("styles.dlg_new_preset_label"),
         )
@@ -482,12 +482,11 @@ class StylesStudioMixin:
         self._last_preview_viewport_size = (w, h)
         if self._is_real_preview_active():
             return
-        from PyQt6.QtCore import QObject, QTimer
+        from PyQt6.QtCore import QTimer
 
         timer = getattr(self, "_preview_resize_timer", None)
         if timer is None:
-            parent = self if isinstance(self, QObject) else None
-            timer = QTimer(parent)
+            timer = QTimer(self._qt_parent())
             timer.setSingleShot(True)
             timer.timeout.connect(self.refresh_preview)
             self._preview_resize_timer = timer
@@ -550,7 +549,7 @@ class StylesStudioMixin:
     def open_preview_more_menu(self):
         """Открывает компактное overflow-меню сцены предпросмотра (с гарантированным deleteLater)."""
         btn = getattr(self, "btn_preview_more", None)
-        menu = QMenu(self)
+        menu = QMenu(self._qt_parent())
         menu.aboutToHide.connect(menu.deleteLater)
 
         act_refresh = QAction(tr("preview.btn_refresh"), menu)
