@@ -171,12 +171,10 @@ class MainWindow(
     MainWindowShellMixin,
     MainWindowLifecycleMixin,
     SettingsController,
-    PresetsController,
     PreviewController,
     QueueController,
     LibraryController,
     ReaderController,
-    ConversionController,
     QMainWindow,
 ):
     """Главное окно Versto — тонкий координатор страниц, тем, жизненного цикла и контроллеров."""
@@ -189,6 +187,8 @@ class MainWindow(
         ("updates_controller", UpdatesController),
         ("lan_server_controller", LanServerController),
         ("tray_watch_controller", TrayWatchController),
+        ("conversion_controller", ConversionController),
+        ("presets_controller", PresetsController),
     )
     _CONTROLLER_DISPATCH: dict[str, str] = build_controller_dispatch_map(_CONTROLLER_SPECS)
 
@@ -285,11 +285,15 @@ class MainWindow(
         self.updates_controller = UpdatesController(self.app_context)
         self.lan_server_controller = LanServerController(self.app_context)
         self.tray_watch_controller = TrayWatchController(self.app_context)
+        self.conversion_controller = ConversionController(self.app_context)
+        self.presets_controller = PresetsController(self.app_context)
         self.app_context.controllers.update(
             {
                 "updates": self.updates_controller,
                 "lan_server": self.lan_server_controller,
                 "tray_watch": self.tray_watch_controller,
+                "conversion": self.conversion_controller,
+                "presets": self.presets_controller,
             }
         )
 

@@ -14,7 +14,13 @@ import core.logger as logger_mod
 from core.i18n import LOCALE
 from tests import isolated_global_state, reset_test_global_state
 from ui.app_runtime import AppContext, AppRuntimePaths
-from ui.controllers import LanServerController, TrayWatchController, UpdatesController
+from ui.controllers import (
+    ConversionController,
+    LanServerController,
+    PresetsController,
+    TrayWatchController,
+    UpdatesController,
+)
 
 
 class _FakeDialogService:
@@ -74,10 +80,12 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
             restored = AppRuntimePaths.from_env_tuple(tup, log_path=rt.log_path)
             self.assertEqual(restored, rt)
 
-            # MainWindow принимает runtime=... и компонует 3 контроллера (без MRO-дубля UpdatesController)
+            # MainWindow принимает runtime=... и компонует контроллеры без MRO-дублей
             self.assertFalse(issubclass(versto.MainWindow, UpdatesController))
             self.assertFalse(issubclass(versto.MainWindow, LanServerController))
             self.assertFalse(issubclass(versto.MainWindow, TrayWatchController))
+            self.assertFalse(issubclass(versto.MainWindow, ConversionController))
+            self.assertFalse(issubclass(versto.MainWindow, PresetsController))
             with (
                 patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
                 patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
@@ -94,6 +102,10 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
                     self.assertIsInstance(win.updates_controller, UpdatesController)
                     self.assertIsInstance(win.lan_server_controller, LanServerController)
                     self.assertIsInstance(win.tray_watch_controller, TrayWatchController)
+                    self.assertIsInstance(win.conversion_controller, ConversionController)
+                    self.assertIsInstance(win.presets_controller, PresetsController)
+                    self.assertIs(win.app_context.controllers["conversion"], win.conversion_controller)
+                    self.assertIs(win.app_context.controllers["presets"], win.presets_controller)
                     self.assertFalse(win.is_lan_server_running())
                 finally:
                     from PyQt6.QtCore import QEvent
@@ -347,6 +359,62 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
                     win.deleteLater()
                     self._app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
                     self._app.processEvents()
+
+    def test_conversion_and_presets_controllers_standalone_with_fake_app_context(self):
+        from core.presets import save_preset
+
+        with tempfile.TemporaryDirectory() as td:
+            rt = self._make_runtime(td)
+            os.makedirs(rt.presets_dir, exist_ok=True)
+            save_preset(rt.presets_dir, "Kindle Fast", {"output_format": "kfx", "device_profile": "kindle"}, "body {}")
+
+            class _FakeHost:
+                def __init__(self):
+                    self.app_settings = {
+                        "output_format": "azw3",
+                        "azw3_compression": "high",
+                        "save_mode": "source",
+                        "custom_output_dir": "",
+                        "no_cover": "false",
+                        "skip_existing": "true",
+                    }
+                    self.files_data = {}
+                    self._convert_worker = None
+                    self._convert_progress_dlg = None
+                    self._device_sync_worker = None
+                    self.page_settings = None
+
+                def is_email_auto_send_ready(self):
+                    return False
+
+                def _get_title_style_params(self):
+                    return {}
+
+            host = _FakeHost()
+            ctx = AppContext(runtime=rt, settings_store=host.app_settings, host=host)
+
+            conv = ConversionController(ctx)
+            params = conv._prepare_conversion_params(debug=False, device_sync_params=None)
+            self.assertEqual(params["selected_format"], "azw3")
+            self.assertEqual(params["compression"], "high")
+            self.assertTrue(params["skip_existing"])
+            sentinel_worker = object()
+            conv._convert_worker = sentinel_worker
+            self.assertIs(host._convert_worker, sentinel_worker)
+            conv._convert_worker = None
+            with patch("ui.controllers.conversion_controller.show_themed_message") as mock_msg:
+                self.assertIsNone(conv._run_conversion([]))
+                mock_msg.assert_called_once()
+                self.assertIsNone(mock_msg.call_args[0][0])
+
+            presets = PresetsController(ctx)
+            listed = presets._list_presets_with_profiles()
+            self.assertEqual(len(listed), 1)
+            self.assertEqual(listed[0]["name"], "Kindle Fast")
+            self.assertEqual(listed[0]["device_profile"], "kindle")
+            sentinel_page = object()
+            presets.page_settings = sentinel_page
+            self.assertIs(host.page_settings, sentinel_page)
 
 
 if __name__ == "__main__":

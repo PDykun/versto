@@ -91,19 +91,28 @@ class TestControllers(unittest.TestCase):
 
         for ctrl in (
             SettingsController,
-            PresetsController,
             PreviewController,
             QueueController,
-            ConversionController,
         ):
             self.assertTrue(issubclass(versto.MainWindow, ctrl))
 
-        # UpdatesController, LanServerController и TrayWatchController подключены через композицию и _CONTROLLER_DISPATCH
+        for composed_ctrl in (
+            PresetsController,
+            ConversionController,
+        ):
+            self.assertFalse(issubclass(versto.MainWindow, composed_ctrl))
+
+        # Скомпонованные контроллеры подключены через _CONTROLLER_DISPATCH без ручных прокси-методов
         for delegated_sym in (
             "check_for_updates",
             "_ensure_fbc_on_startup",
             "_schedule_startup_update_check",
             "open_first_run_wizard",
+            "convert_all",
+            "convert_selected",
+            "_run_conversion",
+            "apply_preset_by_name",
+            "reset_to_default_preset",
         ):
             self.assertIn(delegated_sym, versto.MainWindow._CONTROLLER_DISPATCH)
             self.assertNotIn(delegated_sym, versto.MainWindow.__dict__)

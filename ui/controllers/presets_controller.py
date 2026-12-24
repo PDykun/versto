@@ -27,22 +27,24 @@ from core.presets import (
 from core.presets import (
     save_preset as save_user_preset_file,
 )
+from ui.app_runtime import ContextAwareController
 from ui.dialogs import ask_themed_text, show_themed_message
 from ui.pages.settings import build_settings_page
 
 logger = get_logger("app")
 
 
-class PresetsController:
+class PresetsController(ContextAwareController):
     """Контроллер управления пользовательскими и встроенными пресетами настроек и CSS."""
 
+    _HOST_SYNC_ATTRS = frozenset({"page_settings"})
     _PRESET_NONE_DATA = "__none__"
 
     def _notify_preset_info(self, title, text, *, kind="success"):
         if hasattr(self, "show_toast"):
             self.show_toast(text, kind=kind)
         else:
-            show_themed_message(self, title, text, "info")
+            show_themed_message(self._qt_parent(), title, text, "info")
 
     def _update_preset_buttons_state(self):
         if not hasattr(self, "user_preset_combo"):
@@ -133,7 +135,7 @@ class PresetsController:
                     return False
                 except Exception as e:
                     logger.exception("Ошибка применения пресета %s: %s", clean_name, e)
-                    show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
+                    show_themed_message(self._qt_parent(), tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
                     return False
         return False
 
@@ -150,7 +152,7 @@ class PresetsController:
                 self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_applied", name=payload["name"]))
         except Exception as e:
             logger.exception("Ошибка быстрого применения пресета %s: %s", item_data.get("path"), e)
-            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def refresh_user_presets_combo(self, selected_name=None):
         presets_dir = getattr(self, "presets_dir", "")
@@ -230,7 +232,7 @@ class PresetsController:
             settings_idx = self.pages.indexOf(old_settings_page) if old_settings_page is not None else -1
             if settings_idx >= 0:
                 new_settings_page = QWidget()
-                build_settings_page(self, new_settings_page)
+                build_settings_page(self._host_or_self(), new_settings_page)
                 self.pages.removeWidget(old_settings_page)
                 old_settings_page.deleteLater()
                 self.pages.insertWidget(settings_idx, new_settings_page)
@@ -282,7 +284,7 @@ class PresetsController:
     def _apply_preset_payload(self, payload, selected_name=None, *, reset_default_tokens=False):
         if self._has_blocking_workers():
             logger.warning("Применение пресета отклонено: активны фоновые задачи")
-            show_themed_message(self, tr("common.warning"), tr("common.busy_workers_warning"), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("common.busy_workers_warning"), "warning")
             return False
         preset_settings = payload.get("settings") or {}
         has_css_ui_state = isinstance(preset_settings.get("css_ui_state"), dict) and bool(preset_settings.get("css_ui_state"))
@@ -316,7 +318,7 @@ class PresetsController:
             default_name = f"{prof.capitalize()} {fmt}" if prof != "custom" else f"My {fmt} Preset"
 
         name, ok = ask_themed_text(
-            self,
+            self._qt_parent(),
             tr("settings.dlg_preset_save_title"),
             tr("settings.dlg_preset_save_prompt"),
             initial_text=default_name,
@@ -338,7 +340,7 @@ class PresetsController:
             self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_saved", name=name))
         except Exception as e:
             logger.exception("Ошибка сохранения пресета %s: %s", name, e)
-            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def apply_user_preset_clicked(self):
         if not hasattr(self, "user_preset_combo"):
@@ -356,7 +358,7 @@ class PresetsController:
                 self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_applied", name=payload["name"]))
         except Exception as e:
             logger.exception("Ошибка применения пресета %s: %s", item.get("path"), e)
-            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def delete_user_preset_clicked(self):
         if not hasattr(self, "user_preset_combo"):
@@ -377,7 +379,7 @@ class PresetsController:
             self._notify_preset_info(tr("common.info"), tr("settings.msg_preset_deleted", name=name), kind="info")
         except Exception as e:
             logger.exception("Ошибка удаления пресета: %s", e)
-            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def restore_user_preset_clicked(self):
         if not hasattr(self, "user_preset_combo"):
@@ -397,7 +399,7 @@ class PresetsController:
                 self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_restored", name=name))
         except Exception as e:
             logger.exception("Ошибка восстановления пресета: %s", e)
-            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def export_user_preset_clicked(self):
         preset_name = ""
@@ -411,7 +413,7 @@ class PresetsController:
             slugify_preset_name(preset_name) + PRESET_FILE_EXT,
         )
         out_path, _ = QFileDialog.getSaveFileName(
-            self,
+            self._qt_parent(),
             tr("settings.dlg_preset_export_title"),
             suggested,
             tr("settings.filter_preset_files"),
@@ -425,11 +427,11 @@ class PresetsController:
             self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_exported", path=final_path))
         except Exception as e:
             logger.exception("Ошибка экспорта пресета: %s", e)
-            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def import_user_preset_clicked(self):
         in_path, _ = QFileDialog.getOpenFileName(
-            self,
+            self._qt_parent(),
             tr("settings.dlg_preset_import_title"),
             os.path.expanduser("~"),
             tr("settings.filter_preset_files"),
@@ -443,4 +445,4 @@ class PresetsController:
                 self._notify_preset_info(tr("common.success"), tr("settings.msg_preset_imported", name=name))
         except Exception as e:
             logger.exception("Ошибка импорта пресета %s: %s", in_path, e)
-            show_themed_message(self, tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")

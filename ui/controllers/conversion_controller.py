@@ -18,6 +18,7 @@ from core.queue_services import (
     resolve_effective_item_profile,
 )
 from core.workers import ConversionWorker, DeviceSyncWorker
+from ui.app_runtime import ContextAwareController
 from ui.dialogs import (
     ConversionProgressDialog,
     show_conversion_summary_dialog,
@@ -27,15 +28,21 @@ from ui.dialogs import (
 logger = get_logger("app")
 
 
-class ConversionController:
+class ConversionController(ContextAwareController):
     """Контроллер запуска и отслеживания пакетной конвертации книг."""
+
+    _HOST_SYNC_ATTRS = frozenset({
+        "_convert_worker",
+        "_convert_progress_dlg",
+        "_device_sync_worker",
+    })
 
     def convert_all(self, debug=False):
         items = []
         for item_id, data in self.files_data.items():
             data["item_id"] = item_id
             items.append(data)
-        self._run_conversion(items, debug=debug)
+        self._call_host_or_self("_run_conversion", items, debug=debug)
 
     def convert_selected(self, debug=False):
         if hasattr(self, "_get_active_visible_rows"):
@@ -55,7 +62,7 @@ class ConversionController:
             if data:
                 data["item_id"] = item_id
                 items.append(data)
-        self._run_conversion(items, debug=debug)
+        self._call_host_or_self("_run_conversion", items, debug=debug)
 
     @staticmethod
     def _resolve_format_compression(settings, selected_format):
@@ -146,7 +153,7 @@ class ConversionController:
             device_id=device_id,
             app_settings=dict(self.app_settings),
             book_metadata_map=meta_map,
-            parent=self,
+            parent=self._qt_parent(),
         )
         self._device_sync_worker = sync_worker
         sync_worker.sync_progress.connect(progress_dlg.update_secondary)
@@ -195,9 +202,10 @@ class ConversionController:
         fmt_upper = params["selected_format"].upper()
         want_retry = False
 
+        parent = self._qt_parent()
         if cancelled:
             want_retry = show_conversion_summary_dialog(
-                self,
+                parent,
                 tr("common.info"),
                 tr("converter.msg_cancelled", count=success_count),
                 icon_type="warning" if err_count else "info",
@@ -213,7 +221,7 @@ class ConversionController:
                     self._show_sync_permission_dialog(sync_box.get("error_path") or output_dir or "", dry_run=False)
                 else:
                     want_retry = show_conversion_summary_dialog(
-                        self,
+                        parent,
                         tr("settings.sync_title"),
                         tr("converter.msg_done_sync_err", count=success_count, e=format_user_error(sync_box.get("output", ""))),
                         icon_type="error",
@@ -229,13 +237,13 @@ class ConversionController:
                     else tr("converter.msg_done_sync", fmt=fmt_upper, count=success_count, sent=sync_sent)
                 )
                 want_retry = show_conversion_summary_dialog(
-                    self, title, summary, icon_type="warning" if err_count else "info",
+                    parent, title, summary, icon_type="warning" if err_count else "info",
                     errors=convert_errors, output_dir=output_dir, allow_retry=bool(failed_items),
                 )
         elif params["email_enabled"] and converted_files:
             if email_error:
                 want_retry = show_conversion_summary_dialog(
-                    self, tr("converter.err_email_title"), tr("converter.err_email", count=success_count, e=format_user_error(email_error)),
+                    parent, tr("converter.err_email_title"), tr("converter.err_email", count=success_count, e=format_user_error(email_error)),
                     icon_type="error", errors=convert_errors, output_dir=output_dir, allow_retry=bool(failed_items),
                 )
             else:
@@ -247,7 +255,7 @@ class ConversionController:
                     else tr("converter.msg_done_email", fmt=fmt_upper, count=success_count, email=recipient)
                 )
                 want_retry = show_conversion_summary_dialog(
-                    self, title, summary, icon_type="warning" if err_count else "info",
+                    parent, title, summary, icon_type="warning" if err_count else "info",
                     errors=convert_errors, output_dir=output_dir, allow_retry=bool(failed_items),
                 )
         elif err_count or show_summary_on_success:
@@ -261,7 +269,7 @@ class ConversionController:
                 summary = tr("converter.msg_done", fmt=fmt_upper, count=success_count) + skipped_suffix
                 icon_type = "info"
             want_retry = show_conversion_summary_dialog(
-                self, title, summary, icon_type=icon_type,
+                parent, title, summary, icon_type=icon_type,
                 errors=convert_errors, output_dir=output_dir, allow_retry=bool(failed_items),
             )
 
@@ -272,7 +280,7 @@ class ConversionController:
             logger.warning("Повторный запуск конвертации отклонён: конвертация уже выполняется")
             return None
         if not items:
-            show_themed_message(self, tr("common.warning"), tr("converter.warn_empty_list"), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("converter.warn_empty_list"), "warning")
             return None
         convertible_items = [
             it
@@ -283,7 +291,7 @@ class ConversionController:
             )
         ]
         if not convertible_items:
-            show_themed_message(self, tr("common.info"), tr("converter.msg_comic_convert_unsupported"), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), tr("converter.msg_comic_convert_unsupported"), "info")
             return None
         items = convertible_items
         needs_fbc = any(not is_comic_book_data(it) for it in items)
@@ -309,7 +317,7 @@ class ConversionController:
             params["selected_format"] = groups[0]["output_format"]
 
         progress_dlg = ConversionProgressDialog(
-            self, len(items), show_email=params["email_enabled"], secondary_mode=params["secondary_mode"],
+            self._qt_parent(), len(items), show_email=params["email_enabled"], secondary_mode=params["secondary_mode"],
         )
         self._convert_progress_dlg = progress_dlg
         bg_task_id = "convert_batch"
@@ -410,7 +418,7 @@ class ConversionController:
                     app_version=self.app_version,
                     library_temp_dir=lib_temp_dir,
                     temp_for_all=delete_after_send,
-                    parent=self,
+                    parent=self._qt_parent(),
                 )
                 created_workers.append(convert_worker)
                 active_worker_ref[0] = convert_worker
@@ -471,7 +479,7 @@ class ConversionController:
                         app_version=self.app_version,
                         library_temp_dir=lib_temp_dir,
                         temp_for_all=delete_after_send,
-                        parent=self,
+                        parent=self._qt_parent(),
                     )
                     created_workers.append(w)
                     active_worker_ref[0] = w
