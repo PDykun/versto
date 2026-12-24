@@ -5,26 +5,21 @@ from typing import Any
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
     QPushButton,
-    QSizePolicy,
     QStackedWidget,
     QTableWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from core.config import DEFAULT_OUTPUT_FORMAT
-from core.fb2_processor import FORMAT_EXT_MAP
 from core.i18n import tr
 from ui.pages.refs import ConverterPageRefs
 from ui.theme import (
-    AdaptiveProfileInfoLabel,
     BadgeButton,
     FormatComboBox,
     PillSelector,
@@ -44,10 +39,6 @@ def _build_converter_banner(
     QFrame,
     SvgIconButton,
     SvgIconButton,
-    AdaptiveProfileInfoLabel,
-    QWidget,
-    FormatComboBox,
-    FormatComboBox,
     BadgeButton,
     BadgeButton,
     SvgIconButton,
@@ -82,43 +73,7 @@ def _build_converter_banner(
     btn_clear.clicked.connect(win.clear_list)
     b_layout.addWidget(btn_clear)
 
-    lbl_banner_profile_info = AdaptiveProfileInfoLabel()
-    lbl_banner_profile_info.setObjectName("RowDesc")
-    lbl_banner_profile_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    lbl_banner_profile_info.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-    b_layout.addWidget(lbl_banner_profile_info, 1)
-
-    banner_basic_spacer = QWidget()
-    banner_basic_spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-    banner_basic_spacer.setVisible(False)
-    b_layout.addWidget(banner_basic_spacer, 1)
-
-    converter_preset_combo = FormatComboBox()
-    converter_preset_combo.setToolTip(tr("converter.preset_quick_tooltip"))
-    converter_preset_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-    converter_preset_combo.setMinimumWidth(140)
-    converter_preset_combo.setMaximumWidth(285)
-    converter_preset_combo.activated.connect(
-        lambda idx, cb=converter_preset_combo: win.on_quick_preset_selected(cb.itemData(idx))
-        if idx >= 0 and hasattr(win, "on_quick_preset_selected")
-        else None
-    )
-    b_layout.addWidget(converter_preset_combo)
-
-    format_combo = FormatComboBox()
-    format_combo.setToolTip(tr("converter.format_tooltip"))
-    for k in FORMAT_EXT_MAP.keys():
-        format_combo.addItem(k.upper(), k)
-    cur_fmt = win.app_settings.get("output_format", DEFAULT_OUTPUT_FORMAT)
-    fmt_idx = format_combo.findData(cur_fmt)
-    if fmt_idx >= 0:
-        format_combo.setCurrentIndex(fmt_idx)
-    format_combo.currentIndexChanged.connect(
-        lambda idx, cb=format_combo: win.on_format_changed(cb.itemData(idx))
-        if idx >= 0 and cb.itemData(idx)
-        else None
-    )
-    b_layout.addWidget(format_combo)
+    b_layout.addStretch(1)
 
     btn_convert = BadgeButton(tr("converter.btn_convert"))
     btn_convert.setObjectName("AccentButton")
@@ -148,10 +103,6 @@ def _build_converter_banner(
         banner,
         btn_add_url,
         btn_clear,
-        lbl_banner_profile_info,
-        banner_basic_spacer,
-        converter_preset_combo,
-        format_combo,
         btn_convert,
         btn_sync_device,
         btn_lan_server,
@@ -501,10 +452,6 @@ def build_converter_page(win: Any, parent: QWidget) -> ConverterPageRefs:
         banner,
         btn_add_url,
         btn_clear,
-        lbl_banner_profile_info,
-        banner_basic_spacer,
-        converter_preset_combo,
-        format_combo,
         btn_convert,
         btn_sync_device,
         btn_lan_server,
@@ -566,10 +513,6 @@ def build_converter_page(win: Any, parent: QWidget) -> ConverterPageRefs:
     return ConverterPageRefs(
         btn_add_url=btn_add_url,
         btn_clear=btn_clear,
-        lbl_banner_profile_info=lbl_banner_profile_info,
-        banner_basic_spacer=banner_basic_spacer,
-        converter_preset_combo=converter_preset_combo,
-        format_combo=format_combo,
         btn_convert=btn_convert,
         btn_sync_device=btn_sync_device,
         btn_lan_server=btn_lan_server,

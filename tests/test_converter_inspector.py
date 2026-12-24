@@ -467,6 +467,44 @@ class TestConverterInspectorUI(unittest.TestCase):
                 self.assertIn('QLabel#CoverPanel[dragActive="true"]', qss)
                 self.assertIsNone(re.search(r"\{\{[a-zA-Z0-9_]+\}\}", qss))
 
+    def test_banner_contains_only_primary_actions_and_batch_syncs_inspector(self):
+        from PyQt6.QtWidgets import QAbstractButton, QComboBox
+
+        from ui.theme import AdaptiveProfileInfoLabel
+
+        conv = self.win.views.converter
+        banner = conv.btn_convert.parentWidget()
+        self.assertIsNotNone(banner)
+        self.assertEqual(banner.objectName(), "BannerCard")
+        self.assertEqual(banner.findChildren(QComboBox), [])
+        self.assertEqual(banner.findChildren(AdaptiveProfileInfoLabel), [])
+
+        banner_buttons = set(banner.findChildren(QAbstractButton))
+        for expected_btn in (
+            conv.btn_add_url,
+            conv.btn_clear,
+            conv.btn_convert,
+            conv.btn_sync_device,
+            conv.btn_lan_server,
+        ):
+            self.assertIn(expected_btn, banner_buttons)
+        # 5 именованных кнопок + кнопка «Добавить»
+        self.assertEqual(len(banner_buttons), 6)
+
+        insp = conv.converter_inspector
+        with (
+            patch.object(self.win.settings_controller, "save_app_settings", lambda: None),
+            patch.object(self.win.settings_controller, "update_fbc_config_file", lambda: None),
+        ):
+            self.win.on_format_changed("epub3")
+            self.app.processEvents()
+            self.assertEqual(insp.cb_batch_format.currentData(), "epub3")
+
+            self.win.on_device_profile_changed("kobo")
+            self.app.processEvents()
+            self.assertEqual(insp.cb_batch_device.currentData(), "kobo")
+            self.assertEqual(insp.cb_batch_format.currentData(), self.win.app_settings.get("output_format"))
+
 
 class TestConversionControllerOverrideGroups(unittest.TestCase):
     """Тест группировки и изолированного выполнения переопределений в ConversionController."""

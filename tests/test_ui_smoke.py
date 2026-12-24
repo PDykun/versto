@@ -316,9 +316,10 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
         from PyQt6.QtCore import QEvent, Qt
         from PyQt6.QtGui import QKeyEvent
-        from PyQt6.QtWidgets import QSizePolicy
+        from PyQt6.QtWidgets import QComboBox
 
         import versto
+        from ui.theme import AdaptiveProfileInfoLabel
 
         with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
             versto.ReaderController, "init_reader_monitor"
@@ -330,10 +331,10 @@ class TestUiDialogsSmoke(unittest.TestCase):
             self.assertTrue(
                 win.views.converter.table_empty_overlay.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             )
-            self.assertEqual(
-                win.views.converter.lbl_banner_profile_info.sizePolicy().horizontalPolicy(),
-                QSizePolicy.Policy.Ignored,
-            )
+            banner = win.views.converter.btn_convert.parentWidget()
+            self.assertEqual(banner.objectName(), "BannerCard")
+            self.assertEqual(banner.findChildren(QComboBox), [])
+            self.assertEqual(banner.findChildren(AdaptiveProfileInfoLabel), [])
 
             # Переключаем фильтр статуса и вводим поиск, затем сбрасываем по Esc
             non_all_idx = next(
@@ -1448,7 +1449,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                     win.show()
                     self._app.processEvents()
                     for page_idx, combo in (
-                        (PAGE_CONVERTER_INDEX, win.views.converter.format_combo),
+                        (PAGE_CONVERTER_INDEX, win.views.converter.converter_inspector.cb_batch_format),
                         (PAGE_CONVERTER_INDEX, win.views.converter.status_filter_combo),
                         (PAGE_STYLES_INDEX, win.views.css.font_para_cb),
                     ):

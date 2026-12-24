@@ -37,7 +37,6 @@ if TYPE_CHECKING:
     from ui.pages.reader_page import ReaderBookTableWidget, ReaderFolderTreeWidget
     from ui.svg_icons import SvgIconButton, SvgIconLabel, SvgTextButton
     from ui.theme import (
-        AdaptiveProfileInfoLabel,
         BadgeButton,
         ColorPickerWidget,
         FilenameTemplateBuilder,
@@ -81,10 +80,6 @@ class ConverterPageRefs:
 
     btn_add_url: SvgIconButton
     btn_clear: SvgIconButton
-    lbl_banner_profile_info: AdaptiveProfileInfoLabel
-    banner_basic_spacer: QWidget
-    converter_preset_combo: FormatComboBox
-    format_combo: FormatComboBox
     btn_convert: BadgeButton
     btn_sync_device: BadgeButton
     btn_lan_server: SvgIconButton

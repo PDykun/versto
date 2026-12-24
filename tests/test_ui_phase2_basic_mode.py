@@ -77,8 +77,6 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
         self.win.apply_ui_mode(UI_MODE_BASIC, save=False)
 
         # Баннер и строка фильтров упрощены
-        self.assertTrue(self.win.views.converter.lbl_banner_profile_info.isHidden())
-        self.assertFalse(self.win.views.converter.banner_basic_spacer.isHidden())
         self.assertTrue(self.win.views.converter.btn_lan_server.isHidden())
         self.assertTrue(self.win.views.converter.status_filter_combo.isHidden())
         self.assertTrue(self.win.views.converter.chk_skip_existing.isHidden())
@@ -99,8 +97,6 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
 
         # Возврат в Студию восстанавливает сохранённые колонки и режим ширины
         self.win.apply_ui_mode(UI_MODE_STUDIO, save=False)
-        self.assertFalse(self.win.views.converter.lbl_banner_profile_info.isHidden())
-        self.assertTrue(self.win.views.converter.banner_basic_spacer.isHidden())
         self.assertFalse(self.win.views.converter.status_filter_combo.isHidden())
         self.assertFalse(self.win.views.converter.chk_skip_existing.isHidden())
         self.assertFalse(self.win.views.converter.btn_undo.isHidden())

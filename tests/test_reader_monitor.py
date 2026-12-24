@@ -204,7 +204,6 @@ class TestMultiDeviceMismatchUX(unittest.TestCase):
                 from types import SimpleNamespace as _NS
                 self.views = _NS(
                     converter=_NS(
-                        converter_preset_combo=FormatComboBox(),
                         converter_mismatch_bar=QFrame(),
                         lbl_converter_mismatch=QLabel(),
                         btn_converter_mismatch_switch=QPushButton(),

@@ -317,7 +317,6 @@ class MainWindowShellMixin:
         conv_view = getattr(getattr(self, "views", None), "converter", None)
         if conv_view is not None:
             for w in (
-                conv_view.lbl_banner_profile_info,
                 conv_view.btn_lan_server,
                 conv_view.status_filter_combo,
                 conv_view.chk_skip_existing,
@@ -325,7 +324,6 @@ class MainWindowShellMixin:
                 conv_view.btn_redo,
             ):
                 w.setVisible(not basic)
-            conv_view.banner_basic_spacer.setVisible(basic)
 
         css_view = getattr(getattr(self, "views", None), "css", None)
         if css_view is not None:
@@ -992,30 +990,11 @@ class MainWindowShellMixin:
 
     def update_header_status(self):
         self._update_converter_nav_badge()
-        conv_view = getattr(getattr(self, "views", None), "converter", None)
-        lbl = conv_view.lbl_banner_profile_info if conv_view is not None else None
-        if lbl is None:
-            return
-        preset_name = (self.app_settings.get("active_user_preset") or "").strip() or tr("settings.preset_option_none")
-        prof_key = str(self.app_settings.get("device_profile", "custom") or "custom").strip().lower()
-        prof_i18n_key = f"settings.opt_profile_{prof_key}"
-        device_label = tr(prof_i18n_key)
-        if device_label == prof_i18n_key:
-            device_label = tr("settings.opt_profile_custom")
-        info_txt = tr("converter.banner_profile_info", preset=preset_name, device=device_label)
-        if hasattr(lbl, "set_profile_lines"):
-            if "•" in info_txt:
-                p1, p2 = (part.strip() for part in info_txt.split("•", 1))
-            else:
-                p1, p2 = info_txt, ""
-            lbl.set_profile_lines(info_txt, p1, p2)
-        else:
-            lbl.setText(info_txt)
-            lbl.setToolTip(info_txt)
         if hasattr(self, "_sync_quick_preset_combos"):
             self._sync_quick_preset_combos(selected_name=self.app_settings.get("active_user_preset", ""))
         if hasattr(self, "_update_device_mismatch_banners"):
             self._update_device_mismatch_banners()
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
         if conv_view is not None:
             conv_view.converter_inspector.sync_batch_settings()
 

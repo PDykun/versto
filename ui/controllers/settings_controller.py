@@ -340,13 +340,6 @@ class SettingsController(
         fmt_sel = self._setv("format_selector")
         if fmt_sel is not None and fmt_sel.get() != fmt_val:
             fmt_sel.set(fmt_val)
-        conv_view = getattr(getattr(self, "views", None), "converter", None)
-        if conv_view is not None:
-            idx = conv_view.format_combo.findData(fmt_val)
-            if idx >= 0 and conv_view.format_combo.currentIndex() != idx:
-                conv_view.format_combo.blockSignals(True)
-                conv_view.format_combo.setCurrentIndex(idx)
-                conv_view.format_combo.blockSignals(False)
         self._refresh_all_target_filenames()
         self._refresh_filename_builder_preview()
         self.refresh_settings_visibility()
@@ -371,13 +364,6 @@ class SettingsController(
                 fmt_sel = self._setv("format_selector")
                 if fmt_sel is not None:
                     fmt_sel.set(fmt_val)
-                conv_view = getattr(getattr(self, "views", None), "converter", None)
-                if conv_view is not None:
-                    idx = conv_view.format_combo.findData(fmt_val)
-                    if idx >= 0:
-                        conv_view.format_combo.blockSignals(True)
-                        conv_view.format_combo.setCurrentIndex(idx)
-                        conv_view.format_combo.blockSignals(False)
 
             sync_mode = preset.get("device_sync_mode")
             if sync_mode:

@@ -435,7 +435,7 @@ class TestControllers(unittest.TestCase):
                 self.assertIs(win.views.css.page_preview, orig_preview_page)
                 self.assertIsNot(win.page_settings, orig_settings_page)
                 self.assertEqual(win.views.converter.search_edit.text(), "Толстой")
-                self.assertEqual(win.views.converter.format_combo.currentData(), "kfx")
+                self.assertEqual(win.views.converter.converter_inspector.cb_batch_format.currentData(), "kfx")
                 self.assertEqual(win.pages.currentIndex(), PAGE_SETTINGS_INDEX)
             finally:
                 from PyQt6.QtCore import QEvent
