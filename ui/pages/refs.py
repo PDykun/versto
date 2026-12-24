@@ -13,19 +13,24 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSlider,
     QSplitter,
     QStackedWidget,
     QTableWidget,
+    QTextEdit,
+    QVBoxLayout,
     QWidget,
 )
 
 if TYPE_CHECKING:
+    from ui.pages.css_page import FontDropZone, VignettesToggleCheckBox
     from ui.pages.reader_page import ReaderBookTableWidget, ReaderFolderTreeWidget
     from ui.svg_icons import SvgIconButton, SvgIconLabel
     from ui.theme import (
         AdaptiveProfileInfoLabel,
         BadgeButton,
+        ColorPickerWidget,
         FormatComboBox,
         PillSelector,
         RoundedRowDelegate,
@@ -38,6 +43,13 @@ if TYPE_CHECKING:
     )
     from ui.widgets.device_preview_frame import ReaderDeviceFrameWidget
     from ui.widgets.real_preview_widget import RealBookPreviewWidget
+    from ui.widgets.style_preset_cards import (
+        AccordionSectionWidget,
+        CssSyntaxHighlighter,
+        PageMarginDiagramWidget,
+        ToggleSwitchRow,
+        VisualPresetGrid,
+    )
     from ui.widgets.table_delegates import CheckableHeaderView
 
 
@@ -168,11 +180,123 @@ class ReaderPageRefs:
 
 
 @dataclass(slots=True)
+class CssPageRefs:
+    """Ссылки на виджеты вкладки «Стили» (левая колонка пресетов, центральный редактор и контейнер сцены)."""
+
+    styles_preview_splitter: QSplitter
+    styles_editor_pane: QSplitter
+    styles_left_pane: QFrame
+    styles_center_pane: QFrame
+    page_preview: QWidget
+    btn_new_style_preset: QPushButton
+    styles_preset_cards_layout: QVBoxLayout
+    preview_mode_selector: PillSelector
+    preview_book_combo: FormatComboBox
+    styles_center_tabs: PillSelector
+    styles_center_stack: QStackedWidget
+    styles_scroll_area: QScrollArea
+    btn_reset_css: QPushButton
+    btn_save_css: QPushButton
+    font_para_cb: QComboBox
+    font_drop_cb: QComboBox
+    font_title_cb: QComboBox
+    font_author_cb: QComboBox
+    base_font_size_cb: QComboBox
+    pdf_frame_cb: QComboBox
+    page_margin_top_cb: QComboBox
+    page_margin_bottom_cb: QComboBox
+    page_margin_left_cb: QComboBox
+    page_margin_right_cb: QComboBox
+    chapter_style_grid: VisualPresetGrid
+    dropcap_style_grid: VisualPresetGrid
+    line_height_slider: QSlider
+    lbl_line_height_val: QLabel
+    page_margin_diagram: PageMarginDiagramWidget
+    chk_basic_justify: ToggleSwitchRow
+    chk_basic_indent: ToggleSwitchRow
+    chk_basic_hyphens: ToggleSwitchRow
+    css_basic_studio_hint_card: QFrame
+    btn_css_switch_studio: QPushButton
+    styles_accordion_sections: dict[str, AccordionSectionWidget]
+    css_headings_card: QFrame
+    css_body_card: QFrame
+    css_vignettes_card: QFrame
+    css_extra_card: QFrame
+    css_images_card: QFrame
+    css_fonts_card: QFrame
+    css_code_card: QFrame
+    h1_sz_cb: QComboBox
+    h1_cl_cb: ColorPickerWidget
+    h1_al_cb: QComboBox
+    auth_sz_cb: QComboBox
+    auth_cl_cb: ColorPickerWidget
+    auth_al_cb: QComboBox
+    auth_style_cb: QComboBox
+    header_vars: dict[str, dict[str, QComboBox | ColorPickerWidget]]
+    p_align_cb: QComboBox
+    text_indent_cb: QComboBox
+    sub_align_cb: QComboBox
+    drop_color_cb: ColorPickerWidget
+    drop_size_cb: QComboBox
+    p_margin_top_cb: QComboBox
+    p_margin_bottom_cb: QComboBox
+    p_margin_left_cb: QComboBox
+    p_margin_right_cb: QComboBox
+    anno_size_cb: QComboBox
+    anno_color_cb: ColorPickerWidget
+    anno_align_cb: QComboBox
+    anno_style_cb: QComboBox
+    epi_size_cb: QComboBox
+    epi_color_cb: ColorPickerWidget
+    epi_align_cb: QComboBox
+    epi_style_cb: QComboBox
+    poem_size_cb: QComboBox
+    poem_color_cb: ColorPickerWidget
+    poem_align_cb: QComboBox
+    poem_style_cb: QComboBox
+    note_size_cb: QComboBox
+    note_color_cb: ColorPickerWidget
+    note_bg_cb: QComboBox
+    note_border_cb: QComboBox
+    note_style_cb: QComboBox
+    img_align_cb: QComboBox
+    img_width_cb: QComboBox
+    img_cap_sz_cb: QComboBox
+    img_cap_cl_cb: ColorPickerWidget
+    img_cap_st_cb: QComboBox
+    grayscale_cb: QComboBox
+    fit_to_screen_cb: QComboBox
+    cover_resize_cb: QComboBox
+    image_color_profile_cb: QComboBox
+    vignette_card_grid: VisualPresetGrid
+    vignettes_enabled_cb: VignettesToggleCheckBox
+    vignettes_pack_cb: QComboBox
+    btn_add_vignettes: QPushButton
+    btn_open_vignettes_dir: QPushButton
+    btn_toggle_vignette_slots: QPushButton
+    vignette_slots_container: QWidget
+    vignette_slot_combos: dict[str, QComboBox]
+    font_drop_zone: FontDropZone
+    lbl_fonts_drop_hint: QLabel
+    btn_add_fonts: QPushButton
+    btn_open_fonts_dir: QPushButton
+    chk_custom_css_enabled: QCheckBox
+    lbl_css_validation_badge: QLabel
+    custom_css_edit: QTextEdit
+    custom_css_highlighter: CssSyntaxHighlighter
+    btn_toggle_css_code: QPushButton
+    btn_copy_css: QPushButton
+    css_preview_text: QTextEdit
+    generated_css_highlighter: CssSyntaxHighlighter
+
+
+@dataclass(slots=True)
 class WindowViews:
     """Корневой контейнер типизированных ссылок на виджеты страниц главного окна."""
 
     about: AboutPageRefs | None = None
     converter: ConverterPageRefs | None = None
+    css: CssPageRefs | None = None
     preview: PreviewPageRefs | None = None
     reader: ReaderPageRefs | None = None
 
@@ -180,6 +304,7 @@ class WindowViews:
 __all__ = [
     "AboutPageRefs",
     "ConverterPageRefs",
+    "CssPageRefs",
     "PreviewPageRefs",
     "ReaderPageRefs",
     "WindowViews",

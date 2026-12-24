@@ -490,8 +490,8 @@ class TestThemeRegistry(unittest.TestCase):
                 tt = win.theme_toggle
                 self.assertEqual(tt.btn_light.geometry().top(), tt.height() - tt.btn_light.geometry().bottom() - 1)
 
-                seg = win.preview_mode_selector.findChild(QFrame, "SegmentedSwitch")
-                b0 = win.preview_mode_selector._buttons["book"]
+                seg = win.views.css.preview_mode_selector.findChild(QFrame, "SegmentedSwitch")
+                b0 = win.views.css.preview_mode_selector._buttons["book"]
                 self.assertEqual(b0.geometry().top(), seg.height() - b0.geometry().bottom() - 1)
             finally:
                 win._force_quit = True
@@ -594,18 +594,19 @@ class TestThemeRegistry(unittest.TestCase):
                 win.show()
                 app.processEvents()
 
+                css_v = win.views.css
                 size_combos = [
-                    win.h1_sz_cb,
-                    win.auth_sz_cb,
-                    win.header_vars["h2"]["size"],
-                    win.header_vars["h3"]["size"],
-                    win.header_vars["h4"]["size"],
-                    win.header_vars["h5"]["size"],
-                    win.anno_size_cb,
-                    win.epi_size_cb,
-                    win.poem_size_cb,
-                    win.note_size_cb,
-                    win.img_cap_sz_cb,
+                    css_v.h1_sz_cb,
+                    css_v.auth_sz_cb,
+                    css_v.header_vars["h2"]["size"],
+                    css_v.header_vars["h3"]["size"],
+                    css_v.header_vars["h4"]["size"],
+                    css_v.header_vars["h5"]["size"],
+                    css_v.anno_size_cb,
+                    css_v.epi_size_cb,
+                    css_v.poem_size_cb,
+                    css_v.note_size_cb,
+                    css_v.img_cap_sz_cb,
                 ]
                 for cb in size_combos:
                     self.assertEqual(cb.objectName(), "CssSizeCombo")

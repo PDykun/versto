@@ -23,6 +23,11 @@ logger = get_logger("app")
 _MAX_VIGNETTE_ICON_CACHE = 128
 
 
+def _cssv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "css", None) if views is not None else None
+
+
 class PreviewAssetsMixin:
     """Управление пользовательскими шрифтами, виньетками и debounce-сохранением стилей."""
 
@@ -82,21 +87,24 @@ class PreviewAssetsMixin:
     def _refresh_font_combos(self):
         available = self.get_available_fonts()
         font_options = [(tr("styles.font_none"), "__none__")] + [(f, f) for f in available]
+        css_view = _cssv(self)
         self._loading_css = True
         try:
-            for cb_name in ("font_para_cb", "font_drop_cb", "font_title_cb", "font_author_cb"):
-                cb = getattr(self, cb_name, None)
-                if cb is None:
-                    continue
-                delegate = cb.itemDelegate()
-                if hasattr(delegate, "clear_cache"):
-                    delegate.clear_cache()
-                cur_val = self._get_combo_data(cb, "__none__")
-                self._populate_data_combo(cb, font_options, cur_val)
+            if css_view is not None:
+                for cb_name in ("font_para_cb", "font_drop_cb", "font_title_cb", "font_author_cb"):
+                    cb = getattr(css_view, cb_name, None)
+                    if cb is None:
+                        continue
+                    delegate = cb.itemDelegate()
+                    if hasattr(delegate, "clear_cache"):
+                        delegate.clear_cache()
+                    cur_val = self._get_combo_data(cb, "__none__")
+                    self._populate_data_combo(cb, font_options, cur_val)
         finally:
             self._loading_css = False
-        if hasattr(self, "lbl_fonts_drop_hint"):
-            self.lbl_fonts_drop_hint.setText(tr("styles.drop_fonts_hint", count=len(available)))
+        lbl_hint = getattr(css_view, "lbl_fonts_drop_hint", None) if css_view is not None else None
+        if lbl_hint is not None:
+            lbl_hint.setText(tr("styles.drop_fonts_hint", count=len(available)))
 
     def _install_font_files(self, filepaths):
         installed, errors = install_user_fonts(filepaths, self.fonts_dir)
@@ -176,7 +184,9 @@ class PreviewAssetsMixin:
         return opts
 
     def sync_vignettes_ui_from_settings(self):
-        if not hasattr(self, "vignettes_enabled_cb"):
+        css_view = _cssv(self)
+        enabled_cb = getattr(css_view, "vignettes_enabled_cb", None) if css_view is not None else None
+        if enabled_cb is None:
             return
         from core.vignettes import (
             VIGNETTE_PACK_CLASSIC,
@@ -201,18 +211,20 @@ class PreviewAssetsMixin:
                 detected = detect_pack_from_slots(slots) if any(slots.values()) else pack_id
                 combo_pack = detected if detected not in ("", VIGNETTE_PACK_NONE) else VIGNETTE_PACK_CLASSIC
 
-            self.vignettes_enabled_cb.setChecked(enabled)
-            if hasattr(self, "vignettes_pack_cb"):
-                idx = self.vignettes_pack_cb.findData(combo_pack)
+            enabled_cb.setChecked(enabled)
+            pack_cb = getattr(css_view, "vignettes_pack_cb", None)
+            if pack_cb is not None:
+                idx = pack_cb.findData(combo_pack)
                 if idx >= 0:
-                    self.vignettes_pack_cb.setCurrentIndex(idx)
-                self.vignettes_pack_cb.setEnabled(enabled)
+                    pack_cb.setCurrentIndex(idx)
+                pack_cb.setEnabled(enabled)
 
             slot_options = self._build_vignette_slot_options()
             icon_map = {val: self._build_vignette_icon(path) for _, val, path in slot_options if path}
             plain_options = [(label, val) for label, val, _ in slot_options]
+            slot_combos = getattr(css_view, "vignette_slot_combos", None) or {}
             for slot in VIGNETTE_SLOTS:
-                cb = (getattr(self, "vignette_slot_combos", None) or {}).get(slot)
+                cb = slot_combos.get(slot)
                 if cb is None:
                     continue
                 cur_val = slots.get(slot, "")
@@ -307,44 +319,51 @@ class PreviewAssetsMixin:
         self.sync_vignettes_ui_from_settings()
 
     def on_vignettes_pack_changed(self, _idx=0):
-        if getattr(self, "_loading_vignettes", False) or not hasattr(self, "vignettes_pack_cb"):
+        css_view = _cssv(self)
+        pack_cb = getattr(css_view, "vignettes_pack_cb", None) if css_view is not None else None
+        if getattr(self, "_loading_vignettes", False) or pack_cb is None:
             return
         from core.vignettes import VIGNETTE_PACK_CUSTOM, get_pack_slot_mapping, normalize_vignettes_map
 
-        pack_id = str(self._get_combo_data(self.vignettes_pack_cb, "") or "").strip().lower()
+        pack_id = str(self._get_combo_data(pack_cb, "") or "").strip().lower()
         if not pack_id:
             return
-        enabled = bool(self.vignettes_enabled_cb.isChecked()) if hasattr(self, "vignettes_enabled_cb") else True
+        enabled_cb = getattr(css_view, "vignettes_enabled_cb", None)
+        enabled = bool(enabled_cb.isChecked()) if enabled_cb is not None else True
         if pack_id == VIGNETTE_PACK_CUSTOM:
             slots = normalize_vignettes_map(self.app_settings.get("vignettes_slots"))
         else:
             slots = get_pack_slot_mapping(pack_id)
         self._commit_vignettes_settings(enabled, pack_id, slots)
         self.sync_vignettes_ui_from_settings()
-        if pack_id == VIGNETTE_PACK_CUSTOM and hasattr(self, "btn_toggle_vignette_slots"):
-            if not self.btn_toggle_vignette_slots.isChecked():
-                self.btn_toggle_vignette_slots.setChecked(True)
+        btn_slots = getattr(css_view, "btn_toggle_vignette_slots", None)
+        if pack_id == VIGNETTE_PACK_CUSTOM and btn_slots is not None:
+            if not btn_slots.isChecked():
+                btn_slots.setChecked(True)
 
     def on_vignette_slot_changed(self, *_args):
         if getattr(self, "_loading_vignettes", False):
             return
         from core.vignettes import VIGNETTE_SLOTS, detect_pack_from_slots, normalize_vignettes_map
 
+        css_view = _cssv(self)
         raw_slots = {}
-        combos = getattr(self, "vignette_slot_combos", None) or {}
+        combos = (getattr(css_view, "vignette_slot_combos", None) if css_view is not None else None) or {}
         for slot in VIGNETTE_SLOTS:
             cb = combos.get(slot)
             raw_slots[slot] = self._get_combo_data(cb, "") if cb is not None else ""
         slots = normalize_vignettes_map(raw_slots)
         pack_id = detect_pack_from_slots(slots)
-        enabled = bool(self.vignettes_enabled_cb.isChecked()) if hasattr(self, "vignettes_enabled_cb") else True
+        enabled_cb = getattr(css_view, "vignettes_enabled_cb", None) if css_view is not None else None
+        enabled = bool(enabled_cb.isChecked()) if enabled_cb is not None else True
         self._commit_vignettes_settings(enabled, pack_id, slots)
-        if hasattr(self, "vignettes_pack_cb"):
+        pack_cb = getattr(css_view, "vignettes_pack_cb", None) if css_view is not None else None
+        if pack_cb is not None:
             self._loading_vignettes = True
             try:
-                idx = self.vignettes_pack_cb.findData(pack_id)
+                idx = pack_cb.findData(pack_id)
                 if idx >= 0:
-                    self.vignettes_pack_cb.setCurrentIndex(idx)
+                    pack_cb.setCurrentIndex(idx)
             finally:
                 self._loading_vignettes = False
 

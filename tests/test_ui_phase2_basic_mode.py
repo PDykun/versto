@@ -156,34 +156,35 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
         self.assertFalse(self.win.views.converter.btn_sel_more.isHidden())
 
     def test_styles_basic_mode_3_cards_and_studio_hint_button(self):
+        css_v = self.win.views.css
         self.win.apply_ui_mode(UI_MODE_BASIC, save=False)
 
-        self.assertFalse(self.win.css_fonts_card.isHidden())
-        self.assertFalse(self.win.css_headings_card.isHidden())
-        self.assertFalse(self.win.css_body_card.isHidden())
-        self.assertTrue(self.win.css_extra_card.isHidden())
-        self.assertTrue(self.win.css_images_card.isHidden())
-        self.assertTrue(self.win.css_vignettes_card.isHidden())
-        self.assertTrue(self.win.css_code_card.isHidden())
-        self.assertTrue(self.win.styles_center_tabs._buttons["css"].isHidden())
-        self.assertFalse(self.win.css_basic_studio_hint_card.isHidden())
+        self.assertFalse(css_v.css_fonts_card.isHidden())
+        self.assertFalse(css_v.css_headings_card.isHidden())
+        self.assertFalse(css_v.css_body_card.isHidden())
+        self.assertTrue(css_v.css_extra_card.isHidden())
+        self.assertTrue(css_v.css_images_card.isHidden())
+        self.assertTrue(css_v.css_vignettes_card.isHidden())
+        self.assertTrue(css_v.css_code_card.isHidden())
+        self.assertTrue(css_v.styles_center_tabs._buttons["css"].isHidden())
+        self.assertFalse(css_v.css_basic_studio_hint_card.isHidden())
 
         # Если вкладка CSS была активной перед переключением в Базовый — откатываемся на «Базовые»
         self.win.apply_ui_mode(UI_MODE_STUDIO, save=False)
-        self.assertFalse(self.win.styles_center_tabs._buttons["css"].isHidden())
-        self.win.styles_center_tabs.set("css")
+        self.assertFalse(css_v.styles_center_tabs._buttons["css"].isHidden())
+        css_v.styles_center_tabs.set("css")
         self.win.on_styles_center_tab_changed("css")
-        self.assertEqual(self.win.styles_center_stack.currentIndex(), 2)
+        self.assertEqual(css_v.styles_center_stack.currentIndex(), 2)
         self.win.apply_ui_mode(UI_MODE_BASIC, save=False)
-        self.assertTrue(self.win.styles_center_tabs._buttons["css"].isHidden())
-        self.assertEqual(self.win.styles_center_tabs.get(), "basic")
-        self.assertEqual(self.win.styles_center_stack.currentIndex(), 0)
+        self.assertTrue(css_v.styles_center_tabs._buttons["css"].isHidden())
+        self.assertEqual(css_v.styles_center_tabs.get(), "basic")
+        self.assertEqual(css_v.styles_center_stack.currentIndex(), 0)
 
         # Клик по кнопке перехода в Студию открывает все 7 карточек и возвращает вкладку CSS
         with patch.object(self.win.settings_controller, "save_app_settings"):
-            self.win.btn_css_switch_studio.click()
+            css_v.btn_css_switch_studio.click()
         self.assertEqual(self.win.app_settings["ui_mode"], UI_MODE_STUDIO)
-        self.assertFalse(self.win.styles_center_tabs._buttons["css"].isHidden())
+        self.assertFalse(css_v.styles_center_tabs._buttons["css"].isHidden())
         for attr in (
             "css_fonts_card",
             "css_headings_card",
@@ -193,8 +194,8 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
             "css_vignettes_card",
             "css_code_card",
         ):
-            self.assertFalse(getattr(self.win, attr).isHidden(), attr)
-        self.assertTrue(self.win.css_basic_studio_hint_card.isHidden())
+            self.assertFalse(getattr(css_v, attr).isHidden(), attr)
+        self.assertTrue(css_v.css_basic_studio_hint_card.isHidden())
 
     def test_settings_basic_mode_5_categories_and_studio_button(self):
         self.win.apply_ui_mode(UI_MODE_BASIC, save=False)
@@ -254,17 +255,18 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
         self.assertFalse(nav_btn.grab().isNull())
 
         # 4. ColorPickerWidget на вкладке «Стили» шире и сбрасывает курсор в 0
-        self.win.preview_book_combo.clear()
-        self.win.preview_book_combo.addItem("Стругацкий — Пикник на обочине", "b1")
-        self.win.preview_book_combo.setVisible(True)
+        css_v = self.win.views.css
+        css_v.preview_book_combo.clear()
+        css_v.preview_book_combo.addItem("Стругацкий — Пикник на обочине", "b1")
+        css_v.preview_book_combo.setVisible(True)
         with patch.object(self.win, "refresh_preview"):
             self.win.switch_page(PAGE_STYLES_INDEX)
             self.app.processEvents()
-        self.assertGreaterEqual(self.win.h1_cl_cb.combo.minimumWidth(), 106)
-        self.assertEqual(self.win.h1_cl_cb.combo.lineEdit().cursorPosition(), 0)
+        self.assertGreaterEqual(css_v.h1_cl_cb.combo.minimumWidth(), 106)
+        self.assertEqual(css_v.h1_cl_cb.combo.lineEdit().cursorPosition(), 0)
 
         # 5. Переключатель «Книга | Образец» не сжимается ниже sizeHint
-        sel = self.win.preview_mode_selector
+        sel = css_v.preview_mode_selector
         self.assertGreaterEqual(sel.width(), sel.sizeHint().width())
         for btn in sel._buttons.values():
             self.assertGreaterEqual(btn.width(), btn.sizeHint().width())

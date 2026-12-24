@@ -324,26 +324,28 @@ class MainWindowShellMixin:
                 w.setVisible(not basic)
             conv_view.banner_basic_spacer.setVisible(basic)
 
-        for attr in (
-            "css_extra_card",
-            "css_images_card",
-            "css_vignettes_card",
-            "css_code_card",
-        ):
-            w = getattr(self, attr, None)
-            if w is not None:
-                w.setVisible(not basic)
+        css_view = getattr(getattr(self, "views", None), "css", None)
+        if css_view is not None:
+            for attr in (
+                "css_extra_card",
+                "css_images_card",
+                "css_vignettes_card",
+                "css_code_card",
+            ):
+                w = getattr(css_view, attr, None)
+                if w is not None:
+                    w.setVisible(not basic)
 
-        css_hint = getattr(self, "css_basic_studio_hint_card", None)
-        if css_hint is not None:
-            css_hint.setVisible(basic)
+            css_hint = getattr(css_view, "css_basic_studio_hint_card", None)
+            if css_hint is not None:
+                css_hint.setVisible(basic)
 
-        tabs = getattr(self, "styles_center_tabs", None)
-        if tabs is not None and hasattr(tabs, "set_option_visible"):
-            was_on_css = tabs.get() == "css"
-            tabs.set_option_visible("css", not basic)
-            if basic and was_on_css and hasattr(self, "on_styles_center_tab_changed"):
-                self.on_styles_center_tab_changed("basic")
+            tabs = getattr(css_view, "styles_center_tabs", None)
+            if tabs is not None and hasattr(tabs, "set_option_visible"):
+                was_on_css = tabs.get() == "css"
+                tabs.set_option_visible("css", not basic)
+                if basic and was_on_css and hasattr(self, "on_styles_center_tab_changed"):
+                    self.on_styles_center_tab_changed("basic")
 
         self._apply_converter_column_visibility()
         self._sync_converter_cover_panel_visibility()
@@ -629,7 +631,11 @@ class MainWindowShellMixin:
         self.pages.addWidget(self.page_converter)
 
         self.page_css = QWidget()
-        build_visual_css_page(self, self.page_css)
+        css_refs = build_visual_css_page(self, self.page_css)
+        if hasattr(self, "app_context") and self.app_context is not None:
+            self.app_context.views.css = css_refs
+        elif hasattr(self, "views") and self.views is not None:
+            self.views.css = css_refs
         self.pages.addWidget(self.page_css)
 
         self.page_settings = QWidget()
@@ -727,11 +733,12 @@ class MainWindowShellMixin:
             return (False, False, panel is not None, bool(panel is not None and not panel.isHidden()))
 
         if idx == PAGE_STYLES_INDEX:
-            left_pane = getattr(self, "styles_left_pane", None)
+            css_view = getattr(getattr(self, "views", None), "css", None)
+            left_pane = getattr(css_view, "styles_left_pane", None) if css_view is not None else None
             left_vis = not bool(getattr(self, "_styles_left_collapsed", False))
             if left_pane is not None and left_pane.isHidden():
                 left_vis = False
-            right_pane = getattr(self, "page_preview", None)
+            right_pane = getattr(css_view, "page_preview", None) if css_view is not None else None
             return (
                 left_pane is not None,
                 left_vis,
@@ -806,7 +813,8 @@ class MainWindowShellMixin:
                     if hasattr(self, "save_app_settings"):
                         self.save_app_settings()
         elif idx == PAGE_STYLES_INDEX:
-            panel = getattr(self, "page_preview", None)
+            css_view = getattr(getattr(self, "views", None), "css", None)
+            panel = getattr(css_view, "page_preview", None) if css_view is not None else None
             if panel is not None:
                 panel.setVisible(panel.isHidden())
         elif idx == PAGE_LIBRARY_INDEX:

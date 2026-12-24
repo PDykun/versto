@@ -314,9 +314,9 @@ class _DummyQueueHost(QueueTableMenusMixin, QueueInspectorCleanerMixin):
         self.comic_spread_mode_cb = QComboBox()
         for val in ("off", "split", "rotate", "split_and_keep", "merge"):
             self.comic_spread_mode_cb.addItem(val, val)
-        self.image_color_profile_cb = QComboBox()
+        img_color_cb = QComboBox()
         for val in ("none", "eink_bw", "eink_kaleido3"):
-            self.image_color_profile_cb.addItem(val, val)
+            img_color_cb.addItem(val, val)
         self.jpeg_qual_cb = QComboBox()
         self.jpeg_qual_cb.addItems(["75", "80", "85", "90", "92", "95", "100"])
         btn_sim = QPushButton()
@@ -324,6 +324,7 @@ class _DummyQueueHost(QueueTableMenusMixin, QueueInspectorCleanerMixin):
         self.views = SimpleNamespace(
             converter=self,
             preview=SimpleNamespace(btn_preview_simulate_eink=btn_sim),
+            css=SimpleNamespace(image_color_profile_cb=img_color_cb),
         )
 
         self.save_app_settings = MagicMock()
@@ -368,7 +369,6 @@ class _DummyQueueHost(QueueTableMenusMixin, QueueInspectorCleanerMixin):
             "comic_fit_screen_selector",
             "comic_kaleido_anti_moire_selector",
             "comic_spread_mode_cb",
-            "image_color_profile_cb",
             "jpeg_qual_cb",
         ):
             w = getattr(self, attr, None)
@@ -377,6 +377,8 @@ class _DummyQueueHost(QueueTableMenusMixin, QueueInspectorCleanerMixin):
                 w.deleteLater()
         self.views.preview.btn_preview_simulate_eink.close()
         self.views.preview.btn_preview_simulate_eink.deleteLater()
+        self.views.css.image_color_profile_cb.close()
+        self.views.css.image_color_profile_cb.deleteLater()
         QApplication.processEvents()
 
 
@@ -478,7 +480,7 @@ class TestComicPreviewQueueIntegration(unittest.TestCase):
             self.assertEqual(host.comic_fit_screen_selector.get(), "false")
             self.assertEqual(host.comic_kaleido_anti_moire_selector.get(), "strong")
             self.assertEqual(host.comic_spread_mode_cb.currentData(), "split")
-            self.assertEqual(host.image_color_profile_cb.currentData(), "eink_kaleido3")
+            self.assertEqual(host.views.css.image_color_profile_cb.currentData(), "eink_kaleido3")
             self.assertEqual(host.jpeg_qual_cb.currentText(), "85")
             self.assertTrue(host.views.preview.btn_preview_simulate_eink.isChecked())
             host.save_app_settings.assert_called_once()

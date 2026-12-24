@@ -396,16 +396,16 @@ class TestStylesEinkStudioUI(unittest.TestCase):
                 self._app.processEvents()
 
                 # 1. Трёхпанельная компоновка: левая колонка + центр + правая сцена с рамкой устройства
-                self.assertFalse(win.styles_left_pane.isHidden())
-                self.assertFalse(win.styles_center_pane.isHidden())
+                self.assertFalse(win.views.css.styles_left_pane.isHidden())
+                self.assertFalse(win.views.css.styles_center_pane.isHidden())
                 self.assertTrue(win.views.preview.reader_device_frame.is_frame_enabled())
                 self.assertEqual(len(win._style_theme_cards), 5)
 
                 # Сворачивание и разворачивание левой колонки
                 win.toggle_styles_left_panel(True)
-                self.assertTrue(win.styles_left_pane.isHidden())
+                self.assertTrue(win.views.css.styles_left_pane.isHidden())
                 win.toggle_styles_left_panel(False)
-                self.assertFalse(win.styles_left_pane.isHidden())
+                self.assertFalse(win.views.css.styles_left_pane.isHidden())
 
                 # 2. Лёгкий пресет стиля НЕ трогает device_profile, output_format и dest_dir
                 win.app_settings["device_profile"] = "kobo_libra_colour"
@@ -439,7 +439,7 @@ class TestStylesEinkStudioUI(unittest.TestCase):
 
                 # 4. Визуальные мини-карточки главы и буквицы
                 win.on_chapter_style_card_selected("modern")
-                self.assertEqual(win.header_vars["h2"]["align"].currentData(), "left")
+                self.assertEqual(win.views.css.header_vars["h2"]["align"].currentData(), "left")
                 win.on_dropcap_style_card_selected("none")
                 self.assertEqual(win.app_settings["dropcaps_enable"], "false")
                 win.on_dropcap_style_card_selected("accent")
@@ -447,15 +447,15 @@ class TestStylesEinkStudioUI(unittest.TestCase):
 
                 # 5. Инспектор (двусторонняя синхронизация) переключает вкладки и раскрывает аккордеон
                 win.on_preview_inspect_element_clicked("extra")
-                self.assertEqual(win.styles_center_stack.currentIndex(), 1)
-                self.assertTrue(win.styles_accordion_sections["extra"].is_expanded())
-                self.assertFalse(win.styles_accordion_sections["headings"].is_expanded())
+                self.assertEqual(win.views.css.styles_center_stack.currentIndex(), 1)
+                self.assertTrue(win.views.css.styles_accordion_sections["extra"].is_expanded())
+                self.assertFalse(win.views.css.styles_accordion_sections["headings"].is_expanded())
 
                 win.on_preview_inspect_element_clicked("body")
-                self.assertEqual(win.styles_center_stack.currentIndex(), 0)
+                self.assertEqual(win.views.css.styles_center_stack.currentIndex(), 0)
 
                 win.on_preview_inspect_element_clicked("css")
-                self.assertEqual(win.styles_center_stack.currentIndex(), 2)
+                self.assertEqual(win.views.css.styles_center_stack.currentIndex(), 2)
 
                 # 6. Отрисовка всех 6 рамок устройств и режима без рамки
                 for spec in PREVIEW_DEVICE_FRAMES:
@@ -476,16 +476,16 @@ class TestStylesEinkStudioUI(unittest.TestCase):
                 self.assertEqual(win.views.preview.btn_styles_convert.badge_count, 2)
 
                 # 8. Левая колонка расширяема (>=320px), подписи карточек переносятся, hover полей работает
-                self.assertGreaterEqual(win.styles_left_pane.maximumWidth(), 320)
+                self.assertGreaterEqual(win.views.css.styles_left_pane.maximumWidth(), 320)
                 for card in win._style_theme_cards.values():
                     self.assertTrue(card._lbl_sub.wordWrap())
                     self.assertEqual(card.minimumWidth(), 0)
                 from PyQt6.QtCore import QEvent
 
                 hover_events = []
-                win.page_margin_diagram.marginFocusChanged.connect(hover_events.append)
-                win.page_margin_diagram.eventFilter(win.page_margin_top_cb, QEvent(QEvent.Type.Enter))
-                win.page_margin_diagram.eventFilter(win.page_margin_top_cb, QEvent(QEvent.Type.Leave))
+                win.views.css.page_margin_diagram.marginFocusChanged.connect(hover_events.append)
+                win.views.css.page_margin_diagram.eventFilter(win.views.css.page_margin_top_cb, QEvent(QEvent.Type.Enter))
+                win.views.css.page_margin_diagram.eventFilter(win.views.css.page_margin_top_cb, QEvent(QEvent.Type.Leave))
                 self.assertEqual(hover_events, [True, False])
 
                 # 9. Гибридное превью (Вариант 3), SVG-кнопки и привязка к активному профилю устройства

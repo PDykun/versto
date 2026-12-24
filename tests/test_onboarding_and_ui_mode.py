@@ -173,7 +173,7 @@ class TestUiModeAndWizardGui(unittest.TestCase):
             self._app.processEvents()
 
             # Настраиваем тестовые данные: пользовательский CSS + 1 книга в очереди
-            win.custom_css_edit.setPlainText("p.custom { color: #333; }")
+            win.views.css.custom_css_edit.setPlainText("p.custom { color: #333; }")
             win.files_data = {
                 "1": {
                     "path": "/tmp/sample.fb2",
@@ -189,7 +189,7 @@ class TestUiModeAndWizardGui(unittest.TestCase):
             win.apply_ui_mode(UI_MODE_STUDIO, save=False)
             self._app.processEvents()
             self.assertFalse(win.views.converter.btn_lan_server.isHidden())
-            self.assertFalse(win.css_code_card.isHidden())
+            self.assertFalse(win.views.css.css_code_card.isHidden())
             self.assertFalse(win.views.converter.btn_sel_ai.isHidden())
             self.assertFalse(win.settings_cat_buttons["ai"].isHidden())
             self.assertTrue(win._act_ui_mode_studio.isChecked())
@@ -213,7 +213,7 @@ class TestUiModeAndWizardGui(unittest.TestCase):
 
             # Скрытые элементы в Базовом режиме
             self.assertTrue(win.views.converter.btn_lan_server.isHidden())
-            self.assertTrue(win.css_code_card.isHidden())
+            self.assertTrue(win.views.css.css_code_card.isHidden())
             self.assertTrue(win.views.converter.btn_sel_ai.isHidden())
             self.assertTrue(win.settings_cat_buttons["ai"].isHidden())
             self.assertEqual(win._settings_active_category, "general")
@@ -250,13 +250,13 @@ class TestUiModeAndWizardGui(unittest.TestCase):
             win.settings_search_edit.clear()
 
             # Пользовательский CSS не потерян
-            self.assertEqual(win.custom_css_edit.toPlainText(), "p.custom { color: #333; }")
+            self.assertEqual(win.views.css.custom_css_edit.toPlainText(), "p.custom { color: #333; }")
 
             # Возврат в «Студию» восстанавливает все элементы
             win.apply_ui_mode(UI_MODE_STUDIO, save=False)
             self._app.processEvents()
             self.assertFalse(win.views.converter.btn_lan_server.isHidden())
-            self.assertFalse(win.css_code_card.isHidden())
+            self.assertFalse(win.views.css.css_code_card.isHidden())
             self.assertFalse(win.views.converter.btn_sel_ai.isHidden())
             self.assertFalse(win.settings_cat_buttons["ai"].isHidden())
             self.assertTrue(win._act_ui_mode_studio.isChecked())

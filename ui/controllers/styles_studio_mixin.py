@@ -37,6 +37,11 @@ def _pv(host):
     return getattr(views, "preview", None) if views is not None else None
 
 
+def _cssv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "css", None) if views is not None else None
+
+
 class StylesStudioMixin:
     """Миксин интерактивной студии стилей (подключается в PreviewController)."""
 
@@ -64,7 +69,8 @@ class StylesStudioMixin:
 
     def rebuild_style_preset_cards(self):
         """Перестраивает список карточек лёгких стилей в левой колонке."""
-        container_lay = getattr(self, "styles_preset_cards_layout", None)
+        css_view = _cssv(self)
+        container_lay = getattr(css_view, "styles_preset_cards_layout", None) if css_view is not None else None
         if container_lay is None:
             return
         while container_lay.count():
@@ -181,7 +187,8 @@ class StylesStudioMixin:
 
     def toggle_styles_left_panel(self, collapsed: bool | None = None):
         """Сворачивает или разворачивает левую колонку лёгких стилей."""
-        pane = getattr(self, "styles_left_pane", None)
+        css_view = _cssv(self)
+        pane = getattr(css_view, "styles_left_pane", None) if css_view is not None else None
         if pane is None:
             return
         if collapsed is None:
@@ -199,7 +206,8 @@ class StylesStudioMixin:
     # --- Центральная колонка: вкладки, визуальные пресеты, базовые тумблеры, аккордеон ---
 
     def on_styles_center_tab_changed(self, tab_key: str):
-        stack = getattr(self, "styles_center_stack", None)
+        css_view = _cssv(self)
+        stack = getattr(css_view, "styles_center_stack", None) if css_view is not None else None
         if stack is None:
             return
         idx_map = {"basic": 0, "elements": 1, "css": 2}
@@ -257,7 +265,8 @@ class StylesStudioMixin:
         self.sync_vignettes_ui_from_settings()
 
     def on_line_height_slider_changed(self, slider_val: int):
-        lbl = getattr(self, "lbl_line_height_val", None)
+        css_view = _cssv(self)
+        lbl = getattr(css_view, "lbl_line_height_val", None) if css_view is not None else None
         val_str = "default" if int(slider_val) <= 100 else f"{slider_val / 100.0:.2f}"
         if lbl is not None:
             lbl.setText(tr("styles.line_height_auto") if val_str == "default" else val_str)
@@ -268,14 +277,18 @@ class StylesStudioMixin:
     def on_basic_justify_toggled(self, checked: bool):
         if getattr(self, "_loading_css", False):
             return
-        if hasattr(self, "p_align_cb"):
-            self._set_combo_by_data(self.p_align_cb, "justify" if checked else "left")
+        css_view = _cssv(self)
+        p_align_cb = getattr(css_view, "p_align_cb", None) if css_view is not None else None
+        if p_align_cb is not None:
+            self._set_combo_by_data(p_align_cb, "justify" if checked else "left")
 
     def on_basic_indent_toggled(self, checked: bool):
         if getattr(self, "_loading_css", False):
             return
-        if hasattr(self, "text_indent_cb"):
-            self.text_indent_cb.setCurrentText("1em" if checked else "0em")
+        css_view = _cssv(self)
+        text_indent_cb = getattr(css_view, "text_indent_cb", None) if css_view is not None else None
+        if text_indent_cb is not None:
+            text_indent_cb.setCurrentText("1em" if checked else "0em")
 
     def on_basic_hyphens_toggled(self, checked: bool):
         if getattr(self, "_loading_css", False):
@@ -292,7 +305,8 @@ class StylesStudioMixin:
     def on_accordion_section_toggled(self, section_id: str, expanded: bool):
         if not expanded:
             return
-        sections = getattr(self, "styles_accordion_sections", None) or {}
+        css_view = _cssv(self)
+        sections = (getattr(css_view, "styles_accordion_sections", None) if css_view is not None else None) or {}
         for sid, sec in sections.items():
             if sid != section_id and sec.is_expanded():
                 sec.set_expanded(False, emit_signal=False)
@@ -305,8 +319,9 @@ class StylesStudioMixin:
         self.on_style_param_changed()
 
     def update_custom_css_validation_badge(self):
-        badge = getattr(self, "lbl_css_validation_badge", None)
-        edit = getattr(self, "custom_css_edit", None)
+        css_view = _cssv(self)
+        badge = getattr(css_view, "lbl_css_validation_badge", None) if css_view is not None else None
+        edit = getattr(css_view, "custom_css_edit", None) if css_view is not None else None
         if badge is None or edit is None:
             return
         text = edit.toPlainText()
@@ -326,13 +341,14 @@ class StylesStudioMixin:
 
     def sync_styles_studio_controls_from_state(self):
         """Синхронизирует компактные контролы вкладки «Базовые», мини-карточки и Pro CSS с текущим состоянием."""
+        css_view = _cssv(self)
         st = self._get_css_ui_state()
         drop_en = str(self.app_settings.get("dropcaps_enable", "true")).lower() == "true"
         prev_loading = getattr(self, "_loading_css", False)
         self._loading_css = True
         try:
             # Слайдер межстрочного интервала
-            slider = getattr(self, "line_height_slider", None)
+            slider = getattr(css_view, "line_height_slider", None) if css_view is not None else None
             if slider is not None:
                 lh_raw = str(st.get("line_height", "default") or "default").strip()
                 if lh_raw == "default":
@@ -347,29 +363,37 @@ class StylesStudioMixin:
                 self.on_line_height_slider_changed(slider.value())
 
             # Базовые тумблеры
-            if hasattr(self, "chk_basic_justify"):
-                self.chk_basic_justify.setChecked(st.get("p_align", "justify") == "justify")
-            if hasattr(self, "chk_basic_indent"):
-                self.chk_basic_indent.setChecked(st.get("text_indent", "1em") not in ("0", "0em", "0pt", "0px"))
-            if hasattr(self, "chk_basic_hyphens"):
-                self.chk_basic_hyphens.setChecked(
-                    str(self.app_settings.get("insert_soft_hyphen", "true")).lower() == "true"
-                )
+            if css_view is not None:
+                chk_justify = getattr(css_view, "chk_basic_justify", None)
+                if chk_justify is not None:
+                    chk_justify.setChecked(st.get("p_align", "justify") == "justify")
+                chk_indent = getattr(css_view, "chk_basic_indent", None)
+                if chk_indent is not None:
+                    chk_indent.setChecked(st.get("text_indent", "1em") not in ("0", "0em", "0pt", "0px"))
+                chk_hyphens = getattr(css_view, "chk_basic_hyphens", None)
+                if chk_hyphens is not None:
+                    chk_hyphens.setChecked(
+                        str(self.app_settings.get("insert_soft_hyphen", "true")).lower() == "true"
+                    )
 
-            # Визуальные мини-карточки
-            v_en = str(self.app_settings.get("vignettes_enabled", "false")).lower() == "true"
-            if hasattr(self, "chapter_style_grid"):
-                self.chapter_style_grid.set_current(detect_active_chapter_style(st, v_en))
-            if hasattr(self, "dropcap_style_grid"):
-                self.dropcap_style_grid.set_current(detect_active_dropcap_style(st, drop_en))
-            if hasattr(self, "vignette_card_grid"):
-                v_pack = str(self.app_settings.get("vignettes_pack", VIGNETTE_PACK_NONE) or VIGNETTE_PACK_NONE)
-                self.vignette_card_grid.set_current("none" if not v_en else v_pack)
+                # Визуальные мини-карточки
+                v_en = str(self.app_settings.get("vignettes_enabled", "false")).lower() == "true"
+                chapter_grid = getattr(css_view, "chapter_style_grid", None)
+                if chapter_grid is not None:
+                    chapter_grid.set_current(detect_active_chapter_style(st, v_en))
+                dropcap_grid = getattr(css_view, "dropcap_style_grid", None)
+                if dropcap_grid is not None:
+                    dropcap_grid.set_current(detect_active_dropcap_style(st, drop_en))
+                vig_grid = getattr(css_view, "vignette_card_grid", None)
+                if vig_grid is not None:
+                    v_pack = str(self.app_settings.get("vignettes_pack", VIGNETTE_PACK_NONE) or VIGNETTE_PACK_NONE)
+                    vig_grid.set_current("none" if not v_en else v_pack)
 
-            # Чекбокс Custom CSS
-            if hasattr(self, "chk_custom_css_enabled"):
-                en = str(self.app_settings.get("custom_css_enabled", "true")).lower() != "false"
-                self.chk_custom_css_enabled.setChecked(en)
+                # Чекбокс Custom CSS
+                chk_custom = getattr(css_view, "chk_custom_css_enabled", None)
+                if chk_custom is not None:
+                    en = str(self.app_settings.get("custom_css_enabled", "true")).lower() != "false"
+                    chk_custom.setChecked(en)
             self.update_custom_css_validation_badge()
         finally:
             self._loading_css = prev_loading
@@ -423,8 +447,10 @@ class StylesStudioMixin:
 
         # Левая колонка: восстановить свёрнутость
         collapsed = str(self.app_settings.get("styles_left_panel_collapsed", "false")).lower() == "true"
-        if hasattr(self, "styles_left_pane"):
-            self.styles_left_pane.setVisible(not collapsed)
+        css_view = _cssv(self)
+        left_pane = getattr(css_view, "styles_left_pane", None) if css_view is not None else None
+        if left_pane is not None:
+            left_pane.setVisible(not collapsed)
         if (_pv(self) is not None):
             _pv(self).btn_toggle_styles_left.blockSignals(True)
             _pv(self).btn_toggle_styles_left.setChecked(not collapsed)
@@ -516,7 +542,8 @@ class StylesStudioMixin:
     def on_preview_inspect_element_clicked(self, section_id: str):
         """Переходит к нужной вкладке и раскрывает соответствующий блок при клике в режиме Инспектора."""
         sec = str(section_id or "").strip().lower()
-        tab_sel = getattr(self, "styles_center_tabs", None)
+        css_view = _cssv(self)
+        tab_sel = getattr(css_view, "styles_center_tabs", None) if css_view is not None else None
         if sec in ("body", "margins"):
             if tab_sel is not None:
                 tab_sel.set("basic")
@@ -530,7 +557,7 @@ class StylesStudioMixin:
         if tab_sel is not None:
             tab_sel.set("elements")
         self.on_styles_center_tab_changed("elements")
-        sections = getattr(self, "styles_accordion_sections", None) or {}
+        sections = (getattr(css_view, "styles_accordion_sections", None) if css_view is not None else None) or {}
         if sec in sections:
             sections[sec].set_expanded(True, emit_signal=True)
 

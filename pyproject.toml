@@ -27,6 +27,7 @@ files = [
     "ui/pages/refs.py",
     "ui/pages/about_page.py",
     "ui/pages/converter_page.py",
+    "ui/pages/css_page.py",
     "ui/pages/preview_page.py",
     "ui/pages/reader_page.py",
     "ui/controllers/updates_controller.py",

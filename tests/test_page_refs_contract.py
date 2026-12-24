@@ -15,7 +15,6 @@ UI_PAGES_DIR = ROOT_DIR / "ui" / "pages"
 # По мере перевода каждой страницы на *PageRefs соответствующий путь обязан удаляться отсюда.
 _UNMIGRATED_PAGE_FILES: frozenset[str] = frozenset(
     {
-        "ui/pages/css_page.py",
         "ui/pages/library_page.py",
         "ui/pages/settings/__init__.py",
         "ui/pages/settings/ai.py",
@@ -353,6 +352,56 @@ class TestPageRefsContract(unittest.TestCase):
         finally:
             parent.deleteLater()
             win.deleteLater()
+            app.processEvents()
+
+    def test_build_visual_css_page_returns_typed_refs_without_mutating_win(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import (
+            QApplication,
+            QCheckBox,
+            QComboBox,
+            QScrollArea,
+            QSplitter,
+            QTextEdit,
+            QWidget,
+        )
+
+        from ui.pages.css_page import build_visual_css_page
+        from ui.pages.refs import CssPageRefs
+
+        app = QApplication.instance() or QApplication([])
+
+        class _StubCssWin:
+            def __init__(self):
+                self.app_settings = {}
+                self.is_dark_theme = True
+
+            def get_available_fonts(self):
+                return []
+
+            def _populate_data_combo(self, cb, options, default_val):
+                cb.clear()
+                for label, val in options:
+                    cb.addItem(label, val)
+
+            def __getattr__(self, _name):
+                return lambda *a, **kw: None
+
+        win = _StubCssWin()
+        before_attrs = set(win.__dict__.keys())
+        parent = QWidget()
+        try:
+            refs = build_visual_css_page(win, parent)
+            self.assertIsInstance(refs, CssPageRefs)
+            self.assertIsInstance(refs.styles_preview_splitter, QSplitter)
+            self.assertIsInstance(refs.styles_scroll_area, QScrollArea)
+            self.assertIsInstance(refs.font_para_cb, QComboBox)
+            self.assertIsInstance(refs.custom_css_edit, QTextEdit)
+            self.assertIsInstance(refs.vignettes_enabled_cb, QCheckBox)
+            self.assertEqual(len(refs.vignette_slot_combos), 8)
+            self.assertEqual(set(win.__dict__.keys()), before_attrs)
+        finally:
+            parent.deleteLater()
             app.processEvents()
 
 

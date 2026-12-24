@@ -285,9 +285,11 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         """Открывает выбранную книгу в разделе «Стили и E-Ink превью»."""
         from ui.pages import PAGE_STYLES_INDEX
 
-        if hasattr(self, "preview_mode_selector"):
+        css_view = getattr(getattr(self, "views", None), "css", None)
+        mode_sel = getattr(css_view, "preview_mode_selector", None) if css_view is not None else None
+        if mode_sel is not None:
             try:
-                self.preview_mode_selector.set("book")
+                mode_sel.set("book")
             except Exception:
                 pass
         if hasattr(self, "switch_page"):

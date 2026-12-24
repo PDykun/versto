@@ -473,7 +473,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
             win = versto.MainWindow()
         try:
             for attr in ("font_para_cb", "font_drop_cb", "font_title_cb", "font_author_cb"):
-                cb = getattr(win, attr)
+                cb = getattr(win.views.css, attr)
                 delegate = cb.itemDelegate()
                 self.assertIsInstance(delegate, FontPreviewDelegate)
                 self.assertGreaterEqual(cb.view().minimumWidth(), 290)
@@ -484,9 +484,9 @@ class TestUiDialogsSmoke(unittest.TestCase):
             self.assertIsNone(win.resolve_font_preview_info("__none__"))
 
             # Сброс кэша делегатов при обновлении списка шрифтов
-            win.font_para_cb.itemDelegate()._font_cache[("dummy.ttf", 13)] = (None, None)
+            win.views.css.font_para_cb.itemDelegate()._font_cache[("dummy.ttf", 13)] = (None, None)
             win._refresh_font_combos()
-            self.assertEqual(win.font_para_cb.itemDelegate()._font_cache, {})
+            self.assertEqual(win.views.css.font_para_cb.itemDelegate()._font_cache, {})
         finally:
             win._force_quit = True
             win.close()
@@ -1022,20 +1022,21 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self._app.processEvents()
 
                 # 1. Вкладка «Стили»: блок CSS свёрнут по умолчанию, раскрывается по клику, копируется с toast, кнопка «Превью →»
-                self.assertTrue(win.css_preview_text.isHidden())
-                self.assertFalse(win.btn_toggle_css_code.isChecked())
-                self.assertTrue(win.btn_toggle_css_code.text().startswith("▸"))
+                css_v = win.views.css
+                self.assertTrue(css_v.css_preview_text.isHidden())
+                self.assertFalse(css_v.btn_toggle_css_code.isChecked())
+                self.assertTrue(css_v.btn_toggle_css_code.text().startswith("▸"))
 
-                win.btn_toggle_css_code.click()
+                css_v.btn_toggle_css_code.click()
                 self._app.processEvents()
-                self.assertFalse(win.css_preview_text.isHidden())
-                self.assertTrue(win.btn_toggle_css_code.text().startswith("▾"))
+                self.assertFalse(css_v.css_preview_text.isHidden())
+                self.assertTrue(css_v.btn_toggle_css_code.text().startswith("▾"))
 
-                win.btn_copy_css.click()
+                css_v.btn_copy_css.click()
                 self._app.processEvents()
                 cb = QApplication.clipboard()
                 if cb is not None:
-                    self.assertEqual(cb.text(), win.css_preview_text.toPlainText())
+                    self.assertEqual(cb.text(), css_v.css_preview_text.toPlainText())
                 self.assertIsNotNone(win._toast_widget)
                 self.assertTrue(win._toast_widget.isVisible())
 
@@ -1065,7 +1066,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 win.preview_source_mode = "book"
                 win.files_data = {}
                 win._sync_preview_book_combo("book", None)
-                self.assertTrue(win.preview_book_combo.isHidden())
+                self.assertTrue(css_v.preview_book_combo.isHidden())
 
                 win.files_data = {
                     "1": {
@@ -1083,9 +1084,9 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 }
                 win._repopulate_table_from_files_data("1")
                 win._sync_preview_book_combo("book", win.files_data["1"])
-                self.assertFalse(win.preview_book_combo.isHidden())
-                self.assertEqual(win.preview_book_combo.count(), 2)
-                self.assertEqual(win.preview_book_combo.currentIndex(), 0)
+                self.assertFalse(css_v.preview_book_combo.isHidden())
+                self.assertEqual(css_v.preview_book_combo.count(), 2)
+                self.assertEqual(css_v.preview_book_combo.currentIndex(), 0)
 
                 # Выбор 2-й книги в комбобоксе превью синхронизирует выделение в таблице Конвертера
                 with patch.object(win, "refresh_preview"):
@@ -1095,7 +1096,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
                 # В режиме «Образец стилей» переключатель скрывается
                 win._sync_preview_book_combo("sample", None)
-                self.assertTrue(win.preview_book_combo.isHidden())
+                self.assertTrue(css_v.preview_book_combo.isHidden())
 
                 # 3. Вкладка «Настройки»: бейджи числа совпадений на категориях бокового меню при поиске
                 for btn in win.settings_cat_buttons.values():
@@ -1448,7 +1449,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                     for page_idx, combo in (
                         (PAGE_CONVERTER_INDEX, win.views.converter.format_combo),
                         (PAGE_CONVERTER_INDEX, win.views.converter.status_filter_combo),
-                        (PAGE_STYLES_INDEX, win.font_para_cb),
+                        (PAGE_STYLES_INDEX, win.views.css.font_para_cb),
                     ):
                         if win.pages.currentIndex() != page_idx:
                             win.switch_page(page_idx)
@@ -1663,7 +1664,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
                 # 3. UiStateSnapshot сохраняет состояние UI вокруг apply_language()
                 win.views.converter.search_edit.setText("дюна")
-                win.btn_toggle_css_code.setChecked(True)
+                win.views.css.btn_toggle_css_code.setChecked(True)
                 win.select_settings_category("delivery")
                 win.settings_search_edit.setText("STARTTLS")
                 win._populate_library_book_tree([
@@ -1682,7 +1683,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self.assertEqual(win.pages.currentIndex(), PAGE_SETTINGS_INDEX)
                 self.assertEqual(win._settings_active_category, "delivery")
                 self.assertEqual(win.settings_search_edit.text(), "STARTTLS")
-                self.assertTrue(win.btn_toggle_css_code.isChecked())
+                self.assertTrue(win.views.css.btn_toggle_css_code.isChecked())
                 self.assertEqual(win.views.converter.search_edit.text(), "дюна")
                 self.assertEqual([b["id"] for b in win._collect_checked_books()], [42])
             finally:
@@ -1721,9 +1722,9 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 # 1. Навигация без отдельной вкладки «Превью» и без legacy-заглушки, Split View внутри «Стилей»
                 self.assertEqual(win.pages.count(), 6)
                 self.assertFalse(hasattr(win, "_page_preview_legacy_slot"))
-                self.assertIsInstance(win.styles_preview_splitter, QSplitter)
-                self.assertIs(win.styles_preview_splitter.widget(0), win.styles_editor_pane)
-                self.assertIs(win.styles_preview_splitter.widget(1), win.page_preview)
+                self.assertIsInstance(win.views.css.styles_preview_splitter, QSplitter)
+                self.assertIs(win.views.css.styles_preview_splitter.widget(0), win.views.css.styles_editor_pane)
+                self.assertIs(win.views.css.styles_preview_splitter.widget(1), win.views.css.page_preview)
 
                 # 2. На другой вкладке refresh_preview() откладывается (_preview_dirty=True) и срабатывает при открытии «Стилей»
                 win.switch_page(PAGE_CONVERTER_INDEX)
@@ -1742,20 +1743,20 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self.assertGreaterEqual(win._preview_refresh_timer.interval(), 250)
 
                 # 4. Режим «На весь экран» скрывает редактор, Esc возвращает Split View
-                self.assertFalse(win.styles_editor_pane.isHidden())
+                self.assertFalse(win.views.css.styles_editor_pane.isHidden())
                 win.views.preview.btn_preview_fullscreen.click()
                 self._app.processEvents()
                 self.assertTrue(win._preview_fullscreen)
-                self.assertTrue(win.styles_editor_pane.isHidden())
+                self.assertTrue(win.views.css.styles_editor_pane.isHidden())
 
                 esc_ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
                 win.keyPressEvent(esc_ev)
                 self._app.processEvents()
                 self.assertFalse(win._preview_fullscreen)
-                self.assertFalse(win.styles_editor_pane.isHidden())
+                self.assertFalse(win.views.css.styles_editor_pane.isHidden())
 
                 # 5. Сохранение сплиттера в settings и сохранение fullscreen через apply_language()
-                win.styles_preview_splitter.setSizes([580, 520])
+                win.views.css.styles_preview_splitter.setSizes([580, 520])
                 win._save_ui_layout_state()
                 self.assertTrue(bool(win.app_settings["styles_preview_splitter_state"]))
 
@@ -1765,7 +1766,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self._app.processEvents()
                 self.assertEqual(win.pages.currentIndex(), 1)
                 self.assertTrue(win._preview_fullscreen)
-                self.assertTrue(win.styles_editor_pane.isHidden())
+                self.assertTrue(win.views.css.styles_editor_pane.isHidden())
             finally:
                 LOCALE.set_language(prev_lang)
                 win._force_quit = True
@@ -2014,24 +2015,25 @@ class TestUiDialogsSmoke(unittest.TestCase):
             win = versto.MainWindow()
             win.css_path = os.path.join(td, "ebook_styles.css")
             try:
-                self.assertTrue(hasattr(win, "vignettes_enabled_cb"))
-                self.assertEqual(win.vignettes_enabled_cb.objectName(), "VignettesToggle")
-                self.assertTrue(hasattr(win, "vignettes_pack_cb"))
-                self.assertEqual(len(win.vignette_slot_combos), 8)
-                self.assertFalse(win.vignettes_enabled_cb.grab().isNull())
+                css_v = win.views.css
+                self.assertIsNotNone(css_v.vignettes_enabled_cb)
+                self.assertEqual(css_v.vignettes_enabled_cb.objectName(), "VignettesToggle")
+                self.assertIsNotNone(css_v.vignettes_pack_cb)
+                self.assertEqual(len(css_v.vignette_slot_combos), 8)
+                self.assertFalse(css_v.vignettes_enabled_cb.grab().isNull())
 
                 # 1. Включение виньеток активирует набор classic по умолчанию
-                win.vignettes_enabled_cb.setChecked(True)
+                css_v.vignettes_enabled_cb.setChecked(True)
                 self._app.processEvents()
-                self.assertFalse(win.vignettes_enabled_cb.grab().isNull())
+                self.assertFalse(css_v.vignettes_enabled_cb.grab().isNull())
                 self.assertEqual(win.app_settings.get("vignettes_enabled"), "true")
-                self.assertTrue(win.vignettes_pack_cb.isEnabled())
+                self.assertTrue(css_v.vignettes_pack_cb.isEnabled())
                 self.assertEqual(win.app_settings.get("vignettes_pack"), "classic")
 
                 # 2. Переключение набора на vintage обновляет слоты
-                v_idx = win.vignettes_pack_cb.findData("vintage")
+                v_idx = css_v.vignettes_pack_cb.findData("vintage")
                 self.assertGreaterEqual(v_idx, 0)
-                win.vignettes_pack_cb.setCurrentIndex(v_idx)
+                css_v.vignettes_pack_cb.setCurrentIndex(v_idx)
                 self._app.processEvents()
                 self.assertEqual(win.app_settings.get("vignettes_pack"), "vintage")
                 self.assertEqual(
@@ -2040,17 +2042,17 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 )
 
                 # 2b. Явный выбор «Пользовательский» не сбрасывается обратно и раскрывает настройку по слотам
-                c_idx = win.vignettes_pack_cb.findData("custom")
+                c_idx = css_v.vignettes_pack_cb.findData("custom")
                 self.assertGreaterEqual(c_idx, 0)
-                win.vignettes_pack_cb.setCurrentIndex(c_idx)
+                css_v.vignettes_pack_cb.setCurrentIndex(c_idx)
                 self._app.processEvents()
                 self.assertEqual(win.app_settings.get("vignettes_pack"), "custom")
-                self.assertEqual(win.vignettes_pack_cb.currentData(), "custom")
-                self.assertTrue(win.btn_toggle_vignette_slots.isChecked())
-                self.assertFalse(win.vignette_slots_container.isHidden())
+                self.assertEqual(css_v.vignettes_pack_cb.currentData(), "custom")
+                self.assertTrue(css_v.btn_toggle_vignette_slots.isChecked())
+                self.assertFalse(css_v.vignette_slots_container.isHidden())
 
                 # 3. Точечная правка слота переводит набор в custom
-                ch_end_cb = win.vignette_slot_combos["chapter.end"]
+                ch_end_cb = css_v.vignette_slot_combos["chapter.end"]
                 b_idx = ch_end_cb.findData("builtin")
                 self.assertGreaterEqual(b_idx, 0)
                 ch_end_cb.setCurrentIndex(b_idx)
@@ -2062,7 +2064,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 win.reset_visual_css(show_alert=False)
                 self._app.processEvents()
                 self.assertEqual(win.app_settings.get("vignettes_enabled"), "false")
-                self.assertFalse(win.vignettes_enabled_cb.isChecked())
+                self.assertFalse(css_v.vignettes_enabled_cb.isChecked())
             finally:
                 win._force_quit = True
                 win.close()

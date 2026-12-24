@@ -116,8 +116,6 @@ class MainWindowLifecycleMixin:
             ("lib_main_splitter", "library_main_splitter_state"),
             ("lib_right_splitter", "library_right_splitter_state"),
             ("online_lib_splitter", "online_library_splitter_state"),
-            ("styles_preview_splitter", "styles_preview_splitter_state"),
-            ("styles_editor_pane", "styles_editor_splitter_state"),
         ):
             sp = getattr(self, attr, None)
             if sp is not None:
@@ -125,6 +123,18 @@ class MainWindowLifecycleMixin:
                     self.app_settings[key] = self._encode_qt_state(sp.saveState())
                 except Exception as e:
                     logger.debug("Не удалось сохранить состояние сплиттера %s: %s", attr, e)
+        css_view = getattr(getattr(self, "views", None), "css", None)
+        if css_view is not None:
+            for attr, key in (
+                ("styles_preview_splitter", "styles_preview_splitter_state"),
+                ("styles_editor_pane", "styles_editor_splitter_state"),
+            ):
+                sp = getattr(css_view, attr, None)
+                if sp is not None:
+                    try:
+                        self.app_settings[key] = self._encode_qt_state(sp.saveState())
+                    except Exception as e:
+                        logger.debug("Не удалось сохранить состояние сплиттера %s: %s", attr, e)
         reader_view = getattr(getattr(self, "views", None), "reader", None)
         if reader_view is not None:
             try:
@@ -180,8 +190,6 @@ class MainWindowLifecycleMixin:
             ("lib_main_splitter", "library_main_splitter_state"),
             ("lib_right_splitter", "library_right_splitter_state"),
             ("online_lib_splitter", "online_library_splitter_state"),
-            ("styles_preview_splitter", "styles_preview_splitter_state"),
-            ("styles_editor_pane", "styles_editor_splitter_state"),
         ):
             sp = getattr(self, attr, None)
             if sp is not None:
@@ -191,6 +199,20 @@ class MainWindowLifecycleMixin:
                         sp.restoreState(raw_sp)
                     except Exception as e:
                         logger.debug("Не удалось восстановить состояние сплиттера %s: %s", attr, e)
+        css_view = getattr(getattr(self, "views", None), "css", None)
+        if css_view is not None:
+            for attr, key in (
+                ("styles_preview_splitter", "styles_preview_splitter_state"),
+                ("styles_editor_pane", "styles_editor_splitter_state"),
+            ):
+                sp = getattr(css_view, attr, None)
+                if sp is not None:
+                    raw_sp = self._decode_qt_state(self.app_settings.get(key, ""))
+                    if not raw_sp.isEmpty():
+                        try:
+                            sp.restoreState(raw_sp)
+                        except Exception as e:
+                            logger.debug("Не удалось восстановить состояние сплиттера %s: %s", attr, e)
         reader_view = getattr(getattr(self, "views", None), "reader", None)
         if reader_view is not None:
             raw_sp = self._decode_qt_state(self.app_settings.get("reader_splitter_state", ""))

@@ -260,17 +260,19 @@ class PresetsController(ContextAwareController):
             self.update_convert_button_text()
 
         # 3. Обновляем страницу стилей на месте
-        for attr, skey, default_val in (
-            ("grayscale_cb", "grayscale", "none"),
-            ("image_color_profile_cb", "image_color_profile", "none"),
-            ("fit_to_screen_cb", "fit_to_screen", "false"),
-            ("cover_resize_cb", "cover_resize", "keepAR"),
-        ):
-            cb = getattr(self, attr, None)
-            if cb is not None and hasattr(self, "_set_combo_by_data"):
-                cb.blockSignals(True)
-                self._set_combo_by_data(cb, str(self.app_settings.get(skey, default_val)))
-                cb.blockSignals(False)
+        css_view = getattr(getattr(self, "views", None), "css", None)
+        if css_view is not None:
+            for attr, skey, default_val in (
+                ("grayscale_cb", "grayscale", "none"),
+                ("image_color_profile_cb", "image_color_profile", "none"),
+                ("fit_to_screen_cb", "fit_to_screen", "false"),
+                ("cover_resize_cb", "cover_resize", "keepAR"),
+            ):
+                cb = getattr(css_view, attr, None)
+                if cb is not None and hasattr(self, "_set_combo_by_data"):
+                    cb.blockSignals(True)
+                    self._set_combo_by_data(cb, str(self.app_settings.get(skey, default_val)))
+                    cb.blockSignals(False)
 
         self.load_and_parse_css_to_gui()
         if hasattr(self, "sync_vignettes_ui_from_settings"):

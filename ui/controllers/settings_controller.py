@@ -191,7 +191,11 @@ class SettingsController(
         self._set_setting(key, str(val or ""), update_fbc=False)
 
     def on_grayscale_changed(self, idx=None):
-        self._set_setting("grayscale", self._get_combo_data(self.grayscale_cb, "none"), refresh_preview=False)
+        css_view = getattr(getattr(self, "views", None), "css", None)
+        grayscale_cb = getattr(css_view, "grayscale_cb", None) if css_view is not None else None
+        if grayscale_cb is None:
+            return
+        self._set_setting("grayscale", self._get_combo_data(grayscale_cb, "none"), refresh_preview=False)
         if hasattr(self, "sync_style_color_palettes"):
             self.sync_style_color_palettes()
         if hasattr(self, "sync_preview_stage_from_settings"):
@@ -199,8 +203,12 @@ class SettingsController(
         self.refresh_preview()
 
     def on_image_color_profile_changed(self, idx=None):
+        css_view = getattr(getattr(self, "views", None), "css", None)
+        profile_cb = getattr(css_view, "image_color_profile_cb", None) if css_view is not None else None
+        if profile_cb is None:
+            return
         self.app_settings.pop("image_color_profile_custom", None)
-        profile_id = self._get_combo_data(self.image_color_profile_cb, "none")
+        profile_id = self._get_combo_data(profile_cb, "none")
         new_gray = resolve_color_profile_grayscale_sync(
             profile_id,
             self.app_settings.get("grayscale", "none"),
@@ -208,10 +216,11 @@ class SettingsController(
 
         if new_gray is not None:
             self.app_settings["grayscale"] = new_gray
-            if hasattr(self, "grayscale_cb"):
-                self.grayscale_cb.blockSignals(True)
-                self._set_combo_by_data(self.grayscale_cb, new_gray)
-                self.grayscale_cb.blockSignals(False)
+            grayscale_cb = getattr(css_view, "grayscale_cb", None)
+            if grayscale_cb is not None:
+                grayscale_cb.blockSignals(True)
+                self._set_combo_by_data(grayscale_cb, new_gray)
+                grayscale_cb.blockSignals(False)
 
         self._set_setting(
             "image_color_profile",
@@ -226,10 +235,18 @@ class SettingsController(
         self.refresh_preview()
 
     def on_fit_to_screen_changed(self, idx=None):
-        self._set_setting("fit_to_screen", self._get_combo_data(self.fit_to_screen_cb, "false"))
+        css_view = getattr(getattr(self, "views", None), "css", None)
+        fit_cb = getattr(css_view, "fit_to_screen_cb", None) if css_view is not None else None
+        if fit_cb is None:
+            return
+        self._set_setting("fit_to_screen", self._get_combo_data(fit_cb, "false"))
 
     def on_cover_resize_changed(self, idx=None):
-        self._set_setting("cover_resize", self._get_combo_data(self.cover_resize_cb, "keepAR"))
+        css_view = getattr(getattr(self, "views", None), "css", None)
+        cover_cb = getattr(css_view, "cover_resize_cb", None) if css_view is not None else None
+        if cover_cb is None:
+            return
+        self._set_setting("cover_resize", self._get_combo_data(cover_cb, "keepAR"))
 
     def _schedule_settings_save(self, update_fbc_config=False):
         self._pending_settings_save = True
@@ -384,17 +401,19 @@ class SettingsController(
                 if skey in preset and hasattr(self, attr):
                     getattr(self, attr).set(str(preset[skey]))
 
-            for attr, skey in (
-                ("grayscale_cb", "grayscale"),
-                ("image_color_profile_cb", "image_color_profile"),
-                ("fit_to_screen_cb", "fit_to_screen"),
-                ("cover_resize_cb", "cover_resize"),
-            ):
-                if skey in preset and hasattr(self, attr):
-                    cb = getattr(self, attr)
-                    cb.blockSignals(True)
-                    self._set_combo_by_data(cb, str(preset[skey]))
-                    cb.blockSignals(False)
+            css_view = getattr(getattr(self, "views", None), "css", None)
+            if css_view is not None:
+                for attr, skey in (
+                    ("grayscale_cb", "grayscale"),
+                    ("image_color_profile_cb", "image_color_profile"),
+                    ("fit_to_screen_cb", "fit_to_screen"),
+                    ("cover_resize_cb", "cover_resize"),
+                ):
+                    cb = getattr(css_view, attr, None)
+                    if skey in preset and cb is not None:
+                        cb.blockSignals(True)
+                        self._set_combo_by_data(cb, str(preset[skey]))
+                        cb.blockSignals(False)
 
             if "jpeg_quality_level" in preset and hasattr(self, "jpeg_qual_cb"):
                 self.jpeg_qual_cb.blockSignals(True)

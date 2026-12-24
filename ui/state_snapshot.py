@@ -79,8 +79,9 @@ def capture_ui_state(win) -> UiStateSnapshot:
         if sb is not None:
             snap.settings_scroll = sb.value()
 
-    if hasattr(win, "btn_toggle_css_code"):
-        snap.css_code_expanded = bool(win.btn_toggle_css_code.isChecked())
+    css_view = getattr(getattr(win, "views", None), "css", None)
+    if css_view is not None and getattr(css_view, "btn_toggle_css_code", None) is not None:
+        snap.css_code_expanded = bool(css_view.btn_toggle_css_code.isChecked())
     snap.preview_fullscreen = bool(getattr(win, "_preview_fullscreen", False))
 
     reader_view = getattr(getattr(win, "views", None), "reader", None)
@@ -164,8 +165,9 @@ def restore_ui_state(win, snap: UiStateSnapshot) -> None:
         win._populate_reader_table(win._reader_books)
 
     # 3. Стили: состояние раскрытия блока CSS-кода и полноэкранного предпросмотра
-    if snap.css_code_expanded and hasattr(win, "btn_toggle_css_code"):
-        win.btn_toggle_css_code.setChecked(True)
+    css_view = getattr(getattr(win, "views", None), "css", None)
+    if snap.css_code_expanded and css_view is not None and getattr(css_view, "btn_toggle_css_code", None) is not None:
+        css_view.btn_toggle_css_code.setChecked(True)
     if snap.preview_fullscreen and hasattr(win, "set_preview_fullscreen"):
         win.set_preview_fullscreen(True)
 

@@ -147,11 +147,11 @@ class TestUiPhase1Polish(unittest.TestCase):
         win = _DummyWin()
         container = QWidget()
         container.resize(1340, 780)
-        build_visual_css_page(win, container)
+        css_refs = build_visual_css_page(win, container)
         container.show()
         QApplication.processEvents()
         try:
-            scroll = win.styles_scroll_area
+            scroll = css_refs.styles_scroll_area
             self.assertEqual(
                 scroll.horizontalScrollBar().maximum(),
                 0,

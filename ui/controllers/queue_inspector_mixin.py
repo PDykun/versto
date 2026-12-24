@@ -581,21 +581,26 @@ class QueueInspectorCleanerMixin(ContextAwareController):
             finally:
                 widget.blockSignals(False)
 
-        combo_data_map = (
-            ("comic_spread_mode", "comic_spread_mode_cb"),
-            ("image_color_profile", "image_color_profile_cb"),
-        )
-        for key, attr in combo_data_map:
-            if key not in applied or not hasattr(self, attr):
-                continue
-            cb = getattr(self, attr)
-            idx = cb.findData(str(applied[key]))
+        if "comic_spread_mode" in applied and hasattr(self, "comic_spread_mode_cb"):
+            cb = self.comic_spread_mode_cb
+            idx = cb.findData(str(applied["comic_spread_mode"]))
             if idx >= 0:
                 cb.blockSignals(True)
                 try:
                     cb.setCurrentIndex(idx)
                 finally:
                     cb.blockSignals(False)
+
+        css_view = getattr(getattr(self, "views", None), "css", None)
+        profile_cb = getattr(css_view, "image_color_profile_cb", None) if css_view is not None else None
+        if "image_color_profile" in applied and profile_cb is not None:
+            idx = profile_cb.findData(str(applied["image_color_profile"]))
+            if idx >= 0:
+                profile_cb.blockSignals(True)
+                try:
+                    profile_cb.setCurrentIndex(idx)
+                finally:
+                    profile_cb.blockSignals(False)
 
         if "jpeg_quality_level" in applied and hasattr(self, "jpeg_qual_cb"):
             cb = self.jpeg_qual_cb

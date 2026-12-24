@@ -40,6 +40,11 @@ def _cv(host):
     return getattr(views, "converter", None) if views is not None else None
 
 
+def _cssv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "css", None) if views is not None else None
+
+
 class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMixin, ContextAwareController):
     """Контроллер шрифтов, визуального редактора CSS и предпросмотра книги."""
 
@@ -114,10 +119,11 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
         """Разворачивает правую панель предпросмотра на всю ширину вкладки «Стили» или возвращает Split View."""
         flag = bool(enabled)
         self._preview_fullscreen = flag
-        editor = getattr(self, "styles_editor_pane", None)
+        css_view = _cssv(self)
+        editor = getattr(css_view, "styles_editor_pane", None) if css_view is not None else None
         if editor is not None:
             editor.setVisible(not flag)
-        left_pane = getattr(self, "styles_left_pane", None)
+        left_pane = getattr(css_view, "styles_left_pane", None) if css_view is not None else None
         if left_pane is not None:
             if flag:
                 left_pane.setVisible(False)
@@ -141,8 +147,10 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
 
     def copy_css_to_clipboard(self):
         css_txt = ""
-        if hasattr(self, "css_preview_text"):
-            css_txt = self.css_preview_text.toPlainText()
+        css_view = _cssv(self)
+        preview_text = getattr(css_view, "css_preview_text", None) if css_view is not None else None
+        if preview_text is not None:
+            css_txt = preview_text.toPlainText()
         if not css_txt and hasattr(self, "generate_css_content"):
             css_txt = self.generate_css_content()
         cb = QApplication.clipboard()
@@ -151,7 +159,8 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
         self._notify_preview_info(tr("common.success"), tr("styles.msg_css_copied"))
 
     def _sync_preview_book_combo(self, mode, selected_data):
-        combo = getattr(self, "preview_book_combo", None)
+        css_view = _cssv(self)
+        combo = getattr(css_view, "preview_book_combo", None) if css_view is not None else None
         if combo is None:
             return
         files_data = getattr(self, "files_data", None) or {}
@@ -188,7 +197,8 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             combo.blockSignals(False)
 
     def on_preview_book_selected(self, idx):
-        combo = getattr(self, "preview_book_combo", None)
+        css_view = _cssv(self)
+        combo = getattr(css_view, "preview_book_combo", None) if css_view is not None else None
         if combo is None or idx < 0:
             return
         item_id = combo.itemData(idx)
@@ -369,10 +379,13 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             reader_scale = int(self.app_settings.get("preview_font_scale", 100))
         except (TypeError, ValueError):
             reader_scale = 100
+        css_view = _cssv(self)
+        p_align_txt = css_view.p_align_cb.currentText() if css_view is not None and getattr(css_view, "p_align_cb", None) is not None else ""
+        img_align_txt = css_view.img_align_cb.currentText() if css_view is not None and getattr(css_view, "img_align_cb", None) is not None else ""
         return render_preview_html(
             st, font_families, svg_mode, self.fonts_dir,
             self.app_name, self.app_version,
-            self.p_align_cb.currentText(), self.img_align_cb.currentText(),
+            p_align_txt, img_align_txt,
             for_browser=for_browser,
             grayscale=(self.app_settings.get("grayscale", "none") == "luma"),
             book_preview=book_preview,

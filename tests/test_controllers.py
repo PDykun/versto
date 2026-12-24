@@ -31,9 +31,13 @@ class _FakeSettingsHost(SettingsController):
         self.fbc_updated = 0
         self.preview_refreshed = 0
         self.scheduled = []
-        self.grayscale_cb = _DummyCombo("luma")
-        self.fit_to_screen_cb = _DummyCombo("true")
-        self.cover_resize_cb = _DummyCombo("stretch")
+        self.views = SimpleNamespace(
+            css=SimpleNamespace(
+                grayscale_cb=_DummyCombo("luma"),
+                fit_to_screen_cb=_DummyCombo("true"),
+                cover_resize_cb=_DummyCombo("stretch"),
+            )
+        )
 
     def save_app_settings(self):
         self.saved += 1
@@ -401,7 +405,7 @@ class TestControllers(unittest.TestCase):
                 orig_converter_page = win.page_converter
                 orig_table = win.views.converter.table
                 orig_search = win.views.converter.search_edit
-                orig_preview_page = win.page_preview
+                orig_preview_page = win.views.css.page_preview
                 orig_settings_page = win.page_settings
                 win.views.converter.search_edit.setText("Толстой")
                 win.switch_page(PAGE_SETTINGS_INDEX)
@@ -420,7 +424,7 @@ class TestControllers(unittest.TestCase):
                 self.assertIs(win.page_converter, orig_converter_page)
                 self.assertIs(win.views.converter.table, orig_table)
                 self.assertIs(win.views.converter.search_edit, orig_search)
-                self.assertIs(win.page_preview, orig_preview_page)
+                self.assertIs(win.views.css.page_preview, orig_preview_page)
                 self.assertIsNot(win.page_settings, orig_settings_page)
                 self.assertEqual(win.views.converter.search_edit.text(), "Толстой")
                 self.assertEqual(win.views.converter.format_combo.currentData(), "kfx")
