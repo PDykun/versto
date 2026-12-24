@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication
 
-from core.reader_monitor import ReaderDeviceMonitor
+from core.workers import ReaderDeviceMonitor
 
 
 class TestReaderDeviceMonitorTeardown(unittest.TestCase):

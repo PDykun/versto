@@ -165,7 +165,7 @@ class TestReaderMonitorStopReset(unittest.TestCase):
     def test_stop_resets_scan_flags(self) -> None:
         from types import SimpleNamespace
 
-        from core.reader_monitor import ReaderDeviceMonitor
+        from core.workers import ReaderDeviceMonitor
 
         mon = SimpleNamespace(
             _stopped=False,

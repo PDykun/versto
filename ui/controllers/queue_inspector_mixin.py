@@ -27,7 +27,6 @@ from core.queue_services import (
     build_reset_clean_change,
     run_inspector_clean_pipeline,
 )
-from core.undo_commands import UpdateBooksCommand
 from ui.app_runtime import ContextAwareController
 from ui.dialogs import (
     BatchCleanerDialog,
@@ -35,6 +34,7 @@ from ui.dialogs import (
     ComicPreviewDialog,
     show_themed_message,
 )
+from ui.undo_commands import UpdateBooksCommand
 
 logger = get_logger("app")
 

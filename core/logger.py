@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import traceback
+from collections.abc import Callable
 from logging.handlers import RotatingFileHandler
 
 _LOG_FILE_PATH = ""
@@ -21,13 +22,14 @@ _HOOKS_INSTALLED = False
 _ORIG_SYS_EXCEPTHOOK = None
 _ORIG_THREADING_EXCEPTHOOK = None
 _ORIG_UNRAISABLEHOOK = None
-_QT_HANDLER_INSTALLED = False
-_PREV_QT_MSG_HANDLER = None
 _IN_EXCEPTHOOK = False
 _QT_EVENT_LOOP_ACTIVE = False
 _UNHANDLED_UI_CALLBACK = None
 _UNHANDLED_UI_MIN_INTERVAL_SEC = 5.0
 _UNHANDLED_UI_LAST_NOTIFIED_AT = 0.0
+_QT_VERSIONS_PROVIDER: Callable[[], tuple[str, str]] | None = None
+_QT_MESSAGE_HOOK_INSTALLER: Callable[[], None] | None = None
+_QT_MESSAGE_HOOK_UNINSTALLER: Callable[[], None] | None = None
 
 _STD_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 _STD_DATEFMT = "%Y-%m-%d %H:%M:%S"
@@ -179,17 +181,36 @@ def format_all_threads_dump():
     return "\n".join(lines)
 
 
+def register_qt_versions_provider(provider: Callable[[], tuple[str, str]] | None) -> None:
+    """Регистрирует провайдер версий (PyQt6, Qt) для диагностического заголовка лога."""
+    global _QT_VERSIONS_PROVIDER
+    _QT_VERSIONS_PROVIDER = provider
+
+
+def register_qt_message_hooks(
+    install_fn: Callable[[], None] | None,
+    uninstall_fn: Callable[[], None] | None,
+) -> None:
+    """Регистрирует установщик/деинсталлятор qInstallMessageHandler из Qt-слоя."""
+    global _QT_MESSAGE_HOOK_INSTALLER, _QT_MESSAGE_HOOK_UNINSTALLER
+    _QT_MESSAGE_HOOK_INSTALLER = install_fn if callable(install_fn) else None
+    _QT_MESSAGE_HOOK_UNINSTALLER = uninstall_fn if callable(uninstall_fn) else None
+    if _HOOKS_INSTALLED and _QT_MESSAGE_HOOK_INSTALLER is not None:
+        try:
+            _QT_MESSAGE_HOOK_INSTALLER()
+        except Exception:  # noqa: S110
+            pass
+
+
 def collect_system_diagnostics(app_info=None):
     """Собирает системную сводку среды выполнения для диагностического заголовка в логе."""
     qt_ver = "N/A"
     pyqt_ver = "N/A"
-    try:
-        from PyQt6.QtCore import PYQT_VERSION_STR, QT_VERSION_STR
-
-        qt_ver = QT_VERSION_STR
-        pyqt_ver = PYQT_VERSION_STR
-    except (ImportError, RuntimeError):
-        pass
+    if callable(_QT_VERSIONS_PROVIDER):
+        try:
+            pyqt_ver, qt_ver = _QT_VERSIONS_PROVIDER()
+        except Exception:  # noqa: S110
+            pass
 
     lines = [
         "=== Versto Debug Diagnostics ===",
@@ -311,33 +332,9 @@ def _debug_unraisablehook(unraisable):
         _ORIG_UNRAISABLEHOOK(unraisable)
 
 
-def _qt_message_handler(msg_type, context, message):
-    try:
-        from PyQt6.QtCore import QtMsgType
-
-        log = get_logger("qt")
-        loc = ""
-        if context is not None and (context.file or context.function):
-            loc = f" [{context.file or '?'}:{context.line} {context.function or ''}]"
-        if msg_type == QtMsgType.QtFatalMsg:
-            log.critical("QtFatal%s: %s\n%s", loc, message, format_all_threads_dump())
-            _flush_all_handlers()
-        elif msg_type == QtMsgType.QtCriticalMsg:
-            log.error("QtCritical%s: %s", loc, message)
-        elif msg_type == QtMsgType.QtWarningMsg:
-            log.warning("QtWarning%s: %s", loc, message)
-        elif msg_type == QtMsgType.QtInfoMsg:
-            log.info("QtInfo%s: %s", loc, message)
-        else:
-            log.debug("QtDebug%s: %s", loc, message)
-    except Exception:  # noqa: S110
-        pass
-
-
 def _install_crash_hooks():
     """Устанавливает базовые перехватчики необработанных исключений (активны всегда после init_logging)."""
     global _HOOKS_INSTALLED, _ORIG_SYS_EXCEPTHOOK, _ORIG_THREADING_EXCEPTHOOK, _ORIG_UNRAISABLEHOOK
-    global _QT_HANDLER_INSTALLED, _PREV_QT_MSG_HANDLER
 
     if not _HOOKS_INSTALLED:
         _ORIG_SYS_EXCEPTHOOK = sys.excepthook
@@ -350,13 +347,10 @@ def _install_crash_hooks():
             sys.unraisablehook = _debug_unraisablehook
         _HOOKS_INSTALLED = True
 
-    if not _QT_HANDLER_INSTALLED:
+    if callable(_QT_MESSAGE_HOOK_INSTALLER):
         try:
-            from PyQt6.QtCore import qInstallMessageHandler
-
-            _PREV_QT_MSG_HANDLER = qInstallMessageHandler(_qt_message_handler)
-            _QT_HANDLER_INSTALLED = True
-        except (ImportError, RuntimeError):
+            _QT_MESSAGE_HOOK_INSTALLER()
+        except Exception:  # noqa: S110
             pass
 
 
@@ -365,7 +359,6 @@ _install_debug_hooks = _install_crash_hooks
 
 def _uninstall_debug_hooks():
     global _HOOKS_INSTALLED, _ORIG_SYS_EXCEPTHOOK, _ORIG_THREADING_EXCEPTHOOK, _ORIG_UNRAISABLEHOOK
-    global _QT_HANDLER_INSTALLED, _PREV_QT_MSG_HANDLER
 
     if _HOOKS_INSTALLED:
         if _ORIG_SYS_EXCEPTHOOK is not None:
@@ -379,15 +372,11 @@ def _uninstall_debug_hooks():
         _ORIG_UNRAISABLEHOOK = None
         _HOOKS_INSTALLED = False
 
-    if _QT_HANDLER_INSTALLED:
+    if callable(_QT_MESSAGE_HOOK_UNINSTALLER):
         try:
-            from PyQt6.QtCore import qInstallMessageHandler
-
-            qInstallMessageHandler(_PREV_QT_MSG_HANDLER)
-        except (ImportError, RuntimeError):
+            _QT_MESSAGE_HOOK_UNINSTALLER()
+        except Exception:  # noqa: S110
             pass
-        _PREV_QT_MSG_HANDLER = None
-        _QT_HANDLER_INSTALLED = False
 
 
 _CRASH_LOG_FILENAME = "versto_crash.log"

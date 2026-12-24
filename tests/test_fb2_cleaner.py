@@ -25,7 +25,7 @@ from core.fb2.cleaner_rules import (
 from core.fb2.converter import should_skip_existing_conversion
 from core.fb2.diagnostics import inspect_fb2
 from core.fb2.xml_io import get_book_xml
-from core.undo_commands import snapshot_book_state
+from ui.undo_commands import snapshot_book_state
 
 _TINY_PNG_B64 = base64.b64encode(
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"

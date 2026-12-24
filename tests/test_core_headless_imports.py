@@ -1,7 +1,8 @@
-"""Автоматическая проверка headless-границы core/: запрет неожиданных импортов PyQt6."""
+"""Автоматическая проверка headless-границы core/: полный запрет PyQt6 вне core/workers/."""
 
 from __future__ import annotations
 
+import ast
 import os
 import subprocess
 import sys
@@ -11,25 +12,10 @@ import unittest
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE_DIR = os.path.join(REPO_ROOT, "core")
 
-# Допустимый legacy-список Qt-адаптеров с обязательным headless-fallback
-# (зафиксирован в .gemini/ARCHITECTURE.md, раздел 2.5).
-ALLOWED_QT_ADAPTERS = frozenset({
-    "core.undo_commands",
-    "core.notifier",
-    "core.logger",
-    "core.i18n",
-    "core.updater",
-    "core.fb2cng_manager",
-    "core.reader_monitor",
-    "core.watch_folder",
-    "core.watch_rules",
-    "core.watch_workers",
-})
 
-
-def _discover_core_modules() -> list[str]:
-    """Собирает все модули пакета core/, исключая core/workers/."""
-    modules: list[str] = []
+def _discover_core_python_files() -> list[tuple[str, str]]:
+    """Собирает пары (mod_name, abs_path) для всех .py-модулей core/, исключая core/workers/."""
+    discovered: list[tuple[str, str]] = []
     for root, dirs, files in os.walk(CORE_DIR):
         rel_root = os.path.relpath(root, REPO_ROOT)
         parts = rel_root.split(os.sep)
@@ -42,22 +28,52 @@ def _discover_core_modules() -> list[str]:
         for fname in sorted(files):
             if not fname.endswith(".py"):
                 continue
+            abs_path = os.path.join(root, fname)
             if fname == "__init__.py":
                 mod_name = ".".join(parts)
             else:
                 mod_name = ".".join((*parts, fname[:-3]))
-            if mod_name == "core":
-                continue
-            modules.append(mod_name)
-    return modules
+            discovered.append((mod_name, abs_path))
+    return discovered
+
+
+def _discover_core_modules() -> list[str]:
+    """Собирает все модули пакета core/ (кроме корневого core и core/workers/)."""
+    return [mod_name for mod_name, _ in _discover_core_python_files() if mod_name != "core"]
 
 
 class TestCoreHeadlessImports(unittest.TestCase):
+    def test_core_modules_have_zero_pyqt6_ast_imports(self):
+        """AST-страж: ни одного импорта PyQt6 (даже условного/вложенного) в core/ вне core/workers/."""
+        files = _discover_core_python_files()
+        self.assertGreater(len(files), 50, "Ожидалось найти .py-файлы пакета core/")
+
+        violations: list[str] = []
+        for _mod_name, abs_path in files:
+            with open(abs_path, encoding="utf-8") as fh:
+                tree = ast.parse(fh.read(), filename=abs_path)
+            rel_path = os.path.relpath(abs_path, REPO_ROOT)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if alias.name == "PyQt6" or alias.name.startswith("PyQt6."):
+                            violations.append(f"{rel_path}:{node.lineno}: import {alias.name}")
+                elif isinstance(node, ast.ImportFrom):
+                    mod = node.module or ""
+                    if mod == "PyQt6" or mod.startswith("PyQt6."):
+                        violations.append(f"{rel_path}:{node.lineno}: from {mod} import ...")
+
+        self.assertEqual(
+            violations,
+            [],
+            "Обнаружены запрещённые импорты PyQt6 в core/ вне core/workers/:\n" + "\n".join(violations),
+        )
+
     def test_core_modules_import_without_pyqt6(self):
         modules = _discover_core_modules()
         self.assertGreater(len(modules), 50, "Ожидалось найти модули пакета core/")
 
-        # Блокируем любые импорты PyQt6 в изолированном подпроцессе Python.
+        # Блокируем любые импорты PyQt6 в изолированном подпроцессе Python (без allowlist).
         driver = textwrap.dedent(
             """
             import importlib
@@ -72,8 +88,7 @@ class TestCoreHeadlessImports(unittest.TestCase):
 
             sys.meta_path.insert(0, _BlockPyQt6())
 
-            allowed_adapters = set(sys.argv[1].split(",")) if sys.argv[1] else set()
-            modules = sys.argv[2].split(",") if sys.argv[2] else []
+            modules = sys.argv[1].split(",") if sys.argv[1] else []
             failures = []
             for mod_name in modules:
                 try:
@@ -81,8 +96,6 @@ class TestCoreHeadlessImports(unittest.TestCase):
                 except ImportError as exc:
                     msg = str(exc)
                     if "Blocked PyQt6 import" in msg or "PyQt6" in msg:
-                        if mod_name in allowed_adapters:
-                            continue
                         failures.append(f"{mod_name}: {msg}")
                     else:
                         # Прочие опциональные зависимости (напр. keyring, lxml) вне рамок проверки PyQt6.
@@ -101,7 +114,6 @@ class TestCoreHeadlessImports(unittest.TestCase):
                 sys.executable,
                 "-c",
                 driver,
-                ",".join(sorted(ALLOWED_QT_ADAPTERS)),
                 ",".join(modules),
             ],
             cwd=REPO_ROOT,
@@ -113,7 +125,7 @@ class TestCoreHeadlessImports(unittest.TestCase):
         self.assertEqual(
             res.returncode,
             0,
-            f"Нарушена headless-граница core/ (импорт PyQt6 вне core/workers/ и allowlist):\n"
+            f"Нарушена headless-граница core/ (импорт PyQt6 вне core/workers/):\n"
             f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}",
         )
 

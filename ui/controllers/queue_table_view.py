@@ -24,15 +24,15 @@ from core.i18n import tr
 from core.queue_models import normalize_book_overrides
 from core.queue_services import resolve_effective_item_profile
 from core.queue_store import compute_reorder, refresh_duplicates
-from core.undo_commands import (
+from ui.controllers.queue_table_menus import ContextMenuActionSpec, QueueTableMenusMixin
+from ui.dialogs.common import batch_widget_updates
+from ui.pages import PAGE_CONVERTER_INDEX
+from ui.undo_commands import (
     RemoveBooksCommand,
     ReorderBooksCommand,
     UpdateBooksCommand,
     snapshot_book_state,
 )
-from ui.controllers.queue_table_menus import ContextMenuActionSpec, QueueTableMenusMixin
-from ui.dialogs.common import batch_widget_updates
-from ui.pages import PAGE_CONVERTER_INDEX
 from ui.widgets import BOOK_FORMAT_BADGE_ROLE
 
 _META_COLUMN_KEYS = ("last", "first", "mid", "series", "num", "title")

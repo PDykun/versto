@@ -21,7 +21,6 @@ from core.notifier import _escape_applescript_string, send_system_notification
 from core.presets import save_preset
 from core.watch_folder import (
     PRESET_CURRENT_TOKEN,
-    WatchFolderManager,
     WatchStateStore,
     apply_post_action,
     build_isolated_conversion_env,
@@ -29,6 +28,7 @@ from core.watch_folder import (
     is_ignored_watch_path,
     normalize_watch_rules,
 )
+from core.workers import WatchFolderManager
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -405,7 +405,7 @@ class TestWatchFolderAndTray(unittest.TestCase):
             )
 
     def test_watch_scan_worker_scans_recursive_dir_off_main_thread(self):
-        from core.watch_folder import WatchScanWorker
+        from core.workers import WatchScanWorker
 
         with tempfile.TemporaryDirectory() as tmp:
             sub = os.path.join(tmp, "nested")
@@ -624,7 +624,8 @@ class TestWatchFolderAndTray(unittest.TestCase):
             mgr.stop()
 
     def test_watch_epub_supported_and_loop_prevention(self):
-        from core.watch_folder import WatchJobWorker, is_supported_watch_book
+        from core.watch_folder import is_supported_watch_book
+        from core.workers import WatchJobWorker
 
         with tempfile.TemporaryDirectory() as tmp:
             watch_dir = os.path.join(tmp, "inbox")
@@ -713,7 +714,8 @@ class TestWatchFolderAndTray(unittest.TestCase):
 
     def test_watch_output_dir_equals_watch_root_does_not_reprocess_generated_file(self):
         import core.watch_folder as wf_mod
-        from core.watch_folder import WatchJobWorker
+        import core.workers.watch_folder_manager as wfm_mod
+        from core.workers import WatchJobWorker
 
         with tempfile.TemporaryDirectory() as tmp:
             watch_dir = os.path.join(tmp, "inbox")
@@ -795,7 +797,7 @@ class TestWatchFolderAndTray(unittest.TestCase):
             # Даже если out_epub попал в очередь до _on_job_finished, _start_next_job обязан отфильтровать его по state_store
             mgr._job_queue.append((mgr.rules[0], [out_epub]))
             mgr._in_flight_files.add(("r_same_dir", os.path.normcase(os.path.abspath(out_epub))))
-            with patch.object(wf_mod, "WatchJobWorker") as worker_cls:
+            with patch.object(wfm_mod, "WatchJobWorker") as worker_cls:
                 mgr._on_job_finished(summaries[0])
                 worker_cls.assert_not_called()
 
@@ -807,7 +809,7 @@ class TestWatchFolderAndTray(unittest.TestCase):
 
     def test_watch_keep_with_write_back_source_records_updated_stat_and_prevents_loop(self):
         import core.watch_folder as wf_mod
-        from core.watch_folder import WatchJobWorker
+        from core.workers import WatchJobWorker
 
         with tempfile.TemporaryDirectory() as tmp:
             watch_dir = os.path.join(tmp, "inbox")
@@ -906,7 +908,7 @@ class TestWatchFolderAndTray(unittest.TestCase):
     def test_watch_cancel_records_already_written_outputs_as_generated(self):
         import core.watch_folder as wf_mod
         from core.fb2_processor import ConversionCancelledError
-        from core.watch_folder import WatchJobWorker
+        from core.workers import WatchJobWorker
 
         with tempfile.TemporaryDirectory() as tmp:
             watch_dir = os.path.join(tmp, "inbox")
@@ -994,7 +996,7 @@ class TestWatchFolderAndTray(unittest.TestCase):
             mgr.stop()
 
     def test_watch_device_sync_splits_convert_and_delivery_error_stages(self):
-        from core.watch_folder import WatchJobWorker
+        from core.workers import WatchJobWorker
 
         with tempfile.TemporaryDirectory() as tmp:
             watch_dir = os.path.join(tmp, "inbox")
@@ -1072,7 +1074,7 @@ class TestWatchFolderAndTray(unittest.TestCase):
             mgr.stop()
 
     def test_watch_manager_offloads_rewatch_and_non_recursive_scans_to_worker(self):
-        import core.watch_folder as wf_mod
+        import core.workers.watch_folder_manager as wfm_mod
 
         with tempfile.TemporaryDirectory() as tmp:
             watch_dir = os.path.join(tmp, "inbox")
@@ -1095,8 +1097,8 @@ class TestWatchFolderAndTray(unittest.TestCase):
             mgr.set_rules([rule])
 
             with (
-                patch.object(wf_mod.os, "listdir", side_effect=AssertionError("os.listdir must not run on UI thread")),
-                patch.object(wf_mod.os, "walk", side_effect=AssertionError("os.walk must not run on UI thread")),
+                patch.object(wfm_mod.os, "listdir", side_effect=AssertionError("os.listdir must not run on UI thread")),
+                patch.object(wfm_mod.os, "walk", side_effect=AssertionError("os.walk must not run on UI thread")),
                 patch.object(mgr, "_start_background_scan") as bg_mock,
             ):
                 mgr._running = True

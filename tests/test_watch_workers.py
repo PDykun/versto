@@ -1,4 +1,4 @@
-"""Модульные тесты для core/watch_workers.py (WatchJobWorker и WatchScanWorker)."""
+"""Модульные тесты для core/workers/watch_workers.py (WatchJobWorker и WatchScanWorker)."""
 
 import os
 import tempfile
@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from core.fb2_processor import ConversionCancelledError
-from core.watch_workers import WatchJobWorker, WatchScanWorker
+from core.workers.watch_workers import WatchJobWorker, WatchScanWorker
 
 _MINIMAL_FB2 = (
     '<?xml version="1.0" encoding="utf-8"?>'
@@ -58,7 +58,7 @@ class TestWatchScanWorker(unittest.TestCase):
                     raise PermissionError("denied")
                 return real_listdir(path)
 
-            with mock.patch("core.watch_workers.os.listdir", side_effect=_fake_listdir):
+            with mock.patch("core.workers.watch_workers.os.listdir", side_effect=_fake_listdir):
                 worker.run()
 
             self.assertEqual(len(emitted), 1)
@@ -158,11 +158,11 @@ class TestWatchJobWorker(unittest.TestCase):
 
             with (
                 mock.patch(
-                    "core.watch_workers._default_prepare_watch_book_item",
+                    "core.workers.watch_workers._default_prepare_watch_book_item",
                     return_value={"repaired": True, "cleaned": True, "typography_applied": True, "enriched": False, "cover_generated": False, "written_back": False},
                 ),
-                mock.patch("core.watch_workers.convert_book_file", side_effect=_fake_convert),
-                mock.patch("core.watch_workers._resolve_watch_hook", side_effect=lambda _n, d: d),
+                mock.patch("core.workers.watch_workers.convert_book_file", side_effect=_fake_convert),
+                mock.patch("core.workers.watch_workers._resolve_watch_hook", side_effect=lambda _n, d: d),
             ):
                 worker.run()
 
@@ -196,9 +196,9 @@ class TestWatchJobWorker(unittest.TestCase):
                 raise ConversionCancelledError("Cancelled")
 
             with (
-                mock.patch("core.watch_workers._default_prepare_watch_book_item", return_value={}),
-                mock.patch("core.watch_workers.convert_book_file", side_effect=_cancel_convert),
-                mock.patch("core.watch_workers._resolve_watch_hook", side_effect=lambda _n, d: d),
+                mock.patch("core.workers.watch_workers._default_prepare_watch_book_item", return_value={}),
+                mock.patch("core.workers.watch_workers.convert_book_file", side_effect=_cancel_convert),
+                mock.patch("core.workers.watch_workers._resolve_watch_hook", side_effect=lambda _n, d: d),
             ):
                 worker.run()
 
@@ -233,9 +233,9 @@ class TestWatchJobWorker(unittest.TestCase):
                 return [out_fp]
 
             with (
-                mock.patch("core.watch_workers._default_prepare_watch_book_item", return_value={}),
-                mock.patch("core.watch_workers.convert_book_file", side_effect=_fake_convert),
-                mock.patch("core.watch_workers._resolve_watch_hook", side_effect=lambda _n, d: d),
+                mock.patch("core.workers.watch_workers._default_prepare_watch_book_item", return_value={}),
+                mock.patch("core.workers.watch_workers.convert_book_file", side_effect=_fake_convert),
+                mock.patch("core.workers.watch_workers._resolve_watch_hook", side_effect=lambda _n, d: d),
                 mock.patch(
                     "core.network_delivery.sync_books_to_webdav",
                     side_effect=RuntimeError("WebDAV offline"),

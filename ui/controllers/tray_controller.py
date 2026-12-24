@@ -22,7 +22,8 @@ from core.config import is_basic_ui_mode
 from core.i18n import tr
 from core.logger import get_logger
 from core.notifier import send_system_notification, set_macos_dock_visible
-from core.watch_folder import PRESET_CURRENT_TOKEN, WatchFolderManager, normalize_watch_rules
+from core.watch_folder import PRESET_CURRENT_TOKEN, normalize_watch_rules
+from core.workers import WatchFolderManager
 from ui.app_runtime import AppContext, ContextAwareController
 from ui.dialogs import WatchFolderRuleDialog, show_themed_confirm, show_themed_message
 from ui.pages import PAGE_SETTINGS_INDEX

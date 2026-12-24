@@ -23,7 +23,6 @@ from core.reader_catalog import (
 )
 from core.reader_monitor import (
     ReaderConnectionInfo,
-    ReaderDeviceMonitor,
     detect_connected_readers_passive,
 )
 from core.reader_monitor import (
@@ -72,6 +71,7 @@ from core.settings_services import (
     resolve_device_family,
 )
 from core.workers import BackgroundTaskWorker as BackgroundTaskWorker
+from core.workers import ReaderDeviceMonitor
 from ui.controllers.reader_remarkable_mixin import ReaderRemarkableMixin
 from ui.controllers.reader_reverse_sync_mixin import ReaderReverseSyncMixin
 from ui.controllers.reader_transfer_controller import (

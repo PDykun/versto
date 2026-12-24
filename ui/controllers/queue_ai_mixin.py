@@ -13,7 +13,6 @@ from core.error_messages import format_user_error
 from core.fb2_processor import copy_meta_dict, get_book_xml, write_session_cleaned_fb2
 from core.i18n import LOCALE, tr
 from core.logger import get_logger
-from core.undo_commands import UpdateBooksCommand, snapshot_book_state
 from ui.app_runtime import ContextAwareController
 from ui.dialogs import (
     AudiobookDialog,
@@ -23,6 +22,7 @@ from ui.dialogs import (
     apply_cover_studio_to_books,
     show_themed_message,
 )
+from ui.undo_commands import UpdateBooksCommand, snapshot_book_state
 
 logger = get_logger("app")
 

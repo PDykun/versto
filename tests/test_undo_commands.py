@@ -2,7 +2,7 @@ import unittest
 
 from PyQt6.QtGui import QUndoStack
 
-from core.undo_commands import (
+from ui.undo_commands import (
     RemoveBooksCommand,
     ReorderBooksCommand,
     UpdateBooksCommand,

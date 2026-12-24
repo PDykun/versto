@@ -1,13 +1,17 @@
 import json
 import locale
 import os
-
-try:
-    from PyQt6.QtCore import QLocale
-except ImportError:
-    QLocale = None
+from collections.abc import Callable
 
 from core.logger import get_logger
+
+_system_locale_provider: Callable[[], str] | None = None
+
+
+def register_system_locale_provider(provider: Callable[[], str] | None) -> None:
+    """Регистрирует провайдер системной локали (например, QLocale.system().name() из Qt-слоя)."""
+    global _system_locale_provider
+    _system_locale_provider = provider
 
 
 def _deep_merge_dicts(base, override):
@@ -70,9 +74,9 @@ class LocaleManager:
     def detect_system_language(self):
         available = {code for _, code in self.discover_locales()}
         sys_name = ""
-        if QLocale is not None:
+        if callable(_system_locale_provider):
             try:
-                sys_name = (QLocale.system().name() or "").lower()
+                sys_name = str(_system_locale_provider() or "").lower()
             except Exception:
                 sys_name = ""
         if not sys_name:

@@ -10,8 +10,8 @@ from PyQt6.QtGui import QUndoStack
 from PyQt6.QtWidgets import QApplication
 
 import core.fb2.cleaner_io as cleaner_io
-from core.undo_commands import UpdateBooksCommand, snapshot_book_state
 from ui.controllers.queue_inspector_mixin import QueueInspectorCleanerMixin
+from ui.undo_commands import UpdateBooksCommand, snapshot_book_state
 
 
 def _ensure_qapp() -> QApplication:

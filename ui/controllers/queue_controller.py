@@ -54,7 +54,6 @@ from core.queue_store import (
     prepare_imported_entries,
     snapshot_book_for_bg_task,
 )
-from core.undo_commands import RemoveBooksCommand, UpdateBooksCommand, snapshot_book_state
 from core.web_article import (
     build_web_article_fb2,
     build_web_digest_fb2,
@@ -75,6 +74,7 @@ from ui.dialogs import (
     WebArticleDialog,
     show_themed_message,
 )
+from ui.undo_commands import RemoveBooksCommand, UpdateBooksCommand, snapshot_book_state
 
 logger = get_logger("app")
 

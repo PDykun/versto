@@ -23,7 +23,7 @@ from core.cover_studio import (
 from core.error_messages import format_user_error
 from core.i18n import LOCALE, tr
 from core.logger import get_logger
-from core.undo_commands import UpdateBooksCommand, snapshot_book_state
+from ui.undo_commands import UpdateBooksCommand, snapshot_book_state
 
 logger = get_logger("cover_studio_dialog")
 

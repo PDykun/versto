@@ -13,18 +13,8 @@ from unittest.mock import patch
 import versto_cli
 from core.version import __version__
 
-# Модули core/, которые по дизайну являются Qt-обёртками (воркеры/трей/undo/монитор)
-_QT_ONLY_CORE_MODULES = {
-    "workers.py",
-    "workers/__init__.py",
-    "workers/import_workers.py",
-    "workers/conversion_worker.py",
-    "workers/device_sync_worker.py",
-    "workers/ipc_manager.py",
-    "undo_commands.py",
-    "notifier.py",
-    "reader_monitor.py",
-}
+# Единственный Qt-слой внутри core/ — пакет core/workers/
+_QT_ONLY_CORE_MODULES: set[str] = set()
 
 
 class TestCoreHeadlessDecoupling(unittest.TestCase):
@@ -37,7 +27,7 @@ class TestCoreHeadlessDecoupling(unittest.TestCase):
                 if not fn.endswith(".py"):
                     continue
                 rel = os.path.relpath(os.path.join(cur_dir, fn), core_dir).replace(os.sep, "/")
-                if rel in _QT_ONLY_CORE_MODULES:
+                if rel in _QT_ONLY_CORE_MODULES or rel.startswith("workers/"):
                     continue
                 files_to_check.append(os.path.join(cur_dir, fn))
 

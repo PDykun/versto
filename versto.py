@@ -59,6 +59,7 @@ from ui.controllers import (
     UpdatesController,
 )
 from ui.dialogs import show_themed_message as show_themed_message
+from ui.qt_runtime_hooks import install_qt_runtime_hooks
 from ui.shell import FramelessWindowMixin
 from ui.theme import apply_base_app_font, init_themes, install_rounded_popup_filter
 from ui.window_lifecycle_mixin import MainWindowLifecycleMixin
@@ -98,6 +99,7 @@ def init_app_runtime() -> AppRuntimePaths:
     global THEMES_DIR, BUNDLED_THEMES_DIR, PRESETS_DIR, BUNDLED_PRESETS_DIR, LOG_PATH
     if _RUNTIME_INITIALIZED and RUNTIME_PATHS is not None:
         return RUNTIME_PATHS
+    install_qt_runtime_hooks()
     early_user_dir, _early_bundle_dir = resolve_runtime_dirs(root_dir=os.path.dirname(os.path.abspath(__file__)))
     early_debug = _read_startup_debug_flag(early_user_dir)
     LOG_PATH = init_logging(early_user_dir, debug=early_debug)

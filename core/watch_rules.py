@@ -10,11 +10,7 @@ import threading
 import time
 import uuid
 import zipfile
-
-try:
-    from PyQt6.QtCore import QFile
-except ImportError:
-    QFile = None
+from collections.abc import Callable
 
 from core.config import (
     atomic_write_text,
@@ -253,6 +249,15 @@ def _unique_dest_path(dest_dir, filename):
         idx += 1
 
 
+_trash_file_provider: Callable[[str], tuple[bool, str]] | None = None
+
+
+def register_trash_file_provider(provider: Callable[[str], tuple[bool, str]] | None) -> None:
+    """Регистрирует провайдер перемещения файла в системную Корзину (вызывается из Qt-слоя)."""
+    global _trash_file_provider
+    _trash_file_provider = provider
+
+
 def apply_post_action(src_path, watch_root, post_action, *, success=True):
     """Выполняет действие с исходным файлом после обработки: move_processed / keep / trash."""
     if not src_path or not os.path.isfile(src_path):
@@ -267,9 +272,9 @@ def apply_post_action(src_path, watch_root, post_action, *, success=True):
         shutil.move(src_path, dst)
         return dst
 
-    if action == "trash" and QFile is not None:
+    if action == "trash" and _trash_file_provider is not None:
         try:
-            ok, trash_path = QFile.moveToTrash(src_path)
+            ok, trash_path = _trash_file_provider(src_path)
             if ok:
                 return trash_path or ""
         except Exception as e:

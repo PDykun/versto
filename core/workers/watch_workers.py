@@ -8,15 +8,7 @@ import sys
 import tempfile
 import threading
 
-try:
-    from PyQt6.QtCore import QThread, pyqtSignal
-    HAS_PYQT = True
-except ImportError:
-    QThread = object
-    HAS_PYQT = False
-
-    def pyqtSignal(*_args, **_kwargs):
-        return None
+from PyQt6.QtCore import QFile, QThread, pyqtSignal
 
 from core.config import DEFAULT_OUTPUT_FORMAT
 from core.email_sender import send_converted_files_via_email
@@ -37,9 +29,18 @@ from core.watch_rules import (
     WATCH_INTERNAL_SUBDIRS,
     apply_post_action,
     build_isolated_conversion_env,
+    register_trash_file_provider,
 )
 
 logger = get_logger("watch_folder")
+
+
+def _qt_move_to_trash(path: str) -> tuple[bool, str]:
+    ok, trash_path = QFile.moveToTrash(path)
+    return bool(ok), str(trash_path or "")
+
+
+register_trash_file_provider(_qt_move_to_trash)
 
 
 def _resolve_watch_hook(name: str, default):

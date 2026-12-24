@@ -28,13 +28,12 @@ from core.config import (
 )
 from core.fb2cng_manager import (  # noqa: F401
     FBC_TARGET_VERSION,
-    FbcEnsureWorker,
     register_user_selected_fbc,
 )
 from core.i18n import tr
 from core.presets import list_presets, load_preset_file
 from core.settings_services import profile_to_device_family, resolve_device_family
-from core.workers import stop_qthread_safely
+from core.workers import FbcEnsureWorker, stop_qthread_safely
 from ui.dialogs.common import apply_themed_dialog_style, show_themed_message
 from ui.svg_icons import SvgIconLabel
 from ui.theme import PillSelector, create_section_card

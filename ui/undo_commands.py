@@ -1,14 +1,8 @@
-try:
-    from PyQt6.QtGui import QUndoCommand
-except ImportError:
-    class QUndoCommand:  # type: ignore[no-redef]
-        """Headless-заглушка QUndoCommand при отсутствии PyQt6."""
+"""Команды Undo/Redo (QUndoCommand) для очереди конвертации книг в GUI."""
 
-        def __init__(self, text=""):
-            self._text = str(text or "")
+from __future__ import annotations
 
-        def text(self):
-            return self._text
+from PyQt6.QtGui import QUndoCommand
 
 from core.queue_models import BookChange, BookStateSnapshot
 
@@ -88,3 +82,11 @@ class ReorderBooksCommand(QUndoCommand):
 
     def undo(self):
         self._target._apply_table_order(self._before_order, self._selected_ids)
+
+
+__all__ = [
+    "RemoveBooksCommand",
+    "ReorderBooksCommand",
+    "UpdateBooksCommand",
+    "snapshot_book_state",
+]

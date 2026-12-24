@@ -426,13 +426,13 @@ class TestMtpBrowser(unittest.TestCase):
 
         from PyQt6.QtWidgets import QApplication
 
-        import core.reader_monitor as rm
+        import core.workers.reader_monitor_worker as rmw
         import versto
 
         app = QApplication.instance() or QApplication([])
-        monitor = rm.ReaderDeviceMonitor(detector=lambda: [])
+        monitor = rmw.ReaderDeviceMonitor(detector=lambda: [])
         self.assertFalse(hasattr(monitor, "handle_windows_native_event"))
-        with patch.object(rm.sys, "platform", "win32"):
+        with patch.object(rmw.sys, "platform", "win32"):
             monitor.start(initial_scan=False)
             self.assertIsNotNone(monitor._win_poll_timer)
             self.assertTrue(monitor._win_poll_timer.isActive())
@@ -699,6 +699,7 @@ class TestMtpBrowser(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
 
         import core.reader_monitor as rm
+        from core.workers import ReaderDeviceMonitor
         from ui.controllers.reader_controller import ReaderController
 
         app = QApplication.instance() or QApplication([])
@@ -720,7 +721,7 @@ class TestMtpBrowser(unittest.TestCase):
                 raise MtpDeviceBusyError("active MTP transfer")
             return [kindle]
 
-        monitor = rm.ReaderDeviceMonitor(detector=_detector)
+        monitor = ReaderDeviceMonitor(detector=_detector)
         emitted = []
         monitor.readers_changed.connect(lambda lst: emitted.append(list(lst)))
 
@@ -840,8 +841,7 @@ class TestMtpBrowser(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtWidgets import QApplication
 
-        from core.watch_folder import WatchJobWorker
-        from core.workers import DeviceSyncWorker
+        from core.workers import DeviceSyncWorker, WatchJobWorker
 
         QApplication.instance() or QApplication([])
 
@@ -1099,7 +1099,7 @@ class TestMtpBrowser(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtWidgets import QApplication
 
-        import core.reader_monitor as rm
+        from core.workers import ReaderDeviceMonitor
 
         _app = QApplication.instance() or QApplication([])
         scan_started = threading.Event()
@@ -1112,7 +1112,7 @@ class TestMtpBrowser(unittest.TestCase):
                 cancel_event.wait(timeout=2.0)
             return []
 
-        monitor = rm.ReaderDeviceMonitor(detector=_cancellable_detector)
+        monitor = ReaderDeviceMonitor(detector=_cancellable_detector)
         monitor._start_background_scan()
         self.assertTrue(scan_started.wait(timeout=2.0))
         scan_th = monitor._scan_thread

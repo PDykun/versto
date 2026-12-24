@@ -535,7 +535,7 @@ class TestQueueTableViewMixin(unittest.TestCase):
         self.assertFalse(host.table.isRowHidden(1))
 
     def test_undo_redo_table_sync_helpers(self) -> None:
-        from core.undo_commands import snapshot_book_state
+        from ui.undo_commands import snapshot_book_state
 
         host = _TableViewHost(
             {

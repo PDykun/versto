@@ -5,11 +5,8 @@ import os
 import subprocess
 import sys
 import threading
-
-try:
-    from PyQt6.QtWidgets import QSystemTrayIcon
-except ImportError:
-    QSystemTrayIcon = None  # type: ignore[assignment]
+from collections.abc import Callable
+from typing import Any
 
 from core.app_identity import (
     APP_NAME,
@@ -20,6 +17,16 @@ from core.app_identity import (
 from core.logger import get_logger
 
 logger = get_logger("notifier")
+
+_tray_notification_provider: Callable[[Any, str, str, str, int], bool] | None = None
+
+
+def register_tray_notification_provider(
+    provider: Callable[[Any, str, str, str, int], bool] | None,
+) -> None:
+    """Регистрирует Qt-провайдер показа уведомлений через QSystemTrayIcon."""
+    global _tray_notification_provider
+    _tray_notification_provider = provider
 
 
 def set_windows_app_user_model_id(app_id=WINDOWS_APP_USER_MODEL_ID):
@@ -90,19 +97,20 @@ def send_system_notification(title, message, *, tray_icon=None, level="info", ti
         if _send_macos_osascript_notification(title_txt, msg_txt):
             return True
 
-    if tray_icon is not None and QSystemTrayIcon is not None:
-        try:
-            if tray_icon.isVisible() and tray_icon.supportsMessages():
-                icon_map = {
-                    "info": QSystemTrayIcon.MessageIcon.Information,
-                    "warning": QSystemTrayIcon.MessageIcon.Warning,
-                    "error": QSystemTrayIcon.MessageIcon.Critical,
-                }
-                qicon = icon_map.get(str(level).lower(), QSystemTrayIcon.MessageIcon.Information)
-                tray_icon.showMessage(title_txt, msg_txt, qicon, int(timeout_ms))
-                return True
-        except Exception as e:
-            logger.debug("Ошибка показа уведомления через QSystemTrayIcon: %s", e)
+    if tray_icon is not None:
+        if callable(_tray_notification_provider):
+            try:
+                if _tray_notification_provider(tray_icon, title_txt, msg_txt, str(level), int(timeout_ms)):
+                    return True
+            except Exception as e:
+                logger.debug("Ошибка показа уведомления через провайдер трея: %s", e)
+        else:
+            try:
+                if tray_icon.isVisible() and tray_icon.supportsMessages():
+                    tray_icon.showMessage(title_txt, msg_txt)
+                    return True
+            except Exception as e:
+                logger.debug("Ошибка показа уведомления через tray_icon: %s", e)
 
     return False
 

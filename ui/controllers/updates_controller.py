@@ -11,7 +11,6 @@ from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog
 
 from core.fb2cng_manager import (  # noqa: F401
     FBC_TARGET_VERSION,
-    FbcEnsureWorker,
     register_user_selected_fbc,
 )
 from core.i18n import LOCALE, tr
@@ -20,9 +19,12 @@ from core.updater import (
     DEFAULT_MANIFEST_URL,
     DEFAULT_RELEASES_URL,
     UPDATE_CHECK_INTERVAL_SEC,
+    is_safe_http_url,
+)
+from core.workers import (
+    FbcEnsureWorker,
     UpdateCheckWorker,
     UpdateDownloadWorker,
-    is_safe_http_url,
 )
 from ui.app_runtime import AppContext, ContextAwareController
 from ui.dialogs import (

@@ -28,8 +28,13 @@ from core.fb2_processor import convert_book_file
 from core.logger import get_logger
 from core.workers.conversion_worker import ConversionWorker
 from core.workers.device_sync_worker import DeviceSyncWorker
+from core.workers.fb2cng_worker import FbcEnsureWorker
 from core.workers.import_workers import FileImportWorker, InpxIndexWorker
 from core.workers.ipc_manager import SingleInstanceManager
+from core.workers.reader_monitor_worker import ReaderDeviceMonitor
+from core.workers.updater_workers import UpdateCheckWorker, UpdateDownloadWorker
+from core.workers.watch_folder_manager import WatchFolderManager
+from core.workers.watch_workers import WatchJobWorker, WatchScanWorker
 
 logger = get_logger("workers")
 _ORPHANED_THREADS = set()
@@ -305,6 +310,7 @@ __all__ = [
     "CoverFetchWorker",
     "DeviceSyncWorker",
     "EmailCancelledError",
+    "FbcEnsureWorker",
     "FileImportWorker",
     "HAS_QT_NETWORK",
     "InpxIndexWorker",
@@ -312,8 +318,14 @@ __all__ = [
     "ProgressTaskWorker",
     "QLocalServer",
     "QLocalSocket",
+    "ReaderDeviceMonitor",
     "SingleInstanceManager",
     "TestEmailWorker",
+    "UpdateCheckWorker",
+    "UpdateDownloadWorker",
+    "WatchFolderManager",
+    "WatchJobWorker",
+    "WatchScanWorker",
     "_ORPHANED_THREADS",
     "convert_book_file",
     "dispatch_test_email",
