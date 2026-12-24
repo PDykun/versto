@@ -175,6 +175,19 @@ class TestComicPreviewSession(unittest.TestCase):
             self.assertTrue(bool(res.paper_bg))
             self.assertTrue(len(res.outputs[0].display_bytes) > 0)
 
+    def test_4bit_dither_preview_renders_and_simulates_eink(self) -> None:
+        with ComicPreviewSession(self.cbz_path) as session:
+            cfg = ComicTransformConfig(
+                image_color_profile="none",
+                dither_4bit="png",
+                fit_screen=False,
+                crop_margins=False,
+            )
+            res = session.render_preview_page(0, cfg, simulate_eink=True)
+            self.assertEqual(len(res.outputs), 1)
+            self.assertTrue(bool(res.paper_bg))
+            self.assertEqual(res.outputs[0].processed_bytes[24], 4)
+
     def test_find_next_interesting_page(self) -> None:
         with ComicPreviewSession(self.cbz_path) as session:
             # Со стр. 0 следующая интересная — разворот (стр. 2)
@@ -274,7 +287,22 @@ class TestComicPreviewDialogUI(unittest.TestCase):
             applied = dlg.get_applied_settings()
             self.assertEqual(applied["comic_spread_mode"], "split")
             self.assertEqual(applied["comic_kaleido_anti_moire"], "strong")
+            self.assertEqual(applied["comic_4bit_dither"], "off")
             self.assertEqual(applied["jpeg_quality_level"], "85")
+
+            # Включение 4-битного дизеринга отключает JPEG-качество и Kaleido anti-moire
+            dither_btns = dlg.dither_4bit_selector.findChildren(QPushButton)
+            self.assertEqual(len(dither_btns), 3)
+            dither_btns[1].click()
+            QApplication.processEvents()
+            self.assertFalse(dlg.combo_jpeg_qual.isEnabled())
+            self.assertFalse(dlg.moire_selector.isEnabled())
+            self.assertEqual(dlg.get_applied_settings()["comic_4bit_dither"], "png")
+
+            dither_btns[0].click()
+            QApplication.processEvents()
+            self.assertTrue(dlg.combo_jpeg_qual.isEnabled())
+            self.assertTrue(dlg.moire_selector.isEnabled())
         finally:
             dlg.close()
             dlg.deleteLater()
@@ -311,6 +339,9 @@ class _DummyQueueHost(QueueTableMenusMixin, QueueInspectorCleanerMixin):
         self.comic_kaleido_anti_moire_selector = PillSelector(
             [("O", "off"), ("A", "auto"), ("L", "light"), ("S", "strong")], default="auto"
         )
+        self.comic_4bit_dither_selector = PillSelector(
+            [("O", "off"), ("P", "png"), ("W", "webp")], default="off"
+        )
         self.comic_spread_mode_cb = QComboBox()
         for val in ("off", "split", "rotate", "split_and_keep", "merge"):
             self.comic_spread_mode_cb.addItem(val, val)
@@ -331,6 +362,7 @@ class _DummyQueueHost(QueueTableMenusMixin, QueueInspectorCleanerMixin):
                 comic_crop_margins_selector=self.comic_crop_margins_selector,
                 comic_fit_screen_selector=self.comic_fit_screen_selector,
                 comic_kaleido_anti_moire_selector=self.comic_kaleido_anti_moire_selector,
+                comic_4bit_dither_selector=self.comic_4bit_dither_selector,
                 comic_spread_mode_cb=self.comic_spread_mode_cb,
                 jpeg_qual_cb=self.jpeg_qual_cb,
             ),
@@ -377,6 +409,7 @@ class _DummyQueueHost(QueueTableMenusMixin, QueueInspectorCleanerMixin):
             "comic_crop_margins_selector",
             "comic_fit_screen_selector",
             "comic_kaleido_anti_moire_selector",
+            "comic_4bit_dither_selector",
             "comic_spread_mode_cb",
             "jpeg_qual_cb",
         ):
@@ -453,6 +486,7 @@ class TestComicPreviewQueueIntegration(unittest.TestCase):
             "image_color_profile": "none",
             "image_color_profile_custom": True,
             "comic_kaleido_anti_moire": "auto",
+            "comic_4bit_dither": "off",
             "jpeg_quality_level": "95",
             "preview_simulate_eink": "false",
         }
@@ -466,6 +500,7 @@ class TestComicPreviewQueueIntegration(unittest.TestCase):
                 "comic_fit_screen": "false",
                 "image_color_profile": "eink_kaleido3",
                 "comic_kaleido_anti_moire": "strong",
+                "comic_4bit_dither": "webp",
                 "jpeg_quality_level": "85",
                 "preview_simulate_eink": "true",
             }
@@ -480,6 +515,7 @@ class TestComicPreviewQueueIntegration(unittest.TestCase):
             self.assertEqual(res, fake_applied)
             self.assertEqual(host.app_settings["comic_spread_mode"], "split")
             self.assertEqual(host.app_settings["comic_kaleido_anti_moire"], "strong")
+            self.assertEqual(host.app_settings["comic_4bit_dither"], "webp")
             self.assertEqual(host.app_settings["jpeg_quality_level"], "85")
             self.assertNotIn("image_color_profile_custom", host.app_settings)
 
@@ -488,6 +524,7 @@ class TestComicPreviewQueueIntegration(unittest.TestCase):
             self.assertEqual(host.comic_crop_margins_selector.get(), "true")
             self.assertEqual(host.comic_fit_screen_selector.get(), "false")
             self.assertEqual(host.comic_kaleido_anti_moire_selector.get(), "strong")
+            self.assertEqual(host.comic_4bit_dither_selector.get(), "webp")
             self.assertEqual(host.comic_spread_mode_cb.currentData(), "split")
             self.assertEqual(host.views.css.image_color_profile_cb.currentData(), "eink_kaleido3")
             self.assertEqual(host.jpeg_qual_cb.currentText(), "85")

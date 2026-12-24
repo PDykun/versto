@@ -394,6 +394,63 @@ class TestComicLayout(unittest.TestCase):
             # 1 обложка + 3 нарезанные части = 4 страницы в PDF
             self.assertIn(b"/Count 4", pdf_raw)
 
+    def test_4bit_dither_config_and_png_webp_encoding(self):
+        from core.image_optimizer import encode_eink_4bit_dither_pil
+
+        self.assertEqual(build_comic_transform_config({}).dither_4bit, "off")
+        self.assertEqual(build_comic_transform_config({"comic_4bit_dither": "PNG"}).dither_4bit, "png")
+        self.assertEqual(build_comic_transform_config({"comic_4bit_dither": "webp"}).dither_4bit, "webp")
+        self.assertEqual(build_comic_transform_config({"comic_4bit_dither": "invalid"}).dither_4bit, "off")
+
+        # Генерируем мангоподобную страницу: градиент + тонкая штриховка + плашки
+        manga = Image.new("RGB", (320, 480), (255, 255, 255))
+        draw = ImageDraw.Draw(manga)
+        for y in range(480):
+            g = int(255 * y / 479)
+            draw.line((0, y, 160, y), fill=(g, g, g))
+        for x in range(170, 310, 4):
+            draw.line((x, 20, x, 460), fill=(15, 15, 15))
+        draw.rectangle((40, 40, 280, 120), outline=(0, 0, 0), width=3)
+
+        try:
+            png_bytes, png_ext = encode_eink_4bit_dither_pil(manga, output_format="png")
+            webp_bytes, webp_ext = encode_eink_4bit_dither_pil(manga, output_format="webp")
+            jpeg_bytes = _img_to_jpeg_bytes(manga, quality=95)
+        finally:
+            manga.close()
+
+        self.assertEqual(png_ext, "image/png")
+        self.assertEqual(webp_ext, "image/webp")
+        # PNG IHDR: байт 24 = bit depth (4), байт 25 = color type (3 = indexed palette)
+        self.assertEqual(png_bytes[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(png_bytes[24], 4)
+        self.assertEqual(png_bytes[25], 3)
+
+        expected_levels = {i * 17 for i in range(16)}
+        with Image.open(io.BytesIO(png_bytes)) as im_png:
+            self.assertEqual(im_png.mode, "P")
+            uniq_png = set(im_png.convert("L").getdata())
+            self.assertLessEqual(len(uniq_png), 16)
+            self.assertTrue(uniq_png.issubset(expected_levels))
+
+        with Image.open(io.BytesIO(webp_bytes)) as im_webp:
+            self.assertEqual(im_webp.format, "WEBP")
+            uniq_webp = set(im_webp.convert("L").getdata())
+            self.assertLessEqual(len(uniq_webp), 16)
+            self.assertTrue(uniq_webp.issubset(expected_levels))
+
+        # На мангоподобной графике 4-битный PNG и WebP заметно компактнее JPEG Q95
+        self.assertLess(len(png_bytes), len(jpeg_bytes))
+        self.assertLess(len(webp_bytes), len(jpeg_bytes))
+
+        # transform_comic_page напрямую выдаёт image/png и image/webp без промежуточного JPEG
+        raw_page = _make_solid_jpeg(200, 300, (120, 140, 160))
+        res_png = transform_comic_page(raw_page, ComicTransformConfig(fit_screen=False, dither_4bit="png"))
+        res_webp = transform_comic_page(raw_page, ComicTransformConfig(fit_screen=False, dither_4bit="webp"))
+        self.assertEqual(res_png[0][1], "image/png")
+        self.assertEqual(res_png[0][0][24], 4)
+        self.assertEqual(res_webp[0][1], "image/webp")
+
 
 if __name__ == "__main__":
     unittest.main()

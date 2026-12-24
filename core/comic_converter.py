@@ -1,4 +1,4 @@
-"""Headless-конвертер и E Ink-оптимизатор комиксов CBZ/CBR/PDF в Fixed-Layout EPUB/KEPUB и PDF."""
+"""Headless-конвертер и E Ink-оптимизатор комиксов CBZ/CBR/PDF в Fixed-Layout EPUB/KEPUB, PDF и CBZ."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import os
 import tempfile
 import uuid
 import zipfile
+import zlib
 from collections.abc import Mapping
 from typing import Any
 
@@ -18,6 +19,7 @@ from core.comic_importer import (
     MAX_COMIC_XML_BYTES,
     _list_comic_image_entries,
     _select_comic_info_entry,
+    build_comic_info_xml,
     parse_comic_info_xml,
 )
 from core.comic_layout import (
@@ -47,7 +49,7 @@ from core.zip_security import ZipReadBudget, read_zip_entry_streaming, validate_
 
 logger = get_logger("comic_converter")
 
-COMIC_CONVERTIBLE_FORMATS: tuple[str, ...] = ("epub2", "epub3", "kepub", "kepub3", "pdf")
+COMIC_CONVERTIBLE_FORMATS: tuple[str, ...] = ("epub2", "epub3", "kepub", "kepub3", "pdf", "cbz")
 _COMIC_EPUB_FORMATS = frozenset({"epub2", "epub3", "kepub", "kepub3"})
 _MANGA_RTL_VALUES = frozenset({"yes", "yesandrighttoleft", "rtl", "true", "1"})
 
@@ -99,6 +101,7 @@ def _process_comic_page(
     jpeg_quality: int,
     custom_profile: Mapping[str, Any] | None,
     reduce_rainbow: str = "off",
+    dither_4bit: str = "off",
 ) -> tuple[bytes, str, int, int]:
     """Обрабатывает одну страницу комикса без изменения числа страниц (совместимая обёртка)."""
     cfg = ComicTransformConfig(
@@ -110,6 +113,7 @@ def _process_comic_page(
         jpeg_quality=jpeg_quality,
         custom_profile=custom_profile,
         reduce_rainbow=reduce_rainbow,
+        dither_4bit=dither_4bit,
     )
     return transform_comic_page(raw_bytes, cfg, is_cover=True)[0]
 
@@ -356,13 +360,86 @@ def _build_fixed_layout_epub(
             raise RuntimeError(f"Повреждённый элемент в собранном EPUB: {bad}")
 
 
+def _build_comic_cbz(
+    pages: list[tuple[bytes | str, str, int, int]],
+    meta: Mapping[str, Any],
+    out_path: str,
+    *,
+    manga_tag: str = "",
+    rtl: bool = False,
+    chapter_bookmarks: list[tuple[int, str]] | None = None,
+) -> None:
+    """Собирает оптимизированный CBZ-архив (ZIP_STORED для изображений + ComicInfo.xml) для KOReader и ридеров."""
+    if not pages:
+        raise RuntimeError("Нет страниц для сборки CBZ")
+    eff_manga = str(manga_tag or "").strip() or ("YesAndRightToLeft" if rtl else "")
+    ci_bytes = build_comic_info_xml(
+        meta,
+        page_count=len(pages),
+        manga=eff_manga or None,
+        page_bookmarks=chapter_bookmarks or None,
+    )
+    with zipfile.ZipFile(out_path, "w") as zf:
+        for idx, (img_data, img_mime, _w, _h) in enumerate(pages, start=1):
+            ext = _mime_to_ext(img_mime)
+            arcname = f"page_{idx:04d}{ext}"
+            if isinstance(img_data, str):
+                zf.write(img_data, arcname, compress_type=zipfile.ZIP_STORED)
+            else:
+                zf.writestr(arcname, img_data, compress_type=zipfile.ZIP_STORED)
+        zf.writestr("ComicInfo.xml", ci_bytes, compress_type=zipfile.ZIP_DEFLATED)
+
+    with zipfile.ZipFile(out_path, "r") as zcheck:
+        bad = zcheck.testzip()
+        if bad is not None:
+            raise RuntimeError(f"Повреждённый элемент в собранном CBZ: {bad}")
+
+
 def _pdf_utf16be_hex(text: str) -> bytes:
     """Кодирует Unicode-строку в PDF 1.4 UTF-16BE hex-литерал с BOM."""
     return b"<FEFF" + str(text).encode("utf-16-be").hex().upper().encode("ascii") + b">"
 
 
+_GRAY8_TO_NIBBLE_LUT = [((i * 15 + 127) // 255) for i in range(256)]
+
+
+def _pack_4bit_gray_flate(im) -> bytes:
+    """Упаковывает grayscale-изображение в 4-битный PDF-поток (2 пикселя/байт, выравнивание строк) + FlateDecode."""
+    gray = im if im.mode == "L" else im.convert("L")
+    try:
+        w, h = gray.size
+        nibbles = gray.point(_GRAY8_TO_NIBBLE_LUT).tobytes()
+    finally:
+        if gray is not im:
+            try:
+                gray.close()
+            except (OSError, ValueError):
+                pass
+
+    packed = bytearray()
+    for y in range(h):
+        row = nibbles[y * w : (y + 1) * w]
+        pairs = w // 2
+        if pairs:
+            packed.extend(((row[i] << 4) | row[i + 1]) for i in range(0, pairs * 2, 2))
+        if w & 1:
+            packed.append(row[-1] << 4)
+    return zlib.compress(bytes(packed), level=9)
+
+
 def _load_page_as_pdf_jpeg(img_src: bytes | str, mime: str) -> tuple[bytes, int, int, str]:
     """Загружает одну страницу комикса, сразу освобождая PIL.Image, и возвращает (jpeg_bytes, w, h, colorspace)."""
+    stream_bytes, w, h, colorspace, _bpc, _flt = _load_page_as_pdf_stream(img_src, mime, prefer_4bit_gray=False)
+    return stream_bytes, w, h, colorspace
+
+
+def _load_page_as_pdf_stream(
+    img_src: bytes | str,
+    mime: str,
+    *,
+    prefer_4bit_gray: bool = False,
+) -> tuple[bytes, int, int, str, int, str]:
+    """Загружает страницу комикса для PDF: 4-bit FlateDecode для 16-уровневого Ч/Б или DCTDecode JPEG."""
     if isinstance(img_src, str):
         im = Image.open(img_src)
         try:
@@ -384,6 +461,10 @@ def _load_page_as_pdf_jpeg(img_src: bytes | str, mime: str) -> tuple[bytes, int,
         is_progressive = bool(getattr(im, "info", {}).get("progressive"))
         mime_low = str(mime or "").strip().lower()
 
+        if prefer_4bit_gray or (orig_fmt == "PNG" and orig_mode == "P" and int(im.info.get("bits", 0) or 0) == 4):
+            flate_bytes = _pack_4bit_gray_flate(im)
+            return flate_bytes, int(w), int(h), "/DeviceGray", 4, "/FlateDecode"
+
         if orig_fmt == "JPEG" and orig_mode in ("RGB", "L") and not is_progressive and (
             "jpeg" in mime_low or "jpg" in mime_low or not mime_low
         ):
@@ -393,12 +474,12 @@ def _load_page_as_pdf_jpeg(img_src: bytes | str, mime: str) -> tuple[bytes, int,
                     jpeg_bytes = raw_fh.read()
             else:
                 jpeg_bytes = bytes(img_src)
-            return jpeg_bytes, int(w), int(h), colorspace
+            return jpeg_bytes, int(w), int(h), colorspace, 8, "/DCTDecode"
 
         norm = _normalize_image_mode(im)
         colorspace = "/DeviceGray" if norm.mode == "L" else "/DeviceRGB"
         jpeg_bytes = _encode_jpeg_bytes(norm, quality=92)
-        return jpeg_bytes, int(norm.size[0]), int(norm.size[1]), colorspace
+        return jpeg_bytes, int(norm.size[0]), int(norm.size[1]), colorspace, 8, "/DCTDecode"
     finally:
         if norm is not None and norm is not im:
             try:
@@ -417,6 +498,7 @@ def _build_comic_pdf(
     out_path: str,
     *,
     screen_dpi: int = 300,
+    prefer_4bit_gray: bool = False,
 ) -> None:
     """Потоково собирает многостраничный PDF 1.4, держа в памяти не более одной страницы за раз."""
     if not HAS_PIL or Image is None:
@@ -444,7 +526,16 @@ def _build_comic_pdf(
             fh.write(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
 
             for idx, (img_src, mime, _w, _h) in enumerate(pages):
-                jpeg_bytes, w, h, colorspace = _load_page_as_pdf_jpeg(img_src, mime)
+                if not prefer_4bit_gray and "png" not in str(mime or "").strip().lower():
+                    stream_bytes, w, h, colorspace = _load_page_as_pdf_jpeg(img_src, mime)
+                    bpc = 8
+                    pdf_filter = "/DCTDecode"
+                else:
+                    stream_bytes, w, h, colorspace, bpc, pdf_filter = _load_page_as_pdf_stream(
+                        img_src,
+                        mime,
+                        prefer_4bit_gray=prefer_4bit_gray,
+                    )
                 img_obj_id = 3 + idx * 3
                 content_obj_id = 4 + idx * 3
                 page_obj_id = 5 + idx * 3
@@ -458,12 +549,12 @@ def _build_comic_pdf(
                     (
                         f"{img_obj_id} 0 obj\n"
                         f"<< /Type /XObject /Subtype /Image /Width {w} /Height {h} "
-                        f"/ColorSpace {colorspace} /BitsPerComponent 8 /Filter /DCTDecode "
-                        f"/Length {len(jpeg_bytes)} >>\n"
+                        f"/ColorSpace {colorspace} /BitsPerComponent {bpc} /Filter {pdf_filter} "
+                        f"/Length {len(stream_bytes)} >>\n"
                         "stream\n"
                     ).encode("ascii")
                 )
-                fh.write(jpeg_bytes)
+                fh.write(stream_bytes)
                 fh.write(b"\nendstream\nendobj\n")
 
                 content_stream = f"q {w_pt:.2f} 0 0 {h_pt:.2f} 0 0 cm /Im0 Do Q\n".encode("ascii")
@@ -562,7 +653,7 @@ def _resolve_comic_target_filename(
         fn_tokens,
         source_name=data.get("display_name") or data.get("path"),
     )
-    ext = FORMAT_EXT_MAP.get(selected_format, ".epub")
+    ext = ".cbz" if selected_format == "cbz" else FORMAT_EXT_MAP.get(selected_format, ".epub")
     stem, _ = _split_output_name(target_name)
     if not stem or stem == "book":
         src_path = str(data.get("path") or "")
@@ -776,12 +867,22 @@ def convert_comic_file(
                     no_cover=no_cover,
                     chapter_bookmarks=remapped_bookmarks,
                 )
+            elif fmt == "cbz":
+                _build_comic_cbz(
+                    processed_pages,
+                    meta,
+                    tmp_dst,
+                    manga_tag=manga_tag,
+                    rtl=rtl,
+                    chapter_bookmarks=remapped_bookmarks,
+                )
             else:
                 _build_comic_pdf(
                     processed_pages,
                     meta,
                     tmp_dst,
                     screen_dpi=screen_dpi,
+                    prefer_4bit_gray=(transform_cfg.dither_4bit in ("png", "webp")),
                 )
 
         if cancel_event is not None and cancel_event.is_set():

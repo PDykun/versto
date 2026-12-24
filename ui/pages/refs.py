@@ -480,6 +480,7 @@ class SettingsPageRefs:
     comic_spread_mode_cb: QComboBox
     comic_webtoon_mode_selector: PillSelector
     comic_kaleido_anti_moire_selector: PillSelector
+    comic_4bit_dither_selector: PillSelector
     pdf_import_mode_selector: PillSelector
     # Доставка и клиппер (delivery.py)
     device_sync_mode_combo: FormatComboBox

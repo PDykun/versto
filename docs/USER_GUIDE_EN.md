@@ -150,7 +150,7 @@ For any comic (`.cbz`, `.cbr`, or graphic `.pdf`) in the queue, open **Comic Pre
 - **Find Spread:** automatically locates the first wide double-page spread in the archive so you can tune spread handling immediately.
 - **Double-page spread modes:** *Keep as-is*, *Split into 2 pages* (respecting left-to-right or Manga RTL reading direction), or *Rotate 90°*.
 - **Smart vertical webtoon slicing:** slices tall vertical strips into screen-sized pages strictly along uniform gutters between panels without cutting through speech bubbles or artwork.
-- **Color E Ink optimization (Kaleido 3):** built-in anti-moiré filtering and contrast tuning for Kaleido 3 displays, alongside monochrome Carta profiles with dithering and auto-contrast.
+- **Color E Ink optimization (Kaleido 3) & 4-bit E-Ink dithering (PNG/WebP):** built-in anti-moiré filtering and contrast tuning for Kaleido 3 displays, monochrome Carta profiles, and a **4-bit E-Ink dithering (16 gray levels)** mode encoding pages directly as 4-bit indexed `PNG` or lossless `WebP` (up to 2× smaller files for CBZ/KOReader, Fixed-Layout EPUB/KEPUB, and 4-bit PDF).
 - Click **Apply Settings** to save your tuning for conversion and refresh the preview.
 
 ### `ComicInfo.xml`, `.cbr → .cbz` Repackaging & Comic Omnibus
@@ -242,7 +242,7 @@ The Settings tab is organized into a **category sidebar** (all **9 categories** 
 - **General:** interface appearance (theme, language, and **Basic / Studio** interface mode), user presets, and output file saving.
 - **Profile & Format:** device profile, target format, screen/DPI dimensions, filename template builder (*Default*, *Custom*, and *Keep original*), filename transliteration, format-specific options (`AZW3`, `KFX`, `MD`), conversion threads, and legacy ZIP compatibility.
 - **Text & Structure:** three focused cards — *Typography & Footnotes*, *Table of Contents & Annotation*, and *Book Title & Page Map*.
-- **Images & Covers:** raster format, SVG rasterization, transparency removal, image optimization & JPEG quality, illustration scale factor, baseline JPEG, cover generation/omission, input **PDF import mode** (`Auto / Text Book / Comic / Scan`), and `CBZ`/`CBR` comic conversion options (fit pages to reader screen, auto-trim margins, double-page spreads, Kaleido 3 anti-moiré, and Manga RTL reading direction).
+- **Images & Covers:** raster format, SVG rasterization, transparency removal, image optimization & JPEG quality, illustration scale factor, baseline JPEG, cover generation/omission, input **PDF import mode** (`Auto / Text Book / Comic / Scan`), and `CBZ`/`CBR` comic conversion options (fit pages to reader screen, auto-trim margins, double-page spreads, Kaleido 3 anti-moiré, **4-bit E-Ink dithering PNG/WebP**, and Manga RTL reading direction).
 - **Delivery:** direct and network device delivery (`MTP`, `USB`, `Folder + Kobo DB`, `reMarkable`, `WebDAV`, `SFTP`, `KOReader Wi-Fi`), built-in Wi-Fi / LAN + OPDS server (including **KOSync** server), and email delivery (`SMTP`).
 - **Browser Extension:** enable the local **Send to Versto** Clipper Bridge, choose bind mode (`loopback_only` on `127.0.0.1:8787` or `lan_full`), generate/copy `X-Versto-Clipper-Token`, and set the default action for incoming clips.
 - **Auto-Convert & Lookup:** watch folders, system tray / Menu Bar icon, and online metadata & cover lookup.
@@ -516,7 +516,7 @@ For **Linux / Docker / NAS** servers and headless automation without a desktop e
 ### Subcommands
 | Command | Purpose & Key Options |
 | :--- | :--- |
-| `convert <inputs...>` | Batch convert books, comics, and PDFs: `--to`, `--out`, `--profile`, `--preset`, `--no-cover`, `--skip-existing`, `--pdf-mode {auto,comic,text}`, `--debug`. |
+| `convert <inputs...>` | Batch convert books, comics, and PDFs: `--to`, `--out`, `--profile`, `--preset`, `--no-cover`, `--skip-existing`, `--pdf-mode {auto,comic,text}`, `--comic-4bit {off,png,webp}`, `--debug`. |
 | `watch` | Run Watch Folder rules from `settings.json` headlessly: `--once` (single pass and exit), `--interval <sec>`. |
 | `serve` | Run the built-in Wi-Fi / LAN + OPDS 1.2 + KOSync server: `--bind`, `--port`, `--inpx`, `--auth {none,token,basic}`, `--user`, `--password`, `--token`, `--allow-external`, `--no-opds`. |
 | `ai-check` | Test configured AI and TTS backends: `--target {llm,image,tts,all}`. |

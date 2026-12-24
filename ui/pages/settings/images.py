@@ -35,6 +35,7 @@ class _ImagesRefs:
     comic_spread_mode_cb: QComboBox
     comic_webtoon_mode_selector: PillSelector
     comic_kaleido_anti_moire_selector: PillSelector
+    comic_4bit_dither_selector: PillSelector
     pdf_import_mode_selector: PillSelector
 
 
@@ -259,6 +260,22 @@ def _build_images_section(
         comic_kaleido_anti_moire_selector,
     )
 
+    comic_4bit_dither_selector = PillSelector(
+        [
+            (tr("settings.opt_off"), "off"),
+            (tr("settings.opt_comic_4bit_png"), "png"),
+            (tr("settings.opt_comic_4bit_webp"), "webp"),
+        ],
+        default=str(win.app_settings.get("comic_4bit_dither", "off")),
+        callback=lambda v: win.on_comic_setting_changed("comic_4bit_dither", v),
+    )
+    _register_row(
+        registry, card_img, "images", l_img,
+        tr("settings.lbl_comic_4bit_dither"),
+        tr("settings.desc_comic_4bit_dither"),
+        comic_4bit_dither_selector,
+    )
+
     pdf_import_mode_selector = PillSelector(
         [
             (tr("settings.opt_auto"), "auto"),
@@ -291,5 +308,6 @@ def _build_images_section(
         comic_spread_mode_cb=comic_spread_mode_cb,
         comic_webtoon_mode_selector=comic_webtoon_mode_selector,
         comic_kaleido_anti_moire_selector=comic_kaleido_anti_moire_selector,
+        comic_4bit_dither_selector=comic_4bit_dither_selector,
         pdf_import_mode_selector=pdf_import_mode_selector,
     )

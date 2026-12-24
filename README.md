@@ -223,7 +223,7 @@ Most e-reader owners end up stitching together 4–5 separate tools: **Calibre**
 ### 💥 Comic Books & Manga Studio (`CBZ`, `CBR` & `PDF`)
 - **Native `.cbz`, `.cbr` & scanned `.pdf` pipeline (no `fb2cng` required):** convert directly to **Fixed-Layout EPUB 2/3**, **KEPUB** (Kobo), **PDF** (with source-overwrite protection & preserved TOC bookmarks), or **CBZ**, with e-reader screen fitting, margin trimming, **E Ink optimization**, and **Manga RTL** (`Auto` or forced).
 - **Live Comic Preview Studio:** inspect any `.cbz`/`.cbr`/`.pdf` page in **Before / After** or **Result Only** mode through the real layout and E Ink pipeline before converting — with display simulation, size/dimension metrics, split-part switcher, **Find Spread** jump button, and live async re-rendering.
-- **Double-spread handling, vertical webtoon slicing & Kaleido 3 anti-moiré:** split double-page spreads with RTL/LTR gutter detection, rotate 90°, keep + split, or merge portrait pages for wide screens; slice vertical webtoon strips cleanly along panel gutters with automatic chapter bookmark remapping; and suppress color moiré («rainbow effect») on **Kaleido 3** displays while keeping monochrome manga pages pure grayscale.
+- **Double-spread handling, vertical webtoon slicing, Kaleido 3 anti-moiré & 4-bit E-Ink dithering (PNG/WebP):** split double-page spreads with RTL/LTR gutter detection, rotate 90°, keep + split, or merge portrait pages for wide screens; slice vertical webtoon strips cleanly along panel gutters with automatic chapter bookmark remapping; suppress color moiré («rainbow effect») on **Kaleido 3** displays; and encode monochrome comic pages directly as **4-bit dithered grayscale (16 levels, PNG / lossless WebP)** for up to 2× smaller CBZ/KOReader, EPUB/KEPUB, and 4-bit FlateDecode PDF files.
 - **Metadata, Cover Editing, `.cbr` → `.cbz` & Comic Omnibus:** edit `ComicInfo.xml` and covers with **atomic write-back** to `.cbz`, repackage `.cbr` → `.cbz` in one click, merge multiple issues into a single **Comic Omnibus** with automatic TOC, and fetch metadata & per-volume covers from **MangaDex**, **AniList**, **ComicVine**, and **Metron**.
 
 ### 📥 Multi-Format Input (`EPUB`, `PDF`, `AZW3/MOBI`, `DOCX`, `MD`, `TXT`, `FB2/FB3`) & Web-to-Ebook Clipper
@@ -361,7 +361,7 @@ versto/
 │   ├── fb2/                # Domain FB2 package (common, xml_io, templates, metadata, diagnostics, cleaner, cleaner_rules, structure_editor, typography, converter, organizer, omnibus)
 │   ├── epub_importer.py    # Zero-dep EPUB 2/3 importer, DRM check & atomic OCF OPF/cover write-back
 │   ├── pdf_importer.py     # PDF classifier & text-book / comic PDF importer (pypdfium2)
-│   ├── comic_converter.py  # CBZ/CBR/PDF -> Fixed-Layout EPUB/KEPUB/PDF/CBZ, spreads, webtoon slicing & Kaleido 3 anti-moiré
+│   ├── comic_converter.py  # CBZ/CBR/PDF -> Fixed-Layout EPUB/KEPUB/PDF/CBZ, spreads, webtoon slicing, Kaleido 3 anti-moiré & 4-bit E-Ink dithering
 │   ├── web_article_importer.py # Web-to-Ebook single-article & multi-URL digest clipper
 │   ├── doc_importer.py     # Zero-dep DOCX / Markdown / TXT importer & atomic DOCX/MD write-back
 │   ├── mobi_importer.py    # Zero-dep MOBI / PRC / AZW / AZW3 PalmDB/LZ77/HUFF-CDIC/KF8 importer & DRM check

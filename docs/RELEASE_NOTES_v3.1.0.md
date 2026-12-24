@@ -1,10 +1,11 @@
-# Versto v3.1.0 (build 543)
+# Versto v3.1.0 (build 544)
 
 ## Русская версия
 
-**Сквозной доступ к скачанным и облачным книгам всех библиотек через встроенный OPDS-сервер и веб-полку с автодокачкой по запросу, а также усиление защиты импорта веб-статей, политики активации локальных плагинов и фильтрация локальных AI-провайдеров.**
+**Сквозной доступ к скачанным и облачным книгам всех библиотек через встроенный OPDS-сервер и веб-полку с автодокачкой по запросу, 4-битный E-Ink дизеринг (PNG/WebP) для комиксов и оптимизированный экспорт CBZ для KOReader, а также усиление защиты импорта веб-статей, политики активации локальных плагинов и фильтрация локальных AI-провайдеров.**
 
 ### _Улучшения_
+- _4-битный E-Ink дизеринг (16 градаций серого, PNG / WebP без потерь) и оптимизированный экспорт CBZ для KOReader: в **Настройки → Изображения**, **Предпросмотр комикса** и CLI (`--comic-4bit {off,png,webp}`) добавлен режим кодирования страниц комиксов напрямую в 4-битный индексированный PNG (`bits=4`) или lossless WebP без промежуточного сжатия JPEG (экономия до 2× объёма без видимой потери качества на монохромных экранах E Ink); добавлен оптимизированный экспорт `.cbz` (`ZIP_STORED` + `ComicInfo.xml` с пересчётом закладок после разрезания разворотов), а при экспорте комиксов в PDF 4-битные страницы сохраняются как `/DeviceGray /BitsPerComponent 4 /Filter /FlateDecode`._
 - _Адаптивность под 13″ экраны: правый инспектор Конвертера переведён на гибкую ширину 280–340 px через `QSplitter` с сохранением позиции, минимальный размер главного окна снижен с 1120×700 до 960×640, а на узких окнах (< 1120 px) инспектор автоматически сворачивается с гистерезисом обратного раскрытия (≥ 1160 px) и возможностью ручного открытия по `Cmd+I` / `Ctrl+I` без перезаписи пользовательской настройки._
 - _Отложенная смена языка интерфейса: переключение языка во время работы фоновых задач (конвертация, импорт, индексация, сканирование ридера) больше не блокируется модальным предупреждением — выбор сохраняется сразу, показывается неблокирующий тост с кнопкой «Отменить», а интерфейс автоматически обновляется после завершения фоновых задач (с защитой от пересборки поверх открытых модальных диалогов)._
 - _Интерфейс Конвертера: из верхнего баннера удалены дублирующиеся элементы выбора пресета, формата и статуса профиля — в баннере остались только первичные действия (Добавить, URL, Очистить, Конвертировать, На ридер, Wi-Fi / QR), а глобальные параметры пакета сосредоточены в правой панели инспектора._
@@ -24,9 +25,10 @@
 
 ## English Version
 
-**End-to-end access to downloaded and cloud books from all libraries via the built-in OPDS server and Web Shelf with on-demand downloading, plus hardened web-article import protection, local plugin activation policy, and local AI provider filtering.**
+**End-to-end access to downloaded and cloud books from all libraries via the built-in OPDS server and Web Shelf with on-demand downloading, 4-bit E-Ink dithering (PNG/WebP) for comics with optimized CBZ export for KOReader, plus hardened web-article import protection, local plugin activation policy, and local AI provider filtering.**
 
 ### _Improvements_
+- _4-bit E-Ink dithering (16 grayscale levels, PNG / lossless WebP) and optimized CBZ export for KOReader: added a 4-bit grayscale Floyd-Steinberg dithering mode in **Settings → Images**, **Comic Preview Studio**, and the CLI (`--comic-4bit {off,png,webp}`) that encodes comic pages directly as 4-bit indexed PNG (`bits=4`) or lossless WebP without an intermediate lossy JPEG pass (up to 2× smaller files with no visible quality loss on monochrome E Ink displays); added optimized `.cbz` export (`ZIP_STORED` images + `ComicInfo.xml` with remapped chapter bookmarks) and native `/DeviceGray /BitsPerComponent 4 /Filter /FlateDecode` output for comic PDFs._
 - _13″ screen responsiveness: made the Converter inspector panel resizable (280–340 px) via a persisted `QSplitter`, lowered the main window `minimumSize` from 1120×700 to 960×640, and added automatic inspector collapse on narrow windows (< 1120 px) with expand hysteresis (≥ 1160 px) and manual `Cmd+I` / `Ctrl+I` override without overwriting the saved preference._
 - _Deferred interface language switching: changing the UI language while background tasks are running (conversion, import, indexing, reader scanning) is no longer blocked by a modal warning — the choice is saved immediately, a non-blocking toast with an Undo action is shown, and the interface updates automatically once background tasks finish (safely waiting if a modal dialog is open)._
 - _Converter UI: removed duplicate preset, format, and profile status controls from the top banner so it contains only primary actions (Add, URL, Clear, Convert, Send to Reader, Wi-Fi / QR), keeping global batch parameters consolidated in the right-hand inspector panel._

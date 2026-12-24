@@ -192,6 +192,8 @@ def cmd_convert(args: argparse.Namespace) -> int:
 
     if args.to:
         settings["output_format"] = args.to.lower()
+    if getattr(args, "comic_4bit", ""):
+        settings["comic_4bit_dither"] = args.comic_4bit.lower()
 
     resolved_paths = collect_book_paths(args.inputs)
     if not resolved_paths:
@@ -252,7 +254,8 @@ def cmd_convert(args: argparse.Namespace) -> int:
                 if is_comic_item:
                     dest_dir = os.path.abspath(args.out) if args.out else os.path.dirname(os.path.abspath(src_path))
                     os.makedirs(dest_dir, exist_ok=True)
-                    if selected_format == "cbz":
+                    dither_4bit_mode = str(merged.get("comic_4bit_dither", "off")).strip().lower()
+                    if selected_format == "cbz" and dither_4bit_mode not in ("png", "webp"):
                         if src_path.lower().endswith(".cbr"):
                             target_cbz = resolve_cbz_output_path(src_path, output_dir=dest_dir, overwrite=True)
                             if (
@@ -925,6 +928,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("auto", "comic", "text"),
         default="",
         help="PDF import mode: auto-detect, force comic, or force text book (default: from settings.json or auto)",
+    )
+    p_conv.add_argument(
+        "--comic-4bit",
+        choices=("off", "png", "webp"),
+        default="",
+        help="4-bit E-Ink grayscale dithering (16 levels) for comics: off, png, or webp",
     )
     p_conv.add_argument("--debug", action="store_true", help="Save fbc debug report")
     p_conv.set_defaults(func=cmd_convert)

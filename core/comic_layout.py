@@ -8,7 +8,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.fb2.common import HAS_PIL, ConversionCancelledError, Image, ImageOps
-from core.image_optimizer import MAX_OPTIMIZE_IMAGE_PIXELS, optimize_image_bytes
+from core.image_optimizer import (
+    MAX_OPTIMIZE_IMAGE_PIXELS,
+    encode_eink_4bit_dither_pil,
+    optimize_image_bytes,
+)
 from core.logger import get_logger
 
 logger = get_logger("comic_layout")
@@ -20,6 +24,7 @@ except ImportError:
 
 SPREAD_MODES: tuple[str, ...] = ("off", "split", "rotate", "split_and_keep", "merge")
 WEBTOON_MODES: tuple[str, ...] = ("off", "auto", "force")
+COMIC_4BIT_MODES: tuple[str, ...] = ("off", "png", "webp")
 SPREAD_ASPECT_THRESHOLD: float = 1.2
 WEBTOON_ASPECT_THRESHOLD: float = 2.5
 MAX_WEBTOON_IMAGE_PIXELS: int = 80_000_000
@@ -41,6 +46,7 @@ class ComicTransformConfig:
     jpeg_quality: int = 95
     custom_profile: Mapping[str, Any] | None = None
     reduce_rainbow: str = "off"
+    dither_4bit: str = "off"
 
 
 def normalize_spread_mode(value: str | None) -> str:
@@ -51,6 +57,11 @@ def normalize_spread_mode(value: str | None) -> str:
 def normalize_webtoon_mode(value: str | None) -> str:
     raw = str(value or "off").strip().lower()
     return raw if raw in WEBTOON_MODES else "off"
+
+
+def normalize_comic_4bit_mode(value: str | None) -> str:
+    raw = str(value or "off").strip().lower()
+    return raw if raw in COMIC_4BIT_MODES else "off"
 
 
 def build_comic_transform_config(
@@ -78,6 +89,7 @@ def build_comic_transform_config(
     reduce_rainbow = str(settings.get("comic_kaleido_anti_moire", "auto")).strip().lower()
     if reduce_rainbow not in ("off", "auto", "light", "strong"):
         reduce_rainbow = "auto"
+    dither_4bit = normalize_comic_4bit_mode(settings.get("comic_4bit_dither", "off"))
 
     return ComicTransformConfig(
         crop_margins=crop_margins,
@@ -91,6 +103,7 @@ def build_comic_transform_config(
         jpeg_quality=max(40, min(100, int(jpeg_quality or 95))),
         custom_profile=custom_profile,
         reduce_rainbow=reduce_rainbow,
+        dither_4bit=dither_4bit,
     )
 
 
@@ -434,6 +447,7 @@ def _encode_jpeg_bytes(img, quality: int = 92) -> bytes:
 def _finalize_single_pil_page(img, config: ComicTransformConfig) -> tuple[bytes, str, int, int]:
     """Применяет обрезку полей, масштаб под экран и E Ink-оптимизацию к одной PIL-странице."""
     work = img
+    dither_4bit = normalize_comic_4bit_mode(config.dither_4bit)
 
     def _swap(cur, nxt):
         if nxt is not cur and cur is not img:
@@ -451,6 +465,15 @@ def _finalize_single_pil_page(img, config: ComicTransformConfig) -> tuple[bytes,
             work = _swap(work, fit_image_to_screen(work, config.screen_width, config.screen_height))
 
         w, h = work.size
+        if dither_4bit in ("png", "webp"):
+            out_bytes, out_mime = encode_eink_4bit_dither_pil(
+                work,
+                output_format=dither_4bit,
+                profile_id=config.image_color_profile,
+                custom_profile=config.custom_profile,
+                fast_encode=False,
+            )
+            return out_bytes, out_mime, w, h
         encoded = _encode_jpeg_bytes(work, quality=config.jpeg_quality)
     finally:
         if work is not img:

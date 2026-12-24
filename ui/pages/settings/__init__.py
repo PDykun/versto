@@ -253,6 +253,7 @@ def build_settings_page(win: Any, parent: QWidget) -> SettingsPageRefs:
         comic_spread_mode_cb=img_refs.comic_spread_mode_cb,
         comic_webtoon_mode_selector=img_refs.comic_webtoon_mode_selector,
         comic_kaleido_anti_moire_selector=img_refs.comic_kaleido_anti_moire_selector,
+        comic_4bit_dither_selector=img_refs.comic_4bit_dither_selector,
         pdf_import_mode_selector=img_refs.pdf_import_mode_selector,
         # Доставка и клиппер
         device_sync_mode_combo=sync_refs.device_sync_mode_combo,

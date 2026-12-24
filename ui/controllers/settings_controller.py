@@ -198,6 +198,7 @@ class SettingsController(
             "comic_spread_mode",
             "comic_webtoon_mode",
             "comic_kaleido_anti_moire",
+            "comic_4bit_dither",
             "pdf_import_mode",
         ):
             return

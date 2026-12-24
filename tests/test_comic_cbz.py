@@ -1296,6 +1296,131 @@ class ComicOmnibusAndLibraryStage4Test(unittest.TestCase):
             self.assertEqual(parse_comic_info_xml(bare_amp)["meta"]["title"], "A & B")
             self.assertFalse(parse_comic_info_xml(malformed)["valid_xml"])
 
+    def test_4bit_dither_cbz_epub_pdf_and_cli(self):
+        import versto_cli
+        from core.comic_converter import convert_comic_file, is_comic_convertible_format
+        from core.fb2.common import FORMAT_EXT_MAP
+
+        # "cbz" поддерживается конвертером комиксов, но не попадает в текстовый FORMAT_EXT_MAP
+        self.assertTrue(is_comic_convertible_format("cbz"))
+        self.assertNotIn("cbz", FORMAT_EXT_MAP)
+
+        # Исходный CBZ с нечётной шириной (121x180) и разворотом для проверки PDF 4-bit padding и пересчёта закладок
+        comic_xml = (
+            b'<?xml version="1.0" encoding="utf-8"?>'
+            b"<ComicInfo>"
+            b"<Title>Dither Test</Title>"
+            b"<Manga>YesAndRightToLeft</Manga>"
+            b"<Pages>"
+            b'<Page Image="0" Type="FrontCover" Bookmark="Cover"/>'
+            b'<Page Image="1" Bookmark="Spread"/>'
+            b'<Page Image="2" Bookmark="Ch 2"/>'
+            b"</Pages>"
+            b"</ComicInfo>"
+        )
+        cbz_in = _create_cbz(
+            os.path.join(self.tmp_dir, "dither_src.cbz"),
+            pages={
+                "01.png": _make_png_bytes((200, 100, 50), size=(121, 180)),
+                "02.png": _make_png_bytes((50, 120, 200), size=(260, 180)),
+                "03.png": _make_png_bytes((120, 200, 80), size=(121, 180)),
+            },
+            comic_info_xml=comic_xml,
+        )
+        data = {
+            "path": cbz_in,
+            "source_format": "CBZ",
+            "is_comic": True,
+            "meta": {"title": "Dither Test", "lang": "ru"},
+        }
+
+        # 1. Оптимизированный CBZ (4-bit PNG + split)
+        out_cbz_png_dir = os.path.join(self.tmp_dir, "out_cbz_png")
+        cbz_png_files = convert_comic_file(
+            data,
+            out_cbz_png_dir,
+            "cbz",
+            app_settings={
+                "comic_4bit_dither": "png",
+                "comic_spread_mode": "split",
+                "comic_manga_rtl": "auto",
+                "comic_fit_screen": "false",
+            },
+        )
+        self.assertEqual(len(cbz_png_files), 1)
+        self.assertTrue(cbz_png_files[0].endswith(".cbz"))
+        with zipfile.ZipFile(cbz_png_files[0], "r") as zf:
+            self.assertIsNone(zf.testzip())
+            img_infos = [i for i in zf.infolist() if i.filename.endswith(".png")]
+            self.assertEqual(len(img_infos), 4)
+            for info in img_infos:
+                self.assertEqual(info.compress_type, zipfile.ZIP_STORED)
+                raw = zf.read(info.filename)
+                self.assertEqual(raw[24], 4)  # 4-bit PNG IHDR
+                self.assertEqual(raw[25], 3)  # indexed palette
+            parsed_ci = parse_comic_info_xml(zf.read("ComicInfo.xml"))
+            self.assertEqual(parsed_ci["page_count"], 4)
+            self.assertEqual(parsed_ci["manga"], "YesAndRightToLeft")
+            self.assertEqual(parsed_ci["bookmarks"], [(0, "Cover"), (1, "Spread"), (3, "Ch 2")])
+
+        # 2. Оптимизированный CBZ (4-bit WebP) + Fixed-Layout EPUB3 (4-bit WebP)
+        out_cbz_webp_dir = os.path.join(self.tmp_dir, "out_cbz_webp")
+        cbz_webp_files = convert_comic_file(
+            data,
+            out_cbz_webp_dir,
+            "cbz",
+            app_settings={"comic_4bit_dither": "webp", "comic_fit_screen": "false"},
+        )
+        with zipfile.ZipFile(cbz_webp_files[0], "r") as zf:
+            webp_entries = [i for i in zf.infolist() if i.filename.endswith(".webp")]
+            self.assertEqual(len(webp_entries), 3)
+            self.assertEqual(webp_entries[0].compress_type, zipfile.ZIP_STORED)
+
+        out_epub_dir = os.path.join(self.tmp_dir, "out_epub_webp")
+        epub_files = convert_comic_file(
+            data,
+            out_epub_dir,
+            "epub3",
+            app_settings={"comic_4bit_dither": "webp", "comic_fit_screen": "false"},
+        )
+        with zipfile.ZipFile(epub_files[0], "r") as zf:
+            opf = zf.read("OEBPS/content.opf").decode("utf-8")
+            self.assertIn('media-type="image/webp"', opf)
+
+        # 3. Comic PDF с 4-bit FlateDecode (/BitsPerComponent 4 /DeviceGray) на нечётной ширине
+        out_pdf_dir = os.path.join(self.tmp_dir, "out_pdf_4bit")
+        pdf_files = convert_comic_file(
+            data,
+            out_pdf_dir,
+            "pdf",
+            app_settings={"comic_4bit_dither": "png", "comic_fit_screen": "false"},
+        )
+        with open(pdf_files[0], "rb") as fh:
+            pdf_raw = fh.read()
+        self.assertIn(b"/ColorSpace /DeviceGray", pdf_raw)
+        self.assertIn(b"/BitsPerComponent 4", pdf_raw)
+        self.assertIn(b"/Filter /FlateDecode", pdf_raw)
+        self.assertNotIn(b"/Filter /DCTDecode", pdf_raw)
+
+        # 4. CLI: versto_cli convert <src.cbz> --to cbz --comic-4bit png
+        cli_data_dir = os.path.join(self.tmp_dir, "cli_4bit_data")
+        cli_out_dir = os.path.join(self.tmp_dir, "cli_4bit_out")
+        os.makedirs(cli_data_dir, exist_ok=True)
+        os.makedirs(cli_out_dir, exist_ok=True)
+        parser = versto_cli.build_parser()
+        args = parser.parse_args(
+            ["--data-dir", cli_data_dir, "convert", cbz_in, "--to", "cbz", "--comic-4bit", "png", "--out", cli_out_dir]
+        )
+        with patch("versto_cli.resolve_local_fbc", return_value=None):
+            rc = versto_cli.cmd_convert(args)
+        self.assertEqual(rc, 0)
+        cli_cbz_list = [f for f in os.listdir(cli_out_dir) if f.endswith(".cbz")]
+        self.assertEqual(len(cli_cbz_list), 1)
+        with zipfile.ZipFile(os.path.join(cli_out_dir, cli_cbz_list[0]), "r") as zf:
+            png_names = [n for n in zf.namelist() if n.endswith(".png")]
+            self.assertEqual(len(png_names), 3)
+            self.assertEqual(zf.read(png_names[0])[24], 4)
+
 
 if __name__ == "__main__":
     unittest.main()

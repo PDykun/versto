@@ -320,8 +320,13 @@ class ComicPreviewSession:
                 elif is_double_spread(orig_w, orig_h) and spread_mode in ("split", "split_and_keep") and len(raw_outputs) > 1:
                     was_split = True
 
+        eff_sim_profile = config.image_color_profile
+        is_4bit_active = str(config.dither_4bit or "off").strip().lower() in ("png", "webp")
+        if is_4bit_active and (not eff_sim_profile or eff_sim_profile == "none"):
+            eff_sim_profile = "eink_bw_16_dither"
+
         style = get_eink_paper_preview_style(
-            config.image_color_profile,
+            eff_sim_profile,
             simulate_eink=simulate_eink,
             custom_profile=config.custom_profile,
         )
@@ -332,12 +337,12 @@ class ComicPreviewSession:
         for out_i, (proc_bytes, out_mime, w, h) in enumerate(raw_outputs, start=1):
             disp_bytes = proc_bytes
             if simulate_eink and (
-                (config.image_color_profile and config.image_color_profile != "none") or config.custom_profile
+                (eff_sim_profile and eff_sim_profile != "none") or config.custom_profile
             ):
                 disp_bytes, _ = simulate_eink_preview_bytes(
                     proc_bytes,
                     mime=out_mime,
-                    profile_id=config.image_color_profile,
+                    profile_id=eff_sim_profile,
                     custom_profile=config.custom_profile,
                 )
             lbl = f"{out_i}/{total_out}" if total_out > 1 else ""

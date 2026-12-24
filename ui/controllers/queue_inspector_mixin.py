@@ -571,6 +571,7 @@ class QueueInspectorCleanerMixin(ContextAwareController):
             ("comic_crop_margins", "comic_crop_margins_selector"),
             ("comic_fit_screen", "comic_fit_screen_selector"),
             ("comic_kaleido_anti_moire", "comic_kaleido_anti_moire_selector"),
+            ("comic_4bit_dither", "comic_4bit_dither_selector"),
         )
         if settings_view is not None:
             for key, attr in pill_map:

@@ -404,7 +404,20 @@ class ComicPreviewDialog(QDialog):
         )
         lay.addWidget(self.moire_selector)
 
-        # 7. Качество JPEG
+        # 7. 4-битный E-Ink дизеринг (16 градаций)
+        _add_label(tr("settings.lbl_comic_4bit_dither"))
+        self.dither_4bit_selector = PillSelector(
+            [
+                (tr("settings.opt_off"), "off"),
+                (tr("settings.opt_comic_4bit_png"), "png"),
+                (tr("settings.opt_comic_4bit_webp"), "webp"),
+            ],
+            default=str(self._settings.get("comic_4bit_dither", "off")),
+            callback=self._on_dither_4bit_changed,
+        )
+        lay.addWidget(self.dither_4bit_selector)
+
+        # 8. Качество JPEG
         _add_label(tr("settings.lbl_jpeg_qual"))
         self.combo_jpeg_qual = QComboBox()
         for q_str in ("75", "80", "85", "90", "92", "95", "100"):
@@ -415,12 +428,13 @@ class ComicPreviewDialog(QDialog):
         self.combo_jpeg_qual.currentIndexChanged.connect(self._schedule_render)
         lay.addWidget(self.combo_jpeg_qual)
 
-        # 8. Имитация E Ink в превью
+        # 9. Имитация E Ink в превью
         self.chk_simulate_eink = QCheckBox(tr("comic_preview.lbl_simulate_eink"))
         self.chk_simulate_eink.setChecked(str(self._settings.get("preview_simulate_eink", "true")).lower() == "true")
         self.chk_simulate_eink.toggled.connect(self._schedule_render)
         lay.addWidget(self.chk_simulate_eink)
 
+        self._sync_dither_4bit_enabled_state()
         lay.addStretch(1)
         scroll.setWidget(box)
         return scroll
@@ -475,6 +489,15 @@ class ComicPreviewDialog(QDialog):
         self._current_slice_idx = max(0, min(total - 1, self._current_slice_idx + delta))
         self._display_current_result()
 
+    def _on_dither_4bit_changed(self, _v: str) -> None:
+        self._sync_dither_4bit_enabled_state()
+        self._schedule_render()
+
+    def _sync_dither_4bit_enabled_state(self) -> None:
+        is_4bit = str(self.dither_4bit_selector.get() or "off") in ("png", "webp")
+        self.combo_jpeg_qual.setEnabled(not is_4bit)
+        self.moire_selector.setEnabled(not is_4bit)
+
     def get_applied_settings(self) -> dict[str, Any]:
         """Возвращает словарь настроек, выбранных пользователем в диалоге."""
         return {
@@ -485,6 +508,7 @@ class ComicPreviewDialog(QDialog):
             "comic_fit_screen": "true" if self.chk_fit_screen.isChecked() else "false",
             "image_color_profile": str(self.combo_eink_profile.currentData() or "none"),
             "comic_kaleido_anti_moire": str(self.moire_selector.get() or "auto"),
+            "comic_4bit_dither": str(self.dither_4bit_selector.get() or "off"),
             "jpeg_quality_level": str(self.combo_jpeg_qual.currentData() or "95"),
             "preview_simulate_eink": "true" if self.chk_simulate_eink.isChecked() else "false",
         }

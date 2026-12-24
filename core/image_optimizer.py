@@ -201,11 +201,36 @@ def _apply_gamma_lut(img, gamma):
     return img
 
 
+_GRAY_16_STEP_VALS = tuple(int(round(i * 255.0 / 15.0)) for i in range(16))
+_GRAY_16_PALETTE_48 = [v for v in _GRAY_16_STEP_VALS for _ in range(3)]
+
+
+def _quantize_grayscale_16_palette(gray_img, *, dither=True):
+    """Квантует 8-bit grayscale изображение в 4-битную индексированную палитру 'P' (ровно 16 градаций серого)."""
+    pal_img = Image.new("P", (1, 1))
+    pal_img.putpalette(_GRAY_16_PALETTE_48 + [0, 0, 0] * (256 - 16))
+    dither_flag = Image.Dither.FLOYDSTEINBERG if dither else Image.Dither.NONE
+    work_rgb = gray_img.convert("RGB")
+    try:
+        quantized = work_rgb.quantize(palette=pal_img, dither=dither_flag)
+    finally:
+        work_rgb.close()
+        pal_img.close()
+    quantized.putpalette(_GRAY_16_PALETTE_48)
+    return quantized
+
+
 def _quantize_grayscale_levels(gray_img, levels, dither=True):
     """Квантует 8-bit grayscale изображение до указанного числа градаций (например, 16) с опциональным дизерингом."""
     lvl = max(2, min(256, int(levels)))
     if lvl >= 256:
         return gray_img
+    if lvl == 16:
+        quantized = _quantize_grayscale_16_palette(gray_img, dither=dither)
+        try:
+            return quantized.convert("L")
+        finally:
+            quantized.close()
     step_vals = [int(round(i * 255.0 / (lvl - 1))) for i in range(lvl)]
     pal_img = Image.new("P", (1, 1))
     palette = []
@@ -216,6 +241,95 @@ def _quantize_grayscale_levels(gray_img, levels, dither=True):
     dither_flag = Image.Dither.FLOYDSTEINBERG if dither else Image.Dither.NONE
     quantized = gray_img.convert("RGB").quantize(palette=pal_img, dither=dither_flag)
     return quantized.convert("L")
+
+
+def encode_eink_4bit_dither_pil(
+    img,
+    *,
+    output_format="png",
+    profile_id="none",
+    custom_profile=None,
+    fast_encode=False,
+):
+    """
+    Кодирует PIL-изображение напрямую в 4-битный E-Ink grayscale (16 оттенков серого с дизерингом
+    Флойда-Стейнберга) без промежуточного JPEG-пережатия.
+    Поддерживает 'png' (4-bit indexed PNG, bits=4) и 'webp' (lossless WebP).
+    """
+    if not HAS_PIL or img is None:
+        raise RuntimeError("Pillow не установлен — 4-битный E-Ink дизеринг недоступен")
+
+    fmt = str(output_format or "png").strip().lower()
+    if fmt not in ("png", "webp"):
+        fmt = "png"
+
+    prof = resolve_image_display_profile(profile_id, custom_profile=custom_profile)
+    opt = prof.get("optimize") if (prof.get("mode") == "grayscale" and prof.get("optimize")) else None
+    if not opt:
+        base_16 = resolve_image_display_profile("eink_bw_16_dither", custom_profile=custom_profile)
+        opt = base_16.get("optimize") or {}
+
+    if img.mode == "L":
+        work = img.copy()
+    elif img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+        rgba = img.convert("RGBA")
+        try:
+            bg = Image.new("RGB", rgba.size, (255, 255, 255))
+            bg.paste(rgba, mask=rgba.split()[-1])
+            work = bg.convert("L")
+            bg.close()
+        finally:
+            rgba.close()
+    else:
+        work = img.convert("L")
+
+    pal_img = None
+    try:
+        cutoff = float(opt.get("autocontrast_cutoff") or 0.0)
+        if cutoff > 0.0:
+            nxt = ImageOps.autocontrast(work, cutoff=cutoff)
+            work.close()
+            work = nxt
+        nxt = _apply_gamma_lut(work, opt.get("gamma", 1.15))
+        if nxt is not work:
+            work.close()
+            work = nxt
+        contrast = float(opt.get("contrast") or 1.0)
+        if abs(contrast - 1.0) >= 1e-3:
+            nxt = ImageEnhance.Contrast(work).enhance(contrast)
+            work.close()
+            work = nxt
+        sharpen = opt.get("sharpen")
+        if isinstance(sharpen, (tuple, list)) and len(sharpen) == 3:
+            nxt = work.filter(
+                ImageFilter.UnsharpMask(
+                    radius=float(sharpen[0]),
+                    percent=int(sharpen[1]),
+                    threshold=int(sharpen[2]),
+                )
+            )
+            work.close()
+            work = nxt
+
+        pal_img = _quantize_grayscale_16_palette(work, dither=bool(opt.get("dither", True)))
+        out = io.BytesIO()
+        if fmt == "webp":
+            webp_img = pal_img.convert("RGB")
+            try:
+                webp_img.save(out, format="WEBP", lossless=True, method=(2 if fast_encode else 6))
+            finally:
+                webp_img.close()
+            return out.getvalue(), "image/webp"
+
+        if fast_encode:
+            pal_img.save(out, format="PNG", bits=4, compress_level=1)
+        else:
+            pal_img.save(out, format="PNG", bits=4, optimize=True)
+        return out.getvalue(), "image/png"
+    finally:
+        if pal_img is not None:
+            pal_img.close()
+        work.close()
 
 
 def _quantize_rgb_bits(rgb_img, bits_per_channel):

@@ -328,6 +328,7 @@ def get_default_app_settings():
         "comic_spread_mode": "off",
         "comic_webtoon_mode": "off",
         "comic_kaleido_anti_moire": "auto",
+        "comic_4bit_dither": "off",
         "pdf_import_mode": "auto",
         "preview_simulate_eink": "true",
         "preview_device_frame": "kindle",
