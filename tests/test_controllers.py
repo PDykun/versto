@@ -2,6 +2,7 @@ import unittest
 
 from ui.controllers import (
     ConversionController,
+    LibraryController,
     PresetsController,
     PreviewController,
     QueueController,
@@ -91,7 +92,7 @@ class TestControllers(unittest.TestCase):
         from core import fb2_processor
 
         for ctrl in (
-            QueueController,
+            LibraryController,
         ):
             self.assertTrue(issubclass(versto.MainWindow, ctrl))
 
@@ -101,6 +102,7 @@ class TestControllers(unittest.TestCase):
             PreviewController,
             ReaderController,
             SettingsController,
+            QueueController,
         ):
             self.assertFalse(issubclass(versto.MainWindow, composed_ctrl))
 
@@ -127,6 +129,13 @@ class TestControllers(unittest.TestCase):
             "send_to_reader_clicked",
             "on_ai_setting_changed",
             "refresh_plugins_table",
+            "process_files",
+            "enqueue_library_entries",
+            "edit_book_row",
+            "apply_table_filter",
+            "inspect_book_row",
+            "open_cover_studio_rows",
+            "open_web_article_dialog",
         ):
             self.assertIn(delegated_sym, versto.MainWindow._CONTROLLER_DISPATCH)
             self.assertNotIn(delegated_sym, versto.MainWindow.__dict__)

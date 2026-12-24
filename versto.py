@@ -170,7 +170,6 @@ class MainWindow(
     FramelessWindowMixin,
     MainWindowShellMixin,
     MainWindowLifecycleMixin,
-    QueueController,
     LibraryController,
     QMainWindow,
 ):
@@ -189,6 +188,7 @@ class MainWindow(
         ("preview_controller", PreviewController),
         ("reader_controller", ReaderController),
         ("settings_controller", SettingsController),
+        ("queue_controller", QueueController),
     )
     _CONTROLLER_DISPATCH: dict[str, str] = build_controller_dispatch_map(_CONTROLLER_SPECS)
 
@@ -260,11 +260,6 @@ class MainWindow(
         self._table_status_filter = "all"
         self.undo_stack = QUndoStack(self)
         self.undo_stack.setUndoLimit(50)
-        self.undo_stack.canUndoChanged.connect(self._update_undo_redo_ui)
-        self.undo_stack.canRedoChanged.connect(self._update_undo_redo_ui)
-        self.undo_stack.undoTextChanged.connect(self._update_undo_redo_ui)
-        self.undo_stack.redoTextChanged.connect(self._update_undo_redo_ui)
-        self.undo_stack.indexChanged.connect(self._prune_unused_clean_revisions)
 
         self.app_settings = get_default_app_settings()
         self.app_context = AppContext(
@@ -289,6 +284,7 @@ class MainWindow(
         self.preview_controller = PreviewController(self.app_context)
         self.reader_controller = ReaderController(self.app_context)
         self.settings_controller = SettingsController(self.app_context)
+        self.queue_controller = QueueController(self.app_context)
         self.app_context.controllers.update(
             {
                 "updates": self.updates_controller,
@@ -299,8 +295,14 @@ class MainWindow(
                 "preview": self.preview_controller,
                 "reader": self.reader_controller,
                 "settings": self.settings_controller,
+                "queue": self.queue_controller,
             }
         )
+        self.undo_stack.canUndoChanged.connect(self._update_undo_redo_ui)
+        self.undo_stack.canRedoChanged.connect(self._update_undo_redo_ui)
+        self.undo_stack.undoTextChanged.connect(self._update_undo_redo_ui)
+        self.undo_stack.redoTextChanged.connect(self._update_undo_redo_ui)
+        self.undo_stack.indexChanged.connect(self._prune_unused_clean_revisions)
         self._settings_save_timer.timeout.connect(self._flush_pending_settings)
 
         self.load_app_settings()

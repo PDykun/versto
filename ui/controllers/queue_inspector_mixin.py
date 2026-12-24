@@ -28,6 +28,7 @@ from core.queue_services import (
     run_inspector_clean_pipeline,
 )
 from core.undo_commands import UpdateBooksCommand
+from ui.app_runtime import ContextAwareController
 from ui.dialogs import (
     BatchCleanerDialog,
     BookInspectorDialog,
@@ -43,7 +44,7 @@ def _qc_attr(name: str, default):
     return getattr(mod, name, default) if mod is not None else default
 
 
-class QueueInspectorCleanerMixin:
+class QueueInspectorCleanerMixin(ContextAwareController):
     """Инспектор FB2, починка исходников, одиночный и пакетный Чистильщик книг."""
 
     def _collect_active_clean_revision_paths(self) -> set[str]:
@@ -125,7 +126,7 @@ class QueueInspectorCleanerMixin:
                 return
             if err is not None:
                 logger.error("Ошибка инспектора книги (%s): %s", snap.get("display_name") or snap.get("path"), err)
-                show_msg_fn(self, tr("common.error"), str(err), "error")
+                show_msg_fn(self._qt_parent(), tr("common.error"), str(err), "error")
                 return
             report, src_fmt, spam_matches, xml_bytes, rules = res
             if isinstance(report, dict):
@@ -145,7 +146,7 @@ class QueueInspectorCleanerMixin:
         bundled_rules_fp, user_rules_fp = self._get_cleaner_rules_paths()
         inspector_dlg_cls = _qc_attr("BookInspectorDialog", BookInspectorDialog)
         dlg = inspector_dlg_cls(
-            self,
+            self._qt_parent(),
             data.get("display_name") or os.path.basename(data.get("path", "")),
             report,
             source_format=src_fmt,
@@ -197,7 +198,7 @@ class QueueInspectorCleanerMixin:
         def _done(stats, err):
             if err is not None:
                 logger.error("Ошибка исправления FB2 (%s): %s", repair_snap.get("display_name") or repair_snap.get("path"), err)
-                show_msg_fn(self, tr("common.error"), tr("inspector.err_repair", e=err), "error")
+                show_msg_fn(self._qt_parent(), tr("common.error"), tr("inspector.err_repair", e=err), "error")
                 return
             self._apply_bg_book_updates(item_id, stats.get("updates") if isinstance(stats, dict) else None)
             self._refresh_row_status_cells([item_id])
@@ -235,7 +236,7 @@ class QueueInspectorCleanerMixin:
         if clean_action == "reset_clean":
             change = build_reset_clean_change(item_id, live)
             if change is not None:
-                self.undo_stack.push(UpdateBooksCommand(self, [change], tr("converter.undo_reset_clean")))
+                self.undo_stack.push(UpdateBooksCommand(self._host_or_self(), [change], tr("converter.undo_reset_clean")))
             return
 
         file_dlg_cls = _qc_attr("QFileDialog", QFileDialog)
@@ -248,7 +249,7 @@ class QueueInspectorCleanerMixin:
             base_dir = os.path.dirname(os.path.abspath(src_path)) if src_path else os.path.expanduser("~")
             raw_stem = split_ebook_ext(os.path.basename(src_path or "book"))[0] or "book"
             export_dest, _ = file_dlg_cls.getSaveFileName(
-                self, tr("inspector.dlg_export_clean_fb2"), os.path.join(base_dir, f"{raw_stem}_cleaned.fb2"), "FictionBook 2 (*.fb2)"
+                self._qt_parent(), tr("inspector.dlg_export_clean_fb2"), os.path.join(base_dir, f"{raw_stem}_cleaned.fb2"), "FictionBook 2 (*.fb2)"
             )
             if not export_dest:
                 return
@@ -276,7 +277,7 @@ class QueueInspectorCleanerMixin:
         def _done(res, err):
             if err is not None:
                 logger.error("Ошибка чистильщика книг (%s): %s", snap.get("display_name") or snap.get("path"), err)
-                show_msg_fn(self, tr("common.error"), tr("inspector.err_clean", e=err), "error")
+                show_msg_fn(self._qt_parent(), tr("common.error"), tr("inspector.err_clean", e=err), "error")
                 return
             live_data = self.files_data.get(item_id)
             if live_data is None:
@@ -332,7 +333,7 @@ class QueueInspectorCleanerMixin:
         change = build_inspector_queue_clean_change(
             item_id, live_data, overlay_path=res["overlay_path"], stats=stats
         )
-        self.undo_stack.push(UpdateBooksCommand(self, [change], tr("converter.undo_clean_content")))
+        self.undo_stack.push(UpdateBooksCommand(self._host_or_self(), [change], tr("converter.undo_clean_content")))
         self._notify_success(
             tr("common.success"),
             self._format_inspector_clean_message("queue", stats, only_typo=only_typo, only_structure=only_structure),
@@ -385,7 +386,7 @@ class QueueInspectorCleanerMixin:
         def _on_scan_done(scan_res, cancelled, err):
             if err is not None:
                 logger.error("Ошибка пакетного сканирования Чистильщика: %s", err)
-                show_msg_fn(self, tr("common.error"), tr("inspector.err_clean", e=err), "error")
+                show_msg_fn(self._qt_parent(), tr("common.error"), tr("inspector.err_clean", e=err), "error")
                 return
             if cancelled or not isinstance(scan_res, dict):
                 return
@@ -397,7 +398,7 @@ class QueueInspectorCleanerMixin:
                     tr("common.info"), tr("inspector.batch_clean_msg_nothing_found", total=len(scan_items)), kind="info"
                 )
                 return
-            dlg = batch_dlg_cls(self, scan_items)
+            dlg = batch_dlg_cls(self._qt_parent(), scan_items)
             try:
                 if dlg.exec() != QDialog.DialogCode.Accepted:
                     return
@@ -466,7 +467,7 @@ class QueueInspectorCleanerMixin:
         def _on_apply_done(res, cancelled, err):
             if err is not None:
                 logger.error("Ошибка пакетного Чистильщика: %s", err)
-                show_msg_fn(self, tr("common.error"), tr("inspector.err_clean", e=err), "error")
+                show_msg_fn(self._qt_parent(), tr("common.error"), tr("inspector.err_clean", e=err), "error")
                 return
             if isinstance(res, dict):
                 self._apply_batch_clean_results(res, mode=mode, total_targets=len(targets), cancelled=cancelled)
@@ -488,7 +489,7 @@ class QueueInspectorCleanerMixin:
                 if len(summary.queue_changes) == 1
                 else tr("converter.undo_clean_batch", count=len(summary.queue_changes))
             )
-            self.undo_stack.push(UpdateBooksCommand(self, list(summary.queue_changes), undo_txt))
+            self.undo_stack.push(UpdateBooksCommand(self._host_or_self(), list(summary.queue_changes), undo_txt))
 
         if summary.source_updated_ids:
             self._refresh_row_status_cells(summary.source_updated_ids)
@@ -519,7 +520,7 @@ class QueueInspectorCleanerMixin:
         if summary.errors:
             err_lines = "\n".join(f"• {name}: {msg}" for name, msg in summary.errors[:10])
             parts.append(tr("inspector.batch_clean_msg_errors", count=len(summary.errors), errors=err_lines))
-            show_msg_fn(self, tr("common.warning"), "\n\n".join(parts), "warning")
+            show_msg_fn(self._qt_parent(), tr("common.warning"), "\n\n".join(parts), "warning")
             return
         self._notify_success(
             tr("common.success"),
@@ -536,7 +537,7 @@ class QueueInspectorCleanerMixin:
         preview_dlg_cls = _qc_attr("ComicPreviewDialog", ComicPreviewDialog)
         meta = data.get("meta") or {}
         dlg = preview_dlg_cls(
-            self,
+            self._qt_parent(),
             comic_path=data.get("path", ""),
             display_name=data.get("display_name") or os.path.basename(data.get("path", "")),
             app_settings=getattr(self, "app_settings", None),

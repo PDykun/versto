@@ -7,12 +7,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QMenu, QWidget
+from PyQt6.QtWidgets import QMenu
 
 from core.comic_converter import is_comic_convertible_format
 from core.comic_importer import is_comic_book_data
 from core.config import DEFAULT_OUTPUT_FORMAT, is_basic_ui_mode
 from core.i18n import LOCALE, tr
+from ui.app_runtime import ContextAwareController
 
 
 def _resolve_qmenu():
@@ -34,7 +35,7 @@ class ContextMenuActionSpec:
     ai_role: str = ""
 
 
-class QueueTableMenusMixin:
+class QueueTableMenusMixin(ContextAwareController):
     """Выбор строк, чекбоксы, панель действий, колонки и контекстные меню таблицы очереди."""
 
     def _get_checked_visible_rows(self):
@@ -528,7 +529,7 @@ class QueueTableMenusMixin:
         visible_count = sum(1 for idx in range(len(CONVERTER_COLUMN_KEYS)) if not self.table.isColumnHidden(idx))
 
         menu_cls = _resolve_qmenu()
-        menu = menu_cls(self)
+        menu = menu_cls(self._qt_parent())
         col_actions = {}
         for idx, key in enumerate(CONVERTER_COLUMN_KEYS):
             label = col_labels[idx] if isinstance(col_labels, list) and idx < len(col_labels) else key
@@ -764,7 +765,7 @@ class QueueTableMenusMixin:
         return specs
 
     def _exec_declarative_menu(self, specs: Sequence[ContextMenuActionSpec], global_pos):
-        parent = self if isinstance(self, QWidget) else None
+        parent = self._qt_parent()
         menu_cls = _resolve_qmenu()
         menu = menu_cls(parent)
         handlers: dict[object, Callable[[], None]] = {}

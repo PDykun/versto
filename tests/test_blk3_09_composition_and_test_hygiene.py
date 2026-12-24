@@ -19,6 +19,7 @@ from ui.controllers import (
     LanServerController,
     PresetsController,
     PreviewController,
+    QueueController,
     ReaderController,
     SettingsController,
     TrayWatchController,
@@ -92,6 +93,7 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
             self.assertFalse(issubclass(versto.MainWindow, PreviewController))
             self.assertFalse(issubclass(versto.MainWindow, ReaderController))
             self.assertFalse(issubclass(versto.MainWindow, SettingsController))
+            self.assertFalse(issubclass(versto.MainWindow, QueueController))
             with (
                 patch.object(versto.SettingsController, "load_app_settings", lambda self: None),
                 patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
@@ -113,11 +115,13 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
                     self.assertIsInstance(win.preview_controller, PreviewController)
                     self.assertIsInstance(win.reader_controller, ReaderController)
                     self.assertIsInstance(win.settings_controller, SettingsController)
+                    self.assertIsInstance(win.queue_controller, QueueController)
                     self.assertIs(win.app_context.controllers["conversion"], win.conversion_controller)
                     self.assertIs(win.app_context.controllers["presets"], win.presets_controller)
                     self.assertIs(win.app_context.controllers["preview"], win.preview_controller)
                     self.assertIs(win.app_context.controllers["reader"], win.reader_controller)
                     self.assertIs(win.app_context.controllers["settings"], win.settings_controller)
+                    self.assertIs(win.app_context.controllers["queue"], win.queue_controller)
                     self.assertFalse(win.is_lan_server_running())
                 finally:
                     from PyQt6.QtCore import QEvent
@@ -440,6 +444,14 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
             settings_ctrl._settings_active_category = "ai"
             self.assertEqual(host._settings_active_category, "ai")
             self.assertFalse(settings_ctrl.is_email_auto_send_ready())
+
+            queue_ctrl = QueueController(ctx)
+            queue_ctrl._table_status_filter = "warnings"
+            self.assertEqual(host._table_status_filter, "warnings")
+            queue_ctrl._updating_table_items = True
+            self.assertTrue(host._updating_table_items)
+            runner = queue_ctrl._get_queue_task_runner()
+            self.assertIs(runner._host, host)
 
 
 if __name__ == "__main__":

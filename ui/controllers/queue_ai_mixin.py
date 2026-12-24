@@ -14,6 +14,7 @@ from core.fb2_processor import copy_meta_dict, get_book_xml, write_session_clean
 from core.i18n import LOCALE, tr
 from core.logger import get_logger
 from core.undo_commands import UpdateBooksCommand, snapshot_book_state
+from ui.app_runtime import ContextAwareController
 from ui.dialogs import (
     AudiobookDialog,
     CoverStudioDialog,
@@ -26,7 +27,7 @@ from ui.dialogs import (
 logger = get_logger("app")
 
 
-class QueueAiControllerMixin:
+class QueueAiControllerMixin(ContextAwareController):
     """Вынесенные действия очереди: онлайн-метаданные, Cover Studio, X-Ray/Word Wise и аудиокниги."""
 
     def lookup_selected_book_metadata(self):
@@ -70,7 +71,7 @@ class QueueAiControllerMixin:
         initial_spec = CoverSpec.from_dict(self.app_settings.get("cover_studio_spec"))
         base_dir = getattr(self, "base_dir", None)
         dlg = CoverStudioDialog(
-            self,
+            self._qt_parent(),
             book_data=first_data,
             books_count=len(item_ids),
             initial_spec=initial_spec,
@@ -94,7 +95,7 @@ class QueueAiControllerMixin:
 
         ai_cache_path = resolve_ai_cache_path(base_dir) if base_dir else None
         apply_cover_studio_to_books(
-            self,
+            self._host_or_self(),
             item_ids,
             spec,
             only_missing=only_missing,
@@ -117,10 +118,10 @@ class QueueAiControllerMixin:
         def _on_xml_loaded(xml_bytes, err):
             if err is not None:
                 logger.error("Ошибка чтения FB2 для X-Ray (%s): %s", snap.get("display_name") or snap.get("path"), err)
-                show_themed_message(self, tr("common.error"), format_user_error(err), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), format_user_error(err), "error")
                 return
             if not xml_bytes:
-                show_themed_message(self, tr("common.error"), tr("xray.status_error", e=tr("errors.empty_fb2")), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("xray.status_error", e=tr("errors.empty_fb2")), "error")
                 return
             live = self.files_data.get(item_id)
             if live is None:
@@ -132,7 +133,7 @@ class QueueAiControllerMixin:
                 or os.path.basename(live.get("path", ""))
             )
             dlg = XRayDialog(
-                self,
+                self._qt_parent(),
                 book_label,
                 xml_bytes,
                 app_settings=self.app_settings,
@@ -170,7 +171,7 @@ class QueueAiControllerMixin:
             def _on_inject_done(ovl_path, inject_err):
                 if inject_err is not None:
                     logger.error("Ошибка встраивания X-Ray/Word Wise в FB2: %s", inject_err)
-                    show_themed_message(self, tr("common.error"), tr("xray.status_error", e=format_user_error(inject_err)), "error")
+                    show_themed_message(self._qt_parent(), tr("common.error"), tr("xray.status_error", e=format_user_error(inject_err)), "error")
                     return
                 target_data = self.files_data.get(item_id)
                 if target_data is None:
@@ -184,7 +185,7 @@ class QueueAiControllerMixin:
                 }
                 self.undo_stack.push(
                     UpdateBooksCommand(
-                        self,
+                        self._host_or_self(),
                         [{"item_id": item_id, "before": before, "after": after}],
                         tr("converter.undo_xray_inject"),
                     )
@@ -217,10 +218,10 @@ class QueueAiControllerMixin:
         def _on_xml_loaded(xml_bytes, err):
             if err is not None:
                 logger.error("Ошибка чтения FB2 для TTS (%s): %s", snap.get("display_name") or snap.get("path"), err)
-                show_themed_message(self, tr("common.error"), format_user_error(err), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), format_user_error(err), "error")
                 return
             if not xml_bytes:
-                show_themed_message(self, tr("common.error"), tr("audiobook.status_error", e=tr("errors.empty_fb2")), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("audiobook.status_error", e=tr("errors.empty_fb2")), "error")
                 return
             live = self.files_data.get(item_id)
             if live is None:
@@ -237,7 +238,7 @@ class QueueAiControllerMixin:
             )
             default_m4b = os.path.join(out_dir or os.path.expanduser("~"), f"{safe_stem}.m4b")
             dlg = AudiobookDialog(
-                self,
+                self._qt_parent(),
                 book_label,
                 xml_bytes,
                 default_output_path=default_m4b,
@@ -258,7 +259,7 @@ class QueueAiControllerMixin:
         if not data:
             return
         is_comic = is_comic_book_data(data)
-        dlg = MetadataLookupDialog(self, data.get("meta", {}), app_settings=self.app_settings, is_comic=is_comic)
+        dlg = MetadataLookupDialog(self._qt_parent(), data.get("meta", {}), app_settings=self.app_settings, is_comic=is_comic)
         try:
             if dlg.exec() != QDialog.DialogCode.Accepted:
                 return
@@ -285,7 +286,7 @@ class QueueAiControllerMixin:
         if before != after:
             self.undo_stack.push(
                 UpdateBooksCommand(
-                    self,
+                    self._host_or_self(),
                     [{"item_id": item_id, "before": before, "after": after}],
                     tr("converter.undo_lookup_metadata"),
                 )

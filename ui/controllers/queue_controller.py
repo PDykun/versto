@@ -82,6 +82,25 @@ logger = get_logger("app")
 class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiControllerMixin):
     """Тонкий фасад очереди конвертера: связывает таблицу, сервисы, раннер задач и диалоги."""
 
+    _HOST_SYNC_ATTRS: frozenset[str] = frozenset({
+        "_import_dlg_timer",
+        "_import_had_rows",
+        "_import_progress_dlg",
+        "_import_worker",
+        "_next_item_id",
+        "_pending_web_article_send_paths",
+        "_queue_task_runner",
+        "_queued_import_paths",
+        "_row_by_item_id",
+        "_status_filter_coalesce_timer",
+        "_status_filter_dirty",
+        "_syncing_cards_selection",
+        "_table_search_debounce_timer",
+        "_table_status_filter",
+        "_updating_table_items",
+        "files_data",
+    })
+
     def _sync_lan_server_if_running(self):
         if (
             hasattr(self, "sync_lan_server_queue_snapshot")
@@ -94,7 +113,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         if hasattr(self, "show_toast"):
             self.show_toast(text, kind=kind, action_text=action_text, action_callback=action_callback)
         else:
-            show_themed_message(self, title, text, "info")
+            show_themed_message(self._qt_parent(), title, text, "info")
 
     def on_convert_button_clicked(self):
         _visible_count, selected_count = self._get_visible_and_selected_counts()
@@ -131,7 +150,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
     def _get_queue_task_runner(self):
         runner = getattr(self, "_queue_task_runner", None)
         if runner is None:
-            runner = QueueTaskRunner(self)
+            runner = QueueTaskRunner(self._host_or_self())
             self._queue_task_runner = runner
         return runner
 
@@ -150,7 +169,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
         def _done(res, err):
             if err is not None:
-                show_themed_message(self, tr("common.error"), tr("converter.err_update_cover", e=format_user_error(err)), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("converter.err_update_cover", e=format_user_error(err)), "error")
                 return
             live_data = self.files_data.get(item_id)
             if live_data is None or not res:
@@ -159,7 +178,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             before = snapshot_book_state(live_data)
             after = {**before, "cover_bytes": fitted_bytes, "cover_mime": mime_type, "cover_modified": True}
             self.undo_stack.push(
-                UpdateBooksCommand(self, [{"item_id": item_id, "before": before, "after": after}], tr("converter.undo_cover"))
+                UpdateBooksCommand(self._host_or_self(), [{"item_id": item_id, "before": before, "after": after}], tr("converter.undo_cover"))
             )
 
         self._run_queue_bg_task(lambda: fit_image_to_cover_size(img_path), _done)
@@ -173,7 +192,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             return
 
         img_path, _ = QFileDialog.getOpenFileName(
-            self, tr("converter.dlg_select_cover"), "", tr("converter.filter_images")
+            self._qt_parent(), tr("converter.dlg_select_cover"), "", tr("converter.filter_images")
         )
         self.apply_cover_file_to_item(item_id, img_path)
 
@@ -194,7 +213,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             return
         after = {**before, "meta": after_meta}
         self.undo_stack.push(
-            UpdateBooksCommand(self, [{"item_id": item_id, "before": before, "after": after}], tr("converter.undo_inspector_meta"))
+            UpdateBooksCommand(self._host_or_self(), [{"item_id": item_id, "before": before, "after": after}], tr("converter.undo_inspector_meta"))
         )
 
     def apply_inspector_overrides(self, item_ids: Sequence[str], override_updates: Mapping[str, Any]) -> None:
@@ -202,7 +221,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         changes = build_book_overrides_changes(self.files_data, item_ids, override_updates)
         if changes:
             self.undo_stack.push(
-                UpdateBooksCommand(self, changes, tr("converter.undo_overrides", count=len(changes)))
+                UpdateBooksCommand(self._host_or_self(), changes, tr("converter.undo_overrides", count=len(changes)))
             )
 
     def apply_bulk_inspector_updates(
@@ -231,7 +250,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                 changes.append({"item_id": item_id, "before": before, "after": after})
         if changes:
             self.undo_stack.push(
-                UpdateBooksCommand(self, changes, tr("converter.undo_batch_edit", count=len(changes)))
+                UpdateBooksCommand(self._host_or_self(), changes, tr("converter.undo_batch_edit", count=len(changes)))
             )
 
     def clear_completed_books(self) -> None:
@@ -250,7 +269,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         if removed_entries:
             self.undo_stack.push(
                 RemoveBooksCommand(
-                    self,
+                    self._host_or_self(),
                     removed_entries,
                     tr("converter.undo_clear_completed", count=len(removed_entries)),
                 )
@@ -287,7 +306,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         }
         if before != after:
             self.undo_stack.push(
-                UpdateBooksCommand(self, [{"item_id": item_id, "before": before, "after": after}], tr("converter.undo_cover"))
+                UpdateBooksCommand(self._host_or_self(), [{"item_id": item_id, "before": before, "after": after}], tr("converter.undo_cover"))
             )
 
     def _rows_can_reload_meta_from_file(self, rows):
@@ -305,7 +324,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             if immediate_changes:
                 self.undo_stack.push(
                     UpdateBooksCommand(
-                        self, immediate_changes, tr("converter.undo_reload_meta_from_file", count=len(immediate_changes))
+                        self._host_or_self(), immediate_changes, tr("converter.undo_reload_meta_from_file", count=len(immediate_changes))
                     )
                 )
             return
@@ -320,7 +339,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             if all_changes:
                 self.undo_stack.push(
                     UpdateBooksCommand(
-                        self, all_changes, tr("converter.undo_reload_meta_from_file", count=len(all_changes))
+                        self._host_or_self(), all_changes, tr("converter.undo_reload_meta_from_file", count=len(all_changes))
                     )
                 )
 
@@ -333,7 +352,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         changes = build_library_meta_changes(self.files_data, self._row_item_ids(rows))
         if changes:
             self.undo_stack.push(
-                UpdateBooksCommand(self, changes, tr("converter.undo_apply_library_meta", count=len(changes)))
+                UpdateBooksCommand(self._host_or_self(), changes, tr("converter.undo_apply_library_meta", count=len(changes)))
             )
 
     def merge_omnibus_rows(self, rows):
@@ -356,7 +375,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         if all_comics:
             default_path = build_omnibus_default_path(items, omnibus_suffix, ext=".cbz")
             out_path, selected_filter = QFileDialog.getSaveFileName(
-                self,
+                self._qt_parent(),
                 tr("converter.dlg_merge_comic_omnibus"),
                 default_path,
                 "Comic Book ZIP (*.cbz);;EPUB 3 (*.epub);;KEPUB 3 (*.kepub.epub);;PDF (*.pdf)",
@@ -398,7 +417,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             def _comic_done(res, err):
                 if err is not None:
                     logger.error("Ошибка объединения комиксов в омнибус: %s", err)
-                    show_themed_message(self, tr("common.error"), tr("converter.err_merge_omnibus", e=format_user_error(err)), "error")
+                    show_themed_message(self._qt_parent(), tr("common.error"), tr("converter.err_merge_omnibus", e=format_user_error(err)), "error")
                     return
                 if res.get("format") == "cbz":
                     self.process_files([res["path"]])
@@ -412,7 +431,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
         default_path = build_omnibus_default_path(items, omnibus_suffix)
         out_path, _ = QFileDialog.getSaveFileName(
-            self, tr("converter.dlg_merge_omnibus"), default_path, "FictionBook 2 (*.fb2)"
+            self._qt_parent(), tr("converter.dlg_merge_omnibus"), default_path, "FictionBook 2 (*.fb2)"
         )
         if not out_path:
             return
@@ -429,7 +448,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         def _done(res, err):
             if err is not None:
                 logger.error("Ошибка объединения книг в омнибус: %s", err)
-                show_themed_message(self, tr("common.error"), tr("converter.err_merge_omnibus", e=format_user_error(err)), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("converter.err_merge_omnibus", e=format_user_error(err)), "error")
                 return
             self.process_files([res["path"]])
             self._notify_success(
@@ -452,7 +471,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             return
         default_dest = self.app_settings.get("custom_output_dir") or os.path.dirname(os.path.abspath(items[0]["path"]))
         dlg = OrganizeBooksDialog(
-            self,
+            self._qt_parent(),
             items,
             default_dest_dir=default_dest,
             filename_mode=self.app_settings.get("filename_mode", "default"),
@@ -471,7 +490,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         def _done(res, cancelled, err):
             if err is not None:
                 logger.error("Ошибка организации FB2: %s", err)
-                show_themed_message(self, tr("common.error"), tr("converter.organize_err", e=format_user_error(err)), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("converter.organize_err", e=format_user_error(err)), "error")
                 return
             count, errors, path_map = res or (0, [], {})
             if not copy_mode and path_map:
@@ -486,7 +505,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                     self._updating_table_items = False
             if errors:
                 err_txt = "\n".join(f"{name}: {msg}" for name, msg in errors)
-                show_themed_message(self, tr("common.error"), tr("converter.organize_err", e=format_user_error(err_txt)), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("converter.organize_err", e=format_user_error(err_txt)), "error")
             elif not cancelled and count > 0:
                 self._notify_success(tr("common.success"), tr("converter.organize_msg_ok", count=count))
 
@@ -523,7 +542,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
         def _done(res, err):
             if err is not None:
-                show_themed_message(self, tr("common.error"), tr("converter.err_save_source", e=format_user_error(err)), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("converter.err_save_source", e=format_user_error(err)), "error")
                 return
             saved_updates, errors = res
             updated_ids = [iid for iid, updates in saved_updates if self._apply_bg_book_updates(iid, updates) is not None]
@@ -531,7 +550,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             self.apply_table_filter()
             self.on_table_selection_changed()
             if errors:
-                show_themed_message(self, tr("common.error"), tr("converter.err_save_source", e=format_user_error("\n".join(errors))), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("converter.err_save_source", e=format_user_error("\n".join(errors))), "error")
             elif saved_updates:
                 self._notify_success(tr("common.success"), tr("converter.msg_save_source_ok", count=len(saved_updates)))
 
@@ -569,7 +588,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
         def _done(res, err):
             if err is not None:
-                show_themed_message(self, tr("common.error"), tr("converter.err_cbr_to_cbz", e=format_user_error(err)), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("converter.err_cbr_to_cbz", e=format_user_error(err)), "error")
                 return
             converted, errors = res or ([], [])
             updated_ids = []
@@ -602,7 +621,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                 self._sync_lan_server_if_running()
             if errors:
                 show_themed_message(
-                    self, tr("common.error"), tr("converter.err_cbr_to_cbz", e=format_user_error("\n".join(errors))), "error"
+                    self._qt_parent(), tr("common.error"), tr("converter.err_cbr_to_cbz", e=format_user_error("\n".join(errors))), "error"
                 )
             elif updated_ids:
                 self._notify_success(
@@ -697,7 +716,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
         def _done(res, err):
             if err is not None:
-                show_themed_message(self, tr("common.error"), tr("converter.err_pdf_reimport", e=format_user_error(err)), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("converter.err_pdf_reimport", e=format_user_error(err)), "error")
                 return
             reimported, errors = res or ([], [])
             updated_ids = []
@@ -743,7 +762,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                 self._sync_lan_server_if_running()
             if errors:
                 show_themed_message(
-                    self, tr("common.error"), tr("converter.err_pdf_reimport", e=format_user_error("\n".join(errors))), "error"
+                    self._qt_parent(), tr("common.error"), tr("converter.err_pdf_reimport", e=format_user_error("\n".join(errors))), "error"
                 )
             elif updated_ids:
                 msg_key = "converter.msg_pdf_reimport_text_ok" if mode == "text" else "converter.msg_pdf_reimport_comic_ok"
@@ -756,7 +775,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         if not data:
             return
         dlg = BookEditDialog(
-            self,
+            self._qt_parent(),
             data,
             self.app_settings.get("output_format", DEFAULT_OUTPUT_FORMAT),
             filename_mode=self.app_settings.get("filename_mode", "default"),
@@ -782,7 +801,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         }
         if before != after:
             self.undo_stack.push(
-                UpdateBooksCommand(self, [{"item_id": item_id, "before": before, "after": after}], tr("converter.undo_edit_book"))
+                UpdateBooksCommand(self._host_or_self(), [{"item_id": item_id, "before": before, "after": after}], tr("converter.undo_edit_book"))
             )
         if isinstance(updated_cs_spec, dict) and updated_cs_spec != self.app_settings.get("cover_studio_spec"):
             self.app_settings["cover_studio_spec"] = updated_cs_spec
@@ -793,7 +812,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
             def _save_done(updates, err):
                 if err is not None:
-                    show_themed_message(self, tr("common.error"), tr("converter.err_save_source", e=format_user_error(err)), "error")
+                    show_themed_message(self._qt_parent(), tr("common.error"), tr("converter.err_save_source", e=format_user_error(err)), "error")
                 else:
                     self._apply_bg_book_updates(item_id, updates)
                     self._refresh_row_status_cells([item_id])
@@ -810,7 +829,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         item_ids = self._row_item_ids(rows, sort_rows=False, deduplicate=False)
         if not item_ids:
             return
-        dlg = BatchEditDialog(self, len(rows), collect_common_batch_meta(self.files_data, item_ids))
+        dlg = BatchEditDialog(self._qt_parent(), len(rows), collect_common_batch_meta(self.files_data, item_ids))
         try:
             if dlg.exec() != QDialog.DialogCode.Accepted:
                 return
@@ -821,7 +840,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         changes = build_batch_edit_changes(self.files_data, item_ids, updates, genre_op=genre_op)
         if changes:
             self.undo_stack.push(
-                UpdateBooksCommand(self, changes, tr("converter.undo_batch_edit", count=len(changes)))
+                UpdateBooksCommand(self._host_or_self(), changes, tr("converter.undo_batch_edit", count=len(changes)))
             )
 
     def autonumber_series_rows(self, rows):
@@ -830,7 +849,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         changes = build_autonumber_changes(self.files_data, self._row_item_ids(rows, sort_rows=True, deduplicate=False))
         if changes:
             self.undo_stack.push(
-                UpdateBooksCommand(self, changes, tr("converter.undo_autonumber", count=len(changes)))
+                UpdateBooksCommand(self._host_or_self(), changes, tr("converter.undo_autonumber", count=len(changes)))
             )
 
     def activate_and_import(self, filepaths):
@@ -866,7 +885,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             return
         runner = self._get_queue_task_runner()
         if runner.is_import_running():
-            show_themed_message(self, tr("common.warning"), tr("common.busy_workers_warning"), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("common.busy_workers_warning"), "warning")
             return
         self._import_had_rows = self.table.rowCount() > 0
         runner.run_import(
@@ -960,7 +979,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                 lines.append(f"• {name} — {reason_label}")
             if len(skipped) > max_shown:
                 lines.append(tr("converter.msg_import_skipped_more", count=len(skipped) - max_shown))
-            show_themed_message(self, tr("common.warning"), "\n".join(lines), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), "\n".join(lines), "warning")
 
         queued = getattr(self, "_queued_import_paths", None)
         if queued:
@@ -971,7 +990,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
     def open_web_article_dialog(self, initial_url: str = "", initial_urls: list[str] | None = None):
         """Открывает диалог импорта веб-статьи или дайджеста по URL, сохраняет FB2 в Библиотеку URL и добавляет в очередь."""
         dlg = WebArticleDialog(
-            self,
+            self._qt_parent(),
             initial_url=initial_url,
             initial_urls=initial_urls,
             fonts_dir=getattr(self, "fonts_dir", None),
@@ -1021,7 +1040,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                 fb2_path = save_web_article_to_library(article, fb2_bytes, library_dir)
         except Exception as e:
             logger.exception("Ошибка сохранения веб-статьи / дайджеста: %s", e)
-            show_themed_message(self, tr("common.error"), tr("web_article.err_save", e=format_user_error(e)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("web_article.err_save", e=format_user_error(e)), "error")
             return
 
         if created:
@@ -1059,6 +1078,6 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         self.process_files([fb2_path])
 
     def load_files(self):
-        files, _ = QFileDialog.getOpenFileNames(self, tr("converter.dlg_select_books"), "", tr("converter.filter_books"))
+        files, _ = QFileDialog.getOpenFileNames(self._qt_parent(), tr("converter.dlg_select_books"), "", tr("converter.filter_books"))
         if files:
             self.process_files(files)

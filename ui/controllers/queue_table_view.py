@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 
-from PyQt6.QtCore import QItemSelection, QItemSelectionModel, QObject, Qt, QTimer
+from PyQt6.QtCore import QItemSelection, QItemSelectionModel, Qt, QTimer
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import QMenu, QTableWidgetItem
 
@@ -383,7 +383,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         if removed_entries:
             self.undo_stack.push(
                 RemoveBooksCommand(
-                    self,
+                    self._host_or_self(),
                     removed_entries,
                     tr("converter.undo_remove_duplicates", count=len(removed_entries)),
                 )
@@ -398,7 +398,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         self._status_filter_dirty = True
         timer = getattr(self, "_status_filter_coalesce_timer", None)
         if timer is None:
-            parent = self if isinstance(self, QObject) else None
+            parent = self._qt_parent()
             timer = QTimer(parent)
             timer.setSingleShot(True)
             timer.setInterval(120)
@@ -463,7 +463,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
     def on_table_filter_changed(self, _text=None):
         timer = getattr(self, "_table_search_debounce_timer", None)
         if timer is None:
-            parent = self if isinstance(self, QObject) else None
+            parent = self._qt_parent()
             timer = QTimer(parent)
             timer.setSingleShot(True)
             timer.setInterval(180)
@@ -724,7 +724,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         after_order, selected_ids = reordered
         self.undo_stack.push(
             ReorderBooksCommand(
-                self,
+                self._host_or_self(),
                 before_order,
                 after_order,
                 selected_ids=selected_ids,
@@ -747,7 +747,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         if removed_entries:
             self.undo_stack.push(
                 RemoveBooksCommand(
-                    self,
+                    self._host_or_self(),
                     removed_entries,
                     tr("converter.undo_remove", count=len(removed_entries)),
                 )
@@ -767,7 +767,9 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                 removed_entries.append((r, item_id, data))
         if removed_entries:
             self.undo_stack.push(
-                RemoveBooksCommand(self, removed_entries, tr("converter.undo_clear", count=len(removed_entries)))
+                RemoveBooksCommand(
+                    self._host_or_self(), removed_entries, tr("converter.undo_clear", count=len(removed_entries))
+                )
             )
             return
         self.table.setRowCount(0)
@@ -826,7 +828,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         col_label = cols_labels[col] if isinstance(cols_labels, list) and col < len(cols_labels) else col_key
         self.undo_stack.push(
             UpdateBooksCommand(
-                self,
+                self._host_or_self(),
                 [{"item_id": item_id, "before": before, "after": after}],
                 tr("converter.undo_edit_cell", col=col_label),
             )
