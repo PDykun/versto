@@ -251,13 +251,13 @@ class PluginManager:
             for ptype in reg_catalogs:
                 try:
                     unregister_provider(ptype)
-                except Exception:
-                    pass
+                except (KeyError, ValueError, RuntimeError) as unreg_exc:
+                    logger.debug("Не удалось откатить регистрацию провайдера каталога %r: %s", ptype, unreg_exc)
             for mpid in reg_metadata:
                 try:
                     unregister_metadata_provider(mpid)
-                except Exception:
-                    pass
+                except (KeyError, ValueError, RuntimeError) as unreg_exc:
+                    logger.debug("Не удалось откатить регистрацию провайдера метаданных %r: %s", mpid, unreg_exc)
             sys.modules.pop(mod_name, None)
             rec = PluginRecord(
                 plugin_id=pid,

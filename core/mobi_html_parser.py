@@ -8,7 +8,10 @@ from html.parser import HTMLParser
 
 from core.doc_common import _append_text_to_fb2_el
 from core.epub_importer import _clean_text, _fb2_tag
-from core.fb2.common import HAS_LXML, XLINK_NS
+from core.fb2.common import HAS_LXML, LXML_ET, XLINK_NS
+from core.logger import get_logger
+
+logger = get_logger("mobi_html_parser")
 
 _KINDLE_EMBED_RE = re.compile(r"kindle:embed:([0-9a-vA-V]+)", re.IGNORECASE)
 _XML_DECL_PREFIX_RE = re.compile(r"^\s*<\?xml\b[^>]*\?>\s*", re.IGNORECASE)
@@ -333,8 +336,8 @@ def parse_mobi_html_to_fb2(html_text: str, body_el: ET.Element, register_image_c
                     _walk_lxml_html_node(doc, emitter)
                     emitter.finalize()
                     return emitter.html_title
-        except Exception:
-            pass
+        except (ImportError, ValueError, TypeError, RuntimeError, getattr(LXML_ET, "LxmlError", ValueError)) as exc:
+            logger.debug("MOBI HTML parsing via lxml.html failed, falling back to stdlib: %s", exc)
 
     parser = _MobiHtmlToFb2Parser(body_el, register_image_cb)
     parser.feed(html_text)

@@ -249,8 +249,8 @@ def _recover_xml_with_lxml(cleaned_bytes: bytes, *, html_entities: bool) -> ET.E
             html_root = lxml_html.fromstring(html_text.encode("utf-8"), parser=html_parser)
             if html_root is not None:
                 return ET.fromstring(LXML_ET.tostring(html_root, encoding="utf-8"))
-        except Exception:
-            pass
+        except (ImportError, ET.ParseError, ValueError, TypeError, getattr(LXML_ET, "LxmlError", ValueError)) as exc:
+            logger.debug("EPUB XHTML recovery via lxml.html failed: %s", exc)
     try:
         sanitized = _BARE_AMP_RE.sub("&amp;", cleaned_bytes.decode("utf-8", errors="replace")).encode("utf-8")
         xml_parser = LXML_ET.XMLParser(

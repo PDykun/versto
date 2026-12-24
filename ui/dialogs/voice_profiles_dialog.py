@@ -306,7 +306,7 @@ class VoiceProfilesDialog(QDialog):
                     proc.wait(timeout=1.0)
             else:
                 proc.wait(timeout=0.1)
-        except Exception:
+        except (OSError, subprocess.SubprocessError):
             pass
 
     def _play_audio_file(self, audio_path: Path) -> None:

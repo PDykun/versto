@@ -146,7 +146,7 @@ class PinnedKeepAlivePool:
     def _safe_close(conn: http.client.HTTPConnection) -> None:
         try:
             conn.close()
-        except Exception:
+        except (OSError, http.client.HTTPException):
             pass
 
 

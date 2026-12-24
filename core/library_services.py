@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import os
 import shutil
+import sqlite3
 import tempfile
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
@@ -23,7 +24,10 @@ from core.library_models import (
     TrackerFilter,
 )
 from core.library_ports import LibraryIndexPort, UserStatePort
+from core.logger import get_logger
 from core.user_state import make_book_key
+
+logger = get_logger("library_services")
 
 TrFn = Callable[..., str]
 
@@ -420,8 +424,8 @@ class LibraryBackupService:
                     by_lid = lib_idx.get_books_by_libids(libids)
                     for lid, row in by_lid.items():
                         result[f"inpx:{lid}"] = row
-            except Exception:
-                pass
+            except (sqlite3.Error, OSError, RuntimeError, ValueError, TypeError, AttributeError) as exc:
+                logger.debug("Failed to resolve INPX book metadata for backup: %s", exc)
         lib_keys = [k for k in book_keys if k.startswith("lib:")]
         if lib_keys and self._get_online_catalog_index is not None:
             try:
@@ -433,8 +437,8 @@ class LibraryBackupService:
                         "series": book.series,
                         "serno": book.series_index,
                     }
-            except Exception:
-                pass
+            except (sqlite3.Error, OSError, RuntimeError, ValueError, TypeError, AttributeError) as exc:
+                logger.debug("Failed to resolve online catalog metadata for backup: %s", exc)
         return result
 
     def export_csv(self, path: str) -> int:

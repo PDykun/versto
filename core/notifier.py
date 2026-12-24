@@ -52,9 +52,9 @@ def _reap_process_async(proc, timeout=5.0):
             try:
                 proc.kill()
                 proc.wait(timeout=1.0)
-            except Exception:
+            except (OSError, subprocess.SubprocessError):
                 pass
-        except Exception:
+        except (OSError, subprocess.SubprocessError):
             pass
 
     threading.Thread(target=_wait, name="osascript-reaper", daemon=True).start()

@@ -643,5 +643,5 @@ def sync_kobo_database(
                 logger.debug("Не удалось выполнить wal_checkpoint(TRUNCATE) для KoboReader.sqlite: %s", e)
             try:
                 conn.close()
-            except Exception:
+            except sqlite3.Error:
                 pass

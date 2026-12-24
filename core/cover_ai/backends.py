@@ -143,7 +143,7 @@ def _validate_and_normalize_png(raw_bytes: bytes) -> bytes:
         if img is not None:
             try:
                 img.close()
-            except Exception:
+            except (OSError, ValueError):
                 pass
 
 

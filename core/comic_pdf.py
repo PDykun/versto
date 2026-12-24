@@ -210,7 +210,7 @@ class PdfComicReader:
             except Exception:
                 try:
                     doc.close()
-                except Exception:
+                except (OSError, ValueError, RuntimeError):
                     pass
                 raise
 
@@ -231,7 +231,7 @@ class PdfComicReader:
             if self._doc is not None:
                 try:
                     self._doc.close()
-                except Exception:
+                except (OSError, ValueError, RuntimeError):
                     pass
                 self._doc = None
 
@@ -291,17 +291,17 @@ class PdfComicReader:
                 if bitmap is not None:
                     try:
                         bitmap.close()
-                    except Exception:
+                    except (OSError, ValueError, RuntimeError):
                         pass
                 try:
                     page.close()
-                except Exception:
+                except (OSError, ValueError, RuntimeError):
                     pass
         if pil_img.mode != "RGB":
             converted = pil_img.convert("RGB")
             try:
                 pil_img.close()
-            except Exception:
+            except (OSError, ValueError):
                 pass
             return converted
         return pil_img
@@ -337,7 +337,7 @@ class PdfComicReader:
         finally:
             try:
                 pil_img.close()
-            except Exception:
+            except (OSError, ValueError):
                 pass
 
 

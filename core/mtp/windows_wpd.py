@@ -157,7 +157,7 @@ def _com_release(com_ptr: ctypes.c_void_p | None) -> None:
     if com_ptr and com_ptr.value:
         try:
             _com_vtable_fn(com_ptr, 2, ctypes.c_ulong)(com_ptr)
-        except Exception:
+        except (OSError, ctypes.ArgumentError, ValueError):
             pass
         com_ptr.value = None
 
@@ -239,7 +239,7 @@ class _WpdBackend(_BaseMtpBackend):
             if self._com_tid is None or self._com_tid == threading.get_ident():
                 try:
                     self._ole32.CoUninitialize()
-                except Exception:
+                except (OSError, ctypes.ArgumentError):
                     pass
             else:
                 logger.debug(
@@ -485,8 +485,8 @@ class _WpdBackend(_BaseMtpBackend):
             try:
                 # PortableDeviceApi.h: IPortableDevice::Close (slot 8; slot 9 is Advise)
                 _com_vtable_fn(self._device, 8, ctypes.c_long)(self._device)
-            except Exception:
-                pass
+            except (OSError, ctypes.ArgumentError, ValueError) as exc:
+                logger.debug("Ошибка IPortableDevice::Close при закрытии WPD: %s", exc)
         _com_release(self._properties)
         _com_release(self._content)
         _com_release(self._device)
@@ -817,8 +817,8 @@ class _WpdBackend(_BaseMtpBackend):
                         if ds is not None:
                             # IPortableDeviceDataStream::Cancel (slot 15)
                             _com_vtable_fn(ds, 15, ctypes.c_long)(ds)
-                    except Exception:
-                        pass
+                    except (OSError, ctypes.ArgumentError, ValueError) as exc:
+                        logger.debug("Ошибка IPortableDeviceDataStream::Cancel при откате загрузки WPD: %s", exc)
                 raise
 
             # IPortableDeviceDataStream::GetObjectID (slot 14)

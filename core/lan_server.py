@@ -120,7 +120,7 @@ class _QuietThreadingHTTPServer(ThreadingHTTPServer):
             logger.warning("LAN-сервер: превышен лимит одновременных подключений от %s", client_address)
             try:
                 self.shutdown_request(request)
-            except Exception:
+            except (OSError, ValueError):
                 pass
             return
         try:
@@ -505,12 +505,12 @@ class LanDeliveryServer:
         if srv is not None:
             try:
                 srv.shutdown()
-            except Exception:
-                pass
+            except (OSError, RuntimeError) as exc:
+                logger.debug("Ошибка остановки LAN-сервера (shutdown): %s", exc)
             try:
                 srv.server_close()
-            except Exception:
-                pass
+            except (OSError, RuntimeError) as exc:
+                logger.debug("Ошибка закрытия сокета LAN-сервера: %s", exc)
         if th is not None and th.is_alive():
             th.join(timeout=timeout)
         if cache is not None:

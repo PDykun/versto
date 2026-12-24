@@ -6,7 +6,7 @@ exclude = [".venv", "build", "dist", "__pycache__"]
 [tool.ruff.lint]
 select = [
     "E9", "F", "I", "B", "UP",
-    "S102", "S301", "S307", "S501", "S506", "S602", "S605",
+    "S102", "S110", "S301", "S307", "S501", "S506", "S602", "S605",
     "PERF101", "PERF203",
 ]
 

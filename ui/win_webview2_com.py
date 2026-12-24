@@ -415,8 +415,8 @@ class WindowsNativeWebView2Widget(QWidget):
         try:
             addref = _com_vtable_fn(self._env_ptr, 1, ctypes.c_ulong)
             addref(self._env_ptr)
-        except Exception:
-            pass
+        except (OSError, ctypes.ArgumentError, ValueError) as exc:
+            logger.debug("Ошибка COM AddRef для WebView2 environment: %s", exc)
 
         ctrl_cb = _ComCallbackObject(
             (ctypes.c_long, ctypes.c_void_p),
@@ -517,8 +517,8 @@ class WindowsNativeWebView2Widget(QWidget):
                 try:
                     setter = _com_vtable_fn(settings_ptr, slot, ctypes.c_long, ctypes.c_int)
                     setter(settings_ptr, 0)
-                except Exception:
-                    pass
+                except (OSError, ctypes.ArgumentError, ValueError) as exc:
+                    logger.debug("Не удалось применить настройку безопасности WebView2 (slot=%s): %s", slot, exc)
             return True
         finally:
             _com_release(settings_ptr)
@@ -607,8 +607,8 @@ class WindowsNativeWebView2Widget(QWidget):
             try:
                 notify = _com_vtable_fn(self._controller_ptr, VTBL_CTRL_NOTIFY_POS_CHANGED, ctypes.c_long)
                 notify(self._controller_ptr)
-            except Exception:
-                pass
+            except (OSError, ctypes.ArgumentError, ValueError) as exc:
+                logger.debug("Ошибка NotifyParentWindowPositionChanged WebView2: %s", exc)
 
     def _navigate_uri(self, uri: str) -> None:
         if not self._webview_ptr or self._detached:
@@ -667,8 +667,8 @@ class WindowsNativeWebView2Widget(QWidget):
             try:
                 rem_nav = _com_vtable_fn(self._webview_ptr, VTBL_WV2_REMOVE_NAV_STARTING, ctypes.c_long, ctypes.c_int64)
                 rem_nav(self._webview_ptr, self._nav_token)
-            except Exception:
-                pass
+            except (OSError, ctypes.ArgumentError, ValueError) as exc:
+                logger.debug("Ошибка снятия NavigationStarting в WebView2: %s", exc)
             self._nav_token = None
         if self._controller_ptr:
             try:

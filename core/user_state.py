@@ -197,7 +197,7 @@ class UserStateStore(UserStateHighlightsMixin):
     def __del__(self):
         try:
             self.close()
-        except Exception:
+        except (sqlite3.Error, RuntimeError, AttributeError):
             pass
 
     def _connect(self) -> sqlite3.Connection:

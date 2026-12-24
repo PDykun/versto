@@ -290,8 +290,8 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         if mode_sel is not None:
             try:
                 mode_sel.set("book")
-            except Exception:
-                pass
+            except (AttributeError, RuntimeError, TypeError) as exc:
+                logger.debug("Не удалось переключить режим превью на 'book': %s", exc)
         if hasattr(self, "switch_page"):
             self.switch_page(PAGE_STYLES_INDEX)
         if hasattr(self, "refresh_preview"):

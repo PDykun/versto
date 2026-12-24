@@ -194,8 +194,8 @@ def download_article_images(
                     u, norm, mime = fut.result()
                     if norm and mime:
                         fetched_map[u] = (norm, mime)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Ошибка получения результата загрузки изображения %s: %s", future_to_url.get(fut), exc)
                 if progress_cb is not None:
                     progress_cb("images", done_count, total_imgs)
                 if time.monotonic() >= deadline:

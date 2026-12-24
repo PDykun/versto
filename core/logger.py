@@ -129,7 +129,7 @@ class _HomePathMaskFilter(logging.Filter):
             if masked != msg:
                 record.msg = masked
                 record.args = None
-        except Exception:
+        except Exception:  # noqa: S110
             pass
         return True
 
@@ -161,7 +161,7 @@ def _flush_all_handlers():
     for h in list(root_logger.handlers):
         try:
             h.flush()
-        except Exception:
+        except Exception:  # noqa: S110
             pass
 
 
@@ -188,7 +188,7 @@ def collect_system_diagnostics(app_info=None):
 
         qt_ver = QT_VERSION_STR
         pyqt_ver = PYQT_VERSION_STR
-    except Exception:
+    except (ImportError, RuntimeError):
         pass
 
     lines = [
@@ -237,7 +237,7 @@ def _debug_sys_excepthook(exc_type, exc_value, exc_tb):
             else:
                 log.critical("UNHANDLED EXCEPTION in main thread:\n%s", tb_str)
             _flush_all_handlers()
-        except Exception:
+        except Exception:  # noqa: S110
             pass
         if _QT_EVENT_LOOP_ACTIVE and not issubclass(exc_type, (KeyboardInterrupt, SystemExit)):
             cb = _UNHANDLED_UI_CALLBACK
@@ -250,7 +250,7 @@ def _debug_sys_excepthook(exc_type, exc_value, exc_tb):
                     _UNHANDLED_UI_LAST_NOTIFIED_AT = now
                     try:
                         cb(exc_type, exc_value, exc_tb)
-                    except Exception:
+                    except Exception:  # noqa: S110
                         pass
             return
         if _ORIG_SYS_EXCEPTHOOK is not None:
@@ -283,7 +283,7 @@ def _debug_threading_excepthook(args):
                 tb_str,
             )
         _flush_all_handlers()
-    except Exception:
+    except Exception:  # noqa: S110
         pass
     if _ORIG_THREADING_EXCEPTHOOK is not None:
         _ORIG_THREADING_EXCEPTHOOK(args)
@@ -305,7 +305,7 @@ def _debug_unraisablehook(unraisable):
             tb_str,
         )
         _flush_all_handlers()
-    except Exception:
+    except Exception:  # noqa: S110
         pass
     if _ORIG_UNRAISABLEHOOK is not None:
         _ORIG_UNRAISABLEHOOK(unraisable)
@@ -330,7 +330,7 @@ def _qt_message_handler(msg_type, context, message):
             log.info("QtInfo%s: %s", loc, message)
         else:
             log.debug("QtDebug%s: %s", loc, message)
-    except Exception:
+    except Exception:  # noqa: S110
         pass
 
 
@@ -356,7 +356,7 @@ def _install_crash_hooks():
 
             _PREV_QT_MSG_HANDLER = qInstallMessageHandler(_qt_message_handler)
             _QT_HANDLER_INSTALLED = True
-        except Exception:
+        except (ImportError, RuntimeError):
             pass
 
 
@@ -384,7 +384,7 @@ def _uninstall_debug_hooks():
             from PyQt6.QtCore import qInstallMessageHandler
 
             qInstallMessageHandler(_PREV_QT_MSG_HANDLER)
-        except Exception:
+        except (ImportError, RuntimeError):
             pass
         _PREV_QT_MSG_HANDLER = None
         _QT_HANDLER_INSTALLED = False
@@ -528,7 +528,7 @@ def _disable_faulthandler():
     try:
         if faulthandler.is_enabled():
             faulthandler.disable()
-    except Exception:
+    except (OSError, ValueError, RuntimeError):
         pass
     fh = _FAULTHANDLER_FILE
     _FAULTHANDLER_FILE = None
@@ -536,7 +536,7 @@ def _disable_faulthandler():
         try:
             fh.flush()
             fh.close()
-        except Exception:
+        except (OSError, ValueError):
             pass
     mask_crash_log_file()
 
@@ -626,7 +626,7 @@ def init_logging(base_dir, log_filename="versto.log", max_bytes=_STD_MAX_BYTES, 
         except Exception as e:
             try:
                 sys.stderr.write(f"versto: failed to initialize file logger at {log_path}: {e}\n")
-            except Exception:
+            except (OSError, ValueError):
                 # stderr недоступен при отказе инициализации самого логгера
                 pass
         mask_crash_log_file()

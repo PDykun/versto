@@ -627,7 +627,7 @@ def terminate_process_tree(
                     timeout=3,
                     check=False,
                 )
-            except Exception:
+            except (OSError, subprocess.SubprocessError):
                 pass
         try:
             proc.kill()

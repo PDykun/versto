@@ -324,8 +324,8 @@ def setup_app_environment(root_dir: str | None = None, *, build_number: int = __
         from core.fb2.cleaner_io import cleanup_stale_session_clean_dirs
 
         cleanup_stale_session_clean_dirs()
-    except Exception:
-        pass
+    except (OSError, ImportError, RuntimeError) as exc:
+        logger.debug("Не удалось очистить устаревшие временные каталоги Чистильщика: %s", exc)
 
     os.makedirs(user_data_dir, mode=0o700, exist_ok=True)
     if os.name == "posix" and bundle_dir != user_data_dir:

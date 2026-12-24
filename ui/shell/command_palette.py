@@ -21,8 +21,11 @@ from PyQt6.QtWidgets import (
 )
 
 from core.i18n import tr
+from core.logger import get_logger
 from core.shell_services import CommandEntry, filter_and_rank_commands
 from ui.svg_icons import render_svg_icon
+
+logger = get_logger("command_palette")
 
 
 def _mod_prefix() -> str:
@@ -364,8 +367,8 @@ def collect_window_commands(win: Any) -> list[CommandEntry]:
                         action=lambda n=name: win.on_quick_preset_selected(n),
                     )
                 )
-        except Exception:
-            pass
+        except (OSError, ValueError, KeyError, RuntimeError, ImportError) as exc:
+            logger.debug("Не удалось загрузить пользовательские пресеты для Command Palette: %s", exc)
 
     # 5. Queued Books
     raw_files = getattr(win, "files_data", None)

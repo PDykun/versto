@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 from collections import OrderedDict
 from collections.abc import Callable
@@ -152,8 +153,8 @@ class OnlineLibrarySyncWorker(QThread):
                 try:
                     index = OnlineLibraryCatalogIndex(self.db_path)
                     provider.set_cached_books(index.get_books_map(self.source.source_id))
-                except Exception:
-                    pass
+                except (sqlite3.Error, OSError, RuntimeError, ValueError) as exc:
+                    logger.debug("Не удалось загрузить кэш локального источника %s: %s", self.source.source_id, exc)
             books, sync_result = provider.sync_catalog(
                 progress_callback=lambda cur, tot, msg: self.progress.emit(int(cur), int(tot), str(msg or "")),
                 cancel_event=self._cancel_event,

@@ -25,8 +25,8 @@ def is_offscreen_platform() -> bool:
             pname = str(app.platformName() or "").strip().lower()
             if pname in ("offscreen", "minimal", "minimalegl"):
                 return True
-        except Exception:
-            pass
+        except (AttributeError, RuntimeError) as exc:
+            logger.debug("Не удалось определить platformName Qt: %s", exc)
     return False
 
 

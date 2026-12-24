@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 import unicodedata
 
+from core.logger import get_logger
 from core.reader_sync.models import (
     DeviceHighlightRecord,
     DeviceReadingRecord,
@@ -20,6 +22,8 @@ from core.user_state import (
     make_fallback_fp,
     utc_now_iso,
 )
+
+logger = get_logger("reader_sync.matcher")
 
 _MULTI_EXT_RE = re.compile(
     r"(?:\.kepub\.epub|\.fb2\.zip|\.epub|\.kepub|\.fb2|\.mobi|\.azw3|\.azw|\.pdf|\.cbz|\.cbr)$",
@@ -116,8 +120,8 @@ def _lookup_catalogs(
             if len(hits) == 1 and not author:
                 b = hits[0]
                 return f"lib:{b.source_id}:{b.remote_id}"
-        except Exception:
-            pass
+        except (sqlite3.Error, OSError, RuntimeError, ValueError, TypeError, AttributeError) as exc:
+            logger.debug("Online catalog lookup failed for %r: %s", title, exc)
 
     if inpx_index is not None and hasattr(inpx_index, "find_books_by_title_author_low"):
         try:
@@ -131,8 +135,8 @@ def _lookup_catalogs(
                 key = make_book_key(rows[0])
                 if not key.startswith("fp:"):
                     return key
-        except Exception:
-            pass
+        except (sqlite3.Error, OSError, RuntimeError, ValueError, TypeError, AttributeError) as exc:
+            logger.debug("INPX catalog lookup failed for %r: %s", title, exc)
 
     return None
 

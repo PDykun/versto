@@ -151,7 +151,7 @@ class ComicPreviewSession:
         except Exception:
             try:
                 zf.close()
-            except Exception:
+            except (OSError, ValueError):
                 pass
             self.close()
             raise
@@ -168,19 +168,19 @@ class ComicPreviewSession:
             if self._pdf_reader is not None:
                 try:
                     self._pdf_reader.close()
-                except Exception:
+                except (OSError, ValueError, RuntimeError):
                     pass
                 self._pdf_reader = None
             if self._zf is not None:
                 try:
                     self._zf.close()
-                except Exception:
+                except (OSError, ValueError):
                     pass
                 self._zf = None
             if self._tmp_dir is not None:
                 try:
                     self._tmp_dir.cleanup()
-                except Exception:
+                except OSError:
                     pass
                 self._tmp_dir = None
 
@@ -273,7 +273,7 @@ class ComicPreviewSession:
         finally:
             try:
                 orig_im.close()
-            except Exception:
+            except (OSError, ValueError):
                 pass
 
         spread_mode = normalize_spread_mode(config.spread_mode)
@@ -302,14 +302,14 @@ class ComicPreviewSession:
                     finally:
                         try:
                             merged.close()
-                        except Exception:
+                        except (OSError, ValueError):
                             pass
             finally:
                 for im in (img_a, img_b):
                     if im is not None:
                         try:
                             im.close()
-                        except Exception:
+                        except (OSError, ValueError):
                             pass
 
         if not raw_outputs:

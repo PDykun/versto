@@ -37,6 +37,7 @@ from core.web_articles.models import (
     WebArticleDuplicateError,
     WebDigest,
     _facade_attr,
+    logger,
 )
 
 _DEDUP_TRACKING_PARAMS = frozenset({"fbclid", "gclid", "yclid", "mc_cid", "mc_eid", "ref_src", "igshid"})
@@ -231,8 +232,8 @@ def _load_articles_index_unlocked(io_index_path: str) -> list[dict[str, Any]]:
             parsed = json.load(fh)
         if isinstance(parsed, list):
             return [e for e in parsed if isinstance(e, dict)]
-    except Exception:
-        pass
+    except (OSError, json.JSONDecodeError, ValueError, UnicodeDecodeError) as exc:
+        logger.debug("Failed to load web articles index %s: %s", io_index_path, exc)
     return []
 
 

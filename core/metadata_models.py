@@ -12,8 +12,11 @@ from core.fb2.common import HAS_LXML, LXML_ET
 from core.fb2_genres import KNOWN_GENRE_CODES, normalize_genre_list
 from core.fb2_processor import normalize_isbn
 from core.fs_utils import decode_bytes_with_fallback
+from core.logger import get_logger
 from core.updater import is_allowed_network_target, is_safe_http_url
 from core.xml_security import check_xml_prolog_safe
+
+logger = get_logger("metadata_models")
 
 MAX_JSON_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_COVER_IMAGE_BYTES = 12 * 1024 * 1024
@@ -534,8 +537,8 @@ def _recover_opds_xml(raw_bytes):
             l_root = LXML_ET.fromstring(cleaned_bytes, parser=parser)
             if l_root is not None:
                 return ET.fromstring(LXML_ET.tostring(l_root, encoding="utf-8"))
-        except Exception:
-            pass
+        except (ET.ParseError, ValueError, TypeError, getattr(LXML_ET, "LxmlError", ValueError)) as exc:
+            logger.debug("OPDS XML recovery via lxml failed: %s", exc)
     return None
 
 

@@ -467,7 +467,7 @@ class TestLegacyRebrandMigration(unittest.TestCase):
                         root_log.removeHandler(h)
                         try:
                             h.close()
-                        except Exception:
+                        except (OSError, ValueError):
                             pass
                 for f in list(root_log.filters):
                     if f not in prev_filters:

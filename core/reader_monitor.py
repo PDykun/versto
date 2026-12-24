@@ -794,12 +794,12 @@ class _MacOsUsbWatcher:
         if cf is not None and rl is not None:
             try:
                 cf.CFRunLoopStop(rl)
-            except Exception:
+            except (OSError, ctypes.ArgumentError, AttributeError, ValueError):
                 pass
             finally:
                 try:
                     cf.CFRelease(rl)
-                except Exception:
+                except (OSError, ctypes.ArgumentError, AttributeError, ValueError):
                     pass
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=1.5)
@@ -906,12 +906,12 @@ class _MacOsUsbWatcher:
             for it_v in iterators:
                 try:
                     iokit.IOObjectRelease(it_v)
-                except Exception:
+                except (OSError, ctypes.ArgumentError, AttributeError, ValueError):
                     pass
             if notify_port:
                 try:
                     iokit.IONotificationPortDestroy(notify_port)
-                except Exception:
+                except (OSError, ctypes.ArgumentError, AttributeError, ValueError):
                     pass
             with self._runloop_lock:
                 rl_to_release = self._runloop_ref
@@ -919,7 +919,7 @@ class _MacOsUsbWatcher:
             if rl_to_release is not None:
                 try:
                     cf.CFRelease(rl_to_release)
-                except Exception:
+                except (OSError, ctypes.ArgumentError, AttributeError, ValueError):
                     pass
 
 

@@ -508,12 +508,12 @@ def render_fb2cng_pdf_preview(
                     if styled is not pil_img:
                         try:
                             styled.close()
-                        except Exception:
+                        except (OSError, ValueError):
                             pass
                 finally:
                     try:
                         pil_img.close()
-                    except Exception:
+                    except (OSError, ValueError):
                         pass
 
     elapsed_ms = int(round((time.monotonic() - t0) * 1000.0))

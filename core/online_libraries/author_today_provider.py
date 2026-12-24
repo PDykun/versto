@@ -1144,8 +1144,8 @@ class AuthorTodayLibraryProvider(OnlineLibraryProvider):
                 if isinstance(err_obj, dict):
                     err_code = _extract_str(err_obj, "code", "errorCode")
                     err_msg = _extract_str(err_obj, "message", "error")
-            except Exception:
-                pass
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError, AttributeError) as parse_exc:
+                logger.debug("Не удалось разобрать JSON-тело HTTP-ошибки Author.Today: %s", parse_exc)
             low_code = err_code.lower()
             if low_code in _DRM_DOWNLOAD_ERROR_CODES or exc.code == 404:
                 reason = err_msg or err_code or f"HTTP {exc.code}"

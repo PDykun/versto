@@ -190,8 +190,8 @@ def _parse_docx_core_meta(
                     if comp:
                         info["publisher"] = comp
                     break
-        except Exception:
-            pass
+        except (ET.ParseError, ValueError, RuntimeError) as exc:
+            logger.debug("Не удалось разобрать docProps/app.xml: %s", exc)
     return info
 
 

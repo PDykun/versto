@@ -116,11 +116,11 @@ def _extract_single_page_text_locked(doc: Any, page_idx: int) -> str:
         if textpage is not None:
             try:
                 textpage.close()
-            except Exception:
+            except (OSError, ValueError, RuntimeError):
                 pass
         try:
             page.close()
-        except Exception:
+        except (OSError, ValueError, RuntimeError):
             pass
     return _XML_INVALID_CHARS_RE.sub("", raw).replace("\r\n", "\n").replace("\r", "\n")
 
@@ -167,7 +167,7 @@ def classify_pdf_content(
             finally:
                 try:
                     doc.close()
-                except Exception:
+                except (OSError, ValueError, RuntimeError):
                     pass
     except Exception as exc:
         logger.debug("Не удалось классифицировать PDF '%s': %s", os.path.basename(filepath), exc)

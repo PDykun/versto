@@ -370,7 +370,7 @@ def _load_page_as_pdf_jpeg(img_src: bytes | str, mime: str) -> tuple[bytes, int,
         except Exception:
             try:
                 im.close()
-            except Exception:
+            except (OSError, ValueError):
                 pass
             raise
     else:
@@ -403,11 +403,11 @@ def _load_page_as_pdf_jpeg(img_src: bytes | str, mime: str) -> tuple[bytes, int,
         if norm is not None and norm is not im:
             try:
                 norm.close()
-            except Exception:
+            except (OSError, ValueError):
                 pass
         try:
             im.close()
-        except Exception:
+        except (OSError, ValueError):
             pass
 
 

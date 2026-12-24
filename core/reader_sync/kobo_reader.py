@@ -79,7 +79,7 @@ def _open_kobo_readonly(sqlite_path: str) -> sqlite3.Connection:
         if conn is not None:
             try:
                 conn.close()
-            except Exception:
+            except sqlite3.Error:
                 pass
         # На read-only томах без прав на создание WAL/SHM помогает immutable=1
         conn = sqlite3.connect(f"{uri_base}?mode=ro&immutable=1", uri=True, timeout=5.0)
@@ -348,7 +348,7 @@ def read_kobo_reading_state(
     finally:
         try:
             conn.close()
-        except Exception:
+        except sqlite3.Error:
             pass
 
     logger.info(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import sqlite3
 
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QAction, QDesktopServices
@@ -13,6 +14,7 @@ from core.error_messages import format_user_error
 from core.fs_utils import atomic_write_text
 from core.i18n import LOCALE, tr
 from core.library_services import build_shelf_membership_list
+from core.logger import get_logger
 from core.online_libraries import (
     MEDIA_TYPE_COMIC,
     MEDIA_TYPE_TEXT,
@@ -52,6 +54,8 @@ from ui.controllers.online_library_rail_mixin import (  # noqa: F401
 )
 from ui.dialogs import show_themed_message
 from ui.dialogs.library_dialogs import make_color_dot_icon
+
+logger = get_logger("online_library_view")
 
 
 class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
@@ -245,8 +249,8 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
                 ]
                 total = len(items)
                 truncated = False
-            except Exception:
-                pass
+            except (sqlite3.Error, OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+                logger.debug("Не удалось применить фильтр трекера к списку книг %s: %s", source_id, exc)
 
         tree = self._libv("online_lib_tree")
         if tree is None:

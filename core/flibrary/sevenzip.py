@@ -233,16 +233,16 @@ def extract_entry_from_7z(
                         terminate_process_tree(proc, force=True)
                         try:
                             proc.kill()
-                        except Exception:
+                        except OSError:
                             pass
                         break
                     out_chunks.append(chunk)
-            except Exception:
-                pass
+            except (OSError, ValueError) as exc:
+                logger.debug("7z stdout drain stopped: %s", exc)
             finally:
                 try:
                     stream.close()
-                except Exception:
+                except (OSError, ValueError):
                     pass
 
         def _drain_stderr() -> None:
@@ -258,12 +258,12 @@ def extract_entry_from_7z(
                     if total_err < 65536:
                         err_chunks.append(chunk)
                         total_err += len(chunk)
-            except Exception:
-                pass
+            except (OSError, ValueError) as exc:
+                logger.debug("7z stderr drain stopped: %s", exc)
             finally:
                 try:
                     stream.close()
-                except Exception:
+                except (OSError, ValueError):
                     pass
 
         t_out = threading.Thread(target=_drain_stdout, daemon=True)

@@ -534,8 +534,8 @@ class MtpSession:
                 except Exception:
                     try:
                         self._backend.delete_object(new_obj_id, recursive=False, storage_id=st_id)
-                    except Exception:
-                        pass
+                    except (MtpError, OSError, RuntimeError) as exc:
+                        logger.debug("Не удалось удалить временный MTP-объект %s при откате загрузки: %s", new_obj_id, exc)
                     raise
                 rename_fn(new_obj_id, target_name, storage_id=st_id)
                 return new_obj_id

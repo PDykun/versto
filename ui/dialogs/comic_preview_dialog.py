@@ -641,7 +641,7 @@ class ComicPreviewDialog(QDialog):
         if not still_running:
             try:
                 session.close()
-            except Exception:
+            except (OSError, ValueError, RuntimeError):
                 pass
             return
 
@@ -659,7 +659,7 @@ class ComicPreviewDialog(QDialog):
             if should_close:
                 try:
                     sess.close()
-                except Exception:
+                except (OSError, ValueError, RuntimeError):
                     pass
 
         for w in still_running:

@@ -238,7 +238,7 @@ class FileImportWorker(QThread):
                             _, old_zf = open_zips.popitem(last=False)
                             try:
                                 old_zf.close()
-                            except Exception:
+                            except (OSError, ValueError):
                                 pass
                         zf = zipfile.ZipFile(path, "r")
                         open_zips[path] = zf
@@ -306,7 +306,7 @@ class FileImportWorker(QThread):
                 for zf in zmap.values():
                     try:
                         zf.close()
-                    except Exception:
+                    except (OSError, ValueError):
                         pass
                 zmap.clear()
 

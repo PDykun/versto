@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import QDialog, QHBoxLayout, QPushButton, QToolButton, QVBo
 from core.cover_ai import load_cached_ai_background, resolve_ai_cache_path
 from core.cover_studio import TEMPLATES, CoverMetadata, CoverSpec, render_cover_bytes
 from core.i18n import LOCALE, tr
+from core.logger import get_logger
 from ui.dialogs.common import _format_bytes_human, apply_themed_dialog_style
 from ui.dialogs.cover_studio_ai import CoverStudioAiMixin
 from ui.dialogs.cover_studio_controls import (
@@ -44,6 +45,8 @@ from ui.dialogs.cover_studio_workers import (
 from ui.dialogs.cover_studio_workers import (
     apply_cover_studio_to_books as apply_cover_studio_to_books,
 )
+
+logger = get_logger("cover_studio")
 
 
 class CoverStudioDialog(CoverStudioControlsMixin, CoverStudioAiMixin, QDialog):
@@ -213,15 +216,15 @@ class CoverStudioDialog(CoverStudioControlsMixin, CoverStudioAiMixin, QDialog):
         if img is not None:
             try:
                 img.close()
-            except Exception:
+            except (OSError, ValueError, AttributeError):
                 pass
 
     def done(self, result: int) -> None:
         if result == int(QDialog.DialogCode.Accepted) and not self._closing:
             try:
                 self.get_rendered_cover()
-            except Exception:
-                pass
+            except (OSError, RuntimeError, ValueError) as exc:
+                logger.debug("Не удалось дорендерить обложку при закрытии Cover Studio: %s", exc)
         self._stop_preview_timer()
         self._close_ai_bg_image()
         super().done(result)

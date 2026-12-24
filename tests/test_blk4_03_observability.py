@@ -138,7 +138,7 @@ class TestCliConvertLogsTraceback(unittest.TestCase):
                     root_logger.removeHandler(h)
                     try:
                         h.close()
-                    except Exception:
+                    except (OSError, ValueError):
                         pass
                 for h in saved_handlers:
                     root_logger.addHandler(h)

@@ -22,6 +22,9 @@ from core.fs_utils import (
     subprocess_process_group_kwargs,
     terminate_process_tree,
 )
+from core.logger import get_logger
+
+logger = get_logger("subprocess_utils")
 
 _DRAIN_CHUNK_BYTES = 65536
 
@@ -87,8 +90,8 @@ def run_cancellable_process(
                     last_activity[0] = time.monotonic()
                     try:
                         on_output_line(decode_cli_output(raw_b).rstrip("\r\n"))
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        logger.debug("Subprocess on_output_line callback failed: %s", exc)
             else:
                 while True:
                     chunk = stream.read(_DRAIN_CHUNK_BYTES)
@@ -96,12 +99,12 @@ def run_cancellable_process(
                         break
                     sink.append(_to_bytes(chunk))
                     last_activity[0] = time.monotonic()
-        except Exception:
-            pass
+        except (OSError, ValueError) as exc:
+            logger.debug("Subprocess pipe drain stopped: %s", exc)
         finally:
             try:
                 stream.close()
-            except Exception:
+            except (OSError, ValueError):
                 pass
 
     def _feed_stdin(stream: Any, payload: bytes) -> None:
@@ -118,7 +121,7 @@ def run_cancellable_process(
         finally:
             try:
                 stream.close()
-            except Exception:
+            except (OSError, ValueError):
                 pass
 
     proc_stdin = getattr(proc, "stdin", None)
@@ -200,7 +203,7 @@ def run_cancellable_process(
             if stream is not None:
                 try:
                     stream.close()
-                except Exception:
+                except (OSError, ValueError):
                     pass
 
     if cancel_event is not None and cancel_event.is_set():

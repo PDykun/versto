@@ -39,6 +39,7 @@ from core.ai.tts_voices import get_voice_profiles_dir
 from core.ai.xray import ChapterChunk, extract_fb2_chapters
 from core.error_messages import format_user_error
 from core.i18n import tr
+from core.logger import get_logger
 from core.workers import BackgroundTaskWorker, stop_qthread_safely
 from ui.dialogs.common import (
     apply_themed_dialog_style,
@@ -48,6 +49,8 @@ from ui.dialogs.common import (
     show_themed_message,
 )
 from ui.widgets.common_ui import FormatComboBox
+
+logger = get_logger("audiobook_dialog")
 
 
 class _AudiobookWorker(QThread):
@@ -557,8 +560,8 @@ class AudiobookDialog(QDialog):
             if segs:
                 try:
                     save_directed_script(scripts_dir / f"chapter_{int(ch_idx):04d}_script.json", segs)
-                except Exception:
-                    pass
+                except (OSError, ValueError, TypeError) as exc:
+                    logger.debug("Не удалось сохранить отредактированный сценарий главы %s: %s", ch_idx, exc)
 
     def _persist_role_settings(self) -> None:
         parent = self.parent()

@@ -476,8 +476,8 @@ class _LibMtpBackend(_BaseMtpBackend):
                         probe_dev, c_vid, c_pid, c_bus, c_devnum, libmtp_version=self._libmtp_version
                     )
                     lib.LIBMTP_Release_Device(probe_dev)
-                except Exception:
-                    pass
+                except (OSError, ctypes.ArgumentError, AttributeError, ValueError) as exc:
+                    logger.debug("Ошибка освобождения probe-устройства libmtp: %s", exc)
 
         target_idx = 0
         try:
