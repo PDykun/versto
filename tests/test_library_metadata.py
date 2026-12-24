@@ -284,7 +284,10 @@ class TestQueueControllerMetadataSwitching(unittest.TestCase):
 
         class DummyWindow(QueueController):
             def __init__(self):
+                from types import SimpleNamespace
+
                 self.table = QTableWidget(0, 9)
+                self.views = SimpleNamespace(converter=self)
                 self.files_data = {}
                 self.undo_stack = QUndoStack()
                 self.app_settings = {

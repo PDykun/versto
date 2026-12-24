@@ -83,6 +83,7 @@ class _AdapterQueueHost(QueueController):
         self.undo_stack = QUndoStack()
         self.notifications: list[tuple[str, str]] = []
         self.table = QTableWidget(len(files_data), 9)
+        self.views = SimpleNamespace(converter=self)
         for row, (iid, data) in enumerate(files_data.items()):
             it0 = QTableWidgetItem(data.get("display_name") or os.path.basename(data.get("path", "")))
             it0.setData(Qt.ItemDataRole.UserRole, iid)
@@ -401,6 +402,7 @@ class _TableViewHost(QueueController):
         self._table_status_filter = "all"
         self.undo_stack = QUndoStack()
         self.table = QTableWidget(0, 9)
+        self.views = SimpleNamespace(converter=self)
         self.search_edit = SimpleNamespace(text=lambda: self._search_query)
         self._search_query = ""
         self.btn_replace_cover = SimpleNamespace(setEnabled=lambda _v: None)

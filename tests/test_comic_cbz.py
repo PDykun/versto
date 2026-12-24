@@ -8,6 +8,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from PIL import Image
@@ -368,6 +369,7 @@ class ComicCbzDeliveryAndIntegrationTest(unittest.TestCase):
 
         class _DummyMenuHost(QueueTableMenusMixin):
             table = _FakeTable()
+            views = SimpleNamespace(converter=SimpleNamespace(table=table))
             files_data = {"comic-1": {"path": "/tmp/x.cbz", "source_format": "CBZ", "is_comic": True}}
             app_settings = {"output_format": "kfx"}
 
@@ -945,6 +947,7 @@ class ComicCbrAndEcosystemStage3Test(unittest.TestCase):
 
         class _DummyHost(QueueTableMenusMixin):
             table = _FakeTable()
+            views = SimpleNamespace(converter=SimpleNamespace(table=table))
             files_data = {"cbr-1": {"path": "/tmp/issue.cbr", "source_format": "CBR", "is_comic": True}}
             app_settings = {"output_format": "epub3"}
 
@@ -1220,6 +1223,7 @@ class ComicOmnibusAndLibraryStage4Test(unittest.TestCase):
 
         class _DummyHost(QueueTableMenusMixin):
             table = _FakeTable()
+            views = SimpleNamespace(converter=SimpleNamespace(table=table))
             files_data = {
                 "c1": {"path": "/tmp/a.cbz", "source_format": "CBZ", "is_comic": True},
                 "c2": {"path": "/tmp/b.cbr", "source_format": "CBR", "is_comic": True},

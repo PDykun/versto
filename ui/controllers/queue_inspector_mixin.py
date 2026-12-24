@@ -357,7 +357,8 @@ class QueueInspectorCleanerMixin(ContextAwareController):
 
     def clean_books_rows(self, rows, mode="review"):
         """Очистка 1 или N выбранных книг в режимах 'review' (окно с вкладками), 'all' или 'high'."""
-        if not rows or not hasattr(self, "table") or mode not in ("review", "all", "high"):
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        if not rows or conv_view is None or mode not in ("review", "all", "high"):
             return
         targets = [
             (iid, self._snapshot_book_for_bg_task(self.files_data[iid]), int(self.files_data[iid].get("_clean_rev", 0) or 0) + 1)

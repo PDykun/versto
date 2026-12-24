@@ -471,7 +471,7 @@ class TestStylesEinkStudioUI(unittest.TestCase):
                     "2": {"path": "/tmp/b.fb2", "display_name": "b.fb2", "source_key": "/tmp/b.fb2", "meta": {"last": "A", "first": "B", "mid": "", "series": "", "num": "", "title": "T2"}},
                 }
                 win._repopulate_table_from_files_data("1")
-                win.table.selectAll()
+                win.views.converter.table.selectAll()
                 self._app.processEvents()
                 self.assertEqual(win.views.preview.btn_styles_convert.badge_count, 2)
 

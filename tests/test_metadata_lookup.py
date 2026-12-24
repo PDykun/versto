@@ -497,11 +497,13 @@ class TestMetadataLookup(unittest.TestCase):
 
         win = _StubWin()
         parent = QWidget()
+        from ui.pages.refs import WindowViews
+
         with patch("PyQt6.QtCore.QObject.installEventFilter", lambda self, obj: None):
-            build_converter_page(win, parent)
-        self.assertTrue(hasattr(win, "btn_lookup_online"))
-        self.assertFalse(win.btn_lookup_online.isEnabled())
-        self.assertGreater(len(win.btn_lookup_online.text().strip()), 0)
+            win.views = WindowViews(converter=build_converter_page(win, parent))
+        self.assertTrue(hasattr(win.views.converter, "btn_lookup_online"))
+        self.assertFalse(win.views.converter.btn_lookup_online.isEnabled())
+        self.assertGreater(len(win.views.converter.btn_lookup_online.text().strip()), 0)
         parent.close()
 
 

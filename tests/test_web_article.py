@@ -960,9 +960,9 @@ class TestWebArticleGui(unittest.TestCase):
                 try:
                     # Кнопка «По URL» видима в обоих режимах (Базовый и Студия)
                     win.apply_ui_mode(UI_MODE_BASIC, save=False)
-                    self.assertFalse(win.btn_add_url.isHidden())
+                    self.assertFalse(win.views.converter.btn_add_url.isHidden())
                     win.apply_ui_mode(UI_MODE_STUDIO, save=False)
-                    self.assertFalse(win.btn_add_url.isHidden())
+                    self.assertFalse(win.views.converter.btn_add_url.isHidden())
 
                     # Drag-and-drop HTTP-ссылки принимается
                     mime = QMimeData()

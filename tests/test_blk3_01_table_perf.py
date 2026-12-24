@@ -20,8 +20,11 @@ class _DummyQueueHost(QObject, QueueTableViewMixin):
         self.files_data = {}
         self._table_status_filter = "all"
         self._updating_table_items = False
+        from types import SimpleNamespace
+
         self.search_edit = QLineEdit()
         self.table = QTableWidget(0, 9)
+        self.views = SimpleNamespace(converter=SimpleNamespace(search_edit=self.search_edit, table=self.table))
         self.apply_filter_calls = 0
 
     def simulate_fbc_target(self, meta, _data=None):

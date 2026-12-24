@@ -90,8 +90,11 @@ def _create_sample_cbz(path: str) -> None:
 
 class _DummyQueueHost(QueueTableMenusMixin):
     def __init__(self, rows_data: list[dict]) -> None:
+        from types import SimpleNamespace
+
         self.app_settings = {"output_format": "epub3", "ui_mode": "pro"}
         self.table = QTableWidget(len(rows_data), 2)
+        self.views = SimpleNamespace(converter=self)
         self.files_data = {}
         for row_idx, data in enumerate(rows_data):
             iid = f"item_{row_idx}"

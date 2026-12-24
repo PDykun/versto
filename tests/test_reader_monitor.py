@@ -202,11 +202,13 @@ class TestMultiDeviceMismatchUX(unittest.TestCase):
                 self.saved_count = 0
                 self.sync_called = 0
                 from types import SimpleNamespace as _NS
-                self.converter_preset_combo = FormatComboBox()
-                self.converter_mismatch_bar = QFrame()
-                self.lbl_converter_mismatch = QLabel()
-                self.btn_converter_mismatch_switch = QPushButton()
                 self.views = _NS(
+                    converter=_NS(
+                        converter_preset_combo=FormatComboBox(),
+                        converter_mismatch_bar=QFrame(),
+                        lbl_converter_mismatch=QLabel(),
+                        btn_converter_mismatch_switch=QPushButton(),
+                    ),
                     reader=_NS(
                         lbl_reader_profile_info=QLabel(),
                         reader_preset_combo=FormatComboBox(),
@@ -214,7 +216,7 @@ class TestMultiDeviceMismatchUX(unittest.TestCase):
                         reader_mismatch_bar=QFrame(),
                         lbl_reader_mismatch=QLabel(),
                         btn_reader_mismatch_switch=QPushButton(),
-                    )
+                    ),
                 )
 
             def _has_blocking_workers(self):
@@ -266,9 +268,9 @@ class TestMultiDeviceMismatchUX(unittest.TestCase):
                 win.update_header_status()
 
                 self.assertIn("My reMarkable", win.views.reader.lbl_reader_profile_info.text())
-                self.assertFalse(win.converter_mismatch_bar.isHidden())
+                self.assertFalse(win.views.converter.converter_mismatch_bar.isHidden())
                 self.assertFalse(win.views.reader.reader_mismatch_bar.isHidden())
-                self.assertIn("My Kindle", win.btn_converter_mismatch_switch.text())
+                self.assertIn("My Kindle", win.views.converter.btn_converter_mismatch_switch.text())
                 self.assertIn("Kindle Paperwhite", win.get_reader_highlight_tooltip())
 
                 with mock.patch("ui.controllers.delivery_settings_controller.show_themed_confirm", return_value=False):
@@ -281,7 +283,7 @@ class TestMultiDeviceMismatchUX(unittest.TestCase):
                 self.assertEqual(win.app_settings["device_profile"], "kindle")
                 self.assertEqual(win.app_settings["active_user_preset"], "My Kindle")
                 self.assertEqual(win.sync_called, 1)
-                self.assertTrue(win.converter_mismatch_bar.isHidden())
+                self.assertTrue(win.views.converter.converter_mismatch_bar.isHidden())
                 self.assertTrue(win.views.reader.reader_mismatch_bar.isHidden())
                 self.assertEqual(
                     win.app_settings["device_preset_bindings"].get("usb:1949:0004:SER1"),

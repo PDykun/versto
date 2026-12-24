@@ -188,9 +188,9 @@ class TestUiModeAndWizardGui(unittest.TestCase):
             # Режим «Студия»
             win.apply_ui_mode(UI_MODE_STUDIO, save=False)
             self._app.processEvents()
-            self.assertFalse(win.btn_lan_server.isHidden())
+            self.assertFalse(win.views.converter.btn_lan_server.isHidden())
             self.assertFalse(win.css_code_card.isHidden())
-            self.assertFalse(win.btn_sel_ai.isHidden())
+            self.assertFalse(win.views.converter.btn_sel_ai.isHidden())
             self.assertFalse(win.settings_cat_buttons["ai"].isHidden())
             self.assertTrue(win._act_ui_mode_studio.isChecked())
 
@@ -212,9 +212,9 @@ class TestUiModeAndWizardGui(unittest.TestCase):
             self.assertTrue(win.app_settings["watch_folders"][0]["enabled"])
 
             # Скрытые элементы в Базовом режиме
-            self.assertTrue(win.btn_lan_server.isHidden())
+            self.assertTrue(win.views.converter.btn_lan_server.isHidden())
             self.assertTrue(win.css_code_card.isHidden())
-            self.assertTrue(win.btn_sel_ai.isHidden())
+            self.assertTrue(win.views.converter.btn_sel_ai.isHidden())
             self.assertTrue(win.settings_cat_buttons["ai"].isHidden())
             self.assertEqual(win._settings_active_category, "general")
             self.assertTrue(win._act_ui_mode_basic.isChecked())
@@ -255,9 +255,9 @@ class TestUiModeAndWizardGui(unittest.TestCase):
             # Возврат в «Студию» восстанавливает все элементы
             win.apply_ui_mode(UI_MODE_STUDIO, save=False)
             self._app.processEvents()
-            self.assertFalse(win.btn_lan_server.isHidden())
+            self.assertFalse(win.views.converter.btn_lan_server.isHidden())
             self.assertFalse(win.css_code_card.isHidden())
-            self.assertFalse(win.btn_sel_ai.isHidden())
+            self.assertFalse(win.views.converter.btn_sel_ai.isHidden())
             self.assertFalse(win.settings_cat_buttons["ai"].isHidden())
             self.assertTrue(win._act_ui_mode_studio.isChecked())
         finally:

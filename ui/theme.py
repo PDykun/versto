@@ -491,17 +491,18 @@ def refresh_widget_halos(window, qss_text="", mode="dark", *, force_clear=False)
     c_nav = parse_qcolor(tokens["halo_nav"])
     c_pill = parse_qcolor(tokens["halo_pill"])
 
-    for delegate_attr, table_attr in (
-        ("table_row_delegate", "table"),
-        ("watch_table_row_delegate", "watch_table"),
-        ("converter_cards_delegate", "converter_cards_view"),
-    ):
-        delegate = getattr(window, delegate_attr, None)
-        if delegate is not None:
-            delegate.set_tokens(tokens)
-            tbl = getattr(window, table_attr, None)
-            if tbl is not None:
-                tbl.viewport().update()
+    watch_delegate = getattr(window, "watch_table_row_delegate", None)
+    if watch_delegate is not None:
+        watch_delegate.set_tokens(tokens)
+        watch_tbl = getattr(window, "watch_table", None)
+        if watch_tbl is not None:
+            watch_tbl.viewport().update()
+    conv_view = getattr(getattr(window, "views", None), "converter", None)
+    if conv_view is not None:
+        conv_view.table_row_delegate.set_tokens(tokens)
+        conv_view.table.viewport().update()
+        conv_view.converter_cards_delegate.set_tokens(tokens)
+        conv_view.converter_cards_view.viewport().update()
     reader_view = getattr(getattr(window, "views", None), "reader", None)
     if reader_view is not None:
         reader_view.reader_table_row_delegate.set_tokens(tokens)

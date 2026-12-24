@@ -39,6 +39,12 @@ _META_COLUMN_KEYS = ("last", "first", "mid", "series", "num", "title")
 _ALL_COLUMN_KEYS = ("file", "last", "first", "mid", "series", "num", "title", "target", "status")
 
 
+
+def _cv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "converter", None) if views is not None else None
+
+
 class QueueTableViewMixin(QueueTableMenusMixin):
     """Работа с QTableWidget очереди: строки, статусы, фильтры, чекбоксы, колонки и меню."""
 
@@ -75,28 +81,28 @@ class QueueTableViewMixin(QueueTableMenusMixin):
     def _populate_table_row(self, row, item_id, data, *, checked=False):
         meta = data["meta"]
         it_file = self._make_file_cell_item(item_id, data, checked=checked)
-        self.table.setItem(row, 0, it_file)
+        _cv(self).table.setItem(row, 0, it_file)
         for col_idx, key in enumerate(_META_COLUMN_KEYS, start=1):
-            self.table.setItem(row, col_idx, QTableWidgetItem(meta.get(key, "")))
+            _cv(self).table.setItem(row, col_idx, QTableWidgetItem(meta.get(key, "")))
         it_target = QTableWidgetItem(self._format_target_cell_text(data))
         it_target.setFlags(it_target.flags() & ~Qt.ItemFlag.ItemIsEditable)
-        self.table.setItem(row, 7, it_target)
-        self.table.setItem(
+        _cv(self).table.setItem(row, 7, it_target)
+        _cv(self).table.setItem(
             row,
             8,
             self._make_status_item(data.get("status", ""), data.get("status_error", ""), data.get("warnings")),
         )
 
     def _repopulate_table_from_files_data(self, selected_id=None, checked_ids=None):
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         checked_set = {str(iid) for iid in (checked_ids or ())} if checked_ids else set()
         self._updating_table_items = True
-        was_sorting = self.table.isSortingEnabled()
-        self.table.setSortingEnabled(False)
-        self.table.setUpdatesEnabled(False)
+        was_sorting = _cv(self).table.isSortingEnabled()
+        _cv(self).table.setSortingEnabled(False)
+        _cv(self).table.setUpdatesEnabled(False)
         try:
-            self.table.setRowCount(len(self.files_data))
+            _cv(self).table.setRowCount(len(self.files_data))
             sel_row = -1
             for row, (item_id, data) in enumerate(self.files_data.items()):
                 data["item_id"] = item_id
@@ -104,12 +110,12 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                 if item_id == selected_id:
                     sel_row = row
             if sel_row >= 0:
-                self.table.selectRow(sel_row)
-            elif self.table.rowCount() > 0:
-                self.table.selectRow(0)
+                _cv(self).table.selectRow(sel_row)
+            elif _cv(self).table.rowCount() > 0:
+                _cv(self).table.selectRow(0)
         finally:
-            self.table.setUpdatesEnabled(True)
-            self.table.setSortingEnabled(was_sorting)
+            _cv(self).table.setUpdatesEnabled(True)
+            _cv(self).table.setSortingEnabled(was_sorting)
             self._updating_table_items = False
         self._refresh_duplicates_state()
         self.apply_table_filter()
@@ -118,47 +124,47 @@ class QueueTableViewMixin(QueueTableMenusMixin):
     def _append_imported_entries_to_table(self, prepared):
         first_new_row = None
         self._updating_table_items = True
-        was_sorting = self.table.isSortingEnabled()
-        self.table.setSortingEnabled(False)
-        self.table.setUpdatesEnabled(False)
+        was_sorting = _cv(self).table.isSortingEnabled()
+        _cv(self).table.setSortingEnabled(False)
+        _cv(self).table.setUpdatesEnabled(False)
         try:
             for item_id, entry in prepared:
-                row = self.table.rowCount()
-                self.table.insertRow(row)
+                row = _cv(self).table.rowCount()
+                _cv(self).table.insertRow(row)
                 self._populate_table_row(row, item_id, entry)
                 self.files_data[item_id] = entry
                 if first_new_row is None:
                     first_new_row = row
         finally:
-            self.table.setUpdatesEnabled(True)
-            self.table.setSortingEnabled(was_sorting)
+            _cv(self).table.setUpdatesEnabled(True)
+            _cv(self).table.setSortingEnabled(was_sorting)
             self._updating_table_items = False
         return first_new_row
 
     def _rebuild_row_index(self):
         index = {}
-        if hasattr(self, "table"):
-            for r in range(self.table.rowCount()):
-                it0 = self.table.item(r, 0)
+        if (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
+            for r in range(_cv(self).table.rowCount()):
+                it0 = _cv(self).table.item(r, 0)
                 if it0 is not None:
                     index[it0.data(Qt.ItemDataRole.UserRole)] = r
         self._row_by_item_id = index
         return index
 
     def _find_table_row_by_item_id(self, item_id):
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return None
         cache = getattr(self, "_row_by_item_id", None)
         if isinstance(cache, dict):
             r = cache.get(item_id)
-            if r is not None and 0 <= r < self.table.rowCount():
-                it0 = self.table.item(r, 0)
+            if r is not None and 0 <= r < _cv(self).table.rowCount():
+                it0 = _cv(self).table.item(r, 0)
                 if it0 is not None and it0.data(Qt.ItemDataRole.UserRole) == item_id:
                     return r
         return self._rebuild_row_index().get(item_id)
 
     def _row_item_ids(self, rows, *, sort_rows=True, deduplicate=True):
-        if not rows or not hasattr(self, "table"):
+        if not rows or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return []
         ordered_rows = (
             sorted(set(rows))
@@ -167,7 +173,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         )
         item_ids = []
         for r in ordered_rows:
-            it0 = self.table.item(r, 0)
+            it0 = _cv(self).table.item(r, 0)
             if not it0:
                 continue
             item_id = it0.data(Qt.ItemDataRole.UserRole)
@@ -176,7 +182,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         return item_ids
 
     def _refresh_row_status_cells(self, item_ids: Sequence[str]) -> None:
-        if not item_ids or not hasattr(self, "table"):
+        if not item_ids or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         self._updating_table_items = True
         try:
@@ -184,7 +190,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                 live_data = self.files_data.get(iid)
                 cur_row = self._find_table_row_by_item_id(iid)
                 if live_data is not None and cur_row is not None and not live_data.get("status"):
-                    self.table.setItem(
+                    _cv(self).table.setItem(
                         cur_row,
                         8,
                         self._make_status_item(
@@ -201,14 +207,14 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         self._sync_converter_cards_view()
 
     def _refresh_all_target_filenames(self):
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         self._updating_table_items = True
         row_index = {}
         try:
-            with batch_widget_updates(self.table, disable_sorting=True):
-                for r in range(self.table.rowCount()):
-                    it = self.table.item(r, 0)
+            with batch_widget_updates(_cv(self).table, disable_sorting=True):
+                for r in range(_cv(self).table.rowCount()):
+                    it = _cv(self).table.item(r, 0)
                     if not it:
                         continue
                     item_id = it.data(Qt.ItemDataRole.UserRole)
@@ -217,7 +223,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                     if data:
                         it_target = QTableWidgetItem(self._format_target_cell_text(data))
                         it_target.setFlags(it_target.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                        self.table.setItem(r, 7, it_target)
+                        _cv(self).table.setItem(r, 7, it_target)
             self._row_by_item_id = row_index
         finally:
             self._updating_table_items = False
@@ -233,9 +239,9 @@ class QueueTableViewMixin(QueueTableMenusMixin):
 
     def render_cover_preview(self, img_bytes, is_modified=False):
         if not img_bytes:
-            self.cover_preview_lbl.setPixmap(QPixmap())
-            self.cover_preview_lbl.setText(tr("converter.cover_missing"))
-            self.cover_info_label.setText(tr("converter.cover_size_empty"))
+            _cv(self).cover_preview_lbl.setPixmap(QPixmap())
+            _cv(self).cover_preview_lbl.setText(tr("converter.cover_missing"))
+            _cv(self).cover_info_label.setText(tr("converter.cover_size_empty"))
             return
 
         pixmap = QPixmap()
@@ -246,9 +252,9 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             Qt.AspectRatioMode.KeepAspectRatio,
             Qt.TransformationMode.SmoothTransformation,
         )
-        self.cover_preview_lbl.setPixmap(scaled)
+        _cv(self).cover_preview_lbl.setPixmap(scaled)
         status = tr("converter.cover_modified") if is_modified else ""
-        self.cover_info_label.setText(tr("converter.cover_size", w=pixmap.width(), h=pixmap.height(), status=status))
+        _cv(self).cover_info_label.setText(tr("converter.cover_size", w=pixmap.width(), h=pixmap.height(), status=status))
 
     def _format_status_text(self, status_code):
         mapping = {
@@ -310,13 +316,13 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         return it
 
     def _refresh_converter_reader_highlights(self):
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         self._updating_table_items = True
         try:
-            with batch_widget_updates(self.table, disable_sorting=True):
-                for r in range(self.table.rowCount()):
-                    it0 = self.table.item(r, 0)
+            with batch_widget_updates(_cv(self).table, disable_sorting=True):
+                for r in range(_cv(self).table.rowCount()):
+                    it0 = _cv(self).table.item(r, 0)
                     if not it0:
                         continue
                     iid = it0.data(Qt.ItemDataRole.UserRole)
@@ -324,7 +330,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                     if not data:
                         continue
                     on_reader = hasattr(self, "is_converter_book_on_reader") and self.is_converter_book_on_reader(data)
-                    it_target = self.table.item(r, 7)
+                    it_target = _cv(self).table.item(r, 7)
                     if it_target is not None:
                         if on_reader and hasattr(self, "_get_reader_highlight_color"):
                             it_target.setForeground(self._get_reader_highlight_color())
@@ -338,7 +344,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                             it_target.setData(Qt.ItemDataRole.ForegroundRole, None)
                             it_target.setToolTip("")
                     if not data.get("status"):
-                        self.table.setItem(
+                        _cv(self).table.setItem(
                             r,
                             8,
                             self._make_status_item(
@@ -357,24 +363,24 @@ class QueueTableViewMixin(QueueTableMenusMixin):
 
     def _refresh_duplicates_state(self):
         dup_ids = refresh_duplicates(self.files_data)
-        if hasattr(self, "btn_remove_duplicates"):
+        if (_cv(self) is not None and getattr(_cv(self), "btn_remove_duplicates", None) is not None):
             cnt = len(dup_ids)
-            self.btn_remove_duplicates.setText(tr("converter.btn_remove_duplicates"))
-            if hasattr(self.btn_remove_duplicates, "set_badge_count"):
-                self.btn_remove_duplicates.set_badge_count(cnt)
-            self.btn_remove_duplicates.setVisible(cnt > 0)
+            _cv(self).btn_remove_duplicates.setText(tr("converter.btn_remove_duplicates"))
+            if hasattr(_cv(self).btn_remove_duplicates, "set_badge_count"):
+                _cv(self).btn_remove_duplicates.set_badge_count(cnt)
+            _cv(self).btn_remove_duplicates.setVisible(cnt > 0)
         self._refresh_converter_reader_highlights()
         return dup_ids
 
     def remove_duplicate_books(self):
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         dup_ids = find_duplicate_item_ids(self.files_data)
         if not dup_ids:
             return
         removed_entries = []
-        for r in range(self.table.rowCount()):
-            it0 = self.table.item(r, 0)
+        for r in range(_cv(self).table.rowCount()):
+            it0 = _cv(self).table.item(r, 0)
             if not it0:
                 continue
             iid = it0.data(Qt.ItemDataRole.UserRole)
@@ -428,37 +434,37 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             else:
                 data["progress"] = 0.0
             warnings = data.get("warnings")
-        if hasattr(self, "converter_inspector"):
-            self.converter_inspector.sync_batch_settings()
-        if not hasattr(self, "table"):
+        if (_cv(self) is not None and getattr(_cv(self), "converter_inspector", None) is not None):
+            _cv(self).converter_inspector.sync_batch_settings()
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         r = self._find_table_row_by_item_id(item_id)
         if r is not None:
             self._updating_table_items = True
             try:
-                self.table.setItem(r, 8, self._make_status_item(status_code, error_msg, warnings))
+                _cv(self).table.setItem(r, 8, self._make_status_item(status_code, error_msg, warnings))
             finally:
                 self._updating_table_items = False
-        cards_model = getattr(self, "converter_cards_model", None)
+        cards_model = (getattr(_cv(self), "converter_cards_model", None) if _cv(self) is not None else None)
         if cards_model is not None:
             cards_model.notify_item_changed(item_id)
         status_filter = getattr(self, "_table_status_filter", "all")
         if status_filter == "all":
             return
         if r is not None and data is not None:
-            query = self.search_edit.text() if hasattr(self, "search_edit") else ""
-            it_target = self.table.item(r, 7)
+            query = _cv(self).search_edit.text() if (_cv(self) is not None and getattr(_cv(self), "search_edit", None) is not None) else ""
+            it_target = _cv(self).table.item(r, 7)
             target_name = it_target.text() if it_target else ""
             visible = book_matches_filter(data, query=query, status_filter=status_filter, target_name=target_name)
-            self.table.setRowHidden(r, not visible)
+            _cv(self).table.setRowHidden(r, not visible)
         self._schedule_status_filter_refresh()
 
     def focus_table_search(self):
         if hasattr(self, "pages") and self.pages.currentIndex() != PAGE_CONVERTER_INDEX:
             self.switch_page(PAGE_CONVERTER_INDEX)
-        if hasattr(self, "search_edit"):
-            self.search_edit.setFocus()
-            self.search_edit.selectAll()
+        if (_cv(self) is not None and getattr(_cv(self), "search_edit", None) is not None):
+            _cv(self).search_edit.setFocus()
+            _cv(self).search_edit.selectAll()
 
     def on_table_filter_changed(self, _text=None):
         timer = getattr(self, "_table_search_debounce_timer", None)
@@ -476,59 +482,66 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         self.apply_table_filter()
 
     def apply_table_filter(self):
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
-        query = self.search_edit.text() if hasattr(self, "search_edit") else ""
+        query = _cv(self).search_edit.text() if (_cv(self) is not None and getattr(_cv(self), "search_edit", None) is not None) else ""
         status_filter = getattr(self, "_table_status_filter", "all")
-        total = self.table.rowCount()
+        total = _cv(self).table.rowCount()
         shown = 0
-        with batch_widget_updates(self.table, disable_sorting=False):
+        with batch_widget_updates(_cv(self).table, disable_sorting=False):
             for r in range(total):
-                it0 = self.table.item(r, 0)
+                it0 = _cv(self).table.item(r, 0)
                 if not it0:
-                    self.table.setRowHidden(r, False)
+                    _cv(self).table.setRowHidden(r, False)
                     shown += 1
                     continue
                 item_id = it0.data(Qt.ItemDataRole.UserRole)
                 data = self.files_data.get(item_id)
                 if data is None:
-                    self.table.setRowHidden(r, False)
+                    _cv(self).table.setRowHidden(r, False)
                     shown += 1
                     continue
-                it_target = self.table.item(r, 7)
+                it_target = _cv(self).table.item(r, 7)
                 target_name = it_target.text() if it_target else ""
                 visible = book_matches_filter(data, query=query, status_filter=status_filter, target_name=target_name)
-                self.table.setRowHidden(r, not visible)
+                _cv(self).table.setRowHidden(r, not visible)
                 if visible:
                     shown += 1
-        if hasattr(self, "table_empty_overlay"):
-            self.table_empty_overlay.setVisible(total == 0)
-        if hasattr(self, "btn_clear"):
-            self.btn_clear.setEnabled(total > 0)
+        if (_cv(self) is not None and getattr(_cv(self), "table_empty_overlay", None) is not None):
+            _cv(self).table_empty_overlay.setVisible(total == 0)
+        if (_cv(self) is not None and getattr(_cv(self), "btn_clear", None) is not None):
+            _cv(self).btn_clear.setEnabled(total > 0)
         if hasattr(self, "_sync_converter_cover_panel_visibility"):
             self._sync_converter_cover_panel_visibility()
-        if hasattr(self, "lbl_filter_count"):
-            self.lbl_filter_count.setText(tr("converter.filter_count", shown=shown, total=total))
+        if (_cv(self) is not None and getattr(_cv(self), "lbl_filter_count", None) is not None):
+            _cv(self).lbl_filter_count.setText(tr("converter.filter_count", shown=shown, total=total))
         self._sync_select_all_header_state()
         self._update_convert_selected_button()
         active_rows = self._get_active_visible_rows()
         self._update_selection_action_bar(active_rows)
-        if hasattr(self, "converter_inspector"):
-            self.converter_inspector.sync_selection(active_rows)
+        if (_cv(self) is not None and getattr(_cv(self), "converter_inspector", None) is not None):
+            _cv(self).converter_inspector.sync_selection(active_rows)
         self._sync_converter_cards_view()
 
     def _update_undo_redo_ui(self, *_args):
+        from PyQt6 import sip
+
         stack = getattr(self, "undo_stack", None)
-        if stack is None:
+        if stack is None or sip.isdeleted(stack):
             return
-        if hasattr(self, "btn_undo"):
-            self.btn_undo.setEnabled(stack.canUndo())
+        cv = _cv(self)
+        if cv is None:
+            return
+        btn_undo = getattr(cv, "btn_undo", None)
+        if btn_undo is not None and not sip.isdeleted(btn_undo):
+            btn_undo.setEnabled(stack.canUndo())
             utxt = stack.undoText()
-            self.btn_undo.setToolTip(f"{tr('converter.btn_undo')}: {utxt}" if utxt else tr("converter.btn_undo"))
-        if hasattr(self, "btn_redo"):
-            self.btn_redo.setEnabled(stack.canRedo())
+            btn_undo.setToolTip(f"{tr('converter.btn_undo')}: {utxt}" if utxt else tr("converter.btn_undo"))
+        btn_redo = getattr(cv, "btn_redo", None)
+        if btn_redo is not None and not sip.isdeleted(btn_redo):
+            btn_redo.setEnabled(stack.canRedo())
             rtxt = stack.redoText()
-            self.btn_redo.setToolTip(f"{tr('converter.btn_redo')}: {rtxt}" if rtxt else tr("converter.btn_redo"))
+            btn_redo.setToolTip(f"{tr('converter.btn_redo')}: {rtxt}" if rtxt else tr("converter.btn_redo"))
 
     def undo_last_action(self):
         if hasattr(self, "undo_stack") and self.undo_stack.canUndo():
@@ -539,7 +552,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             self.undo_stack.redo()
 
     def _apply_book_snapshots(self, pairs):
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         row_by_id = self._rebuild_row_index()
         self._updating_table_items = True
@@ -575,16 +588,16 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                 r = row_by_id.get(item_id)
                 if r is not None:
                     for idx_c, key in enumerate(_META_COLUMN_KEYS, start=1):
-                        cell = self.table.item(r, idx_c)
+                        cell = _cv(self).table.item(r, idx_c)
                         if cell is not None:
                             cell.setText(new_meta.get(key, ""))
                         else:
-                            self.table.setItem(r, idx_c, QTableWidgetItem(new_meta.get(key, "")))
+                            _cv(self).table.setItem(r, idx_c, QTableWidgetItem(new_meta.get(key, "")))
                     it_target = QTableWidgetItem(self._format_target_cell_text(data))
                     it_target.setFlags(it_target.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                    self.table.setItem(r, 7, it_target)
+                    _cv(self).table.setItem(r, 7, it_target)
                     if not data.get("status"):
-                        self.table.setItem(
+                        _cv(self).table.setItem(
                             r,
                             8,
                             self._make_status_item(
@@ -604,24 +617,24 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         self._sync_lan_server_if_running()
 
     def _remove_items_by_ids(self, item_ids):
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         drop = set(item_ids)
         first_removed_row = None
         self._updating_table_items = True
-        self.table.setUpdatesEnabled(False)
+        _cv(self).table.setUpdatesEnabled(False)
         try:
-            for r in range(self.table.rowCount() - 1, -1, -1):
-                it0 = self.table.item(r, 0)
+            for r in range(_cv(self).table.rowCount() - 1, -1, -1):
+                it0 = _cv(self).table.item(r, 0)
                 if it0 and it0.data(Qt.ItemDataRole.UserRole) in drop:
                     first_removed_row = r
-                    self.table.removeRow(r)
+                    _cv(self).table.removeRow(r)
             for iid in drop:
                 self.files_data.pop(iid, None)
-            if self.table.rowCount() > 0 and first_removed_row is not None:
-                self.table.selectRow(min(first_removed_row, self.table.rowCount() - 1))
+            if _cv(self).table.rowCount() > 0 and first_removed_row is not None:
+                _cv(self).table.selectRow(min(first_removed_row, _cv(self).table.rowCount() - 1))
         finally:
-            self.table.setUpdatesEnabled(True)
+            _cv(self).table.setUpdatesEnabled(True)
             self._updating_table_items = False
         self._refresh_duplicates_state()
         self.apply_table_filter()
@@ -631,27 +644,27 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         self._sync_lan_server_if_running()
 
     def _restore_removed_items(self, removed_entries):
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         self._updating_table_items = True
-        was_sorting = self.table.isSortingEnabled()
-        self.table.setSortingEnabled(False)
-        self.table.setUpdatesEnabled(False)
+        was_sorting = _cv(self).table.isSortingEnabled()
+        _cv(self).table.setSortingEnabled(False)
+        _cv(self).table.setUpdatesEnabled(False)
         try:
             restored_rows = []
             for row_idx, item_id, data in sorted(removed_entries, key=lambda x: x[0]):
                 data["item_id"] = item_id
                 self.files_data[item_id] = data
-                pos = max(0, min(row_idx, self.table.rowCount()))
-                self.table.insertRow(pos)
+                pos = max(0, min(row_idx, _cv(self).table.rowCount()))
+                _cv(self).table.insertRow(pos)
                 self._populate_table_row(pos, item_id, data)
                 restored_rows.append(pos)
-            self.table.clearSelection()
+            _cv(self).table.clearSelection()
             for r in restored_rows:
-                self.table.selectRow(r)
+                _cv(self).table.selectRow(r)
         finally:
-            self.table.setUpdatesEnabled(True)
-            self.table.setSortingEnabled(was_sorting)
+            _cv(self).table.setUpdatesEnabled(True)
+            _cv(self).table.setSortingEnabled(was_sorting)
             self._updating_table_items = False
         self._refresh_duplicates_state()
         self.apply_table_filter()
@@ -661,11 +674,11 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         self._sync_lan_server_if_running()
 
     def _apply_table_order(self, ordered_ids, selected_ids=None):
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         checked_ids = set()
-        for r in range(self.table.rowCount()):
-            it0 = self.table.item(r, 0)
+        for r in range(_cv(self).table.rowCount()):
+            it0 = _cv(self).table.item(r, 0)
             if it0 is not None and it0.checkState() == Qt.CheckState.Checked:
                 checked_ids.add(it0.data(Qt.ItemDataRole.UserRole))
         selected_set = set(selected_ids or [])
@@ -677,42 +690,42 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         self.files_data = {iid: self.files_data[iid] for iid in final_order}
 
         self._updating_table_items = True
-        was_sorting = self.table.isSortingEnabled()
-        self.table.setSortingEnabled(False)
-        self.table.horizontalHeader().setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
-        self.table.setUpdatesEnabled(False)
+        was_sorting = _cv(self).table.isSortingEnabled()
+        _cv(self).table.setSortingEnabled(False)
+        _cv(self).table.horizontalHeader().setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
+        _cv(self).table.setUpdatesEnabled(False)
         try:
-            self.table.setRowCount(0)
+            _cv(self).table.setRowCount(0)
             selected_rows = []
             for iid in final_order:
-                row = self.table.rowCount()
-                self.table.insertRow(row)
+                row = _cv(self).table.rowCount()
+                _cv(self).table.insertRow(row)
                 self._populate_table_row(row, iid, self.files_data[iid], checked=(iid in checked_ids))
                 if iid in selected_set:
                     selected_rows.append(row)
-            self.table.clearSelection()
+            _cv(self).table.clearSelection()
             for r in selected_rows:
-                self.table.selectRow(r)
+                _cv(self).table.selectRow(r)
         finally:
-            self.table.setUpdatesEnabled(True)
+            _cv(self).table.setUpdatesEnabled(True)
             if was_sorting:
-                self.table.setSortingEnabled(True)
+                _cv(self).table.setSortingEnabled(True)
             self._updating_table_items = False
         self.apply_table_filter()
         self.on_table_selection_changed()
 
     def move_selected_rows(self, delta):
         """Перемещает выбранные видимые строки таблицы вверх (delta=-1) или вниз (delta=+1)."""
-        if not hasattr(self, "table") or delta == 0:
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None) or delta == 0:
             return
-        row_count = self.table.rowCount()
-        visible_rows = [r for r in range(row_count) if not self.table.isRowHidden(r)]
+        row_count = _cv(self).table.rowCount()
+        visible_rows = [r for r in range(row_count) if not _cv(self).table.isRowHidden(r)]
         selected_rows = sorted(
-            {idx.row() for idx in self.table.selectionModel().selectedRows() if not self.table.isRowHidden(idx.row())}
+            {idx.row() for idx in _cv(self).table.selectionModel().selectedRows() if not _cv(self).table.isRowHidden(idx.row())}
         )
         before_order = []
         for r in range(row_count):
-            it0 = self.table.item(r, 0)
+            it0 = _cv(self).table.item(r, 0)
             if it0:
                 before_order.append(it0.data(Qt.ItemDataRole.UserRole))
         if len(before_order) != row_count:
@@ -737,7 +750,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             return
         removed_entries = []
         for r in sorted(set(rows)):
-            it0 = self.table.item(r, 0)
+            it0 = _cv(self).table.item(r, 0)
             if not it0:
                 continue
             item_id = it0.data(Qt.ItemDataRole.UserRole)
@@ -754,11 +767,11 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             )
 
     def clear_list(self):
-        if not self.files_data and self.table.rowCount() == 0:
+        if not self.files_data and _cv(self).table.rowCount() == 0:
             return
         removed_entries = []
-        for r in range(self.table.rowCount()):
-            it0 = self.table.item(r, 0)
+        for r in range(_cv(self).table.rowCount()):
+            it0 = _cv(self).table.item(r, 0)
             if not it0:
                 continue
             item_id = it0.data(Qt.ItemDataRole.UserRole)
@@ -772,14 +785,14 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                 )
             )
             return
-        self.table.setRowCount(0)
+        _cv(self).table.setRowCount(0)
         self.files_data.clear()
-        self.btn_replace_cover.setEnabled(False)
-        self.btn_reset_cover.setEnabled(False)
-        if hasattr(self, "btn_lookup_online"):
-            self.btn_lookup_online.setEnabled(False)
-        if hasattr(self, "btn_cover_studio"):
-            self.btn_cover_studio.setEnabled(False)
+        _cv(self).btn_replace_cover.setEnabled(False)
+        _cv(self).btn_reset_cover.setEnabled(False)
+        if (_cv(self) is not None and getattr(_cv(self), "btn_lookup_online", None) is not None):
+            _cv(self).btn_lookup_online.setEnabled(False)
+        if (_cv(self) is not None and getattr(_cv(self), "btn_cover_studio", None) is not None):
+            _cv(self).btn_cover_studio.setEnabled(False)
         self._update_convert_selected_button(0)
         self.render_cover_preview(None)
         self.apply_table_filter()
@@ -788,7 +801,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
     def on_table_double_click(self, item):
         if item is None or item.column() in (0, 7, 8):
             return
-        self.table.editItem(item)
+        _cv(self).table.editItem(item)
 
     def on_table_item_changed(self, item):
         if getattr(self, "_updating_table_items", False) or item is None:
@@ -799,7 +812,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             return
         if col in (7, 8):
             return
-        it0 = self.table.item(row, 0)
+        it0 = _cv(self).table.item(row, 0)
         if not it0:
             return
         item_id = it0.data(Qt.ItemDataRole.UserRole)
@@ -835,16 +848,16 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         )
 
     def _sync_converter_cards_view(self):
-        cards_view = getattr(self, "converter_cards_view", None)
-        cards_model = getattr(self, "converter_cards_model", None)
-        if cards_view is None or cards_model is None or not hasattr(self, "table"):
+        cards_view = (getattr(_cv(self), "converter_cards_view", None) if _cv(self) is not None else None)
+        cards_model = (getattr(_cv(self), "converter_cards_model", None) if _cv(self) is not None else None)
+        if cards_view is None or cards_model is None or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         visible_rows = []
-        total_rows = self.table.rowCount()
+        total_rows = _cv(self).table.rowCount()
         for r in range(total_rows):
-            if self.table.isRowHidden(r):
+            if _cv(self).table.isRowHidden(r):
                 continue
-            it0 = self.table.item(r, 0)
+            it0 = _cv(self).table.item(r, 0)
             if it0 is None:
                 continue
             item_id = it0.data(Qt.ItemDataRole.UserRole)
@@ -864,11 +877,11 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         self._sync_cards_selection_from_table()
 
     def _sync_cards_checked_states_from_table(self):
-        cards_model = getattr(self, "converter_cards_model", None)
-        if cards_model is None or not hasattr(self, "table"):
+        cards_model = (getattr(_cv(self), "converter_cards_model", None) if _cv(self) is not None else None)
+        if cards_model is None or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
-        for r in range(self.table.rowCount()):
-            it0 = self.table.item(r, 0)
+        for r in range(_cv(self).table.rowCount()):
+            it0 = _cv(self).table.item(r, 0)
             if it0 is None:
                 continue
             item_id = it0.data(Qt.ItemDataRole.UserRole)
@@ -878,9 +891,9 @@ class QueueTableViewMixin(QueueTableMenusMixin):
     def _sync_cards_selection_from_table(self):
         if getattr(self, "_syncing_cards_selection", False):
             return
-        cards_view = getattr(self, "converter_cards_view", None)
-        cards_model = getattr(self, "converter_cards_model", None)
-        if cards_view is None or cards_model is None or not hasattr(self, "table"):
+        cards_view = (getattr(_cv(self), "converter_cards_view", None) if _cv(self) is not None else None)
+        cards_model = (getattr(_cv(self), "converter_cards_model", None) if _cv(self) is not None else None)
+        if cards_view is None or cards_model is None or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         sel_model = cards_view.selectionModel()
         if sel_model is None:
@@ -888,7 +901,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         selected_rows = self._get_selected_visible_rows()
         selection = QItemSelection()
         for r in selected_rows:
-            it0 = self.table.item(r, 0)
+            it0 = _cv(self).table.item(r, 0)
             if it0 is None:
                 continue
             item_id = it0.data(Qt.ItemDataRole.UserRole)
@@ -905,12 +918,12 @@ class QueueTableViewMixin(QueueTableMenusMixin):
     def on_cards_selection_changed(self):
         if getattr(self, "_syncing_cards_selection", False):
             return
-        cards_view = getattr(self, "converter_cards_view", None)
-        cards_model = getattr(self, "converter_cards_model", None)
-        if cards_view is None or cards_model is None or not hasattr(self, "table"):
+        cards_view = (getattr(_cv(self), "converter_cards_view", None) if _cv(self) is not None else None)
+        cards_model = (getattr(_cv(self), "converter_cards_model", None) if _cv(self) is not None else None)
+        if cards_view is None or cards_model is None or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         sel_model = cards_view.selectionModel()
-        tbl_sel_model = self.table.selectionModel()
+        tbl_sel_model = _cv(self).table.selectionModel()
         if sel_model is None or tbl_sel_model is None:
             return
         table_rows = []
@@ -921,8 +934,8 @@ class QueueTableViewMixin(QueueTableMenusMixin):
                 if tr_idx is not None:
                     table_rows.append(tr_idx)
         tbl_selection = QItemSelection()
-        col_last = max(0, self.table.columnCount() - 1)
-        tbl_model = self.table.model()
+        col_last = max(0, _cv(self).table.columnCount() - 1)
+        tbl_model = _cv(self).table.model()
         for r in sorted(set(table_rows)):
             tbl_selection.select(tbl_model.index(r, 0), tbl_model.index(r, col_last))
         self._syncing_cards_selection = True
@@ -943,7 +956,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
         row = self._find_table_row_by_item_id(item_id)
         if row is None:
             return
-        self.table.selectRow(row)
+        _cv(self).table.selectRow(row)
         if hasattr(self, "edit_book_row"):
             self.edit_book_row(row, item_id)
 
@@ -953,7 +966,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             return
         selected_rows = self._get_active_visible_rows()
         if row not in selected_rows:
-            self.table.selectRow(row)
+            _cv(self).table.selectRow(row)
             selected_rows = [row]
         primary_id = item_id if len(selected_rows) == 1 else None
         specs = self._build_table_context_menu_spec(selected_rows, row, primary_id)
@@ -965,17 +978,17 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             return
         data = self.files_data.get(item_id)
         if action_name == "edit":
-            self.table.selectRow(row)
+            _cv(self).table.selectRow(row)
             if hasattr(self, "edit_book_row"):
                 self.edit_book_row(row, item_id)
         elif action_name == "preview":
-            self.table.selectRow(row)
+            _cv(self).table.selectRow(row)
             if data and is_comic_book_data(data) and hasattr(self, "open_comic_preview_row"):
                 self.open_comic_preview_row(row, item_id)
             elif hasattr(self, "open_selected_book_in_eink_preview"):
                 self.open_selected_book_in_eink_preview()
         elif action_name == "convert":
-            self.table.selectRow(row)
+            _cv(self).table.selectRow(row)
             if hasattr(self, "convert_selected"):
                 self.convert_selected()
         elif action_name == "more":
@@ -983,10 +996,10 @@ class QueueTableViewMixin(QueueTableMenusMixin):
 
     def on_converter_view_mode_changed(self, mode: str, *, save: bool = True):
         clean = "table" if str(mode or "").strip().lower() == "table" else "cards"
-        stack = getattr(self, "converter_queue_stack", None)
+        stack = (getattr(_cv(self), "converter_queue_stack", None) if _cv(self) is not None else None)
         if stack is not None:
             stack.setCurrentIndex(1 if clean == "table" else 0)
-        switch = getattr(self, "converter_view_switch", None)
+        switch = (getattr(_cv(self), "converter_view_switch", None) if _cv(self) is not None else None)
         if switch is not None and switch.get() != clean:
             switch.set(clean)
         if isinstance(getattr(self, "app_settings", None), dict):

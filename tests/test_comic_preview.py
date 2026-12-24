@@ -285,9 +285,12 @@ class _DummyQueueHost(QueueTableMenusMixin, QueueInspectorCleanerMixin):
     """Минимальный хост очереди для проверки контекстного меню, панели выделения и синхронизации настроек."""
 
     def __init__(self, files_data: dict, app_settings: dict) -> None:
+        from types import SimpleNamespace
+
         self.files_data = files_data
         self.app_settings = app_settings
         self.table = QTableWidget(len(files_data), 1)
+        self.views = SimpleNamespace(converter=self)
         for row, item_id in enumerate(files_data):
             it = QTableWidgetItem(item_id)
             it.setData(Qt.ItemDataRole.UserRole, item_id)
@@ -316,10 +319,12 @@ class _DummyQueueHost(QueueTableMenusMixin, QueueInspectorCleanerMixin):
             self.image_color_profile_cb.addItem(val, val)
         self.jpeg_qual_cb = QComboBox()
         self.jpeg_qual_cb.addItems(["75", "80", "85", "90", "92", "95", "100"])
-        from types import SimpleNamespace as _NS
         btn_sim = QPushButton()
         btn_sim.setCheckable(True)
-        self.views = _NS(preview=_NS(btn_preview_simulate_eink=btn_sim))
+        self.views = SimpleNamespace(
+            converter=self,
+            preview=SimpleNamespace(btn_preview_simulate_eink=btn_sim),
+        )
 
         self.save_app_settings = MagicMock()
         self._notify_success = MagicMock()

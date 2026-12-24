@@ -597,7 +597,9 @@ class LanServerController(ContextAwareController):
         running = self.is_lan_server_running()
         web_url, opds_url = self.get_lan_server_urls()
 
-        btn_conv = getattr(self, "btn_lan_server", None)
+        views = getattr(self, "views", None)
+        conv_view = getattr(views, "converter", None) if views is not None else None
+        btn_conv = getattr(conv_view, "btn_lan_server", None) if conv_view is not None else None
         if btn_conv is not None:
             try:
                 is_icon_only = callable(getattr(btn_conv, "property", None)) and bool(btn_conv.property("icon_only"))

@@ -268,11 +268,11 @@ class TestConverterInspectorUI(unittest.TestCase):
         self.app.processEvents()
 
     def test_inspector_geometry_and_three_states(self):
-        insp = self.win.converter_inspector
+        insp = self.win.views.converter.converter_inspector
         self.assertIsInstance(insp, ConverterInspectorPanel)
         self.assertEqual(insp.width(), INSPECTOR_WIDTH)
         self.assertEqual(INSPECTOR_WIDTH, 320)
-        self.assertIs(self.win.converter_cover_panel, insp)
+        self.assertIs(self.win.views.converter.converter_cover_panel, insp)
 
         # 0 книг выбрано -> State 0 (Batch)
         self.assertEqual(insp.stack.currentIndex(), ConverterInspectorPanel.STATE_BATCH)
@@ -284,8 +284,8 @@ class TestConverterInspectorUI(unittest.TestCase):
         self.assertEqual(insp.edit_single_author.text(), "Фёдор Достоевский")
 
         # Выделяем обе строки через чекбоксы -> State 2 (Bulk)
-        self.win.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
-        self.win.table.item(1, 0).setCheckState(Qt.CheckState.Checked)
+        self.win.views.converter.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
+        self.win.views.converter.table.item(1, 0).setCheckState(Qt.CheckState.Checked)
         self.app.processEvents()
         self.assertEqual(insp.stack.currentIndex(), ConverterInspectorPanel.STATE_BULK)
         # Разные авторы и серии -> placeholder «— Разные значения —»
@@ -301,7 +301,7 @@ class TestConverterInspectorUI(unittest.TestCase):
 
     def test_single_inline_meta_edit_and_undo_redo(self):
         self._add_two_books()
-        insp = self.win.converter_inspector
+        insp = self.win.views.converter.converter_inspector
         self.assertEqual(insp.stack.currentIndex(), ConverterInspectorPanel.STATE_SINGLE)
 
         insp.edit_single_title.setText("Преступление и наказание")
@@ -311,7 +311,7 @@ class TestConverterInspectorUI(unittest.TestCase):
 
         self.assertEqual(self.win.files_data["b1"]["meta"]["title"], "Преступление и наказание")
         self.assertEqual(self.win.files_data["b1"]["meta"]["annotation"], "Классический роман.")
-        self.assertEqual(self.win.table.item(0, 6).text(), "Преступление и наказание")
+        self.assertEqual(self.win.views.converter.table.item(0, 6).text(), "Преступление и наказание")
 
         self.win.undo_last_action()
         self.app.processEvents()
@@ -329,7 +329,7 @@ class TestConverterInspectorUI(unittest.TestCase):
         img.fill(Qt.GlobalColor.darkBlue)
         self.assertTrue(img.save(img_path, "PNG"))
 
-        self.win.converter_inspector.cover_preview_lbl.image_dropped.emit(img_path)
+        self.win.views.converter.converter_inspector.cover_preview_lbl.image_dropped.emit(img_path)
         deadline = time.monotonic() + 3.0
         while time.monotonic() < deadline and not self.win.files_data["b1"]["cover_modified"]:
             self.app.processEvents()
@@ -347,32 +347,32 @@ class TestConverterInspectorUI(unittest.TestCase):
         self._add_two_books()
         self.win.app_settings["output_format"] = "kfx"
         self.win._refresh_all_target_filenames()
-        self.assertTrue(self.win.table.item(0, 7).text().lower().endswith(".kfx"))
+        self.assertTrue(self.win.views.converter.table.item(0, 7).text().lower().endswith(".kfx"))
 
-        insp = self.win.converter_inspector
+        insp = self.win.views.converter.converter_inspector
         epub_idx = insp.cb_ovr_format.findData("epub3")
         self.assertGreaterEqual(epub_idx, 0)
         insp.cb_ovr_format.setCurrentIndex(epub_idx)
         self.app.processEvents()
 
         self.assertEqual(self.win.files_data["b1"]["overrides"]["output_format"], "epub3")
-        self.assertTrue(self.win.table.item(0, 7).text().lower().endswith(".epub"))
+        self.assertTrue(self.win.views.converter.table.item(0, 7).text().lower().endswith(".epub"))
         # Вторая книга осталась в kfx
-        self.assertTrue(self.win.table.item(1, 7).text().lower().endswith(".kfx"))
+        self.assertTrue(self.win.views.converter.table.item(1, 7).text().lower().endswith(".kfx"))
 
         # Undo возвращает наследование
         self.win.undo_last_action()
         self.app.processEvents()
         self.assertIsNone(self.win.files_data["b1"]["overrides"]["output_format"])
-        self.assertTrue(self.win.table.item(0, 7).text().lower().endswith(".kfx"))
+        self.assertTrue(self.win.views.converter.table.item(0, 7).text().lower().endswith(".kfx"))
 
     def test_bulk_edit_dirty_tracking_and_clear_completed(self):
         self._add_two_books()
-        self.win.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
-        self.win.table.item(1, 0).setCheckState(Qt.CheckState.Checked)
+        self.win.views.converter.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
+        self.win.views.converter.table.item(1, 0).setCheckState(Qt.CheckState.Checked)
         self.app.processEvents()
 
-        insp = self.win.converter_inspector
+        insp = self.win.views.converter.converter_inspector
         # Меняем только серию (автора не трогаем — он не должен затереться)
         insp.edit_bulk_series.setText("Общая серия")
         insp.edit_bulk_series.textEdited.emit("Общая серия")
@@ -404,31 +404,31 @@ class TestConverterInspectorUI(unittest.TestCase):
 
     def test_inspector_collapse_persists_and_snapshot_restores(self):
         self.win.switch_page(PAGE_CONVERTER_INDEX)
-        self.assertFalse(self.win.converter_inspector.isHidden())
+        self.assertFalse(self.win.views.converter.converter_inspector.isHidden())
 
         self.win.toggle_active_right_panel()
-        self.assertTrue(self.win.converter_inspector.isHidden())
+        self.assertTrue(self.win.views.converter.converter_inspector.isHidden())
         self.assertEqual(self.win.app_settings.get("converter_inspector_collapsed"), "true")
 
         snap = capture_ui_state(self.win)
         self.assertFalse(snap.converter_inspector_visible)
 
         self.win.toggle_active_right_panel()
-        self.assertFalse(self.win.converter_inspector.isHidden())
+        self.assertFalse(self.win.views.converter.converter_inspector.isHidden())
         self.assertEqual(self.win.app_settings.get("converter_inspector_collapsed"), "false")
 
         restore_ui_state(self.win, snap)
-        self.assertTrue(self.win.converter_inspector.isHidden())
+        self.assertTrue(self.win.views.converter.converter_inspector.isHidden())
 
     def test_eink_preview_cta_switches_to_styles_page(self):
         self._add_two_books()
-        self.win.converter_inspector.btn_eink_preview.click()
+        self.win.views.converter.converter_inspector.btn_eink_preview.click()
         self.app.processEvents()
         self.assertEqual(self.win.pages.currentIndex(), PAGE_STYLES_INDEX)
 
     def test_cover_buttons_relayout_without_gaps_in_basic_and_studio_modes(self):
         self._add_two_books()
-        insp = self.win.converter_inspector
+        insp = self.win.views.converter.converter_inspector
         grid = insp._cover_btn_grid
 
         # Базовый режим, обложка не изменена -> 2 кнопки в одном верхнем ряду (0,0) и (0,1)

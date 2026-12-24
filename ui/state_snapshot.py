@@ -45,34 +45,31 @@ def capture_ui_state(win) -> UiStateSnapshot:
     if hasattr(win, "pages"):
         snap.active_page = win.pages.currentIndex()
 
-    if hasattr(win, "search_edit"):
-        snap.converter_search = win.search_edit.text()
+    conv_view = getattr(getattr(win, "views", None), "converter", None)
     snap.converter_status_filter = getattr(win, "_table_status_filter", "all") or "all"
-    if hasattr(win, "table"):
-        sel_rows = win.table.selectionModel().selectedRows()
+    if conv_view is not None:
+        snap.converter_search = conv_view.search_edit.text()
+        sel_rows = conv_view.table.selectionModel().selectedRows()
         if sel_rows:
-            it = win.table.item(sel_rows[0].row(), 0)
+            it = conv_view.table.item(sel_rows[0].row(), 0)
             if it is not None:
                 snap.converter_selected_id = it.data(Qt.ItemDataRole.UserRole)
         checked_ids: set[str] = set()
-        for r in range(win.table.rowCount()):
-            it0 = win.table.item(r, 0)
+        for r in range(conv_view.table.rowCount()):
+            it0 = conv_view.table.item(r, 0)
             if it0 is not None and it0.checkState() == Qt.CheckState.Checked:
                 iid = it0.data(Qt.ItemDataRole.UserRole)
                 if iid is not None:
                     checked_ids.add(str(iid))
         snap.converter_checked_ids = checked_ids
-        sb = win.table.verticalScrollBar()
+        sb = conv_view.table.verticalScrollBar()
         if sb is not None:
             snap.converter_scroll = sb.value()
-    if hasattr(win, "converter_view_switch"):
-        snap.converter_view_mode = str(win.converter_view_switch.get() or "cards")
-    if hasattr(win, "converter_cards_view"):
-        csb = win.converter_cards_view.verticalScrollBar()
+        snap.converter_view_mode = str(conv_view.converter_view_switch.get() or "cards")
+        csb = conv_view.converter_cards_view.verticalScrollBar()
         if csb is not None:
             snap.converter_cards_scroll = csb.value()
-    if hasattr(win, "converter_cover_panel"):
-        snap.converter_inspector_visible = not win.converter_cover_panel.isHidden()
+        snap.converter_inspector_visible = not conv_view.converter_cover_panel.isHidden()
 
     snap.settings_category = getattr(win, "_settings_active_category", "general") or "general"
     if hasattr(win, "settings_search_edit"):
@@ -129,21 +126,22 @@ def restore_ui_state(win, snap: UiStateSnapshot) -> None:
         return
 
     # 1. Конвертер
-    if hasattr(win, "status_filter_combo"):
+    conv_view = getattr(getattr(win, "views", None), "converter", None)
+    if conv_view is not None:
         win._table_status_filter = snap.converter_status_filter
-        idx = win.status_filter_combo.findData(snap.converter_status_filter)
+        idx = conv_view.status_filter_combo.findData(snap.converter_status_filter)
         if idx >= 0:
-            win.status_filter_combo.blockSignals(True)
-            win.status_filter_combo.setCurrentIndex(idx)
-            win.status_filter_combo.blockSignals(False)
-    if snap.converter_search and hasattr(win, "search_edit"):
-        win.search_edit.blockSignals(True)
-        win.search_edit.setText(snap.converter_search)
-        win.search_edit.blockSignals(False)
+            conv_view.status_filter_combo.blockSignals(True)
+            conv_view.status_filter_combo.setCurrentIndex(idx)
+            conv_view.status_filter_combo.blockSignals(False)
+        if snap.converter_search:
+            conv_view.search_edit.blockSignals(True)
+            conv_view.search_edit.setText(snap.converter_search)
+            conv_view.search_edit.blockSignals(False)
     if hasattr(win, "on_converter_view_mode_changed"):
         win.on_converter_view_mode_changed(snap.converter_view_mode, save=False)
-    if hasattr(win, "converter_cover_panel"):
-        win.converter_cover_panel.setVisible(bool(snap.converter_inspector_visible))
+    if conv_view is not None:
+        conv_view.converter_cover_panel.setVisible(bool(snap.converter_inspector_visible))
         if hasattr(win, "_sync_titlebar_panel_toggles"):
             win._sync_titlebar_panel_toggles()
 
@@ -248,11 +246,14 @@ def restore_converter_scroll(win, snap: UiStateSnapshot) -> None:
     """Восстанавливает позицию скролла таблицы и карточек Конвертера после перенаполнения строк."""
     if snap is None:
         return
-    if snap.converter_scroll > 0 and hasattr(win, "table"):
-        sb = win.table.verticalScrollBar()
+    conv_view = getattr(getattr(win, "views", None), "converter", None)
+    if conv_view is None:
+        return
+    if snap.converter_scroll > 0:
+        sb = conv_view.table.verticalScrollBar()
         if sb is not None:
             sb.setValue(snap.converter_scroll)
-    if snap.converter_cards_scroll > 0 and hasattr(win, "converter_cards_view"):
-        csb = win.converter_cards_view.verticalScrollBar()
+    if snap.converter_cards_scroll > 0:
+        csb = conv_view.converter_cards_view.verticalScrollBar()
         if csb is not None:
             csb.setValue(snap.converter_cards_scroll)

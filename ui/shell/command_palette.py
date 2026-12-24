@@ -393,7 +393,8 @@ def collect_window_commands(win: Any) -> list[CommandEntry]:
 
         def _jump_to_book(target_id: str = item_id) -> None:
             win.switch_page(PAGE_CONVERTER_INDEX)
-            tbl = getattr(win, "table", None)
+            conv_view = getattr(getattr(win, "views", None), "converter", None)
+            tbl = conv_view.table if conv_view is not None else None
             if tbl is not None:
                 for row in range(tbl.rowCount()):
                     it0 = tbl.item(row, 0)
@@ -401,7 +402,7 @@ def collect_window_commands(win: Any) -> list[CommandEntry]:
                         tbl.selectRow(row)
                         tbl.scrollToItem(it0)
                         break
-            panel = getattr(win, "converter_cover_panel", None)
+            panel = conv_view.converter_cover_panel if conv_view is not None else None
             if panel is not None and panel.isHidden() and hasattr(win, "toggle_active_right_panel"):
                 win.toggle_active_right_panel()
 

@@ -28,7 +28,10 @@ class _MiniQueueHost(QueueTableViewMixin):
     def __init__(self, row_count: int = 500):
         self.app_settings = {"output_format": "epub2"}
         self.files_data = {}
+        from types import SimpleNamespace
+
         self.table = QTableWidget(row_count, 9)
+        self.views = SimpleNamespace(converter=SimpleNamespace(table=self.table))
         self.table.setSortingEnabled(False)
         for i in range(row_count):
             iid = f"id_{i:04d}"

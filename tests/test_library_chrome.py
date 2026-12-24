@@ -330,17 +330,19 @@ class TestLibraryChrome(unittest.TestCase):
         win = _DummyWin()
         page = QWidget()
         try:
-            build_converter_page(win, page)
-            win.selection_action_bar.setVisible(True)
+            from ui.pages.refs import WindowViews
+
+            win.views = WindowViews(converter=build_converter_page(win, page))
+            win.views.converter.selection_action_bar.setVisible(True)
             page.resize(1100, 720)
             page.show()
             self._app.processEvents()
 
-            self.assertEqual(win.btn_convert.objectName(), "AccentButton")
-            self.assertEqual(win.btn_sync_device.objectName(), "SecondaryButton")
-            self.assertEqual(win.btn_lan_server.objectName(), "SecondaryButton")
+            self.assertEqual(win.views.converter.btn_convert.objectName(), "AccentButton")
+            self.assertEqual(win.views.converter.btn_sync_device.objectName(), "SecondaryButton")
+            self.assertEqual(win.views.converter.btn_lan_server.objectName(), "SecondaryButton")
             # Контекстная панель действий над выделенными книгами находится строго выше очереди (карточки/таблица)
-            self.assertLess(win.selection_action_bar.y(), win.converter_queue_stack.y())
+            self.assertLess(win.views.converter.selection_action_bar.y(), win.views.converter.converter_queue_stack.y())
         finally:
             page.close()
             page.deleteLater()

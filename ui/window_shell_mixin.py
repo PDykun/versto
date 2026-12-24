@@ -247,7 +247,8 @@ class MainWindowShellMixin:
         act_about.triggered.connect(lambda: self.switch_page(PAGE_ABOUT_INDEX))
 
     def _apply_converter_column_visibility(self):
-        table = getattr(self, "table", None)
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        table = conv_view.table if conv_view is not None else None
         if table is None:
             return
         from ui.pages.converter_page import BASIC_CONVERTER_HIDDEN_COLUMNS, CONVERTER_COLUMN_KEYS
@@ -270,23 +271,21 @@ class MainWindowShellMixin:
         table.viewport().update()
 
     def _sync_converter_cover_panel_visibility(self):
-        panel = getattr(self, "converter_cover_panel", None)
-        table = getattr(self, "table", None)
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        panel = conv_view.converter_cover_panel if conv_view is not None else None
+        table = conv_view.table if conv_view is not None else None
         settings = getattr(self, "app_settings", None) or {}
         basic = is_basic_ui_mode(settings)
         collapsed = str(settings.get("converter_inspector_collapsed", "false")).lower() == "true"
         if panel is not None:
             has_rows = table.rowCount() > 0 if table is not None else False
             panel.setVisible((not collapsed) and ((not basic) or has_rows))
-        btn_studio = getattr(self, "btn_cover_studio", None)
-        if btn_studio is not None:
-            btn_studio.setVisible(not basic)
-        btn_reset = getattr(self, "btn_reset_cover", None)
-        if btn_reset is not None and not basic:
-            btn_reset.setVisible(True)
-        if hasattr(self, "converter_inspector"):
-            self.converter_inspector.sync_batch_settings()
-            self.converter_inspector.relayout_cover_buttons()
+        if conv_view is not None:
+            conv_view.btn_cover_studio.setVisible(not basic)
+            if not basic:
+                conv_view.btn_reset_cover.setVisible(True)
+            conv_view.converter_inspector.sync_batch_settings()
+            conv_view.converter_inspector.relayout_cover_buttons()
         self._sync_titlebar_panel_toggles()
 
     def apply_ui_mode(self, mode, *, save=True, notify_watch=False):
@@ -312,13 +311,20 @@ class MainWindowShellMixin:
                 act.setChecked(is_target)
                 act.blockSignals(False)
 
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        if conv_view is not None:
+            for w in (
+                conv_view.lbl_banner_profile_info,
+                conv_view.btn_lan_server,
+                conv_view.status_filter_combo,
+                conv_view.chk_skip_existing,
+                conv_view.btn_undo,
+                conv_view.btn_redo,
+            ):
+                w.setVisible(not basic)
+            conv_view.banner_basic_spacer.setVisible(basic)
+
         for attr in (
-            "lbl_banner_profile_info",
-            "btn_lan_server",
-            "status_filter_combo",
-            "chk_skip_existing",
-            "btn_undo",
-            "btn_redo",
             "css_extra_card",
             "css_images_card",
             "css_vignettes_card",
@@ -328,10 +334,9 @@ class MainWindowShellMixin:
             if w is not None:
                 w.setVisible(not basic)
 
-        for attr in ("banner_basic_spacer", "css_basic_studio_hint_card"):
-            w = getattr(self, attr, None)
-            if w is not None:
-                w.setVisible(basic)
+        css_hint = getattr(self, "css_basic_studio_hint_card", None)
+        if css_hint is not None:
+            css_hint.setVisible(basic)
 
         tabs = getattr(self, "styles_center_tabs", None)
         if tabs is not None and hasattr(tabs, "set_option_visible"):
@@ -616,7 +621,11 @@ class MainWindowShellMixin:
         root_layout.addLayout(body_layout, 1)
 
         self.page_converter = QWidget()
-        build_converter_page(self, self.page_converter)
+        converter_refs = build_converter_page(self, self.page_converter)
+        if hasattr(self, "app_context") and self.app_context is not None:
+            self.app_context.views.converter = converter_refs
+        elif hasattr(self, "views") and self.views is not None:
+            self.views.converter = converter_refs
         self.pages.addWidget(self.page_converter)
 
         self.page_css = QWidget()
@@ -713,7 +722,8 @@ class MainWindowShellMixin:
         idx = pages.currentIndex() if pages is not None else PAGE_CONVERTER_INDEX
 
         if idx == PAGE_CONVERTER_INDEX:
-            panel = getattr(self, "converter_cover_panel", None)
+            conv_view = getattr(getattr(self, "views", None), "converter", None)
+            panel = conv_view.converter_cover_panel if conv_view is not None else None
             return (False, False, panel is not None, bool(panel is not None and not panel.isHidden()))
 
         if idx == PAGE_STYLES_INDEX:
@@ -786,7 +796,8 @@ class MainWindowShellMixin:
         pages = getattr(self, "pages", None)
         idx = pages.currentIndex() if pages is not None else PAGE_CONVERTER_INDEX
         if idx == PAGE_CONVERTER_INDEX:
-            panel = getattr(self, "converter_cover_panel", None)
+            conv_view = getattr(getattr(self, "views", None), "converter", None)
+            panel = conv_view.converter_cover_panel if conv_view is not None else None
             if panel is not None:
                 now_visible = panel.isHidden()
                 panel.setVisible(now_visible)
@@ -946,7 +957,8 @@ class MainWindowShellMixin:
 
     def update_header_status(self):
         self._update_converter_nav_badge()
-        lbl = getattr(self, "lbl_banner_profile_info", None)
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        lbl = conv_view.lbl_banner_profile_info if conv_view is not None else None
         if lbl is None:
             return
         preset_name = (self.app_settings.get("active_user_preset") or "").strip() or tr("settings.preset_option_none")
@@ -969,8 +981,8 @@ class MainWindowShellMixin:
             self._sync_quick_preset_combos(selected_name=self.app_settings.get("active_user_preset", ""))
         if hasattr(self, "_update_device_mismatch_banners"):
             self._update_device_mismatch_banners()
-        if hasattr(self, "converter_inspector"):
-            self.converter_inspector.sync_batch_settings()
+        if conv_view is not None:
+            conv_view.converter_inspector.sync_batch_settings()
 
     def switch_page(self, idx):
         rail = getattr(self, "activity_rail", None)

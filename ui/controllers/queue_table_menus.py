@@ -35,17 +35,23 @@ class ContextMenuActionSpec:
     ai_role: str = ""
 
 
+
+def _cv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "converter", None) if views is not None else None
+
+
 class QueueTableMenusMixin(ContextAwareController):
     """Выбор строк, чекбоксы, панель действий, колонки и контекстные меню таблицы очереди."""
 
     def _get_checked_visible_rows(self):
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return []
         rows = []
-        for r in range(self.table.rowCount()):
-            if self.table.isRowHidden(r):
+        for r in range(_cv(self).table.rowCount()):
+            if _cv(self).table.isRowHidden(r):
                 continue
-            it0 = self.table.item(r, 0)
+            it0 = _cv(self).table.item(r, 0)
             if it0 is not None and it0.checkState() == Qt.CheckState.Checked:
                 rows.append(r)
         return rows
@@ -57,19 +63,19 @@ class QueueTableMenusMixin(ContextAwareController):
         return self._get_selected_visible_rows()
 
     def _sync_select_all_header_state(self):
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
-        header = self.table.horizontalHeader()
+        header = _cv(self).table.horizontalHeader()
         if not hasattr(header, "set_check_state"):
             return
-        visible_rows = [r for r in range(self.table.rowCount()) if not self.table.isRowHidden(r)]
+        visible_rows = [r for r in range(_cv(self).table.rowCount()) if not _cv(self).table.isRowHidden(r)]
         if not visible_rows:
             header.set_check_state(Qt.CheckState.Unchecked)
             return
         checked_cnt = sum(
             1
             for r in visible_rows
-            if (it0 := self.table.item(r, 0)) is not None and it0.checkState() == Qt.CheckState.Checked
+            if (it0 := _cv(self).table.item(r, 0)) is not None and it0.checkState() == Qt.CheckState.Checked
         )
         if checked_cnt <= 0:
             header.set_check_state(Qt.CheckState.Unchecked)
@@ -86,42 +92,42 @@ class QueueTableMenusMixin(ContextAwareController):
         self._update_convert_selected_button(len(active_rows))
         self._update_selection_action_bar(active_rows)
         self._update_cover_preview_for_rows(self._get_selected_visible_rows() or active_rows)
-        if hasattr(self, "converter_inspector"):
-            self.converter_inspector.sync_selection(active_rows)
+        if (_cv(self) is not None and getattr(_cv(self), "converter_inspector", None) is not None):
+            _cv(self).converter_inspector.sync_selection(active_rows)
 
     def on_select_all_books_toggled(self, checked: bool):
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         target_state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
         self._updating_table_items = True
         try:
-            for r in range(self.table.rowCount()):
-                if self.table.isRowHidden(r):
+            for r in range(_cv(self).table.rowCount()):
+                if _cv(self).table.isRowHidden(r):
                     continue
-                it0 = self.table.item(r, 0)
+                it0 = _cv(self).table.item(r, 0)
                 if it0 is not None:
                     it0.setCheckState(target_state)
         finally:
             self._updating_table_items = False
         if not checked:
-            self.table.clearSelection()
+            _cv(self).table.clearSelection()
         self._sync_selection_ui_after_check_change()
 
     def toggle_check_state_for_rows(self, rows):
-        if not hasattr(self, "table") or not rows:
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None) or not rows:
             return
-        valid_rows = [r for r in sorted(set(rows)) if 0 <= r < self.table.rowCount() and not self.table.isRowHidden(r)]
+        valid_rows = [r for r in sorted(set(rows)) if 0 <= r < _cv(self).table.rowCount() and not _cv(self).table.isRowHidden(r)]
         if not valid_rows:
             return
         any_unchecked = any(
-            (it0 := self.table.item(r, 0)) is not None and it0.checkState() != Qt.CheckState.Checked
+            (it0 := _cv(self).table.item(r, 0)) is not None and it0.checkState() != Qt.CheckState.Checked
             for r in valid_rows
         )
         target_state = Qt.CheckState.Checked if any_unchecked else Qt.CheckState.Unchecked
         self._updating_table_items = True
         try:
             for r in valid_rows:
-                it0 = self.table.item(r, 0)
+                it0 = _cv(self).table.item(r, 0)
                 if it0 is not None:
                     it0.setCheckState(target_state)
         finally:
@@ -129,9 +135,9 @@ class QueueTableMenusMixin(ContextAwareController):
         self._sync_selection_ui_after_check_change()
 
     def _get_visible_and_selected_counts(self):
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return 0, 0
-        visible_count = sum(1 for r in range(self.table.rowCount()) if not self.table.isRowHidden(r))
+        visible_count = sum(1 for r in range(_cv(self).table.rowCount()) if not _cv(self).table.isRowHidden(r))
         selected_count = len(self._get_active_visible_rows())
         return visible_count, selected_count
 
@@ -140,17 +146,17 @@ class QueueTableMenusMixin(ContextAwareController):
             self.update_convert_button_text()
 
     def _get_selected_visible_rows(self):
-        if not hasattr(self, "table") or self.table.selectionModel() is None:
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None) or _cv(self).table.selectionModel() is None:
             return []
         return sorted(
-            {idx.row() for idx in self.table.selectionModel().selectedRows() if not self.table.isRowHidden(idx.row())}
+            {idx.row() for idx in _cv(self).table.selectionModel().selectedRows() if not _cv(self).table.isRowHidden(idx.row())}
         )
 
     def _selection_has_comic(self, rows) -> bool:
-        if not rows or not hasattr(self, "table") or not hasattr(self, "files_data"):
+        if not rows or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None) or not hasattr(self, "files_data"):
             return False
         for r in rows:
-            it0 = self.table.item(r, 0)
+            it0 = _cv(self).table.item(r, 0)
             if not it0:
                 continue
             item_id = it0.data(Qt.ItemDataRole.UserRole)
@@ -160,11 +166,11 @@ class QueueTableMenusMixin(ContextAwareController):
         return False
 
     def _selection_all_comics(self, rows) -> bool:
-        if not rows or not hasattr(self, "table") or not hasattr(self, "files_data"):
+        if not rows or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None) or not hasattr(self, "files_data"):
             return False
         found = 0
         for r in rows:
-            it0 = self.table.item(r, 0)
+            it0 = _cv(self).table.item(r, 0)
             if not it0:
                 continue
             item_id = it0.data(Qt.ItemDataRole.UserRole)
@@ -175,11 +181,11 @@ class QueueTableMenusMixin(ContextAwareController):
         return found > 0
 
     def _selection_cbr_rows(self, rows) -> list[int]:
-        if not rows or not hasattr(self, "table") or not hasattr(self, "files_data"):
+        if not rows or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None) or not hasattr(self, "files_data"):
             return []
         cbr_rows: list[int] = []
         for r in rows:
-            it0 = self.table.item(r, 0)
+            it0 = _cv(self).table.item(r, 0)
             if not it0:
                 continue
             item_id = it0.data(Qt.ItemDataRole.UserRole)
@@ -189,11 +195,11 @@ class QueueTableMenusMixin(ContextAwareController):
         return cbr_rows
 
     def _selection_readonly_comic_rows(self, rows) -> list[int]:
-        if not rows or not hasattr(self, "table") or not hasattr(self, "files_data"):
+        if not rows or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None) or not hasattr(self, "files_data"):
             return []
         ro_rows: list[int] = []
         for r in rows:
-            it0 = self.table.item(r, 0)
+            it0 = _cv(self).table.item(r, 0)
             if not it0:
                 continue
             item_id = it0.data(Qt.ItemDataRole.UserRole)
@@ -203,12 +209,12 @@ class QueueTableMenusMixin(ContextAwareController):
         return ro_rows
 
     def _selection_pdf_rows_by_mode(self, rows) -> tuple[list[int], list[int]]:
-        if not rows or not hasattr(self, "table") or not hasattr(self, "files_data"):
+        if not rows or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None) or not hasattr(self, "files_data"):
             return [], []
         comic_pdf_rows: list[int] = []
         text_pdf_rows: list[int] = []
         for r in rows:
-            it0 = self.table.item(r, 0)
+            it0 = _cv(self).table.item(r, 0)
             if not it0:
                 continue
             item_id = it0.data(Qt.ItemDataRole.UserRole)
@@ -222,7 +228,7 @@ class QueueTableMenusMixin(ContextAwareController):
         return comic_pdf_rows, text_pdf_rows
 
     def _update_selection_action_bar(self, rows):
-        bar = getattr(self, "selection_action_bar", None)
+        bar = (getattr(_cv(self), "selection_action_bar", None) if _cv(self) is not None else None)
         if bar is None:
             return
         cnt = len(rows)
@@ -232,39 +238,39 @@ class QueueTableMenusMixin(ContextAwareController):
         basic = is_basic_ui_mode(getattr(self, "app_settings", None))
         has_comic = self._selection_has_comic(rows)
         all_comics = self._selection_all_comics(rows)
-        if hasattr(self, "lbl_sel_count"):
-            self.lbl_sel_count.setText(tr("converter.sel_count", count=cnt))
-        if hasattr(self, "btn_sel_edit"):
-            self.btn_sel_edit.setText(tr("converter.sel_edit") if cnt == 1 else tr("converter.sel_batch_edit"))
-            if hasattr(self.btn_sel_edit, "set_badge_count"):
-                self.btn_sel_edit.set_badge_count(cnt if cnt > 1 else 0)
-        if hasattr(self, "btn_sel_inspect"):
+        if (_cv(self) is not None and getattr(_cv(self), "lbl_sel_count", None) is not None):
+            _cv(self).lbl_sel_count.setText(tr("converter.sel_count", count=cnt))
+        if (_cv(self) is not None and getattr(_cv(self), "btn_sel_edit", None) is not None):
+            _cv(self).btn_sel_edit.setText(tr("converter.sel_edit") if cnt == 1 else tr("converter.sel_batch_edit"))
+            if hasattr(_cv(self).btn_sel_edit, "set_badge_count"):
+                _cv(self).btn_sel_edit.set_badge_count(cnt if cnt > 1 else 0)
+        if (_cv(self) is not None and getattr(_cv(self), "btn_sel_inspect", None) is not None):
             if basic:
-                self.btn_sel_inspect.setVisible(False)
+                _cv(self).btn_sel_inspect.setVisible(False)
             else:
                 is_single_comic = cnt == 1 and has_comic
-                self.btn_sel_inspect.setVisible((not has_comic) or is_single_comic)
+                _cv(self).btn_sel_inspect.setVisible((not has_comic) or is_single_comic)
                 if is_single_comic:
-                    self.btn_sel_inspect.setText(tr("converter.sel_comic_preview"))
+                    _cv(self).btn_sel_inspect.setText(tr("converter.sel_comic_preview"))
                 else:
-                    self.btn_sel_inspect.setText(tr("converter.sel_inspect") if cnt == 1 else tr("converter.sel_clean"))
-                if hasattr(self.btn_sel_inspect, "set_badge_count"):
-                    self.btn_sel_inspect.set_badge_count(cnt if cnt > 1 else 0)
-        if hasattr(self, "btn_sel_ai"):
-            self.btn_sel_ai.setVisible(cnt == 1 and not has_comic and not basic)
-        if hasattr(self, "btn_sel_omnibus"):
-            self.btn_sel_omnibus.setVisible((not basic) and cnt >= 2 and (not has_comic or all_comics))
-            if hasattr(self.btn_sel_omnibus, "set_badge_count"):
-                self.btn_sel_omnibus.set_badge_count(cnt if cnt >= 2 else 0)
-        if hasattr(self, "btn_sel_more"):
-            self.btn_sel_more.setVisible(not basic)
+                    _cv(self).btn_sel_inspect.setText(tr("converter.sel_inspect") if cnt == 1 else tr("converter.sel_clean"))
+                if hasattr(_cv(self).btn_sel_inspect, "set_badge_count"):
+                    _cv(self).btn_sel_inspect.set_badge_count(cnt if cnt > 1 else 0)
+        if (_cv(self) is not None and getattr(_cv(self), "btn_sel_ai", None) is not None):
+            _cv(self).btn_sel_ai.setVisible(cnt == 1 and not has_comic and not basic)
+        if (_cv(self) is not None and getattr(_cv(self), "btn_sel_omnibus", None) is not None):
+            _cv(self).btn_sel_omnibus.setVisible((not basic) and cnt >= 2 and (not has_comic or all_comics))
+            if hasattr(_cv(self).btn_sel_omnibus, "set_badge_count"):
+                _cv(self).btn_sel_omnibus.set_badge_count(cnt if cnt >= 2 else 0)
+        if (_cv(self) is not None and getattr(_cv(self), "btn_sel_more", None) is not None):
+            _cv(self).btn_sel_more.setVisible(not basic)
 
     def _on_sel_edit_clicked(self):
         rows = self._get_active_visible_rows()
         if not rows:
             return
         if len(rows) == 1:
-            it0 = self.table.item(rows[0], 0)
+            it0 = _cv(self).table.item(rows[0], 0)
             if it0:
                 self.edit_book_row(rows[0], it0.data(Qt.ItemDataRole.UserRole))
         else:
@@ -275,7 +281,7 @@ class QueueTableMenusMixin(ContextAwareController):
         if not rows:
             return
         if len(rows) == 1:
-            it0 = self.table.item(rows[0], 0)
+            it0 = _cv(self).table.item(rows[0], 0)
             if it0:
                 item_id = it0.data(Qt.ItemDataRole.UserRole)
                 data = self.files_data.get(item_id) if hasattr(self, "files_data") else None
@@ -310,7 +316,7 @@ class QueueTableMenusMixin(ContextAwareController):
         rows = self._get_active_visible_rows()
         if len(rows) != 1:
             return
-        it0 = self.table.item(rows[0], 0)
+        it0 = _cv(self).table.item(rows[0], 0)
         if not it0:
             return
         item_id = it0.data(Qt.ItemDataRole.UserRole)
@@ -326,7 +332,7 @@ class QueueTableMenusMixin(ContextAwareController):
                 ai_role="audiobook",
             ),
         )
-        btn = getattr(self, "btn_sel_ai", None)
+        btn = (getattr(_cv(self), "btn_sel_ai", None) if _cv(self) is not None else None)
         anchor = btn.mapToGlobal(btn.rect().topLeft()) if btn is not None else self.mapToGlobal(self.rect().center())
         self._exec_declarative_menu(specs, anchor)
 
@@ -442,7 +448,7 @@ class QueueTableMenusMixin(ContextAwareController):
                     ContextMenuActionSpec(tr("converter.ctx_debug_convert"), lambda: self.convert_selected(debug=True)),
                 )
             )
-        btn = getattr(self, "btn_sel_more", None)
+        btn = (getattr(_cv(self), "btn_sel_more", None) if _cv(self) is not None else None)
         anchor = btn.mapToGlobal(btn.rect().topLeft()) if btn is not None else self.mapToGlobal(self.rect().center())
         self._exec_declarative_menu(specs, anchor)
 
@@ -453,39 +459,39 @@ class QueueTableMenusMixin(ContextAwareController):
 
     def _update_cover_preview_for_rows(self, rows):
         basic = is_basic_ui_mode(getattr(self, "app_settings", None))
-        if hasattr(self, "btn_cover_studio") and hasattr(self.btn_cover_studio, "setVisible"):
-            self.btn_cover_studio.setVisible(not basic)
+        if (_cv(self) is not None and getattr(_cv(self), "btn_cover_studio", None) is not None) and hasattr(_cv(self).btn_cover_studio, "setVisible"):
+            _cv(self).btn_cover_studio.setVisible(not basic)
         if not rows:
-            self.btn_replace_cover.setEnabled(False)
-            self.btn_reset_cover.setEnabled(False)
-            if hasattr(self.btn_reset_cover, "setVisible"):
-                self.btn_reset_cover.setVisible(not basic)
-            if hasattr(self, "btn_lookup_online"):
-                self.btn_lookup_online.setEnabled(False)
-            if hasattr(self, "btn_cover_studio"):
-                self.btn_cover_studio.setEnabled(False)
+            _cv(self).btn_replace_cover.setEnabled(False)
+            _cv(self).btn_reset_cover.setEnabled(False)
+            if hasattr(_cv(self).btn_reset_cover, "setVisible"):
+                _cv(self).btn_reset_cover.setVisible(not basic)
+            if (_cv(self) is not None and getattr(_cv(self), "btn_lookup_online", None) is not None):
+                _cv(self).btn_lookup_online.setEnabled(False)
+            if (_cv(self) is not None and getattr(_cv(self), "btn_cover_studio", None) is not None):
+                _cv(self).btn_cover_studio.setEnabled(False)
             self.render_cover_preview(None)
-            if hasattr(self, "converter_inspector"):
-                self.converter_inspector.relayout_cover_buttons()
+            if (_cv(self) is not None and getattr(_cv(self), "converter_inspector", None) is not None):
+                _cv(self).converter_inspector.relayout_cover_buttons()
             return
-        it0 = self.table.item(rows[0], 0)
+        it0 = _cv(self).table.item(rows[0], 0)
         if not it0:
             return
         item_id = it0.data(Qt.ItemDataRole.UserRole)
         data = self.files_data.get(item_id)
         if data:
             modified = bool(data.get("cover_modified", False))
-            self.btn_replace_cover.setEnabled(True)
-            self.btn_reset_cover.setEnabled(modified)
-            if hasattr(self.btn_reset_cover, "setVisible"):
-                self.btn_reset_cover.setVisible((not basic) or modified)
-            if hasattr(self, "btn_lookup_online"):
-                self.btn_lookup_online.setEnabled(True)
-            if hasattr(self, "btn_cover_studio"):
-                self.btn_cover_studio.setEnabled(True)
+            _cv(self).btn_replace_cover.setEnabled(True)
+            _cv(self).btn_reset_cover.setEnabled(modified)
+            if hasattr(_cv(self).btn_reset_cover, "setVisible"):
+                _cv(self).btn_reset_cover.setVisible((not basic) or modified)
+            if (_cv(self) is not None and getattr(_cv(self), "btn_lookup_online", None) is not None):
+                _cv(self).btn_lookup_online.setEnabled(True)
+            if (_cv(self) is not None and getattr(_cv(self), "btn_cover_studio", None) is not None):
+                _cv(self).btn_cover_studio.setEnabled(True)
             self.render_cover_preview(data.get("cover_bytes"), modified)
-            if hasattr(self, "converter_inspector"):
-                self.converter_inspector.relayout_cover_buttons()
+            if (_cv(self) is not None and getattr(_cv(self), "converter_inspector", None) is not None):
+                _cv(self).converter_inspector.relayout_cover_buttons()
 
     def on_table_selection_changed(self):
         selected_rows = self._get_selected_visible_rows()
@@ -493,8 +499,8 @@ class QueueTableMenusMixin(ContextAwareController):
         self._update_convert_selected_button(len(active_rows))
         self._update_selection_action_bar(active_rows)
         self._update_cover_preview_for_rows(selected_rows or active_rows)
-        if hasattr(self, "converter_inspector"):
-            self.converter_inspector.sync_selection(active_rows)
+        if (_cv(self) is not None and getattr(_cv(self), "converter_inspector", None) is not None):
+            _cv(self).converter_inspector.sync_selection(active_rows)
         if hasattr(self, "_sync_cards_selection_from_table"):
             self._sync_cards_selection_from_table()
 
@@ -508,10 +514,10 @@ class QueueTableMenusMixin(ContextAwareController):
             cleaned = []
         hidden_set = set(cleaned)
         ordered_hidden = [k for k in CONVERTER_COLUMN_KEYS if k in hidden_set]
-        if hasattr(self, "table"):
+        if (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             for idx, key in enumerate(CONVERTER_COLUMN_KEYS):
-                self.table.setColumnHidden(idx, key in hidden_set)
-            self.table.viewport().update()
+                _cv(self).table.setColumnHidden(idx, key in hidden_set)
+            _cv(self).table.viewport().update()
         if hasattr(self, "app_settings") and isinstance(self.app_settings, dict):
             self.app_settings["converter_hidden_columns"] = ordered_hidden
             if save and hasattr(self, "save_app_settings"):
@@ -520,13 +526,13 @@ class QueueTableMenusMixin(ContextAwareController):
 
     def on_table_header_context_menu(self, pos):
         """Контекстное меню на шапке таблицы Конвертера для скрытия и показа колонок."""
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         from ui.pages.converter_page import CONVERTER_COLUMN_KEYS
 
-        header = self.table.horizontalHeader()
+        header = _cv(self).table.horizontalHeader()
         col_labels = tr("converter.columns")
-        visible_count = sum(1 for idx in range(len(CONVERTER_COLUMN_KEYS)) if not self.table.isColumnHidden(idx))
+        visible_count = sum(1 for idx in range(len(CONVERTER_COLUMN_KEYS)) if not _cv(self).table.isColumnHidden(idx))
 
         menu_cls = _resolve_qmenu()
         menu = menu_cls(self._qt_parent())
@@ -535,7 +541,7 @@ class QueueTableMenusMixin(ContextAwareController):
             label = col_labels[idx] if isinstance(col_labels, list) and idx < len(col_labels) else key
             act = menu.addAction(label)
             act.setCheckable(True)
-            is_visible = not self.table.isColumnHidden(idx)
+            is_visible = not _cv(self).table.isColumnHidden(idx)
             act.setChecked(is_visible)
             if is_visible and visible_count <= 1:
                 act.setEnabled(False)
@@ -562,7 +568,7 @@ class QueueTableMenusMixin(ContextAwareController):
         toggled_key = col_actions.get(chosen)
         if not toggled_key:
             return
-        cur_hidden = {key for idx, key in enumerate(CONVERTER_COLUMN_KEYS) if self.table.isColumnHidden(idx)}
+        cur_hidden = {key for idx, key in enumerate(CONVERTER_COLUMN_KEYS) if _cv(self).table.isColumnHidden(idx)}
         if toggled_key in cur_hidden:
             cur_hidden.discard(toggled_key)
         elif visible_count > 1:
@@ -802,21 +808,21 @@ class QueueTableMenusMixin(ContextAwareController):
         return chosen
 
     def on_table_context_menu(self, pos):
-        index = self.table.indexAt(pos)
+        index = _cv(self).table.indexAt(pos)
         if not index.isValid():
             return
         row = index.row()
         selected_rows = self._get_active_visible_rows()
         if row not in selected_rows:
-            self.table.selectRow(row)
+            _cv(self).table.selectRow(row)
             selected_rows = [row]
 
         primary_id = None
         if len(selected_rows) == 1:
-            it0 = self.table.item(row, 0)
+            it0 = _cv(self).table.item(row, 0)
             if not it0:
                 return
             primary_id = it0.data(Qt.ItemDataRole.UserRole)
 
         specs = self._build_table_context_menu_spec(selected_rows, row, primary_id)
-        self._exec_declarative_menu(specs, self.table.viewport().mapToGlobal(pos))
+        self._exec_declarative_menu(specs, _cv(self).table.viewport().mapToGlobal(pos))

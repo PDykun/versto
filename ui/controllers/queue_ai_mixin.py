@@ -27,39 +27,50 @@ from ui.dialogs import (
 logger = get_logger("app")
 
 
+def _cv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "converter", None) if views is not None else None
+
+
 class QueueAiControllerMixin(ContextAwareController):
     """Вынесенные действия очереди: онлайн-метаданные, Cover Studio, X-Ray/Word Wise и аудиокниги."""
 
     def lookup_selected_book_metadata(self):
-        if not hasattr(self, "table"):
+        conv_view = _cv(self)
+        if conv_view is None:
             return
-        rows = [idx for idx in self.table.selectionModel().selectedRows() if not self.table.isRowHidden(idx.row())]
+        table = conv_view.table
+        rows = [idx for idx in table.selectionModel().selectedRows() if not table.isRowHidden(idx.row())]
         if not rows:
             return
         row = rows[0].row()
-        it0 = self.table.item(row, 0)
+        it0 = table.item(row, 0)
         if not it0:
             return
         item_id = it0.data(Qt.ItemDataRole.UserRole)
         self.lookup_book_metadata_row(row, item_id)
 
     def open_cover_studio_for_selected(self):
-        if not hasattr(self, "table"):
+        conv_view = _cv(self)
+        if conv_view is None:
             return
+        table = conv_view.table
         rows = sorted({
             idx.row()
-            for idx in self.table.selectionModel().selectedRows()
-            if not self.table.isRowHidden(idx.row())
+            for idx in table.selectionModel().selectedRows()
+            if not table.isRowHidden(idx.row())
         })
         if rows:
             self.open_cover_studio_rows(rows)
 
     def open_cover_studio_rows(self, rows):
-        if not rows or not hasattr(self, "table"):
+        conv_view = _cv(self)
+        if not rows or conv_view is None:
             return
+        table = conv_view.table
         item_ids = []
         for r in sorted(rows):
-            it0 = self.table.item(r, 0)
+            it0 = table.item(r, 0)
             if it0:
                 iid = it0.data(Qt.ItemDataRole.UserRole)
                 if iid in self.files_data:

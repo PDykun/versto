@@ -614,8 +614,15 @@ class ConverterInspectorPanel(QFrame):
     # ------------------------------------------------------------------
     # Синхронизация состояния с MainWindow и очередью
     # ------------------------------------------------------------------
+    def _conv_view(self):
+        views = getattr(self._win, "views", None)
+        if views is None or callable(views):
+            return None
+        return getattr(views, "converter", None)
+
     def _row_ids(self, rows: Sequence[int]) -> list[str]:
-        table = getattr(self._win, "table", None)
+        conv_view = self._conv_view()
+        table = conv_view.table if conv_view is not None else None
         files_data = getattr(self._win, "files_data", None)
         if table is None or not isinstance(files_data, dict) or not hasattr(table, "rowCount"):
             return []
@@ -901,7 +908,8 @@ class ConverterInspectorPanel(QFrame):
     def _on_batch_skip_existing_toggled(self, checked: bool) -> None:
         if self._syncing:
             return
-        chk_bar = getattr(self._win, "chk_skip_existing", None)
+        conv_view = self._conv_view()
+        chk_bar = conv_view.chk_skip_existing if conv_view is not None else None
         if chk_bar is not None and chk_bar.isChecked() != checked:
             chk_bar.setChecked(checked)
         elif hasattr(self._win, "on_skip_existing_toggled"):

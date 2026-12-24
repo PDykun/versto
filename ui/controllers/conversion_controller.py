@@ -45,16 +45,20 @@ class ConversionController(ContextAwareController):
         self._call_host_or_self("_run_conversion", items, debug=debug)
 
     def convert_selected(self, debug=False):
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        table = conv_view.table if conv_view is not None else None
+        if table is None:
+            return
         if hasattr(self, "_get_active_visible_rows"):
             selected_rows = self._get_active_visible_rows()
         else:
             selected_rows = sorted({
-                idx.row() for idx in self.table.selectionModel().selectedRows()
-                if not self.table.isRowHidden(idx.row())
+                idx.row() for idx in table.selectionModel().selectedRows()
+                if not table.isRowHidden(idx.row())
             })
         items = []
         for r in selected_rows:
-            it0 = self.table.item(r, 0)
+            it0 = table.item(r, 0)
             if not it0:
                 continue
             item_id = it0.data(Qt.ItemDataRole.UserRole)

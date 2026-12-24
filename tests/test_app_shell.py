@@ -711,9 +711,9 @@ class TestAppShellMainWindowIntegration(unittest.TestCase):
         self.win.switch_page(PAGE_CONVERTER_INDEX)
         self.assertFalse(self.win.unified_titlebar.btn_toggle_left_panel.isEnabled())
         self.assertTrue(self.win.unified_titlebar.btn_toggle_right_panel.isEnabled())
-        was_hidden = self.win.converter_cover_panel.isHidden()
+        was_hidden = self.win.views.converter.converter_cover_panel.isHidden()
         self.win.toggle_active_right_panel()
-        self.assertEqual(self.win.converter_cover_panel.isHidden(), not was_hidden)
+        self.assertEqual(self.win.views.converter.converter_cover_panel.isHidden(), not was_hidden)
 
         # На Стилях доступны обе панели
         self.win.switch_page(PAGE_STYLES_INDEX)

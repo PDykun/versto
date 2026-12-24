@@ -70,45 +70,45 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
         self.win.apply_ui_mode(UI_MODE_STUDIO, save=False)
         self.win.set_converter_hidden_columns(["mid"], save=False)
         self.assertEqual(self.win.app_settings["converter_hidden_columns"], ["mid"])
-        self.assertFalse(self.win.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("series")))
-        self.assertTrue(self.win.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("mid")))
+        self.assertFalse(self.win.views.converter.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("series")))
+        self.assertTrue(self.win.views.converter.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("mid")))
 
         # Переходим в Базовый режим
         self.win.apply_ui_mode(UI_MODE_BASIC, save=False)
 
         # Баннер и строка фильтров упрощены
-        self.assertTrue(self.win.lbl_banner_profile_info.isHidden())
-        self.assertFalse(self.win.banner_basic_spacer.isHidden())
-        self.assertTrue(self.win.btn_lan_server.isHidden())
-        self.assertTrue(self.win.status_filter_combo.isHidden())
-        self.assertTrue(self.win.chk_skip_existing.isHidden())
-        self.assertTrue(self.win.btn_undo.isHidden())
-        self.assertTrue(self.win.btn_redo.isHidden())
-        self.assertFalse(self.win.search_edit.isHidden())
-        self.assertFalse(self.win.lbl_filter_count.isHidden())
+        self.assertTrue(self.win.views.converter.lbl_banner_profile_info.isHidden())
+        self.assertFalse(self.win.views.converter.banner_basic_spacer.isHidden())
+        self.assertTrue(self.win.views.converter.btn_lan_server.isHidden())
+        self.assertTrue(self.win.views.converter.status_filter_combo.isHidden())
+        self.assertTrue(self.win.views.converter.chk_skip_existing.isHidden())
+        self.assertTrue(self.win.views.converter.btn_undo.isHidden())
+        self.assertTrue(self.win.views.converter.btn_redo.isHidden())
+        self.assertFalse(self.win.views.converter.search_edit.isHidden())
+        self.assertFalse(self.win.views.converter.lbl_filter_count.isHidden())
 
         # Таблица в 4 колонки, app_settings["converter_hidden_columns"] не изменён
         for idx, key in enumerate(CONVERTER_COLUMN_KEYS):
             expected_hidden = key in BASIC_CONVERTER_HIDDEN_COLUMNS
-            self.assertEqual(self.win.table.isColumnHidden(idx), expected_hidden, f"column {key}")
+            self.assertEqual(self.win.views.converter.table.isColumnHidden(idx), expected_hidden, f"column {key}")
         self.assertEqual(
-            self.win.table.horizontalHeader().sectionResizeMode(6),
+            self.win.views.converter.table.horizontalHeader().sectionResizeMode(6),
             QHeaderView.ResizeMode.Stretch,
         )
         self.assertEqual(self.win.app_settings["converter_hidden_columns"], ["mid"])
 
         # Возврат в Студию восстанавливает сохранённые колонки и режим ширины
         self.win.apply_ui_mode(UI_MODE_STUDIO, save=False)
-        self.assertFalse(self.win.lbl_banner_profile_info.isHidden())
-        self.assertTrue(self.win.banner_basic_spacer.isHidden())
-        self.assertFalse(self.win.status_filter_combo.isHidden())
-        self.assertFalse(self.win.chk_skip_existing.isHidden())
-        self.assertFalse(self.win.btn_undo.isHidden())
-        self.assertFalse(self.win.btn_redo.isHidden())
-        self.assertFalse(self.win.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("series")))
-        self.assertTrue(self.win.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("mid")))
+        self.assertFalse(self.win.views.converter.lbl_banner_profile_info.isHidden())
+        self.assertTrue(self.win.views.converter.banner_basic_spacer.isHidden())
+        self.assertFalse(self.win.views.converter.status_filter_combo.isHidden())
+        self.assertFalse(self.win.views.converter.chk_skip_existing.isHidden())
+        self.assertFalse(self.win.views.converter.btn_undo.isHidden())
+        self.assertFalse(self.win.views.converter.btn_redo.isHidden())
+        self.assertFalse(self.win.views.converter.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("series")))
+        self.assertTrue(self.win.views.converter.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("mid")))
         self.assertEqual(
-            self.win.table.horizontalHeader().sectionResizeMode(6),
+            self.win.views.converter.table.horizontalHeader().sectionResizeMode(6),
             QHeaderView.ResizeMode.Interactive,
         )
 
@@ -116,8 +116,8 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
         self.win.apply_ui_mode(UI_MODE_BASIC, save=False)
 
         # Пустая очередь в Базовом: панель обложки скрыта
-        self.assertEqual(self.win.table.rowCount(), 0)
-        self.assertTrue(self.win.converter_cover_panel.isHidden())
+        self.assertEqual(self.win.views.converter.table.rowCount(), 0)
+        self.assertTrue(self.win.views.converter.converter_cover_panel.isHidden())
 
         # Добавляем 2 книги
         self.win.files_data["b1"] = _make_sample_book("b1", "Пикник на обочине", cover_modified=False)
@@ -126,34 +126,34 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
         self.win.on_table_selection_changed()
 
         # Панель обложки появилась, Studio-кнопки скрыты, reset скрыт (обложка не изменена)
-        self.assertFalse(self.win.converter_cover_panel.isHidden())
-        self.assertFalse(self.win.btn_replace_cover.isHidden())
-        self.assertFalse(self.win.btn_lookup_online.isHidden())
-        self.assertTrue(self.win.btn_cover_studio.isHidden())
-        self.assertTrue(self.win.btn_reset_cover.isHidden())
+        self.assertFalse(self.win.views.converter.converter_cover_panel.isHidden())
+        self.assertFalse(self.win.views.converter.btn_replace_cover.isHidden())
+        self.assertFalse(self.win.views.converter.btn_lookup_online.isHidden())
+        self.assertTrue(self.win.views.converter.btn_cover_studio.isHidden())
+        self.assertTrue(self.win.views.converter.btn_reset_cover.isHidden())
 
         # Панель выделения в Базовом: только Edit и Remove
-        self.assertFalse(self.win.selection_action_bar.isHidden())
-        self.assertFalse(self.win.btn_sel_edit.isHidden())
-        self.assertFalse(self.win.btn_sel_remove.isHidden())
-        self.assertTrue(self.win.btn_sel_inspect.isHidden())
-        self.assertTrue(self.win.btn_sel_ai.isHidden())
-        self.assertTrue(self.win.btn_sel_omnibus.isHidden())
-        self.assertTrue(self.win.btn_sel_more.isHidden())
+        self.assertFalse(self.win.views.converter.selection_action_bar.isHidden())
+        self.assertFalse(self.win.views.converter.btn_sel_edit.isHidden())
+        self.assertFalse(self.win.views.converter.btn_sel_remove.isHidden())
+        self.assertTrue(self.win.views.converter.btn_sel_inspect.isHidden())
+        self.assertTrue(self.win.views.converter.btn_sel_ai.isHidden())
+        self.assertTrue(self.win.views.converter.btn_sel_omnibus.isHidden())
+        self.assertTrue(self.win.views.converter.btn_sel_more.isHidden())
 
         # Выбираем книгу с изменённой обложкой — кнопка reset появляется
-        self.win.table.selectRow(1)
+        self.win.views.converter.table.selectRow(1)
         self.win.on_table_selection_changed()
-        self.assertFalse(self.win.btn_reset_cover.isHidden())
+        self.assertFalse(self.win.views.converter.btn_reset_cover.isHidden())
 
         # В Студии все кнопки обложки и панели выделения возвращаются
         self.win.apply_ui_mode(UI_MODE_STUDIO, save=False)
-        self.assertFalse(self.win.converter_cover_panel.isHidden())
-        self.assertFalse(self.win.btn_cover_studio.isHidden())
-        self.assertFalse(self.win.btn_reset_cover.isHidden())
-        self.assertFalse(self.win.btn_sel_inspect.isHidden())
-        self.assertFalse(self.win.btn_sel_ai.isHidden())
-        self.assertFalse(self.win.btn_sel_more.isHidden())
+        self.assertFalse(self.win.views.converter.converter_cover_panel.isHidden())
+        self.assertFalse(self.win.views.converter.btn_cover_studio.isHidden())
+        self.assertFalse(self.win.views.converter.btn_reset_cover.isHidden())
+        self.assertFalse(self.win.views.converter.btn_sel_inspect.isHidden())
+        self.assertFalse(self.win.views.converter.btn_sel_ai.isHidden())
+        self.assertFalse(self.win.views.converter.btn_sel_more.isHidden())
 
     def test_styles_basic_mode_3_cards_and_studio_hint_button(self):
         self.win.apply_ui_mode(UI_MODE_BASIC, save=False)
@@ -228,9 +228,9 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
 
         # 1. Кнопка «Очистить» неактивна при пустой очереди и активна при заполненной
         self.win.files_data.clear()
-        self.win.table.setRowCount(0)
+        self.win.views.converter.table.setRowCount(0)
         self.win.apply_table_filter()
-        self.assertFalse(self.win.btn_clear.isEnabled())
+        self.assertFalse(self.win.views.converter.btn_clear.isEnabled())
 
         self.win.files_data["b1"] = _make_sample_book("b1", "Пикник на обочине")
         self.win.files_data["b2"] = _make_sample_book("b2", "Трудно быть богом")
@@ -238,13 +238,13 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
         self.win.apply_table_filter()
         self.win.update_header_status()
         self.app.processEvents()
-        self.assertTrue(self.win.btn_clear.isEnabled())
+        self.assertTrue(self.win.views.converter.btn_clear.isEnabled())
 
         # 2. Пустая обложка показывает текст-заглушку, а не пустой прямоугольник
-        self.win.table.selectRow(0)
+        self.win.views.converter.table.selectRow(0)
         self.win.on_table_selection_changed()
-        self.assertTrue(bool(self.win.cover_preview_lbl.text().strip()))
-        self.assertTrue(self.win.cover_preview_lbl.wordWrap())
+        self.assertTrue(bool(self.win.views.converter.cover_preview_lbl.text().strip()))
+        self.assertTrue(self.win.views.converter.cover_preview_lbl.wordWrap())
 
         # 3. Активная кнопка «Конвертер» в Activity Rail показывает бейдж без обрезания
         nav_btn = self.win.nav_buttons[PAGE_CONVERTER_INDEX]

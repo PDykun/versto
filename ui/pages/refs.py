@@ -16,15 +16,29 @@ from PyQt6.QtWidgets import (
     QSlider,
     QSplitter,
     QStackedWidget,
+    QTableWidget,
     QWidget,
 )
 
 if TYPE_CHECKING:
     from ui.pages.reader_page import ReaderBookTableWidget, ReaderFolderTreeWidget
-    from ui.svg_icons import SvgIconButton
-    from ui.theme import BadgeButton, FormatComboBox, PillSelector, RoundedRowDelegate
+    from ui.svg_icons import SvgIconButton, SvgIconLabel
+    from ui.theme import (
+        AdaptiveProfileInfoLabel,
+        BadgeButton,
+        FormatComboBox,
+        PillSelector,
+        RoundedRowDelegate,
+    )
+    from ui.widgets.converter_inspector import ConverterInspectorPanel, InspectorCoverDropLabel
+    from ui.widgets.converter_queue_cards import (
+        ConverterQueueCardDelegate,
+        ConverterQueueCardsView,
+        ConverterQueueModel,
+    )
     from ui.widgets.device_preview_frame import ReaderDeviceFrameWidget
     from ui.widgets.real_preview_widget import RealBookPreviewWidget
+    from ui.widgets.table_delegates import CheckableHeaderView
 
 
 @dataclass(slots=True)
@@ -35,6 +49,57 @@ class AboutPageRefs:
     btn_check_updates: QPushButton
     lbl_third_party_ver: QLabel
     btn_manage_fbc: QPushButton
+
+
+@dataclass(slots=True)
+class ConverterPageRefs:
+    """Ссылки на виджеты главной вкладки «Конвертер»."""
+
+    btn_add_url: SvgIconButton
+    btn_clear: SvgIconButton
+    lbl_banner_profile_info: AdaptiveProfileInfoLabel
+    banner_basic_spacer: QWidget
+    converter_preset_combo: FormatComboBox
+    format_combo: FormatComboBox
+    btn_convert: BadgeButton
+    btn_sync_device: BadgeButton
+    btn_lan_server: SvgIconButton
+    converter_mismatch_bar: QFrame
+    lbl_converter_mismatch: QLabel
+    btn_converter_mismatch_switch: QPushButton
+    search_edit: QLineEdit
+    status_filter_combo: FormatComboBox
+    chk_skip_existing: QCheckBox
+    btn_remove_duplicates: BadgeButton
+    lbl_filter_count: QLabel
+    converter_view_switch: PillSelector
+    btn_undo: SvgIconButton
+    btn_redo: SvgIconButton
+    selection_action_bar: QFrame
+    lbl_sel_count: QLabel
+    btn_sel_edit: BadgeButton
+    btn_sel_inspect: BadgeButton
+    btn_sel_ai: QPushButton
+    btn_sel_omnibus: BadgeButton
+    btn_sel_more: SvgIconButton
+    btn_sel_remove: SvgIconButton
+    converter_queue_stack: QStackedWidget
+    converter_cards_view: ConverterQueueCardsView
+    converter_cards_model: ConverterQueueModel
+    converter_cards_delegate: ConverterQueueCardDelegate
+    table: QTableWidget
+    table_row_delegate: RoundedRowDelegate
+    table_header: CheckableHeaderView
+    table_empty_overlay: QFrame
+    table_empty_icon: SvgIconLabel
+    converter_inspector: ConverterInspectorPanel
+    converter_cover_panel: ConverterInspectorPanel
+    cover_preview_lbl: InspectorCoverDropLabel
+    cover_info_label: QLabel
+    btn_replace_cover: QPushButton
+    btn_reset_cover: QPushButton
+    btn_lookup_online: QPushButton
+    btn_cover_studio: QPushButton
 
 
 @dataclass(slots=True)
@@ -107,12 +172,14 @@ class WindowViews:
     """Корневой контейнер типизированных ссылок на виджеты страниц главного окна."""
 
     about: AboutPageRefs | None = None
+    converter: ConverterPageRefs | None = None
     preview: PreviewPageRefs | None = None
     reader: ReaderPageRefs | None = None
 
 
 __all__ = [
     "AboutPageRefs",
+    "ConverterPageRefs",
     "PreviewPageRefs",
     "ReaderPageRefs",
     "WindowViews",

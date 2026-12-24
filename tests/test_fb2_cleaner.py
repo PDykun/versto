@@ -783,7 +783,10 @@ class TestBookInspectorCleanerUi(unittest.TestCase):
                         "converted_outputs": ["/tmp/b2.epub"],
                     },
                 }
+                from types import SimpleNamespace
+
                 self.table = QTableWidget(2, 9)
+                self.views = SimpleNamespace(converter=self)
                 for row_i, iid in enumerate(("1", "2")):
                     it0 = QTableWidgetItem(self.files_data[iid]["display_name"])
                     it0.setData(Qt.ItemDataRole.UserRole, iid)

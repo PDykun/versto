@@ -92,9 +92,9 @@ class PresetsController(ContextAwareController):
             else str(self.app_settings.get("active_user_preset", "") or "")
         )
         combos = []
-        conv_cb = getattr(self, "converter_preset_combo", None)
-        if conv_cb is not None:
-            combos.append(conv_cb)
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        if conv_view is not None and getattr(conv_view, "converter_preset_combo", None) is not None:
+            combos.append(conv_view.converter_preset_combo)
         reader_view = getattr(getattr(self, "views", None), "reader", None)
         if reader_view is not None:
             combos.append(reader_view.reader_preset_combo)
@@ -244,12 +244,14 @@ class PresetsController(ContextAwareController):
 
         # 2. Обновляем страницу конвертера на месте (без сброса таблицы, поиска, фильтров и выделения)
         fmt_val = self.app_settings.get("output_format", DEFAULT_OUTPUT_FORMAT)
-        if hasattr(self, "format_combo"):
-            idx = self.format_combo.findData(fmt_val)
-            if idx >= 0 and self.format_combo.currentIndex() != idx:
-                self.format_combo.blockSignals(True)
-                self.format_combo.setCurrentIndex(idx)
-                self.format_combo.blockSignals(False)
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        format_combo = getattr(conv_view, "format_combo", None) if conv_view is not None else None
+        if format_combo is not None:
+            idx = format_combo.findData(fmt_val)
+            if idx >= 0 and format_combo.currentIndex() != idx:
+                format_combo.blockSignals(True)
+                format_combo.setCurrentIndex(idx)
+                format_combo.blockSignals(False)
         if hasattr(self, "_refresh_all_target_filenames"):
             self._refresh_all_target_filenames()
         if hasattr(self, "update_header_status"):

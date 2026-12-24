@@ -79,6 +79,12 @@ from ui.dialogs import (
 logger = get_logger("app")
 
 
+
+def _cv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "converter", None) if views is not None else None
+
+
 class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiControllerMixin):
     """Тонкий фасад очереди конвертера: связывает таблицу, сервисы, раннер задач и диалоги."""
 
@@ -184,10 +190,10 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         self._run_queue_bg_task(lambda: fit_image_to_cover_size(img_path), _done)
 
     def replace_selected_cover(self):
-        rows = self.table.selectionModel().selectedRows()
+        rows = _cv(self).table.selectionModel().selectedRows()
         if not rows:
             return
-        item_id = self.table.item(rows[0].row(), 0).data(Qt.ItemDataRole.UserRole)
+        item_id = _cv(self).table.item(rows[0].row(), 0).data(Qt.ItemDataRole.UserRole)
         if item_id not in self.files_data:
             return
 
@@ -255,11 +261,11 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
     def clear_completed_books(self) -> None:
         """Удаляет из очереди книги со статусом 'ok' с поддержкой отмены (Undo)."""
-        if not hasattr(self, "table"):
+        if not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         removed_entries = []
-        for r in range(self.table.rowCount()):
-            it0 = self.table.item(r, 0)
+        for r in range(_cv(self).table.rowCount()):
+            it0 = _cv(self).table.item(r, 0)
             if not it0:
                 continue
             iid = it0.data(Qt.ItemDataRole.UserRole)
@@ -290,10 +296,10 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             self.refresh_preview(force=True)
 
     def reset_selected_cover(self):
-        rows = self.table.selectionModel().selectedRows()
+        rows = _cv(self).table.selectionModel().selectedRows()
         if not rows:
             return
-        item_id = self.table.item(rows[0].row(), 0).data(Qt.ItemDataRole.UserRole)
+        item_id = _cv(self).table.item(rows[0].row(), 0).data(Qt.ItemDataRole.UserRole)
         data = self.files_data.get(item_id)
         if not data:
             return
@@ -317,7 +323,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
     def reload_metadata_from_file_rows(self, rows):
         """Восстанавливает метаданные выбранных книг из исходного файла (orig_meta / XML)."""
-        if not rows or not hasattr(self, "table"):
+        if not rows or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         immediate_changes, bg_targets = split_reload_meta_targets(self.files_data, self._row_item_ids(rows))
         if not bg_targets:
@@ -347,7 +353,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
     def apply_library_metadata_rows(self, rows):
         """Применяет метаданные из каталога библиотеки (library_priority) к выбранным книгам."""
-        if not rows or not hasattr(self, "table"):
+        if not rows or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         changes = build_library_meta_changes(self.files_data, self._row_item_ids(rows))
         if changes:
@@ -497,8 +503,8 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                 self._updating_table_items = True
                 try:
                     apply_organize_relocation(self.files_data, path_map)
-                    for r in range(self.table.rowCount()):
-                        it0 = self.table.item(r, 0)
+                    for r in range(_cv(self).table.rowCount()):
+                        it0 = _cv(self).table.item(r, 0)
                         if it0 and (d := self.files_data.get(it0.data(Qt.ItemDataRole.UserRole))):
                             it0.setText(d.get("display_name") or os.path.basename(d["path"]))
                 finally:
@@ -558,7 +564,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
     def convert_cbr_rows_to_cbz(self, rows):
         """Конвертирует выбранные .cbr (RAR) файлы в .cbz рядом с исходником и обновляет записи в очереди."""
-        if not rows or not hasattr(self, "table"):
+        if not rows or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         targets = []
         for iid in self._row_item_ids(rows, sort_rows=True, deduplicate=False):
@@ -607,8 +613,8 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                         live["page_count"] = int(info.get("page_count") or live.get("page_count") or 0)
                         live["warnings"] = list(info.get("warnings") or ())
                         updated_ids.append(item_id)
-                    for r in range(self.table.rowCount()):
-                        it0 = self.table.item(r, 0)
+                    for r in range(_cv(self).table.rowCount()):
+                        it0 = _cv(self).table.item(r, 0)
                         if it0 and (iid := it0.data(Qt.ItemDataRole.UserRole)) in updated_ids:
                             d = self.files_data[iid]
                             it0.setText(d.get("display_name") or os.path.basename(d["path"]))
@@ -632,7 +638,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
     def reimport_pdf_rows_as_mode(self, rows, target_mode: str):
         """Переоткрывает выбранные .pdf строки в очереди как текстовую книгу (text) или комикс/скан (comic)."""
-        if not rows or not hasattr(self, "table"):
+        if not rows or not (_cv(self) is not None and getattr(_cv(self), "table", None) is not None):
             return
         mode = "text" if str(target_mode or "").strip().lower() == "text" else "comic"
         targets = []
@@ -738,21 +744,21 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                         live["status_error"] = ""
                         updated_ids.append(item_id)
                     updated_set = set(updated_ids)
-                    for r in range(self.table.rowCount()):
-                        it0 = self.table.item(r, 0)
+                    for r in range(_cv(self).table.rowCount()):
+                        it0 = _cv(self).table.item(r, 0)
                         if it0 and (iid := it0.data(Qt.ItemDataRole.UserRole)) in updated_set:
                             live = self.files_data[iid]
                             meta = live["meta"]
                             for col_idx, key in enumerate(_META_COLUMN_KEYS, start=1):
-                                cell = self.table.item(r, col_idx)
+                                cell = _cv(self).table.item(r, col_idx)
                                 if cell is not None:
                                     cell.setText(meta.get(key, ""))
                                 else:
-                                    self.table.setItem(r, col_idx, QTableWidgetItem(meta.get(key, "")))
+                                    _cv(self).table.setItem(r, col_idx, QTableWidgetItem(meta.get(key, "")))
                             it_target = QTableWidgetItem(self._format_target_cell_text(live))
                             it_target.setFlags(it_target.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                            self.table.setItem(r, 7, it_target)
-                            self.table.setItem(r, 8, self._make_status_item("", "", live.get("warnings")))
+                            _cv(self).table.setItem(r, 7, it_target)
+                            _cv(self).table.setItem(r, 8, self._make_status_item("", "", live.get("warnings")))
                 finally:
                     self._updating_table_items = False
                 self._refresh_duplicates_state()
@@ -887,7 +893,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         if runner.is_import_running():
             show_themed_message(self._qt_parent(), tr("common.warning"), tr("common.busy_workers_warning"), "warning")
             return
-        self._import_had_rows = self.table.rowCount() > 0
+        self._import_had_rows = _cv(self).table.rowCount() > 0
         runner.run_import(
             [],
             collect_existing_source_keys(self.files_data),
@@ -903,7 +909,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         if runner.is_import_running():
             self.enqueue_import_paths(filepaths)
             return
-        self._import_had_rows = self.table.rowCount() > 0
+        self._import_had_rows = _cv(self).table.rowCount() > 0
         runner.run_import(list(filepaths), collect_existing_source_keys(self.files_data), self._on_import_finished)
 
     def _cancel_import_worker(self):
@@ -947,8 +953,8 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         if imported_items:
             prepared, self._next_item_id = prepare_imported_entries(imported_items, self.files_data, self._next_item_id)
             first_new_row = self._append_imported_entries_to_table(prepared)
-        if first_new_row is not None and not getattr(self, "_import_had_rows", False) and self.table.rowCount() > 0:
-            self.table.selectRow(0)
+        if first_new_row is not None and not getattr(self, "_import_had_rows", False) and _cv(self).table.rowCount() > 0:
+            _cv(self).table.selectRow(0)
         self._refresh_duplicates_state()
         self.apply_table_filter()
         self.update_header_status()

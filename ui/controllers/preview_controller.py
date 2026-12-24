@@ -35,6 +35,11 @@ def _pv(host):
     return getattr(views, "preview", None) if views is not None else None
 
 
+def _cv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "converter", None) if views is not None else None
+
+
 class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMixin, ContextAwareController):
     """Контроллер шрифтов, визуального редактора CSS и предпросмотра книги."""
 
@@ -189,10 +194,11 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
         item_id = combo.itemData(idx)
         if not item_id:
             return
-        if hasattr(self, "table") and hasattr(self, "_find_table_row_by_item_id"):
+        conv_view = _cv(self)
+        if conv_view is not None and hasattr(self, "_find_table_row_by_item_id"):
             row = self._find_table_row_by_item_id(item_id)
             if row >= 0:
-                self.table.selectRow(row)
+                conv_view.table.selectRow(row)
         self.refresh_preview()
 
     def on_preview_mode_changed(self, mode):
@@ -205,11 +211,13 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
         self.refresh_preview()
 
     def _get_selected_book_data(self):
-        if not hasattr(self, "table") or not self.files_data:
+        conv_view = _cv(self)
+        if conv_view is None or not self.files_data:
             return None
-        rows = self.table.selectionModel().selectedRows()
+        table = conv_view.table
+        rows = table.selectionModel().selectedRows()
         if rows:
-            it0 = self.table.item(rows[0].row(), 0)
+            it0 = table.item(rows[0].row(), 0)
             if it0:
                 data = self.files_data.get(it0.data(Qt.ItemDataRole.UserRole))
                 if data:

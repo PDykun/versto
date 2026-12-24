@@ -103,7 +103,8 @@ class MainWindowLifecycleMixin:
             self.app_settings["window_geometry"] = self._encode_qt_state(self.saveGeometry())
         except Exception as e:
             logger.debug("Не удалось сохранить геометрию окна: %s", e)
-        table = getattr(self, "table", None)
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        table = conv_view.table if conv_view is not None else None
         if table is not None:
             try:
                 self.app_settings["converter_header_state"] = self._encode_qt_state(
@@ -161,7 +162,8 @@ class MainWindowLifecycleMixin:
 
     def _restore_widgets_layout_state(self):
         """Восстанавливает ширины колонок таблицы Конвертера и сплиттеры Библиотеки."""
-        table = getattr(self, "table", None)
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        table = conv_view.table if conv_view is not None else None
         if table is not None:
             raw_hdr = self._decode_qt_state(self.app_settings.get("converter_header_state", ""))
             if not raw_hdr.isEmpty():
@@ -431,15 +433,15 @@ class MainWindowLifecycleMixin:
         super().keyPressEvent(event)
 
     def eventFilter(self, obj, event):
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
         if event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
-            if obj is getattr(self, "search_edit", None):
-                self.search_edit.clear()
-                if hasattr(self, "status_filter_combo"):
-                    idx_all = self.status_filter_combo.findData("all")
-                    if idx_all >= 0:
-                        self.status_filter_combo.blockSignals(True)
-                        self.status_filter_combo.setCurrentIndex(idx_all)
-                        self.status_filter_combo.blockSignals(False)
+            if conv_view is not None and obj is conv_view.search_edit:
+                conv_view.search_edit.clear()
+                idx_all = conv_view.status_filter_combo.findData("all")
+                if idx_all >= 0:
+                    conv_view.status_filter_combo.blockSignals(True)
+                    conv_view.status_filter_combo.setCurrentIndex(idx_all)
+                    conv_view.status_filter_combo.blockSignals(False)
                 self.on_status_filter_changed("all")
                 return True
             reader_view = getattr(getattr(self, "views", None), "reader", None)
@@ -451,13 +453,13 @@ class MainWindowLifecycleMixin:
             ):
                 obj.clear()
                 return True
-        if obj is getattr(self, "table", None) and event.type() == QEvent.Type.KeyPress:
-            if self.table.state() != QAbstractItemView.State.EditingState:
+        if conv_view is not None and obj is conv_view.table and event.type() == QEvent.Type.KeyPress:
+            if conv_view.table.state() != QAbstractItemView.State.EditingState:
                 if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
                     active_rows = (
                         self._get_active_visible_rows()
                         if hasattr(self, "_get_active_visible_rows")
-                        else sorted({idx.row() for idx in self.table.selectionModel().selectedRows()})
+                        else sorted({idx.row() for idx in conv_view.table.selectionModel().selectedRows()})
                     )
                     if active_rows:
                         self.remove_book_rows(active_rows)
@@ -466,7 +468,7 @@ class MainWindowLifecycleMixin:
                     sel_rows = (
                         self._get_selected_visible_rows()
                         if hasattr(self, "_get_selected_visible_rows")
-                        else sorted({idx.row() for idx in self.table.selectionModel().selectedRows()})
+                        else sorted({idx.row() for idx in conv_view.table.selectionModel().selectedRows()})
                     )
                     if sel_rows and hasattr(self, "toggle_check_state_for_rows"):
                         self.toggle_check_state_for_rows(sel_rows)

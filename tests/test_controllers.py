@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 
 from ui.controllers import (
     ConversionController,
@@ -398,11 +399,11 @@ class TestControllers(unittest.TestCase):
                 from ui.pages import PAGE_SETTINGS_INDEX
 
                 orig_converter_page = win.page_converter
-                orig_table = win.table
-                orig_search = win.search_edit
+                orig_table = win.views.converter.table
+                orig_search = win.views.converter.search_edit
                 orig_preview_page = win.page_preview
                 orig_settings_page = win.page_settings
-                win.search_edit.setText("Толстой")
+                win.views.converter.search_edit.setText("Толстой")
                 win.switch_page(PAGE_SETTINGS_INDEX)
 
                 with (
@@ -417,12 +418,12 @@ class TestControllers(unittest.TestCase):
 
                 self.assertTrue(ok)
                 self.assertIs(win.page_converter, orig_converter_page)
-                self.assertIs(win.table, orig_table)
-                self.assertIs(win.search_edit, orig_search)
+                self.assertIs(win.views.converter.table, orig_table)
+                self.assertIs(win.views.converter.search_edit, orig_search)
                 self.assertIs(win.page_preview, orig_preview_page)
                 self.assertIsNot(win.page_settings, orig_settings_page)
-                self.assertEqual(win.search_edit.text(), "Толстой")
-                self.assertEqual(win.format_combo.currentData(), "kfx")
+                self.assertEqual(win.views.converter.search_edit.text(), "Толстой")
+                self.assertEqual(win.views.converter.format_combo.currentData(), "kfx")
                 self.assertEqual(win.pages.currentIndex(), PAGE_SETTINGS_INDEX)
             finally:
                 from PyQt6.QtCore import QEvent
@@ -1004,6 +1005,7 @@ class TestControllers(unittest.TestCase):
                         self.table.setItem(i, 0, it)
                     self.btn_convert = BadgeButton("Конвертировать")
                     self.btn_sync_device = BadgeButton("На ридер")
+                    self.views = SimpleNamespace(converter=self)
                     self.converted_calls = []
                     self.sync_calls = []
 
@@ -1365,6 +1367,7 @@ class TestControllers(unittest.TestCase):
                 it0 = QTableWidgetItem(book_data["display_name"])
                 it0.setData(Qt.ItemDataRole.UserRole, item_id)
                 self.table.setItem(0, 0, it0)
+                self.views = SimpleNamespace(converter=self)
                 self.captured_tasks = []
 
             def _run_queue_bg_task(self, fn, on_done):
@@ -1463,6 +1466,7 @@ class TestControllers(unittest.TestCase):
                 self._import_had_rows = False
                 self._queued_import_paths = []
                 self.table = QTableWidget(0, 9)
+                self.views = SimpleNamespace(converter=self)
 
             def _refresh_duplicates_state(self):
                 pass
@@ -2042,6 +2046,7 @@ class TestControllers(unittest.TestCase):
 
         from core.config import get_default_app_settings, load_app_settings, save_app_settings
         from ui.pages.converter_page import CONVERTER_COLUMN_KEYS, build_converter_page
+        from ui.pages.refs import WindowViews
 
         _app = QApplication.instance() or QApplication([])
 
@@ -2064,17 +2069,17 @@ class TestControllers(unittest.TestCase):
             sp = os.path.join(td, "settings.json")
             host = _Host(sp)
             host.app_settings["converter_hidden_columns"] = ["mid", "series"]
-            build_converter_page(host, host)
+            host.views = WindowViews(converter=build_converter_page(host, host))
 
             # 1. При построении таблицы скрытые колонки из settings применяются сразу
-            self.assertTrue(host.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("mid")))
-            self.assertTrue(host.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("series")))
-            self.assertFalse(host.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("file")))
+            self.assertTrue(host.views.converter.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("mid")))
+            self.assertTrue(host.views.converter.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("series")))
+            self.assertFalse(host.views.converter.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("file")))
 
             # 2. Нельзя скрыть все колонки сразу — защита сбрасывает к видимым
             res = host.set_converter_hidden_columns(list(CONVERTER_COLUMN_KEYS))
             self.assertEqual(res, [])
-            self.assertFalse(host.table.isColumnHidden(0))
+            self.assertFalse(host.views.converter.table.isColumnHidden(0))
 
             # 3. Контекстное меню шапки: скрываем 'last', затем проверяем «Показать все колонки»
             captured_menus = []
@@ -2088,7 +2093,7 @@ class TestControllers(unittest.TestCase):
                 host.on_table_header_context_menu(QPoint(5, 5))
 
             self.assertIn("last", host.app_settings["converter_hidden_columns"])
-            self.assertTrue(host.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("last")))
+            self.assertTrue(host.views.converter.table.isColumnHidden(CONVERTER_COLUMN_KEYS.index("last")))
             self.assertGreater(host.saved_calls, 0)
 
             # Перезагрузка settings.json сохраняет выбор
@@ -2102,7 +2107,7 @@ class TestControllers(unittest.TestCase):
 
             self.assertEqual(host.app_settings["converter_hidden_columns"], [])
             for idx in range(len(CONVERTER_COLUMN_KEYS)):
-                self.assertFalse(host.table.isColumnHidden(idx))
+                self.assertFalse(host.views.converter.table.isColumnHidden(idx))
 
             host.close()
             host.deleteLater()

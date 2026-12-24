@@ -92,7 +92,9 @@ class DeliverySettingsControllerMixin(ContextAwareController):
         return check_email_auto_ready(self.app_settings)
 
     def update_convert_button_text(self) -> None:
-        if not hasattr(self, "btn_convert"):
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        btn_convert = getattr(conv_view, "btn_convert", None) if conv_view is not None else None
+        if btn_convert is None:
             return
         _visible_count, selected_count = (
             self._get_visible_and_selected_counts()
@@ -100,11 +102,11 @@ class DeliverySettingsControllerMixin(ContextAwareController):
             else (0, 0)
         )
         email_ready = self.is_email_auto_send_ready()
-        self.btn_convert.setText(tr("converter.btn_convert_send") if email_ready else tr("converter.btn_convert"))
+        btn_convert.setText(tr("converter.btn_convert_send") if email_ready else tr("converter.btn_convert"))
         badge_count = selected_count if selected_count > 0 else 0
-        if hasattr(self.btn_convert, "set_badge_count"):
-            self.btn_convert.set_badge_count(badge_count)
-        btn_sync = getattr(self, "btn_sync_device", None)
+        if hasattr(btn_convert, "set_badge_count"):
+            btn_convert.set_badge_count(badge_count)
+        btn_sync = getattr(conv_view, "btn_sync_device", None)
         if btn_sync is not None and hasattr(btn_sync, "set_badge_count"):
             btn_sync.set_badge_count(badge_count)
         preview_view = getattr(getattr(self, "views", None), "preview", None)
@@ -513,8 +515,11 @@ class DeliverySettingsControllerMixin(ContextAwareController):
         return resolve_device_sync_source_dir(self.app_settings, getattr(self, "files_data", None) or {})
 
     def _set_sync_buttons_enabled(self, enabled: bool) -> None:
-        for attr in ("btn_sync_now", "btn_sync_dry_run", "btn_sync_device"):
-            btn = getattr(self, attr, None)
+        buttons = [getattr(self, attr, None) for attr in ("btn_sync_now", "btn_sync_dry_run")]
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        if conv_view is not None:
+            buttons.append(getattr(conv_view, "btn_sync_device", None))
+        for btn in buttons:
             if btn is not None:
                 try:
                     btn.setEnabled(enabled)
@@ -565,7 +570,8 @@ class DeliverySettingsControllerMixin(ContextAwareController):
     def _collect_active_queue_items_for_reader_send(self) -> list[dict[str, Any]] | None:
         """Возвращает отмеченные чекбоксами или выделенные строки очереди (как convert_selected), либо None для всей очереди."""
         files_data = getattr(self, "files_data", None)
-        table = getattr(self, "table", None)
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        table = getattr(conv_view, "table", None) if conv_view is not None else None
         if not files_data or table is None or not hasattr(self, "_get_active_visible_rows"):
             return None
         active_rows = self._get_active_visible_rows()

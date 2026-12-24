@@ -15,7 +15,6 @@ UI_PAGES_DIR = ROOT_DIR / "ui" / "pages"
 # По мере перевода каждой страницы на *PageRefs соответствующий путь обязан удаляться отсюда.
 _UNMIGRATED_PAGE_FILES: frozenset[str] = frozenset(
     {
-        "ui/pages/converter_page.py",
         "ui/pages/css_page.py",
         "ui/pages/library_page.py",
         "ui/pages/settings/__init__.py",
@@ -310,6 +309,50 @@ class TestPageRefsContract(unittest.TestCase):
             self.assertEqual(set(win.__dict__.keys()), before_attrs)
         finally:
             parent.deleteLater()
+            app.processEvents()
+
+    def test_build_converter_page_returns_typed_refs_without_mutating_win(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtCore import QObject
+        from PyQt6.QtWidgets import (
+            QApplication,
+            QComboBox,
+            QLineEdit,
+            QPushButton,
+            QStackedWidget,
+            QTableWidget,
+            QWidget,
+        )
+
+        from ui.pages.converter_page import build_converter_page
+        from ui.pages.refs import ConverterPageRefs
+
+        app = QApplication.instance() or QApplication([])
+
+        class _StubConverterWin(QObject):
+            def __init__(self):
+                super().__init__()
+                self.app_settings = {}
+                self.files_data = {}
+
+            def __getattr__(self, _name):
+                return lambda *a, **kw: None
+
+        win = _StubConverterWin()
+        before_attrs = set(win.__dict__.keys())
+        parent = QWidget()
+        try:
+            refs = build_converter_page(win, parent)
+            self.assertIsInstance(refs, ConverterPageRefs)
+            self.assertIsInstance(refs.table, QTableWidget)
+            self.assertIsInstance(refs.search_edit, QLineEdit)
+            self.assertIsInstance(refs.format_combo, QComboBox)
+            self.assertIsInstance(refs.btn_convert, QPushButton)
+            self.assertIsInstance(refs.converter_queue_stack, QStackedWidget)
+            self.assertEqual(set(win.__dict__.keys()), before_attrs)
+        finally:
+            parent.deleteLater()
+            win.deleteLater()
             app.processEvents()
 
 

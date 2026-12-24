@@ -254,15 +254,17 @@ class TestConverterQueueCardsWidget(unittest.TestCase):
         win = _DummyConverterHost({"device_profile": "kindle", "output_format": "kfx"})
         page = QWidget()
         try:
-            build_converter_page(win, page)
+            from ui.pages.refs import WindowViews
+
+            win.views = WindowViews(converter=build_converter_page(win, page))
             page.resize(1120, 720)
             page.show()
             self._app.processEvents()
 
             # По умолчанию открыт карточный вид (индекс 0)
-            self.assertEqual(win.converter_view_switch.get(), "cards")
-            self.assertEqual(win.converter_queue_stack.currentIndex(), 0)
-            self.assertTrue(win.converter_cards_view.empty_overlay.isVisible())
+            self.assertEqual(win.views.converter.converter_view_switch.get(), "cards")
+            self.assertEqual(win.views.converter.converter_queue_stack.currentIndex(), 0)
+            self.assertTrue(win.views.converter.converter_cards_view.empty_overlay.isVisible())
 
             # Наполняем очередь 2 книгами
             win.files_data = {
@@ -273,22 +275,22 @@ class TestConverterQueueCardsWidget(unittest.TestCase):
             self._app.processEvents()
 
             # 2 группы + 2 книги = 4 элемента, пустой оверлей скрыт
-            self.assertEqual(win.converter_cards_model.rowCount(), 4)
-            self.assertFalse(win.converter_cards_view.empty_overlay.isVisible())
+            self.assertEqual(win.views.converter.converter_cards_model.rowCount(), 4)
+            self.assertFalse(win.views.converter.converter_cards_view.empty_overlay.isVisible())
 
             # Выбор карточки синхронизируется с таблицей и инспектором
-            b2_card_row = win.converter_cards_model.row_for_item_id("b2")
+            b2_card_row = win.views.converter.converter_cards_model.row_for_item_id("b2")
             self.assertIsNotNone(b2_card_row)
-            win.converter_cards_view.setCurrentIndex(win.converter_cards_model.index(b2_card_row, 0))
+            win.views.converter.converter_cards_view.setCurrentIndex(win.views.converter.converter_cards_model.index(b2_card_row, 0))
             self._app.processEvents()
             self.assertEqual(win._get_selected_visible_rows(), [1])
-            self.assertEqual(win.converter_inspector._current_item_id, "b2")
+            self.assertEqual(win.views.converter.converter_inspector._current_item_id, "b2")
 
             # Чекбокс на карточке переключает чекбокс таблицы
             win.on_card_checkbox_toggled("b2")
             self._app.processEvents()
-            self.assertEqual(win.table.item(1, 0).checkState(), Qt.CheckState.Checked)
-            self.assertTrue(win.converter_cards_model.entry_at(b2_card_row)["checked"])
+            self.assertEqual(win.views.converter.table.item(1, 0).checkState(), Qt.CheckState.Checked)
+            self.assertTrue(win.views.converter.converter_cards_model.entry_at(b2_card_row)["checked"])
 
             # Быстрые действия на карточке
             win.on_card_quick_action("b1", "edit", QPoint(10, 10))
@@ -300,19 +302,19 @@ class TestConverterQueueCardsWidget(unittest.TestCase):
 
             # Переключение в Таблицу и обратно в Карточки сохраняет настройку
             win.on_converter_view_mode_changed("table")
-            self.assertEqual(win.converter_queue_stack.currentIndex(), 1)
+            self.assertEqual(win.views.converter.converter_queue_stack.currentIndex(), 1)
             self.assertEqual(win.app_settings["converter_view_mode"], "table")
             self.assertGreaterEqual(win.saved_count, 1)
 
             win.on_converter_view_mode_changed("cards")
-            self.assertEqual(win.converter_queue_stack.currentIndex(), 0)
+            self.assertEqual(win.views.converter.converter_queue_stack.currentIndex(), 0)
             self.assertEqual(win.app_settings["converter_view_mode"], "cards")
 
             # refresh_widget_halos обновляет токены делегата карточек
             qss_light = build_theme_qss("Modern", "Modern", "light")
             refresh_widget_halos(win, qss_light, "light")
             self.assertEqual(
-                win.converter_cards_delegate._tokens["row_sel_border"],
+                win.views.converter.converter_cards_delegate._tokens["row_sel_border"],
                 DEFAULT_THEME_TOKENS["light"]["row_sel_border"],
             )
         finally:

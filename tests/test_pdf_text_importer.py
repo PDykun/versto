@@ -281,7 +281,10 @@ class TestPdfTextImporter(unittest.TestCase):
     def test_queue_context_menu_and_reimport_pdf_mode(self) -> None:
         class _QueueHarness(QueueController):
             def __init__(self_inner) -> None:
+                from types import SimpleNamespace
+
                 self_inner.table = QTableWidget(0, 9)
+                self_inner.views = SimpleNamespace(converter=self_inner)
                 self_inner.files_data = {}
                 self_inner.app_settings = get_default_app_settings()
                 self_inner._updating_table_items = False

@@ -136,8 +136,11 @@ class _DummyWindow:
         self.table = QTableWidget(1, 1)
         it0 = QTableWidgetItem("dune.fb2")
         it0.setData(Qt.ItemDataRole.UserRole, "id_1")
+        from types import SimpleNamespace
+
         self.table.setItem(0, 0, it0)
         self.converter_cover_panel = None
+        self.views = SimpleNamespace(converter=self)
 
     def switch_page(self, idx: int) -> None:
         self.switched_pages.append(idx)

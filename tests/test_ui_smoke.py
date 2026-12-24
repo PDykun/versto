@@ -328,29 +328,29 @@ class TestUiDialogsSmoke(unittest.TestCase):
             win = versto.MainWindow()
         try:
             self.assertTrue(
-                win.table_empty_overlay.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+                win.views.converter.table_empty_overlay.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             )
             self.assertEqual(
-                win.lbl_banner_profile_info.sizePolicy().horizontalPolicy(),
+                win.views.converter.lbl_banner_profile_info.sizePolicy().horizontalPolicy(),
                 QSizePolicy.Policy.Ignored,
             )
 
             # Переключаем фильтр статуса и вводим поиск, затем сбрасываем по Esc
             non_all_idx = next(
-                (i for i in range(win.status_filter_combo.count()) if win.status_filter_combo.itemData(i) != "all"),
+                (i for i in range(win.views.converter.status_filter_combo.count()) if win.views.converter.status_filter_combo.itemData(i) != "all"),
                 -1,
             )
             self.assertGreaterEqual(non_all_idx, 0)
-            win.status_filter_combo.setCurrentIndex(non_all_idx)
+            win.views.converter.status_filter_combo.setCurrentIndex(non_all_idx)
             self.assertNotEqual(win._table_status_filter, "all")
 
-            win.search_edit.setText("дюна")
+            win.views.converter.search_edit.setText("дюна")
             esc_ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
-            handled = win.eventFilter(win.search_edit, esc_ev)
+            handled = win.eventFilter(win.views.converter.search_edit, esc_ev)
             self.assertTrue(handled)
-            self.assertEqual(win.search_edit.text(), "")
+            self.assertEqual(win.views.converter.search_edit.text(), "")
             self.assertEqual(win._table_status_filter, "all")
-            self.assertEqual(win.status_filter_combo.currentData(), "all")
+            self.assertEqual(win.views.converter.status_filter_combo.currentData(), "all")
         finally:
             win._force_quit = True
             win.close()
@@ -797,7 +797,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 win.switch_page(PAGE_ABOUT_INDEX)
                 win.focus_active_search()
                 self.assertEqual(win.pages.currentIndex(), PAGE_CONVERTER_INDEX)
-                self.assertTrue(win.search_edit.hasFocus())
+                self.assertTrue(win.views.converter.search_edit.hasFocus())
 
                 # Шорткат настроек (Cmd+, / Ctrl+,) зарегистрирован
                 self.assertIsNotNone(getattr(win, "_sc_preferences", None))
@@ -805,7 +805,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
                 # 3. Сохранение и восстановление геометрии окна, сплиттеров и колонок (с учётом скрытых)
                 win.resize(1180, 740)
-                win.table.setColumnWidth(1, 175)
+                win.views.converter.table.setColumnWidth(1, 175)
                 win.set_converter_hidden_columns(["mid"], save=False)
                 win.lib_main_splitter.setSizes([280, 760])
                 win._save_ui_layout_state()
@@ -814,10 +814,10 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self.assertTrue(bool(win.app_settings["converter_header_state"]))
                 self.assertTrue(bool(win.app_settings["library_main_splitter_state"]))
 
-                win.table.setColumnWidth(1, 90)
+                win.views.converter.table.setColumnWidth(1, 90)
                 win._restore_widgets_layout_state()
-                self.assertEqual(win.table.columnWidth(1), 175)
-                self.assertTrue(win.table.isColumnHidden(3))
+                self.assertEqual(win.views.converter.table.columnWidth(1), 175)
+                self.assertTrue(win.views.converter.table.isColumnHidden(3))
 
                 # Защита от окна вне видимых экранов
                 win.move(-50000, -50000)
@@ -854,7 +854,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self._app.processEvents()
 
                 # 1. Изначально очередь пуста: панель выбора скрыта, чип-бейдж = 0
-                self.assertTrue(win.selection_action_bar.isHidden())
+                self.assertTrue(win.views.converter.selection_action_bar.isHidden())
                 self.assertEqual(win.nav_buttons[0].badge_count, 0)
                 self.assertNotIn("(", win.nav_buttons[0].text())
                 base_conv_w = win.nav_buttons[0].sizeHint().width()
@@ -884,21 +884,21 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self.assertFalse(win.nav_buttons[0].grab().isNull())
 
                 # При выборе 1 книги: видна панель, кнопка AI видна, Omnibus скрыта
-                self.assertFalse(win.selection_action_bar.isHidden())
-                self.assertFalse(win.btn_sel_ai.isHidden())
-                self.assertTrue(win.btn_sel_omnibus.isHidden())
+                self.assertFalse(win.views.converter.selection_action_bar.isHidden())
+                self.assertFalse(win.views.converter.btn_sel_ai.isHidden())
+                self.assertTrue(win.views.converter.btn_sel_omnibus.isHidden())
 
                 # При выборе 2 книг: AI скрыта, Omnibus видна, редактирование -> пакетное
-                win.table.selectAll()
+                win.views.converter.table.selectAll()
                 self._app.processEvents()
-                self.assertFalse(win.selection_action_bar.isHidden())
-                self.assertTrue(win.btn_sel_ai.isHidden())
-                self.assertFalse(win.btn_sel_omnibus.isHidden())
+                self.assertFalse(win.views.converter.selection_action_bar.isHidden())
+                self.assertTrue(win.views.converter.btn_sel_ai.isHidden())
+                self.assertFalse(win.views.converter.btn_sel_omnibus.isHidden())
 
                 # Снятие выделения скрывает панель
-                win.table.clearSelection()
+                win.views.converter.table.clearSelection()
                 self._app.processEvents()
-                self.assertTrue(win.selection_action_bar.isHidden())
+                self.assertTrue(win.views.converter.selection_action_bar.isHidden())
 
                 # 2. Неблокирующее Toast-уведомление с кнопкой действия
                 undone = []
@@ -1090,7 +1090,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 # Выбор 2-й книги в комбобоксе превью синхронизирует выделение в таблице Конвертера
                 with patch.object(win, "refresh_preview"):
                     win.on_preview_book_selected(1)
-                sel_rows = [idx.row() for idx in win.table.selectionModel().selectedRows()]
+                sel_rows = [idx.row() for idx in win.views.converter.table.selectionModel().selectedRows()]
                 self.assertEqual(sel_rows, [1])
 
                 # В режиме «Образец стилей» переключатель скрывается
@@ -1356,15 +1356,15 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 }
                 win._repopulate_table_from_files_data("1")
                 self._app.processEvents()
-                self.assertEqual(win.btn_convert.badge_count, 1)
-                self.assertNotIn("(", win.btn_convert.text())
-                win.table.selectAll()
+                self.assertEqual(win.views.converter.btn_convert.badge_count, 1)
+                self.assertNotIn("(", win.views.converter.btn_convert.text())
+                win.views.converter.table.selectAll()
                 self._app.processEvents()
-                self.assertEqual(win.btn_convert.badge_count, 2)
-                self.assertEqual(win.btn_sel_edit.badge_count, 2)
-                self.assertEqual(win.btn_sel_inspect.badge_count, 2)
-                self.assertEqual(win.btn_sel_omnibus.badge_count, 2)
-                for b in (win.btn_sel_edit, win.btn_sel_inspect, win.btn_sel_omnibus):
+                self.assertEqual(win.views.converter.btn_convert.badge_count, 2)
+                self.assertEqual(win.views.converter.btn_sel_edit.badge_count, 2)
+                self.assertEqual(win.views.converter.btn_sel_inspect.badge_count, 2)
+                self.assertEqual(win.views.converter.btn_sel_omnibus.badge_count, 2)
+                for b in (win.views.converter.btn_sel_edit, win.views.converter.btn_sel_inspect, win.views.converter.btn_sel_omnibus):
                     self.assertNotIn("(", b.text())
 
                 del_ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Delete, Qt.KeyboardModifier.NoModifier)
@@ -1446,8 +1446,8 @@ class TestUiDialogsSmoke(unittest.TestCase):
                     win.show()
                     self._app.processEvents()
                     for page_idx, combo in (
-                        (PAGE_CONVERTER_INDEX, win.format_combo),
-                        (PAGE_CONVERTER_INDEX, win.status_filter_combo),
+                        (PAGE_CONVERTER_INDEX, win.views.converter.format_combo),
+                        (PAGE_CONVERTER_INDEX, win.views.converter.status_filter_combo),
                         (PAGE_STYLES_INDEX, win.font_para_cb),
                     ):
                         if win.pages.currentIndex() != page_idx:
@@ -1594,16 +1594,16 @@ class TestUiDialogsSmoke(unittest.TestCase):
         ):
             win = versto.MainWindow()
             try:
-                self.assertIsInstance(win.btn_undo, SvgIconButton)
-                self.assertEqual(win.btn_undo.icon_name, "undo")
-                self.assertEqual(win.btn_undo.text(), "")
-                self.assertIsInstance(win.btn_redo, SvgIconButton)
-                self.assertEqual(win.btn_redo.icon_name, "redo")
-                self.assertEqual(win.btn_redo.text(), "")
-                self.assertIsInstance(win.btn_sel_remove, SvgIconButton)
-                self.assertEqual(win.btn_sel_remove.icon_name, "close")
-                self.assertIsInstance(win.table_empty_icon, SvgIconLabel)
-                self.assertEqual(win.table_empty_icon.icon_name, "bolt")
+                self.assertIsInstance(win.views.converter.btn_undo, SvgIconButton)
+                self.assertEqual(win.views.converter.btn_undo.icon_name, "undo")
+                self.assertEqual(win.views.converter.btn_undo.text(), "")
+                self.assertIsInstance(win.views.converter.btn_redo, SvgIconButton)
+                self.assertEqual(win.views.converter.btn_redo.icon_name, "redo")
+                self.assertEqual(win.views.converter.btn_redo.text(), "")
+                self.assertIsInstance(win.views.converter.btn_sel_remove, SvgIconButton)
+                self.assertEqual(win.views.converter.btn_sel_remove.icon_name, "close")
+                self.assertIsInstance(win.views.converter.table_empty_icon, SvgIconLabel)
+                self.assertEqual(win.views.converter.table_empty_icon.icon_name, "bolt")
             finally:
                 win._force_quit = True
                 win.close()
@@ -1662,7 +1662,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self.assertEqual(len(r_events[0]), 1)
 
                 # 3. UiStateSnapshot сохраняет состояние UI вокруг apply_language()
-                win.search_edit.setText("дюна")
+                win.views.converter.search_edit.setText("дюна")
                 win.btn_toggle_css_code.setChecked(True)
                 win.select_settings_category("delivery")
                 win.settings_search_edit.setText("STARTTLS")
@@ -1683,7 +1683,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self.assertEqual(win._settings_active_category, "delivery")
                 self.assertEqual(win.settings_search_edit.text(), "STARTTLS")
                 self.assertTrue(win.btn_toggle_css_code.isChecked())
-                self.assertEqual(win.search_edit.text(), "дюна")
+                self.assertEqual(win.views.converter.search_edit.text(), "дюна")
                 self.assertEqual([b["id"] for b in win._collect_checked_books()], [42])
             finally:
                 LOCALE.set_language(prev_lang)
@@ -1877,8 +1877,8 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 win.show()
                 self._app.processEvents()
 
-                self.assertIsInstance(win.table.horizontalHeader(), CheckableHeaderView)
-                self.assertEqual(win.table_header.check_state(), Qt.CheckState.Unchecked)
+                self.assertIsInstance(win.views.converter.table.horizontalHeader(), CheckableHeaderView)
+                self.assertEqual(win.views.converter.table_header.check_state(), Qt.CheckState.Unchecked)
 
                 win.files_data = {
                     "1": {
@@ -1904,30 +1904,30 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self._app.processEvents()
 
                 # 1. Выделение строк: 1 из 3, все 3 из 3, снятие выделения
-                self.assertEqual(win.btn_convert.badge_count, 1)
-                win.table.selectAll()
+                self.assertEqual(win.views.converter.btn_convert.badge_count, 1)
+                win.views.converter.table.selectAll()
                 self._app.processEvents()
-                self.assertEqual(win.btn_convert.badge_count, 3)
-                win.table.clearSelection()
+                self.assertEqual(win.views.converter.btn_convert.badge_count, 3)
+                win.views.converter.table.clearSelection()
                 self._app.processEvents()
-                self.assertEqual(win.btn_convert.badge_count, 0)
-                self.assertTrue(win.selection_action_bar.isHidden())
+                self.assertEqual(win.views.converter.btn_convert.badge_count, 0)
+                self.assertTrue(win.views.converter.selection_action_bar.isHidden())
 
                 # 2. Чекбоксы строк: частичный выбор -> PartiallyChecked, обновление бейджа, панели и convert_selected
-                win.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
+                win.views.converter.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
                 self._app.processEvents()
-                self.assertEqual(win.table_header.check_state(), Qt.CheckState.PartiallyChecked)
-                self.assertEqual(win.btn_convert.badge_count, 1)
-                self.assertFalse(win.selection_action_bar.isHidden())
-                self.assertEqual(win.btn_sel_edit.badge_count, 0)
+                self.assertEqual(win.views.converter.table_header.check_state(), Qt.CheckState.PartiallyChecked)
+                self.assertEqual(win.views.converter.btn_convert.badge_count, 1)
+                self.assertFalse(win.views.converter.selection_action_bar.isHidden())
+                self.assertEqual(win.views.converter.btn_sel_edit.badge_count, 0)
 
-                win.table.item(1, 0).setCheckState(Qt.CheckState.Checked)
+                win.views.converter.table.item(1, 0).setCheckState(Qt.CheckState.Checked)
                 self._app.processEvents()
-                self.assertEqual(win.table_header.check_state(), Qt.CheckState.PartiallyChecked)
-                self.assertEqual(win.btn_convert.badge_count, 2)
-                self.assertEqual(win.btn_sel_edit.badge_count, 2)
-                self.assertFalse(win.btn_sel_omnibus.isHidden())
-                self.assertEqual(win.btn_sel_omnibus.badge_count, 2)
+                self.assertEqual(win.views.converter.table_header.check_state(), Qt.CheckState.PartiallyChecked)
+                self.assertEqual(win.views.converter.btn_convert.badge_count, 2)
+                self.assertEqual(win.views.converter.btn_sel_edit.badge_count, 2)
+                self.assertFalse(win.views.converter.btn_sel_omnibus.isHidden())
+                self.assertEqual(win.views.converter.btn_sel_omnibus.badge_count, 2)
 
                 with patch.object(win, "_run_conversion") as mock_run:
                     win.convert_selected()
@@ -1937,58 +1937,58 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 # 3. Заголовок «Выбрать все»: отмечает все видимые, повторный клик снимает чекбоксы и выделение
                 win.on_select_all_books_toggled(True)
                 self._app.processEvents()
-                self.assertEqual(win.table_header.check_state(), Qt.CheckState.Checked)
-                self.assertEqual(win.btn_convert.badge_count, 3)
+                self.assertEqual(win.views.converter.table_header.check_state(), Qt.CheckState.Checked)
+                self.assertEqual(win.views.converter.btn_convert.badge_count, 3)
                 for r in range(3):
-                    self.assertEqual(win.table.item(r, 0).checkState(), Qt.CheckState.Checked)
+                    self.assertEqual(win.views.converter.table.item(r, 0).checkState(), Qt.CheckState.Checked)
 
                 win.on_select_all_books_toggled(False)
                 self._app.processEvents()
-                self.assertEqual(win.table_header.check_state(), Qt.CheckState.Unchecked)
-                self.assertEqual(win.btn_convert.badge_count, 0)
-                self.assertEqual(win.table.selectionModel().selectedRows(), [])
-                self.assertTrue(win.selection_action_bar.isHidden())
+                self.assertEqual(win.views.converter.table_header.check_state(), Qt.CheckState.Unchecked)
+                self.assertEqual(win.views.converter.btn_convert.badge_count, 0)
+                self.assertEqual(win.views.converter.table.selectionModel().selectedRows(), [])
+                self.assertTrue(win.views.converter.selection_action_bar.isHidden())
 
                 # 4. Фильтрация + «Выбрать все»: отмечаются только видимые строки
-                win.search_edit.setText("Кош")
+                win.views.converter.search_edit.setText("Кош")
                 win.apply_table_filter()
                 self._app.processEvents()
                 win.on_select_all_books_toggled(True)
                 self._app.processEvents()
-                self.assertEqual(win.table_header.check_state(), Qt.CheckState.Checked)
-                self.assertEqual(win.btn_convert.badge_count, 2)
-                self.assertEqual(win.table.item(2, 0).checkState(), Qt.CheckState.Unchecked)
+                self.assertEqual(win.views.converter.table_header.check_state(), Qt.CheckState.Checked)
+                self.assertEqual(win.views.converter.btn_convert.badge_count, 2)
+                self.assertEqual(win.views.converter.table.item(2, 0).checkState(), Qt.CheckState.Unchecked)
 
-                win.search_edit.clear()
+                win.views.converter.search_edit.clear()
                 win.apply_table_filter()
                 self._app.processEvents()
-                self.assertEqual(win.table_header.check_state(), Qt.CheckState.PartiallyChecked)
-                self.assertEqual(win.btn_convert.badge_count, 2)
+                self.assertEqual(win.views.converter.table_header.check_state(), Qt.CheckState.PartiallyChecked)
+                self.assertEqual(win.views.converter.btn_convert.badge_count, 2)
 
                 # 5. Клавиша Space переключает чекбокс выделенной строки
-                win.table.clearSelection()
-                win.table.selectRow(2)
+                win.views.converter.table.clearSelection()
+                win.views.converter.table.selectRow(2)
                 space_ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier)
-                self.assertTrue(win.eventFilter(win.table, space_ev))
+                self.assertTrue(win.eventFilter(win.views.converter.table, space_ev))
                 self._app.processEvents()
-                self.assertEqual(win.table.item(2, 0).checkState(), Qt.CheckState.Checked)
-                self.assertEqual(win.table_header.check_state(), Qt.CheckState.Checked)
-                self.assertEqual(win.btn_convert.badge_count, 3)
+                self.assertEqual(win.views.converter.table.item(2, 0).checkState(), Qt.CheckState.Checked)
+                self.assertEqual(win.views.converter.table_header.check_state(), Qt.CheckState.Checked)
+                self.assertEqual(win.views.converter.btn_convert.badge_count, 3)
 
                 # 6. Смена языка сохраняет отмеченные чекбоксы через UiStateSnapshot
-                win.table.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
+                win.views.converter.table.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
                 self._app.processEvents()
                 target_lang = "en" if LOCALE.lang_code != "en" else "ru"
                 win.apply_language(target_lang, save=False)
                 self._app.processEvents()
                 checked_ids = {
-                    win.table.item(r, 0).data(Qt.ItemDataRole.UserRole)
-                    for r in range(win.table.rowCount())
-                    if win.table.item(r, 0).checkState() == Qt.CheckState.Checked
+                    win.views.converter.table.item(r, 0).data(Qt.ItemDataRole.UserRole)
+                    for r in range(win.views.converter.table.rowCount())
+                    if win.views.converter.table.item(r, 0).checkState() == Qt.CheckState.Checked
                 }
                 self.assertEqual(checked_ids, {"1", "3"})
-                self.assertEqual(win.table_header.check_state(), Qt.CheckState.PartiallyChecked)
-                self.assertEqual(win.btn_convert.badge_count, 2)
+                self.assertEqual(win.views.converter.table_header.check_state(), Qt.CheckState.PartiallyChecked)
+                self.assertEqual(win.views.converter.btn_convert.badge_count, 2)
             finally:
                 LOCALE.set_language(prev_lang)
                 win._force_quit = True

@@ -308,12 +308,13 @@ class SettingsController(
         self.update_header_status()
         if hasattr(self, "format_selector") and self.format_selector.get() != fmt_val:
             self.format_selector.set(fmt_val)
-        if hasattr(self, "format_combo"):
-            idx = self.format_combo.findData(fmt_val)
-            if idx >= 0 and self.format_combo.currentIndex() != idx:
-                self.format_combo.blockSignals(True)
-                self.format_combo.setCurrentIndex(idx)
-                self.format_combo.blockSignals(False)
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        if conv_view is not None:
+            idx = conv_view.format_combo.findData(fmt_val)
+            if idx >= 0 and conv_view.format_combo.currentIndex() != idx:
+                conv_view.format_combo.blockSignals(True)
+                conv_view.format_combo.setCurrentIndex(idx)
+                conv_view.format_combo.blockSignals(False)
         self._refresh_all_target_filenames()
         self._refresh_filename_builder_preview()
         self.refresh_settings_visibility()
@@ -337,12 +338,13 @@ class SettingsController(
             if fmt_val:
                 if hasattr(self, "format_selector"):
                     self.format_selector.set(fmt_val)
-                if hasattr(self, "format_combo"):
-                    idx = self.format_combo.findData(fmt_val)
+                conv_view = getattr(getattr(self, "views", None), "converter", None)
+                if conv_view is not None:
+                    idx = conv_view.format_combo.findData(fmt_val)
                     if idx >= 0:
-                        self.format_combo.blockSignals(True)
-                        self.format_combo.setCurrentIndex(idx)
-                        self.format_combo.blockSignals(False)
+                        conv_view.format_combo.blockSignals(True)
+                        conv_view.format_combo.setCurrentIndex(idx)
+                        conv_view.format_combo.blockSignals(False)
 
             sync_mode = preset.get("device_sync_mode")
             if sync_mode:

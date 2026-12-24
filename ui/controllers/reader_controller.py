@@ -119,6 +119,11 @@ def _rv(host):
     return getattr(views, "reader", None) if views is not None else None
 
 
+def _cv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "converter", None) if views is not None else None
+
+
 class ReaderController(
     ReaderTreeControllerMixin,
     ReaderTransferControllerMixin,
@@ -363,17 +368,16 @@ class ReaderController(
             available_presets=presets,
         )
         self._last_converter_compat_report = conv_report
-        if hasattr(self, "converter_mismatch_bar"):
+        conv_view = _cv(self)
+        if conv_view is not None:
             if conv_report.status == "mismatch":
                 msg, btn_txt = self._format_mismatch_report(conv_report, page_prefix="converter")
-                if hasattr(self, "lbl_converter_mismatch"):
-                    self.lbl_converter_mismatch.setText(msg)
-                if hasattr(self, "btn_converter_mismatch_switch"):
-                    self.btn_converter_mismatch_switch.setText(btn_txt)
-                    self.btn_converter_mismatch_switch.setVisible(bool(btn_txt))
-                self.converter_mismatch_bar.setVisible(True)
+                conv_view.lbl_converter_mismatch.setText(msg)
+                conv_view.btn_converter_mismatch_switch.setText(btn_txt)
+                conv_view.btn_converter_mismatch_switch.setVisible(bool(btn_txt))
+                conv_view.converter_mismatch_bar.setVisible(True)
             else:
-                self.converter_mismatch_bar.setVisible(False)
+                conv_view.converter_mismatch_bar.setVisible(False)
 
         active = self._get_active_reader()
         if active is not None:
