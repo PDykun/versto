@@ -207,7 +207,7 @@ class MainWindow(
         if not app_icon.isNull():
             self.setWindowIcon(app_icon)
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
-        self.setMinimumSize(1120, 700)
+        self.setMinimumSize(960, 640)
         self.resize(1440, 900)
 
         # Рабочие пути и метаданные, инкапсулированные в AppRuntimePaths

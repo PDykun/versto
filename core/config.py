@@ -743,6 +743,7 @@ def load_app_settings(settings_path, app_settings):
         for layout_key in (
             "window_geometry",
             "converter_header_state",
+            "converter_splitter_state",
             "library_main_splitter_state",
             "library_right_splitter_state",
             "styles_preview_splitter_state",

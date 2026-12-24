@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSplitter,
     QStackedWidget,
     QTableWidget,
     QVBoxLayout,
@@ -28,6 +29,7 @@ from ui.theme import (
     SvgIconLabel,
 )
 from ui.widgets import CheckableHeaderView, ConverterInspectorPanel, ConverterQueueCardsView
+from ui.widgets.converter_inspector import INSPECTOR_WIDTH
 
 CONVERTER_COLUMN_KEYS = ("file", "last", "first", "mid", "series", "num", "title", "target", "status")
 BASIC_CONVERTER_HIDDEN_COLUMNS = frozenset({"first", "mid", "series", "num", "target"})
@@ -465,9 +467,15 @@ def build_converter_page(win: Any, parent: QWidget) -> ConverterPageRefs:
     content_card.setObjectName("SectionCard")
     c_layout = QHBoxLayout(content_card)
     c_layout.setContentsMargins(16, 16, 16, 16)
-    c_layout.setSpacing(16)
+    c_layout.setSpacing(0)
 
-    table_col = QVBoxLayout()
+    converter_splitter = QSplitter(Qt.Orientation.Horizontal, content_card)
+    converter_splitter.setObjectName("ConverterSplitter")
+    converter_splitter.setChildrenCollapsible(False)
+    converter_splitter.setHandleWidth(10)
+
+    queue_host = QWidget(converter_splitter)
+    table_col = QVBoxLayout(queue_host)
     table_col.setContentsMargins(0, 0, 0, 0)
     table_col.setSpacing(10)
 
@@ -504,10 +512,19 @@ def build_converter_page(win: Any, parent: QWidget) -> ConverterPageRefs:
     cur_view_mode = str(win.app_settings.get("converter_view_mode", "cards") or "cards").strip().lower()
     converter_queue_stack.setCurrentIndex(1 if cur_view_mode == "table" else 0)
     table_col.addWidget(converter_queue_stack, 1)
-    c_layout.addLayout(table_col, 1)
+    converter_splitter.addWidget(queue_host)
 
     panel = _build_cover_sidebar(win)
-    c_layout.addWidget(panel)
+    converter_splitter.addWidget(panel)
+    converter_splitter.setStretchFactor(0, 1)
+    converter_splitter.setStretchFactor(1, 0)
+    converter_splitter.setSizes([960, INSPECTOR_WIDTH])
+    converter_splitter.splitterMoved.connect(
+        lambda _pos, _idx: win._on_converter_splitter_moved()
+        if hasattr(win, "_on_converter_splitter_moved")
+        else None
+    )
+    c_layout.addWidget(converter_splitter, 1)
     layout.addWidget(content_card, 1)
 
     return ConverterPageRefs(
@@ -544,6 +561,7 @@ def build_converter_page(win: Any, parent: QWidget) -> ConverterPageRefs:
         table_header=table_header,
         table_empty_overlay=table_empty_overlay,
         table_empty_icon=table_empty_icon,
+        converter_splitter=converter_splitter,
         converter_inspector=panel,
         converter_cover_panel=panel,
         cover_preview_lbl=panel.cover_preview_lbl,

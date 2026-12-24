@@ -1,10 +1,11 @@
-# Versto v3.1.0 (build 542)
+# Versto v3.1.0 (build 543)
 
 ## Русская версия
 
 **Сквозной доступ к скачанным и облачным книгам всех библиотек через встроенный OPDS-сервер и веб-полку с автодокачкой по запросу, а также усиление защиты импорта веб-статей, политики активации локальных плагинов и фильтрация локальных AI-провайдеров.**
 
 ### _Улучшения_
+- _Адаптивность под 13″ экраны: правый инспектор Конвертера переведён на гибкую ширину 280–340 px через `QSplitter` с сохранением позиции, минимальный размер главного окна снижен с 1120×700 до 960×640, а на узких окнах (< 1120 px) инспектор автоматически сворачивается с гистерезисом обратного раскрытия (≥ 1160 px) и возможностью ручного открытия по `Cmd+I` / `Ctrl+I` без перезаписи пользовательской настройки._
 - _Отложенная смена языка интерфейса: переключение языка во время работы фоновых задач (конвертация, импорт, индексация, сканирование ридера) больше не блокируется модальным предупреждением — выбор сохраняется сразу, показывается неблокирующий тост с кнопкой «Отменить», а интерфейс автоматически обновляется после завершения фоновых задач (с защитой от пересборки поверх открытых модальных диалогов)._
 - _Интерфейс Конвертера: из верхнего баннера удалены дублирующиеся элементы выбора пресета, формата и статуса профиля — в баннере остались только первичные действия (Добавить, URL, Очистить, Конвертировать, На ридер, Wi-Fi / QR), а глобальные параметры пакета сосредоточены в правой панели инспектора._
 - _Фиксация версии `fb2cng` (`fbc`) для релиза Versto: автоматическая загрузка теперь скачивает строго закреплённую версию (`v2.1.1`) без тихого отката на `releases/latest` (при HTTP 404 — жёсткая остановка с выбором файла вручную) и с `.bak`-откатом при сбое замены; при обнаружении другой версии локального `fbc` (старше или новее) предлагается обновить или понизить версию с опцией подавления напоминания для конкретной пары версий; добавлен выбор пользовательского бинарника `fbc` и кнопки управления версией в мастере первого запуска и на странице «О программе», а также предупреждение о несовпадении версий в CLI._
@@ -26,6 +27,7 @@
 **End-to-end access to downloaded and cloud books from all libraries via the built-in OPDS server and Web Shelf with on-demand downloading, plus hardened web-article import protection, local plugin activation policy, and local AI provider filtering.**
 
 ### _Improvements_
+- _13″ screen responsiveness: made the Converter inspector panel resizable (280–340 px) via a persisted `QSplitter`, lowered the main window `minimumSize` from 1120×700 to 960×640, and added automatic inspector collapse on narrow windows (< 1120 px) with expand hysteresis (≥ 1160 px) and manual `Cmd+I` / `Ctrl+I` override without overwriting the saved preference._
 - _Deferred interface language switching: changing the UI language while background tasks are running (conversion, import, indexing, reader scanning) is no longer blocked by a modal warning — the choice is saved immediately, a non-blocking toast with an Undo action is shown, and the interface updates automatically once background tasks finish (safely waiting if a modal dialog is open)._
 - _Converter UI: removed duplicate preset, format, and profile status controls from the top banner so it contains only primary actions (Add, URL, Clear, Convert, Send to Reader, Wi-Fi / QR), keeping global batch parameters consolidated in the right-hand inspector panel._
 - _Pinned `fb2cng` (`fbc`) version per Versto release: automatic setup now downloads strictly the pinned release (`v2.1.1`) without silent fallback to `releases/latest` (HTTP 404 performs a hard stop with manual binary selection) and includes `.bak` rollback on failed replacement; when an older or newer local `fbc` is detected, Versto prompts to upgrade or downgrade with per-pair dismissal (`target:detected`); added custom `fbc` binary selection and version management controls in the First-Run Wizard and About page, plus a non-blocking version mismatch warning in the CLI._

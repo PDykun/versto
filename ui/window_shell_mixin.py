@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -67,6 +68,8 @@ from ui.theme import (
 )
 
 logger = get_logger("app")
+CONVERTER_INSPECTOR_AUTO_COLLAPSE_WIDTH = 1120
+CONVERTER_INSPECTOR_AUTO_EXPAND_WIDTH = 1160
 
 
 def _resolve_show_themed_message():
@@ -272,16 +275,51 @@ class MainWindowShellMixin:
             header.setSectionResizeMode(6, QHeaderView.ResizeMode.Interactive)
         table.viewport().update()
 
+    def _on_converter_splitter_moved(self) -> None:
+        if getattr(self, "_closing", False):
+            return
+        conv_view = getattr(getattr(self, "views", None), "converter", None)
+        conv_sp = getattr(conv_view, "converter_splitter", None) if conv_view is not None else None
+        if conv_sp is None or not isinstance(getattr(self, "app_settings", None), dict):
+            return
+        try:
+            self.app_settings["converter_splitter_state"] = self._encode_qt_state(conv_sp.saveState())
+        except Exception:
+            return
+        if hasattr(self, "_schedule_settings_save"):
+            self._schedule_settings_save(update_fbc_config=False)
+
+    def _update_responsive_converter_inspector(self, width: int | None = None) -> None:
+        if getattr(self, "_closing", False):
+            return
+        w = int(self.width() if width is None else width)
+        if w <= 0:
+            return
+        was_auto = bool(getattr(self, "_converter_inspector_auto_collapsed", False))
+        if w < CONVERTER_INSPECTOR_AUTO_COLLAPSE_WIDTH:
+            if not was_auto:
+                self._converter_inspector_auto_collapsed = True
+                self._sync_converter_cover_panel_visibility()
+        elif w >= CONVERTER_INSPECTOR_AUTO_EXPAND_WIDTH:
+            changed = was_auto or bool(getattr(self, "_converter_inspector_manual_open_narrow", False))
+            self._converter_inspector_auto_collapsed = False
+            self._converter_inspector_manual_open_narrow = False
+            if changed:
+                self._sync_converter_cover_panel_visibility()
+
     def _sync_converter_cover_panel_visibility(self):
         conv_view = getattr(getattr(self, "views", None), "converter", None)
         panel = conv_view.converter_cover_panel if conv_view is not None else None
         table = conv_view.table if conv_view is not None else None
         settings = getattr(self, "app_settings", None) or {}
         basic = is_basic_ui_mode(settings)
-        collapsed = str(settings.get("converter_inspector_collapsed", "false")).lower() == "true"
+        user_collapsed = str(settings.get("converter_inspector_collapsed", "false")).lower() == "true"
+        auto_collapsed = bool(getattr(self, "_converter_inspector_auto_collapsed", False))
+        manual_open_narrow = bool(getattr(self, "_converter_inspector_manual_open_narrow", False))
+        effective_collapsed = user_collapsed or (auto_collapsed and not manual_open_narrow)
         if panel is not None:
             has_rows = table.rowCount() > 0 if table is not None else False
-            panel.setVisible((not collapsed) and ((not basic) or has_rows))
+            panel.setVisible((not effective_collapsed) and ((not basic) or has_rows))
         if conv_view is not None:
             conv_view.btn_cover_studio.setVisible(not basic)
             if not basic:
@@ -599,6 +637,7 @@ class MainWindowShellMixin:
         toast = getattr(self, "_toast_widget", None)
         if toast is not None and toast.isVisible():
             toast.reposition()
+        self._update_responsive_converter_inspector(self.width())
 
     def dragEnterEvent(self, event: QDragEnterEvent):
         if event.mimeData().hasUrls():
@@ -702,6 +741,7 @@ class MainWindowShellMixin:
         content_layout.setSpacing(0)
 
         self.pages = QStackedWidget(content_host)
+        self.pages.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         content_layout.addWidget(self.pages, 1)
         body_layout.addWidget(content_host, 1)
         root_layout.addLayout(body_layout, 1)
@@ -776,6 +816,7 @@ class MainWindowShellMixin:
         self.update_header_status()
         self._restore_widgets_layout_state()
         self.apply_ui_mode(self.app_settings.get("ui_mode", UI_MODE_STUDIO), save=False)
+        self._update_responsive_converter_inspector(self.width())
         self._sync_library_inspector_panel_visibility()
         self._sync_titlebar_panel_toggles()
         self._ensure_bg_tasks_registry()
@@ -912,11 +953,20 @@ class MainWindowShellMixin:
             panel = conv_view.converter_cover_panel if conv_view is not None else None
             if panel is not None:
                 now_visible = panel.isHidden()
-                panel.setVisible(now_visible)
-                if hasattr(self, "app_settings") and isinstance(self.app_settings, dict):
-                    self.app_settings["converter_inspector_collapsed"] = "false" if now_visible else "true"
-                    if hasattr(self, "save_app_settings"):
-                        self.save_app_settings()
+                if getattr(self, "_converter_inspector_auto_collapsed", False):
+                    self._converter_inspector_manual_open_narrow = now_visible
+                    if now_visible and isinstance(getattr(self, "app_settings", None), dict):
+                        if str(self.app_settings.get("converter_inspector_collapsed", "false")).lower() == "true":
+                            self.app_settings["converter_inspector_collapsed"] = "false"
+                            if hasattr(self, "save_app_settings"):
+                                self.save_app_settings()
+                    self._sync_converter_cover_panel_visibility()
+                else:
+                    panel.setVisible(now_visible)
+                    if hasattr(self, "app_settings") and isinstance(self.app_settings, dict):
+                        self.app_settings["converter_inspector_collapsed"] = "false" if now_visible else "true"
+                        if hasattr(self, "save_app_settings"):
+                            self.save_app_settings()
         elif idx == PAGE_STYLES_INDEX:
             css_view = getattr(getattr(self, "views", None), "css", None)
             panel = getattr(css_view, "page_preview", None) if css_view is not None else None

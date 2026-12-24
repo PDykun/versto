@@ -111,6 +111,7 @@ class ConverterPageRefs:
     table_header: CheckableHeaderView
     table_empty_overlay: QFrame
     table_empty_icon: SvgIconLabel
+    converter_splitter: QSplitter
     converter_inspector: ConverterInspectorPanel
     converter_cover_panel: ConverterInspectorPanel
     cover_preview_lbl: InspectorCoverDropLabel

@@ -118,6 +118,12 @@ class MainWindowLifecycleMixin:
                 )
             except Exception as e:
                 logger.debug("Не удалось сохранить состояние колонок таблицы: %s", e)
+        conv_sp = getattr(conv_view, "converter_splitter", None) if conv_view is not None else None
+        if conv_sp is not None:
+            try:
+                self.app_settings["converter_splitter_state"] = self._encode_qt_state(conv_sp.saveState())
+            except Exception as e:
+                logger.debug("Не удалось сохранить состояние сплиттера converter_splitter: %s", e)
         lib_view = getattr(getattr(self, "views", None), "library", None)
         if lib_view is not None:
             for attr, key in (
@@ -194,6 +200,14 @@ class MainWindowLifecycleMixin:
                         )
                 except Exception as e:
                     logger.debug("Не удалось восстановить состояние колонок таблицы: %s", e)
+        conv_sp = getattr(conv_view, "converter_splitter", None) if conv_view is not None else None
+        if conv_sp is not None:
+            raw_sp = self._decode_qt_state(self.app_settings.get("converter_splitter_state", ""))
+            if not raw_sp.isEmpty():
+                try:
+                    conv_sp.restoreState(raw_sp)
+                except Exception as e:
+                    logger.debug("Не удалось восстановить состояние сплиттера converter_splitter: %s", e)
         lib_view = getattr(getattr(self, "views", None), "library", None)
         if lib_view is not None:
             for attr, key in (

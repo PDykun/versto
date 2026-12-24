@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent, QMouseEvent
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -33,7 +33,9 @@ from core.queue_services import format_author_display, has_book_overrides, parse
 from ui.svg_icons import SvgTextButton
 from ui.widgets.common_ui import FormatComboBox
 
+INSPECTOR_MIN_WIDTH = 280
 INSPECTOR_WIDTH = 320
+INSPECTOR_MAX_WIDTH = 340
 _COVER_IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"})
 _BULK_KEEP_SENTINEL = "__keep__"
 
@@ -117,7 +119,7 @@ class InspectorCoverDropLabel(QLabel):
 
 
 class ConverterInspectorPanel(QFrame):
-    """Контекстный правый инспектор Конвертера (320 px, 3 состояния)."""
+    """Контекстный правый инспектор Конвертера (280–340 px, 3 состояния)."""
 
     STATE_BATCH = 0
     STATE_SINGLE = 1
@@ -135,8 +137,9 @@ class ConverterInspectorPanel(QFrame):
 
         self.setObjectName("ConverterInspectorPanel")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setFixedWidth(INSPECTOR_WIDTH)
-        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+        self.setMinimumWidth(INSPECTOR_MIN_WIDTH)
+        self.setMaximumWidth(INSPECTOR_MAX_WIDTH)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -166,6 +169,10 @@ class ConverterInspectorPanel(QFrame):
 
         self.sync_batch_settings()
         self.sync_selection([])
+
+    def sizeHint(self) -> QSize:
+        base = super().sizeHint()
+        return QSize(INSPECTOR_WIDTH, base.height())
 
     # ------------------------------------------------------------------
     # Вспомогательные строители

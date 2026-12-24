@@ -505,6 +505,75 @@ class TestConverterInspectorUI(unittest.TestCase):
             self.assertEqual(insp.cb_batch_device.currentData(), "kobo")
             self.assertEqual(insp.cb_batch_format.currentData(), self.win.app_settings.get("output_format"))
 
+    def test_responsive_13inch_splitter_minsize_and_auto_collapse(self):
+        from PyQt6.QtWidgets import QSplitter
+
+        from ui.widgets.converter_inspector import INSPECTOR_MAX_WIDTH, INSPECTOR_MIN_WIDTH
+
+        self.win.switch_page(PAGE_CONVERTER_INDEX)
+        self.assertEqual(self.win.minimumWidth(), 960)
+        self.assertEqual(self.win.minimumHeight(), 640)
+
+        conv = self.win.views.converter
+        sp = conv.converter_splitter
+        insp = conv.converter_inspector
+        self.assertIsInstance(sp, QSplitter)
+        self.assertEqual(insp.minimumWidth(), INSPECTOR_MIN_WIDTH)
+        self.assertEqual(insp.maximumWidth(), INSPECTOR_MAX_WIDTH)
+        self.assertEqual(INSPECTOR_MIN_WIDTH, 280)
+        self.assertEqual(INSPECTOR_MAX_WIDTH, 340)
+
+        # Сохранение и восстановление позиции сплиттера инспектора
+        sp.setSizes([950, 290])
+        self.app.processEvents()
+        self.win._save_ui_layout_state()
+        saved_state = self.win.app_settings.get("converter_splitter_state", "")
+        self.assertTrue(saved_state)
+
+        sp.setSizes([900, 340])
+        self.app.processEvents()
+        self.win._restore_widgets_layout_state()
+        self.app.processEvents()
+        self.assertGreaterEqual(insp.width(), INSPECTOR_MIN_WIDTH)
+        self.assertLessEqual(insp.width(), INSPECTOR_MAX_WIDTH)
+        self.assertAlmostEqual(insp.width(), 290, delta=6)
+
+        # Сжатие окна до 960×640: окно сжимается без клиппинга, инспектор автосворачивается без перезаписи настройки
+        self.win.resize(960, 640)
+        self.app.processEvents()
+        self.assertEqual(self.win.width(), 960)
+        self.assertEqual(self.win.height(), 640)
+        self.assertTrue(insp.isHidden())
+        self.assertEqual(self.win.app_settings.get("converter_inspector_collapsed", "false"), "false")
+
+        # Зона гистерезиса (1140 px < 1160 px): инспектор остаётся скрытым
+        self.win.resize(1140, 680)
+        self.app.processEvents()
+        self.assertTrue(insp.isHidden())
+
+        # Расширение окна обратно (>= 1160 px): инспектор возвращается автоматически
+        self.win.resize(1280, 800)
+        self.app.processEvents()
+        self.assertFalse(insp.isHidden())
+
+        # Ручной override (Cmd+I) на узком окне открывает и удерживает инспектор без порчи настройки
+        self.win.resize(980, 680)
+        self.app.processEvents()
+        self.assertTrue(insp.isHidden())
+
+        self.win.toggle_active_right_panel()
+        self.app.processEvents()
+        self.assertFalse(insp.isHidden())
+
+        self.win.resize(1020, 680)
+        self.app.processEvents()
+        self.assertFalse(insp.isHidden())
+
+        self.win.toggle_active_right_panel()
+        self.app.processEvents()
+        self.assertTrue(insp.isHidden())
+        self.assertEqual(self.win.app_settings.get("converter_inspector_collapsed", "false"), "false")
+
 
 class TestConversionControllerOverrideGroups(unittest.TestCase):
     """Тест группировки и изолированного выполнения переопределений в ConversionController."""
