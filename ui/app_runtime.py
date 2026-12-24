@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import QApplication, QWidget
 from core.app_identity import USER_DATA_DIR_NAME
 from core.config import migrate_fbc_config_211
 from core.fb2_processor import sync_bundled_cleaner_rules
-from core.fb2cng_manager import resolve_local_fbc
+from core.fb2cng_manager import FBC_TARGET_VERSION, resolve_local_fbc
 from core.legacy_rebrand_migration import migrate_from_legacy_fbc_gui
 from core.logger import get_logger
 from core.migrations import run_startup_migrations
@@ -27,7 +27,7 @@ from core.version import __build__
 logger = get_logger("app")
 
 THIRD_PARTY_NAME = "fb2cng"
-THIRD_PARTY_VERSION = "2.1.1"
+THIRD_PARTY_VERSION = FBC_TARGET_VERSION
 THIRD_PARTY_URL = "https://github.com/rupor-github/fb2cng"
 
 _RUNTIME_PATH_ATTRS = frozenset(
@@ -321,15 +321,16 @@ def setup_app_environment(root_dir: str | None = None, *, build_number: int = __
                             except OSError:
                                 pass
 
-    # Дистрибутив не включает сторонний бинарник fbc: ищем локально только криптографически подтверждённый бинарник
-    local_fbc = resolve_local_fbc(user_data_dir=user_data_dir)
-    fbc_cmd = local_fbc["path"] if local_fbc else ""
-    fbc_ver = local_fbc["version"] if local_fbc else ""
-
     cfg_path = os.path.join(user_data_dir, "config.yaml")
     css_path = os.path.join(user_data_dir, "ebook_styles.css")
     bundled_css_path = os.path.join(bundle_dir, "ebook_styles.css")
     settings_path = os.path.join(user_data_dir, "settings.json")
+    custom_fbc_path = _read_startup_setting_str(settings_path, "fbc_custom_path")
+
+    # Дистрибутив не включает сторонний бинарник fbc: ищем локально только криптографически подтверждённый бинарник
+    local_fbc = resolve_local_fbc(user_data_dir=user_data_dir, custom_fbc_path=custom_fbc_path or None)
+    fbc_cmd = local_fbc["path"] if local_fbc else ""
+    fbc_ver = local_fbc["version"] if local_fbc else ""
     migrate_fbc_config_211(cfg_path, css_path)
     migration_report = run_startup_migrations(
         user_data_dir,
@@ -361,24 +362,29 @@ def setup_app_environment(root_dir: str | None = None, *, build_number: int = __
     return env_paths, migration_report
 
 
-def _read_startup_debug_flag(settings_path_or_dir: str) -> bool:
+def _read_startup_setting_str(settings_path_or_dir: str, key: str, default: str = "") -> str:
     if not settings_path_or_dir:
-        return False
+        return default
     settings_path = (
         os.path.join(settings_path_or_dir, "settings.json")
         if os.path.isdir(settings_path_or_dir)
         else settings_path_or_dir
     )
     if not os.path.isfile(settings_path):
-        return False
+        return default
     try:
         with open(settings_path, encoding="utf-8-sig") as f:
             data = json.load(f)
         if isinstance(data, dict):
-            return str(data.get("debug_logging", "false")).strip().lower() == "true"
+            val = data.get(key, default)
+            return str(val).strip() if isinstance(val, str) else default
     except (OSError, ValueError, TypeError):
         pass
-    return False
+    return default
+
+
+def _read_startup_debug_flag(settings_path_or_dir: str) -> bool:
+    return _read_startup_setting_str(settings_path_or_dir, "debug_logging", "false").lower() == "true"
 
 
 def get_user_guide_url(lang_code=None) -> str:

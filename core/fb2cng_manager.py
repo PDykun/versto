@@ -24,13 +24,16 @@ from core.fb2cng_local import (
     FBC_VERIFIED_CACHE_FILE,
     KNOWN_FBC_HASHES,
     FbcDownloadCancelledError,
+    FbcPinnedReleaseMissingError,
     _load_verified_cache,
     _match_trusted_binary_hash,
     _matches_verified_cache,
     _save_verified_cache,
+    classify_fbc_version,
     compute_file_hashes,
     find_local_fbc_candidates,
     get_fbc_binary_name,
+    get_fbc_source_scope,
     is_compatible_fbc_version,
     normalize_platform_arch,
     parse_fbc_version_output,
@@ -135,25 +138,93 @@ def download_and_install_fbc(
     )
 
 
-def resolve_local_fbc(user_data_dir=None, extra_dirs=None, include_system_path=True):
+def register_user_selected_fbc(filepath, user_data_dir, target_version=FBC_TARGET_VERSION):
+    """Проверяет выбранный пользователем файл fbc и сохраняет его хэш в локальный кэш доверенных."""
+    info = inspect_fbc_binary(filepath, user_data_dir=user_data_dir, require_trusted_hash=False)
+    if not info.get("is_fb2cng"):
+        err_code = info.get("error") or "not_fb2cng"
+        return {
+            "ok": False,
+            "path": filepath,
+            "version": "",
+            "reason": err_code,
+            "error": err_code,
+        }
+    if not info.get("compatible"):
+        return {
+            "ok": False,
+            "path": filepath,
+            "version": info.get("version", ""),
+            "reason": "incompatible_version",
+            "error": "incompatible_version",
+        }
+    _save_verified_cache(
+        user_data_dir,
+        {
+            "version": info["version"],
+            "md5": info["md5"],
+            "sha256": info["sha256"],
+            "tag": f"v{info['version']}",
+            "source": "user_selected",
+        },
+    )
+    ver_status = classify_fbc_version(info["version"], target_version=target_version)
+    return {
+        "ok": True,
+        "path": filepath,
+        "version": info["version"],
+        "target_version": str(target_version),
+        "version_status": ver_status,
+        "mismatch": ver_status != "exact_match",
+        "source_scope": "custom",
+        "md5": info["md5"],
+        "sha256": info["sha256"],
+        "source": "user_selected",
+        "verified": True,
+        "unverified": False,
+        "downloaded": False,
+        "reason": "",
+        "error": "",
+    }
+
+
+def resolve_local_fbc(
+    user_data_dir=None,
+    extra_dirs=None,
+    include_system_path=True,
+    custom_fbc_path=None,
+    target_version=FBC_TARGET_VERSION,
+):
     """Быстрый оффлайн-поиск криптографически подтверждённого локального fbc без запуска недоверенных бинарников."""
+    fallback_hit = None
     for cand in find_local_fbc_candidates(
         user_data_dir=user_data_dir,
         extra_dirs=extra_dirs,
         include_system_path=include_system_path,
+        custom_fbc_path=custom_fbc_path,
     ):
         info = inspect_fbc_binary(cand, user_data_dir=user_data_dir, require_trusted_hash=True)
         if info.get("is_fb2cng") and info.get("compatible"):
             ver_res = verify_binary_against_github(info, user_data_dir=user_data_dir, check_github=False)
             if ver_res.get("verified"):
-                return {
+                ver_status = classify_fbc_version(info["version"], target_version=target_version)
+                scope = get_fbc_source_scope(cand, user_data_dir=user_data_dir, custom_fbc_path=custom_fbc_path)
+                hit = {
                     "path": cand,
                     "version": info["version"],
+                    "target_version": str(target_version),
+                    "version_status": ver_status,
+                    "mismatch": ver_status != "exact_match",
+                    "source_scope": scope,
                     "md5": info["md5"],
                     "sha256": info["sha256"],
                     "source": ver_res.get("source", ""),
                 }
-    return None
+                if scope == "custom" or ver_status == "exact_match":
+                    return hit
+                if fallback_hit is None:
+                    fallback_hit = hit
+    return fallback_hit
 
 
 def ensure_fbc_available(
@@ -167,77 +238,105 @@ def ensure_fbc_available(
     status_callback=None,
     cancel_event=None,
     allow_unverified=False,
+    custom_fbc_path=None,
+    force_download=False,
 ):
     """Ищет fbc в системе, проверяет SHA-256 до запуска и сверяет с GitHub, а при отсутствии/несоответствии — скачивает."""
-    if status_callback:
-        status_callback("searching")
-
-    candidates = find_local_fbc_candidates(
-        user_data_dir=user_data_dir,
-        extra_dirs=extra_dirs,
-        include_system_path=include_system_path,
-    )
-    last_reason = "not_found"
+    last_reason = "version_switch" if force_download else "not_found"
     rejected_details = []
 
-    for cand in candidates:
-        if cancel_event is not None and cancel_event.is_set():
-            raise FbcDownloadCancelledError("Cancelled")
-        info = inspect_fbc_binary(
-            cand,
-            user_data_dir=user_data_dir,
-            require_trusted_hash=not allow_unverified,
-        )
-        if not info.get("is_fb2cng"):
-            last_reason = info.get("error") or "not_fb2cng"
-            rejected_details.append((cand, last_reason))
-            logger.info("Пропущен кандидат %s: %s", cand, last_reason)
-            continue
-        if not info.get("compatible"):
-            last_reason = "incompatible_version"
-            rejected_details.append((cand, f"version={info.get('version')}"))
-            logger.info("Несовместимая версия fbc в %s: v%s (нужна >= %s)", cand, info.get("version"), FBC_MIN_VERSION)
-            continue
-
+    if not force_download:
         if status_callback:
-            status_callback("verifying")
+            status_callback("searching")
 
-        ver_res = verify_binary_against_github(info, user_data_dir=user_data_dir, check_github=check_github)
-        if ver_res.get("verified") or (allow_unverified and ver_res.get("unverified")):
-            is_unverified = bool(ver_res.get("unverified"))
-            if is_unverified:
-                logger.warning(
-                    "Обнаружен fb2cng v%s без криптографического подтверждения (%s): %s",
-                    info["version"], ver_res.get("reason") or ver_res.get("source"), cand,
-                )
-            else:
+        candidates = find_local_fbc_candidates(
+            user_data_dir=user_data_dir,
+            extra_dirs=extra_dirs,
+            include_system_path=include_system_path,
+            custom_fbc_path=custom_fbc_path,
+        )
+        best_mismatch = None
+
+        for cand in candidates:
+            if cancel_event is not None and cancel_event.is_set():
+                raise FbcDownloadCancelledError("Cancelled")
+            info = inspect_fbc_binary(
+                cand,
+                user_data_dir=user_data_dir,
+                require_trusted_hash=not allow_unverified,
+            )
+            if not info.get("is_fb2cng"):
+                last_reason = info.get("error") or "not_fb2cng"
+                rejected_details.append((cand, last_reason))
+                logger.info("Пропущен кандидат %s: %s", cand, last_reason)
+                continue
+            if not info.get("compatible"):
+                last_reason = "incompatible_version"
+                rejected_details.append((cand, f"version={info.get('version')}"))
                 logger.info(
-                    "Обнаружен и проверен fb2cng v%s: %s (md5=%s, source=%s)",
-                    info["version"], cand, info["md5"], ver_res.get("source"),
+                    "Несовместимая версия fbc в %s: v%s (нужна >= %s)",
+                    cand, info.get("version"), FBC_MIN_VERSION,
                 )
-            return {
-                "ok": True,
-                "path": cand,
-                "version": info["version"],
-                "md5": info["md5"],
-                "sha256": info["sha256"],
-                "source": ver_res.get("source", ""),
-                "verified": bool(ver_res.get("verified")),
-                "unverified": is_unverified,
-                "downloaded": False,
-                "reason": ver_res.get("reason", ""),
-                "error": "",
-            }
+                continue
 
-        last_reason = ver_res.get("reason") or "verification_failed"
-        rejected_details.append((cand, last_reason))
-        logger.warning("Кандидат %s не прошёл проверку (%s)", cand, last_reason)
+            if status_callback:
+                status_callback("verifying")
+
+            ver_res = verify_binary_against_github(info, user_data_dir=user_data_dir, check_github=check_github)
+            if ver_res.get("verified") or (allow_unverified and ver_res.get("unverified")):
+                is_unverified = bool(ver_res.get("unverified"))
+                ver_status = classify_fbc_version(info["version"], target_version=target_version)
+                scope = get_fbc_source_scope(cand, user_data_dir=user_data_dir, custom_fbc_path=custom_fbc_path)
+                payload = {
+                    "ok": True,
+                    "path": cand,
+                    "version": info["version"],
+                    "target_version": str(target_version),
+                    "version_status": ver_status,
+                    "mismatch": ver_status != "exact_match",
+                    "source_scope": scope,
+                    "md5": info["md5"],
+                    "sha256": info["sha256"],
+                    "source": ver_res.get("source", ""),
+                    "verified": bool(ver_res.get("verified")),
+                    "unverified": is_unverified,
+                    "downloaded": False,
+                    "reason": ver_res.get("reason", ""),
+                    "error": "",
+                }
+                if scope == "custom" or ver_status == "exact_match":
+                    if is_unverified:
+                        logger.warning(
+                            "Обнаружен fb2cng v%s без криптографического подтверждения (%s): %s",
+                            info["version"], ver_res.get("reason") or ver_res.get("source"), cand,
+                        )
+                    else:
+                        logger.info(
+                            "Обнаружен и проверен fb2cng v%s: %s (md5=%s, source=%s)",
+                            info["version"], cand, info["md5"], ver_res.get("source"),
+                        )
+                    return payload
+                if best_mismatch is None:
+                    best_mismatch = payload
+                continue
+
+            last_reason = ver_res.get("reason") or "verification_failed"
+            rejected_details.append((cand, last_reason))
+            logger.warning("Кандидат %s не прошёл проверку (%s)", cand, last_reason)
+
+        if best_mismatch is not None:
+            logger.info(
+                "Обнаружен fb2cng v%s (%s), отличается от рекомендуемой v%s: %s",
+                best_mismatch["version"], best_mismatch["source_scope"], target_version, best_mismatch["path"],
+            )
+            return best_mismatch
 
     if not allow_download:
         return {
             "ok": False,
             "path": "",
             "version": "",
+            "target_version": str(target_version),
             "md5": "",
             "sha256": "",
             "source": "",
@@ -264,6 +363,7 @@ def ensure_fbc_available(
             "ok": False,
             "path": "",
             "version": "",
+            "target_version": str(target_version),
             "md5": "",
             "sha256": "",
             "source": "",
@@ -272,12 +372,28 @@ def ensure_fbc_available(
             "reason": last_reason,
             "error": "cancelled",
         }
+    except FbcPinnedReleaseMissingError as e:
+        logger.warning("Закреплённый релиз fb2cng v%s не найден на GitHub (HTTP 404): %s", target_version, e)
+        return {
+            "ok": False,
+            "path": "",
+            "version": "",
+            "target_version": str(target_version),
+            "md5": "",
+            "sha256": "",
+            "source": "",
+            "downloaded": False,
+            "pinned_release_missing": True,
+            "reason": "pinned_release_missing",
+            "error": str(e),
+        }
     except Exception as e:
         logger.exception("Не удалось скачать fb2cng с GitHub: %s", e)
         return {
             "ok": False,
             "path": "",
             "version": "",
+            "target_version": str(target_version),
             "md5": "",
             "sha256": "",
             "source": "",
@@ -295,11 +411,21 @@ if HAS_PYQT:
         progress_changed = pyqtSignal(int, int, str)
         finished_check = pyqtSignal(dict)
 
-        def __init__(self, user_data_dir, target_version=FBC_TARGET_VERSION, allow_download=True, parent=None):
+        def __init__(
+            self,
+            user_data_dir,
+            target_version=FBC_TARGET_VERSION,
+            allow_download=True,
+            custom_fbc_path="",
+            force_download=False,
+            parent=None,
+        ):
             super().__init__(parent)
             self.user_data_dir = user_data_dir
             self.target_version = target_version
             self.allow_download = allow_download
+            self.custom_fbc_path = str(custom_fbc_path or "").strip()
+            self.force_download = bool(force_download)
             self._cancel_event = threading.Event()
 
         def cancel(self):
@@ -312,6 +438,8 @@ if HAS_PYQT:
                 target_version=self.target_version,
                 allow_download=self.allow_download,
                 check_github=True,
+                custom_fbc_path=self.custom_fbc_path or None,
+                force_download=self.force_download,
                 progress_callback=lambda dl, tot, name: self.progress_changed.emit(int(dl), int(tot), str(name)),
                 status_callback=lambda st: self.status_changed.emit(str(st)),
                 cancel_event=self._cancel_event,
@@ -329,6 +457,7 @@ __all__ = [
     "FBC_TARGET_VERSION",
     "FBC_VERIFIED_CACHE_FILE",
     "FbcDownloadCancelledError",
+    "FbcPinnedReleaseMissingError",
     "HAS_PYQT",
     "KNOWN_FBC_HASHES",
     "MAX_ARCHIVE_BIN_BYTES",
@@ -341,6 +470,7 @@ __all__ = [
     "_match_trusted_binary_hash",
     "_matches_verified_cache",
     "_save_verified_cache",
+    "classify_fbc_version",
     "compute_file_hashes",
     "download_and_install_fbc",
     "ensure_fbc_available",
@@ -348,11 +478,13 @@ __all__ = [
     "fetch_release_checksums",
     "find_local_fbc_candidates",
     "get_fbc_binary_name",
+    "get_fbc_source_scope",
     "inspect_fbc_binary",
     "is_compatible_fbc_version",
     "normalize_platform_arch",
     "parse_checksums_text",
     "parse_fbc_version_output",
+    "register_user_selected_fbc",
     "resolve_local_fbc",
     "select_release_asset",
     "shutil",

@@ -128,14 +128,27 @@ class TestFbcManager(unittest.TestCase):
             with open(p_usr, "wb") as f:
                 f.write(b"usr")
 
+            dir_custom = os.path.join(td, "custombin")
+            os.makedirs(dir_custom)
+            p_custom = os.path.join(dir_custom, bin_name)
+            with open(p_custom, "wb") as f:
+                f.write(b"custom")
+
             with mock.patch.dict(os.environ, {"PATH": dir_path}), \
                  mock.patch.object(fbc_manager.shutil, "which", return_value=p_sys):
-                cands = fbc_manager.find_local_fbc_candidates(user_data_dir=dir_user, include_system_path=True)
+                cands = fbc_manager.find_local_fbc_candidates(
+                    user_data_dir=dir_user,
+                    include_system_path=True,
+                    custom_fbc_path=p_custom,
+                )
 
             real_cands = [os.path.realpath(c) for c in cands]
-            self.assertIn(os.path.realpath(p_sys), real_cands)
+            self.assertIn(os.path.realpath(p_custom), real_cands)
             self.assertIn(os.path.realpath(p_usr), real_cands)
-            self.assertEqual(real_cands.index(os.path.realpath(p_sys)), 0)
+            self.assertIn(os.path.realpath(p_sys), real_cands)
+            self.assertEqual(real_cands.index(os.path.realpath(p_custom)), 0)
+            self.assertEqual(real_cands.index(os.path.realpath(p_usr)), 1)
+            self.assertLess(real_cands.index(os.path.realpath(p_usr)), real_cands.index(os.path.realpath(p_sys)))
             self.assertEqual(len(real_cands), len(set(real_cands)))
 
     def test_verify_binary_known_hash_match_and_mismatch(self):
@@ -458,6 +471,202 @@ class TestFbcManager(unittest.TestCase):
                     fbc_manager.download_and_install_fbc(td, target_version="2.1.1")
             self.assertIn("mismatch", str(ctx.exception).lower())
             mock_inspect.assert_not_called()
+
+    def test_classify_fbc_version_and_source_scope(self):
+        self.assertEqual(fbc_manager.classify_fbc_version("2.1.1", target_version="2.1.1"), "exact_match")
+        self.assertEqual(fbc_manager.classify_fbc_version("2.2.1", target_version="2.1.1"), "newer_untested")
+        self.assertEqual(
+            fbc_manager.classify_fbc_version("2.1.1", target_version="2.2.0", min_version="2.1.1"),
+            "older_compatible",
+        )
+        self.assertEqual(fbc_manager.classify_fbc_version("2.1.0", target_version="2.1.1"), "older_incompatible")
+        self.assertEqual(fbc_manager.classify_fbc_version("3.0.0", target_version="2.1.1"), "older_incompatible")
+        self.assertEqual(fbc_manager.classify_fbc_version("not-a-ver", target_version="2.1.1"), "invalid")
+
+        with tempfile.TemporaryDirectory() as td:
+            managed_p = os.path.join(td, "fbc")
+            custom_p = os.path.join(td, "custom", "fbc")
+            sys_p = os.path.join(td, "sys", "fbc")
+            self.assertEqual(
+                fbc_manager.get_fbc_source_scope(custom_p, user_data_dir=td, custom_fbc_path=custom_p),
+                "custom",
+            )
+            self.assertEqual(
+                fbc_manager.get_fbc_source_scope(managed_p, user_data_dir=td),
+                "managed",
+            )
+            self.assertEqual(
+                fbc_manager.get_fbc_source_scope(sys_p, user_data_dir=td),
+                "system",
+            )
+
+    def test_download_and_install_fbc_404_hard_stop_without_latest_fallback(self):
+        err_404 = urllib.error.HTTPError("https://api.github.com/test", 404, "Not Found", {}, None)
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.object(fbc_manager, "normalize_platform_arch", return_value=("darwin", "arm64")), \
+                 mock.patch.object(fbc_manager, "fetch_github_release", side_effect=err_404) as mock_fetch:
+                with self.assertRaises(fbc_manager.FbcPinnedReleaseMissingError) as ctx:
+                    fbc_manager.download_and_install_fbc(td, target_version="2.1.1")
+            self.assertEqual(ctx.exception.target_version, "2.1.1")
+            mock_fetch.assert_called_once_with(version="2.1.1", timeout=mock.ANY)
+
+    def test_download_and_install_fbc_restores_backup_on_replace_failure(self):
+        if os.name == "nt":
+            self.skipTest("Unix shell mock binary test")
+
+        with tempfile.TemporaryDirectory() as td:
+            existing_path = os.path.join(td, "fbc")
+            with open(existing_path, "wb") as fh:
+                fh.write(b"ORIGINAL_BINARY_CONTENT")
+
+            fake_bin_content = (
+                b"#!/bin/sh\n"
+                b"echo 'fbc version 2.2.0 (go1.27.4) : deadbeef1234567890'\n"
+            )
+            zip_buf = io.BytesIO()
+            with zipfile.ZipFile(zip_buf, "w") as zf:
+                zf.writestr("fbc", fake_bin_content)
+            zip_bytes = zip_buf.getvalue()
+            zip_sha256 = hashlib.sha256(zip_bytes).hexdigest()
+            release_payload = {
+                "tag_name": "v2.2.0",
+                "assets": [
+                    {
+                        "name": "fbc-darwin-arm64.zip",
+                        "size": len(zip_bytes),
+                        "digest": f"sha256:{zip_sha256}",
+                        "browser_download_url": "https://example.invalid/fbc-darwin-arm64.zip",
+                    }
+                ],
+            }
+
+            with mock.patch("core.updater.socket.getaddrinfo", return_value=_FAKE_PUBLIC_DNS), \
+                 mock.patch.object(fbc_manager, "DEFAULT_ALLOWED_UPDATE_HOSTS", ("example.invalid",)), \
+                 mock.patch.object(fbc_manager, "normalize_platform_arch", return_value=("darwin", "arm64")), \
+                 mock.patch.object(fbc_manager, "fetch_github_release", return_value=release_payload), \
+                 mock.patch.object(fbc_manager.urllib.request, "urlopen", return_value=_FakeHttpResponse(zip_bytes)), \
+                 mock.patch("core.fb2cng_github.atomic_replace", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    fbc_manager.download_and_install_fbc(td, target_version="2.2.0")
+
+            with open(existing_path, "rb") as fh:
+                self.assertEqual(fh.read(), b"ORIGINAL_BINARY_CONTENT")
+            self.assertFalse(os.path.exists(existing_path + ".bak"))
+
+    def test_ensure_fbc_available_mismatch_force_download_and_404_result(self):
+        if os.name == "nt":
+            self.skipTest("Unix shell mock binary test")
+
+        with tempfile.TemporaryDirectory() as td:
+            fbc_221 = os.path.join(td, "fbc")
+            _make_fake_fbc_script(fbc_221, "fbc version 2.2.1 (go1.27.4) : aabbccdd")
+            reg = fbc_manager.register_user_selected_fbc(fbc_221, user_data_dir=td, target_version="2.1.1")
+            self.assertTrue(reg["ok"])
+            self.assertTrue(reg["mismatch"])
+            self.assertEqual(reg["version_status"], "newer_untested")
+
+            # 1. Без force_download возвращается mismatch=True без перезаписи
+            with mock.patch.object(fbc_manager, "download_and_install_fbc") as mock_dl:
+                res = fbc_manager.ensure_fbc_available(
+                    td,
+                    target_version="2.1.1",
+                    allow_download=True,
+                    check_github=False,
+                    include_system_path=False,
+                )
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["mismatch"])
+            self.assertEqual(res["version"], "2.2.1")
+            self.assertEqual(res["version_status"], "newer_untested")
+            self.assertFalse(res["downloaded"])
+            mock_dl.assert_not_called()
+
+            # 2. С force_download=True скачивается целевая версия со статусом downloading:version_switch
+            statuses = []
+            fake_dl = {
+                "ok": True,
+                "path": fbc_221,
+                "version": "2.1.1",
+                "target_version": "2.1.1",
+                "version_status": "exact_match",
+                "mismatch": False,
+                "source_scope": "managed",
+                "source": "github_download",
+                "downloaded": True,
+                "reason": "",
+                "error": "",
+            }
+            with mock.patch.object(fbc_manager, "download_and_install_fbc", return_value=fake_dl) as mock_dl:
+                res_sw = fbc_manager.ensure_fbc_available(
+                    td,
+                    target_version="2.1.1",
+                    allow_download=True,
+                    force_download=True,
+                    status_callback=statuses.append,
+                )
+            self.assertTrue(res_sw["ok"])
+            self.assertFalse(res_sw["mismatch"])
+            self.assertIn("downloading:version_switch", statuses)
+            mock_dl.assert_called_once()
+
+            # 3. При HTTP 404 (FbcPinnedReleaseMissingError) возвращается pinned_release_missing=True
+            with mock.patch.object(
+                fbc_manager,
+                "download_and_install_fbc",
+                side_effect=fbc_manager.FbcPinnedReleaseMissingError("404", target_version="2.1.1"),
+            ):
+                res_404 = fbc_manager.ensure_fbc_available(
+                    td,
+                    target_version="2.1.1",
+                    allow_download=True,
+                    force_download=True,
+                )
+            self.assertFalse(res_404["ok"])
+            self.assertTrue(res_404["pinned_release_missing"])
+            self.assertEqual(res_404["reason"], "pinned_release_missing")
+            self.assertEqual(res_404["target_version"], "2.1.1")
+
+    def test_resolve_local_fbc_prefers_managed_exact_match_over_system_mismatch(self):
+        if os.name == "nt":
+            self.skipTest("Unix shell mock binary test")
+
+        with tempfile.TemporaryDirectory() as td:
+            dir_usr = os.path.join(td, "usr")
+            dir_sys = os.path.join(td, "sys")
+            os.makedirs(dir_usr)
+            os.makedirs(dir_sys)
+            p_usr = _make_fake_fbc_script(os.path.join(dir_usr, "fbc"), "fbc version 2.1.1 (go1.27.4) : 1111111")
+            p_sys = _make_fake_fbc_script(os.path.join(dir_sys, "fbc"), "fbc version 2.2.1 (go1.27.4) : 2222222")
+            fbc_manager.register_user_selected_fbc(p_usr, user_data_dir=dir_usr, target_version="2.1.1")
+            fbc_manager.register_user_selected_fbc(p_sys, user_data_dir=dir_usr, target_version="2.1.1")
+
+            with mock.patch.object(fbc_manager, "normalize_platform_arch", return_value=("linux", "amd64")), \
+                 mock.patch.dict(os.environ, {"PATH": dir_sys}), \
+                 mock.patch.object(fbc_manager.shutil, "which", return_value=p_sys):
+                found = fbc_manager.resolve_local_fbc(
+                    user_data_dir=dir_usr,
+                    include_system_path=True,
+                    target_version="2.1.1",
+                )
+            self.assertIsNotNone(found)
+            self.assertEqual(os.path.realpath(found["path"]), os.path.realpath(p_usr))
+            self.assertFalse(found["mismatch"])
+            self.assertEqual(found["source_scope"], "managed")
+
+    def test_register_user_selected_fbc_rejects_invalid_and_incompatible(self):
+        if os.name == "nt":
+            self.skipTest("Unix shell mock binary test")
+
+        with tempfile.TemporaryDirectory() as td:
+            bad = _make_fake_fbc_script(os.path.join(td, "not_fbc"), "FreeBASIC Compiler 1.10.1")
+            r_bad = fbc_manager.register_user_selected_fbc(bad, user_data_dir=td)
+            self.assertFalse(r_bad["ok"])
+            self.assertEqual(r_bad["reason"], "not_fb2cng")
+
+            old = _make_fake_fbc_script(os.path.join(td, "old_fbc"), "fbc version 1.74.0 (go1.20) : 0000")
+            r_old = fbc_manager.register_user_selected_fbc(old, user_data_dir=td)
+            self.assertFalse(r_old["ok"])
+            self.assertEqual(r_old["reason"], "incompatible_version")
 
 
 if __name__ == "__main__":

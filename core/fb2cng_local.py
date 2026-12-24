@@ -40,6 +40,14 @@ class FbcDownloadCancelledError(Exception):
     """Исключение, выбрасываемое при отмене загрузки fb2cng пользователем."""
 
 
+class FbcPinnedReleaseMissingError(RuntimeError):
+    """Исключение, выбрасываемое при отсутствии закреплённого релиза fb2cng на GitHub (HTTP 404)."""
+
+    def __init__(self, message="", *, target_version=""):
+        super().__init__(message or f"Pinned fb2cng release v{target_version} not found (HTTP 404)")
+        self.target_version = str(target_version or "")
+
+
 def get_fbc_binary_name(os_name=None):
     target_os = (os_name or ("windows" if os.name == "nt" else sys.platform)).lower()
     return "fbc.exe" if target_os.startswith("win") else "fbc"
@@ -99,26 +107,100 @@ def parse_fbc_version_output(output_text):
     }
 
 
+def classify_fbc_version(
+    ver_str,
+    target_version=FBC_TARGET_VERSION,
+    min_version=FBC_MIN_VERSION,
+    max_major=FBC_MAX_MAJOR,
+):
+    """Классифицирует версию fb2cng относительно закреплённой target_version.
+
+    Возвращает одно из значений:
+    - 'exact_match': точное совпадение с target_version
+    - 'newer_untested': версия выше target_version (в пределах совместимой мажорной ветки)
+    - 'older_compatible': версия ниже target_version, но не ниже min_version
+    - 'older_incompatible': версия ниже min_version или выше max_major
+    - 'invalid': пустая или нераспознанная строка версии
+    """
+    if not ver_str or not str(ver_str).strip():
+        return "invalid"
+    cur = parse_version_tuple(ver_str)
+    if not cur or cur == (0,):
+        return "invalid"
+    req_min = parse_version_tuple(min_version)
+    req_target = parse_version_tuple(target_version)
+    max_len = max(len(cur), len(req_min), len(req_target))
+    cur_pad = cur + (0,) * (max_len - len(cur))
+    min_pad = req_min + (0,) * (max_len - len(req_min))
+    target_pad = req_target + (0,) * (max_len - len(req_target))
+    if cur_pad < min_pad:
+        return "older_incompatible"
+    if max_major is not None and cur_pad[0] > int(max_major):
+        return "older_incompatible"
+    if cur_pad == target_pad:
+        return "exact_match"
+    if cur_pad > target_pad:
+        return "newer_untested"
+    return "older_compatible"
+
+
 def is_compatible_fbc_version(ver_str, min_version=FBC_MIN_VERSION, max_major=FBC_MAX_MAJOR):
     """Проверяет, что версия fb2cng не ниже минимальной и принадлежит совместимой мажорной ветке."""
-    if not ver_str:
-        return False
-    cur = parse_version_tuple(ver_str)
-    req = parse_version_tuple(min_version)
-    max_len = max(len(cur), len(req))
-    cur_pad = cur + (0,) * (max_len - len(cur))
-    req_pad = req + (0,) * (max_len - len(req))
-    if cur_pad < req_pad:
-        return False
-    if max_major is not None and cur_pad[0] > int(max_major):
-        return False
-    return True
+    status = classify_fbc_version(
+        ver_str,
+        target_version=FBC_TARGET_VERSION,
+        min_version=min_version,
+        max_major=max_major,
+    )
+    return status in ("exact_match", "newer_untested", "older_compatible")
 
 
-def find_local_fbc_candidates(user_data_dir=None, extra_dirs=None, include_system_path=True):
-    """Ищет исполняемый файл fbc/fbc.exe по путям ОС (PATH, стандартные каталоги) и в папке данных приложения."""
+def get_fbc_source_scope(filepath, user_data_dir=None, custom_fbc_path=None):
+    """Определяет происхождение бинарника fbc: 'custom', 'managed' или 'system'."""
+    if not filepath:
+        return "system"
+    try:
+        real_fp = os.path.realpath(filepath)
+    except OSError:
+        real_fp = os.path.abspath(filepath)
+    if custom_fbc_path:
+        try:
+            real_custom = os.path.realpath(custom_fbc_path)
+        except OSError:
+            real_custom = os.path.abspath(custom_fbc_path)
+        if os.path.normcase(real_fp) == os.path.normcase(real_custom):
+            return "custom"
+    if user_data_dir:
+        try:
+            real_dir = os.path.realpath(user_data_dir)
+            fp_dir = os.path.dirname(real_fp)
+        except OSError:
+            real_dir = os.path.abspath(user_data_dir)
+            fp_dir = os.path.dirname(os.path.abspath(filepath))
+        if os.path.normcase(fp_dir) == os.path.normcase(real_dir):
+            return "managed"
+    return "system"
+
+
+def find_local_fbc_candidates(
+    user_data_dir=None,
+    extra_dirs=None,
+    include_system_path=True,
+    custom_fbc_path=None,
+):
+    """Ищет fbc/fbc.exe с приоритетом: custom_fbc_path -> user_data_dir -> extra_dirs -> PATH/стандартные пути ОС."""
     bin_name = get_fbc_binary_name()
     raw_candidates = []
+
+    if custom_fbc_path:
+        raw_candidates.append(str(custom_fbc_path).strip())
+
+    if user_data_dir:
+        raw_candidates.append(os.path.join(user_data_dir, bin_name))
+
+    for e_dir in (extra_dirs or ()):
+        if e_dir:
+            raw_candidates.append(os.path.join(e_dir, bin_name))
 
     if include_system_path:
         try:
@@ -173,13 +255,6 @@ def find_local_fbc_candidates(user_data_dir=None, extra_dirs=None, include_syste
         for s_dir in std_dirs:
             if s_dir:
                 raw_candidates.append(os.path.join(s_dir, bin_name))
-
-    if user_data_dir:
-        raw_candidates.append(os.path.join(user_data_dir, bin_name))
-
-    for e_dir in (extra_dirs or ()):
-        if e_dir:
-            raw_candidates.append(os.path.join(e_dir, bin_name))
 
     found = []
     seen = set()

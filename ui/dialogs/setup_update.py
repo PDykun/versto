@@ -1,6 +1,7 @@
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -424,6 +425,233 @@ def show_rebrand_update_dialog(
     )
     try:
         return dlg.exec() == QDialog.DialogCode.Accepted
+    finally:
+        dlg.deleteLater()
+
+
+class FbcVersionMismatchDialog(QDialog):
+    """Диалог несоответствия версии найденного движка fb2cng целевой версии Versto."""
+
+    def __init__(
+        self,
+        parent,
+        *,
+        detected_ver: str,
+        target_ver: str,
+        version_status: str = "",
+        source_scope: str = "",
+        binary_path: str = "",
+    ):
+        super().__init__(parent)
+        title = tr("fbc_setup.mismatch_title")
+        self.setWindowTitle(title)
+        apply_themed_dialog_style(self, parent)
+        self.setModal(True)
+        self.setMinimumWidth(520)
+        self.choice = "keep"
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 20, 20, 18)
+        root.setSpacing(14)
+
+        card = QFrame()
+        card.setObjectName("SectionCard")
+        c_layout = QVBoxLayout(card)
+        c_layout.setContentsMargins(18, 16, 18, 16)
+        c_layout.setSpacing(12)
+
+        top_row = QHBoxLayout()
+        top_row.setSpacing(14)
+        icon_lbl = SvgIconLabel("warning", icon_size=24)
+        icon_lbl.setProperty("status", "warning")
+        top_row.addWidget(icon_lbl, 0, Qt.AlignmentFlag.AlignTop)
+
+        body_col = QVBoxLayout()
+        body_col.setSpacing(6)
+        lbl_title = QLabel(title)
+        lbl_title.setObjectName("RowTitle")
+        lbl_title.setWordWrap(True)
+        body_col.addWidget(lbl_title)
+
+        desc_key = (
+            "fbc_setup.mismatch_upgrade_desc"
+            if version_status == "older_compatible"
+            else "fbc_setup.mismatch_downgrade_desc"
+        )
+        lbl_desc = QLabel(tr(desc_key, detected=detected_ver, target=target_ver))
+        lbl_desc.setObjectName("RowDesc")
+        lbl_desc.setWordWrap(True)
+        body_col.addWidget(lbl_desc)
+
+        if source_scope == "system":
+            lbl_sys = QLabel(tr("fbc_setup.mismatch_system_note", target=target_ver))
+            lbl_sys.setObjectName("RowDesc")
+            lbl_sys.setWordWrap(True)
+            body_col.addWidget(lbl_sys)
+
+        if binary_path:
+            lbl_path = QLabel(str(binary_path))
+            lbl_path.setObjectName("RowDesc")
+            lbl_path.setProperty("mono", True)
+            lbl_path.setWordWrap(True)
+            lbl_path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            body_col.addWidget(lbl_path)
+
+        top_row.addLayout(body_col, 1)
+        c_layout.addLayout(top_row)
+
+        self.chk_dont_remind = QCheckBox(tr("fbc_setup.mismatch_dont_remind"))
+        self.chk_dont_remind.setCursor(Qt.CursorShape.PointingHandCursor)
+        c_layout.addWidget(self.chk_dont_remind)
+
+        root.addWidget(card)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        self.btn_keep = QPushButton(tr("fbc_setup.mismatch_btn_keep", detected=detected_ver))
+        self.btn_keep.setObjectName("SecondaryButton")
+        self.btn_keep.setProperty("variant", "secondary")
+        self.btn_keep.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_keep.clicked.connect(self._on_keep)
+        btn_row.addWidget(self.btn_keep)
+
+        self.btn_install = QPushButton(tr("fbc_setup.mismatch_btn_install", target=target_ver))
+        self.btn_install.setObjectName("AccentButton")
+        self.btn_install.setProperty("variant", "primary")
+        self.btn_install.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_install.setDefault(True)
+        self.btn_install.clicked.connect(self._on_install)
+        btn_row.addWidget(self.btn_install)
+        root.addLayout(btn_row)
+
+    def _on_install(self):
+        self.choice = "install"
+        self.accept()
+
+    def _on_keep(self):
+        self.choice = "keep"
+        self.reject()
+
+
+def show_fbc_version_mismatch_dialog(
+    parent,
+    *,
+    detected_ver: str,
+    target_ver: str,
+    version_status: str = "",
+    source_scope: str = "",
+    binary_path: str = "",
+) -> tuple[str, bool]:
+    """Показывает диалог несоответствия версии fb2cng и возвращает (action, dont_remind)."""
+    dlg = FbcVersionMismatchDialog(
+        parent,
+        detected_ver=detected_ver,
+        target_ver=target_ver,
+        version_status=version_status,
+        source_scope=source_scope,
+        binary_path=binary_path,
+    )
+    try:
+        dlg.exec()
+        return dlg.choice, bool(dlg.chk_dont_remind.isChecked())
+    finally:
+        dlg.deleteLater()
+
+
+class FbcPinnedMissingDialog(QDialog):
+    """Диалог жёсткой остановки при HTTP 404 для закреплённого релиза fb2cng с ручным выбором файла."""
+
+    def __init__(self, parent, *, target_ver: str, error_detail: str = ""):
+        super().__init__(parent)
+        title = tr("fbc_setup.pinned_missing_title")
+        self.setWindowTitle(title)
+        apply_themed_dialog_style(self, parent)
+        self.setModal(True)
+        self.setMinimumWidth(520)
+        self.choice = "later"
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 20, 20, 18)
+        root.setSpacing(14)
+
+        card = QFrame()
+        card.setObjectName("SectionCard")
+        c_layout = QVBoxLayout(card)
+        c_layout.setContentsMargins(18, 16, 18, 16)
+        c_layout.setSpacing(12)
+
+        top_row = QHBoxLayout()
+        top_row.setSpacing(14)
+        icon_lbl = SvgIconLabel("warning", icon_size=24)
+        icon_lbl.setProperty("status", "error")
+        top_row.addWidget(icon_lbl, 0, Qt.AlignmentFlag.AlignTop)
+
+        body_col = QVBoxLayout()
+        body_col.setSpacing(6)
+        lbl_title = QLabel(title)
+        lbl_title.setObjectName("RowTitle")
+        lbl_title.setWordWrap(True)
+        body_col.addWidget(lbl_title)
+
+        lbl_desc = QLabel(tr("fbc_setup.pinned_missing_desc", target=target_ver))
+        lbl_desc.setObjectName("RowDesc")
+        lbl_desc.setWordWrap(True)
+        body_col.addWidget(lbl_desc)
+
+        if error_detail:
+            lbl_err = QLabel(str(error_detail))
+            lbl_err.setObjectName("RowDesc")
+            lbl_err.setProperty("mono", True)
+            lbl_err.setWordWrap(True)
+            lbl_err.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            body_col.addWidget(lbl_err)
+
+        top_row.addLayout(body_col, 1)
+        c_layout.addLayout(top_row)
+        root.addWidget(card)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        self.btn_later = QPushButton(tr("fbc_setup.btn_skip"))
+        self.btn_later.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_later.clicked.connect(self._on_later)
+        btn_row.addWidget(self.btn_later)
+
+        self.btn_retry = QPushButton(tr("fbc_setup.btn_retry"))
+        self.btn_retry.setObjectName("SecondaryButton")
+        self.btn_retry.setProperty("variant", "secondary")
+        self.btn_retry.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_retry.clicked.connect(self._on_retry)
+        btn_row.addWidget(self.btn_retry)
+
+        self.btn_browse = QPushButton(tr("fbc_setup.btn_choose_file"))
+        self.btn_browse.setObjectName("AccentButton")
+        self.btn_browse.setProperty("variant", "primary")
+        self.btn_browse.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_browse.setDefault(True)
+        self.btn_browse.clicked.connect(self._on_browse)
+        btn_row.addWidget(self.btn_browse)
+        root.addLayout(btn_row)
+
+    def _on_browse(self):
+        self.choice = "browse"
+        self.accept()
+
+    def _on_retry(self):
+        self.choice = "retry"
+        self.accept()
+
+    def _on_later(self):
+        self.choice = "later"
+        self.reject()
+
+
+def show_fbc_pinned_missing_dialog(parent, *, target_ver: str, error_detail: str = "") -> str:
+    """Показывает диалог HTTP 404 для закреплённого релиза fb2cng и возвращает 'browse' | 'retry' | 'later'."""
+    dlg = FbcPinnedMissingDialog(parent, target_ver=target_ver, error_detail=error_detail)
+    try:
+        dlg.exec()
+        return dlg.choice
     finally:
         dlg.deleteLater()
 

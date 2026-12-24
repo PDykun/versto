@@ -4,9 +4,13 @@ import time
 import webbrowser
 
 from PyQt6.QtCore import QTimer
-from PyQt6.QtWidgets import QApplication, QDialog
+from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog
 
-from core.fb2cng_manager import FBC_TARGET_VERSION, FbcEnsureWorker
+from core.fb2cng_manager import (  # noqa: F401
+    FBC_TARGET_VERSION,
+    FbcEnsureWorker,
+    register_user_selected_fbc,
+)
 from core.i18n import LOCALE, tr
 from core.logger import get_logger
 from core.updater import (
@@ -22,6 +26,8 @@ from ui.dialogs import (
     FbcSetupDialog,
     FirstRunWizardDialog,
     UpdateDownloadDialog,
+    show_fbc_pinned_missing_dialog,
+    show_fbc_version_mismatch_dialog,
     show_rebrand_update_dialog,
     show_themed_message,
     show_update_dialog,
@@ -84,6 +90,38 @@ class UpdatesController(ContextAwareController):
             return ctx.dialog_service.show_rebrand_update_dialog(self._qt_parent(), **kwargs)
         return show_rebrand_update_dialog(self._qt_parent(), **kwargs)
 
+    def _ask_fbc_mismatch_dialog(self, **kwargs):
+        ctx = self.__dict__.get("_ctx")
+        if ctx is not None and ctx.dialog_service is not None and hasattr(ctx.dialog_service, "show_fbc_version_mismatch_dialog"):
+            return ctx.dialog_service.show_fbc_version_mismatch_dialog(self._qt_parent(), **kwargs)
+        return show_fbc_version_mismatch_dialog(self._qt_parent(), **kwargs)
+
+    def _ask_fbc_pinned_missing_dialog(self, **kwargs):
+        ctx = self.__dict__.get("_ctx")
+        if ctx is not None and ctx.dialog_service is not None and hasattr(ctx.dialog_service, "show_fbc_pinned_missing_dialog"):
+            return ctx.dialog_service.show_fbc_pinned_missing_dialog(self._qt_parent(), **kwargs)
+        return show_fbc_pinned_missing_dialog(self._qt_parent(), **kwargs)
+
+    def _update_fbc_ui_status(self, *, version: str | None = None, mismatch: bool | None = None, path: str | None = None):
+        ver = str(version or getattr(self, "fbc_version", "") or FBC_TARGET_VERSION)
+        is_mismatch = bool(mismatch) if mismatch is not None else (ver != FBC_TARGET_VERSION)
+        if hasattr(self, "lbl_third_party_ver"):
+            try:
+                if is_mismatch:
+                    text = tr("about.third_party_ver_mismatch", ver=ver, target=FBC_TARGET_VERSION)
+                else:
+                    text = tr("about.third_party_ver", ver=ver)
+                self.lbl_third_party_ver.setText(f"<b>{text}</b>")
+                if path:
+                    self.lbl_third_party_ver.setToolTip(str(path))
+            except RuntimeError:
+                pass
+        if hasattr(self, "btn_manage_fbc"):
+            try:
+                self.btn_manage_fbc.setVisible(is_mismatch)
+            except RuntimeError:
+                pass
+
     def _should_show_first_run_wizard(self) -> bool:
         raw = self.app_settings.get("onboarding_completed", "false")
         if isinstance(raw, bool):
@@ -131,13 +169,15 @@ class UpdatesController(ContextAwareController):
                     self.fbc_cmd = res["fbc_cmd"]
                 if res.get("fbc_version"):
                     self.fbc_version = res["fbc_version"]
-                    if hasattr(self, "lbl_third_party_ver"):
-                        try:
-                            self.lbl_third_party_ver.setText(
-                                f"<b>{tr('about.third_party_ver', ver=self.fbc_version)}</b>"
-                            )
-                        except RuntimeError:
-                            pass
+                custom_path = str(res.get("fbc_custom_path") or "").strip()
+                if custom_path != str(self.app_settings.get("fbc_custom_path") or "").strip():
+                    self.app_settings["fbc_custom_path"] = custom_path
+                    self.app_settings["fbc_suppressed_mismatch"] = ""
+                self._update_fbc_ui_status(
+                    version=self.fbc_version,
+                    mismatch=res.get("fbc_mismatch"),
+                    path=self.fbc_cmd,
+                )
                 if hasattr(self, "update_header_status"):
                     self.update_header_status()
             if is_first_run or accepted:
@@ -150,10 +190,69 @@ class UpdatesController(ContextAwareController):
                 update_timer.start()
         return accepted
 
-    def _ensure_fbc_on_startup(self, interactive=False, on_ready=None):
+    def install_recommended_fbc(self, on_ready=None):
+        """Устанавливает рекомендованную для текущей версии Versto сборку fb2cng."""
         if getattr(self, "_closing", False):
             return
-        if not interactive and on_ready is None and self._should_show_first_run_wizard():
+        self.app_settings["fbc_custom_path"] = ""
+        self.app_settings["fbc_suppressed_mismatch"] = ""
+        self.save_app_settings()
+        self._ensure_fbc_on_startup(interactive=True, on_ready=on_ready, force_download=True)
+
+    def choose_custom_fbc_binary(self, on_ready=None) -> bool:
+        """Позволяет пользователю вручную выбрать исполняемый файл fb2cng и проверяет его."""
+        if getattr(self, "_closing", False):
+            return False
+        file_filter = "fb2cng (*.exe);;All files (*.*)" if sys.platform.startswith("win") else "All files (*)"
+        chosen, _ = QFileDialog.getOpenFileName(
+            self._qt_parent(),
+            tr("fbc_setup.dlg_choose_binary_title"),
+            os.path.dirname(self.fbc_cmd) if self.fbc_cmd else os.path.expanduser("~"),
+            file_filter,
+        )
+        if not chosen:
+            return False
+        res = register_user_selected_fbc(
+            chosen,
+            user_data_dir=self.base_dir,
+            target_version=FBC_TARGET_VERSION,
+        )
+        if not res.get("ok"):
+            err_text = res.get("error") or res.get("reason") or "unknown error"
+            self._notify_message(
+                tr("common.error"),
+                tr("fbc_setup.err_invalid_binary", e=err_text),
+                "error",
+            )
+            return False
+        self.fbc_cmd = res["path"]
+        self.fbc_version = res.get("version") or FBC_TARGET_VERSION
+        self.app_settings["fbc_custom_path"] = self.fbc_cmd
+        self.app_settings["fbc_suppressed_mismatch"] = ""
+        self.save_app_settings()
+        self._update_fbc_ui_status(
+            version=self.fbc_version,
+            mismatch=bool(res.get("mismatch")),
+            path=self.fbc_cmd,
+        )
+        if hasattr(self, "update_header_status"):
+            try:
+                self.update_header_status()
+            except RuntimeError:
+                pass
+        self._notify_message(
+            tr("common.done"),
+            tr("fbc_setup.msg_custom_binary_ok", ver=self.fbc_version, path=self.fbc_cmd),
+            "info",
+        )
+        if on_ready is not None:
+            QTimer.singleShot(0, on_ready)
+        return True
+
+    def _ensure_fbc_on_startup(self, interactive=False, on_ready=None, *, force_download: bool = False):
+        if getattr(self, "_closing", False):
+            return
+        if not interactive and not force_download and on_ready is None and self._should_show_first_run_wizard():
             if not self.isVisible():
                 self._pending_first_run_wizard = True
                 return
@@ -174,6 +273,8 @@ class UpdatesController(ContextAwareController):
             user_data_dir=self.base_dir,
             target_version=FBC_TARGET_VERSION,
             allow_download=True,
+            custom_fbc_path=str(self.app_settings.get("fbc_custom_path") or ""),
+            force_download=force_download,
             parent=self._qt_parent(),
         )
         self._fbc_worker = worker
@@ -217,6 +318,7 @@ class UpdatesController(ContextAwareController):
                 "not_found": "fbc_setup.reason_not_found",
                 "incompatible_version": "fbc_setup.reason_incompatible_version",
                 "hash_mismatch": "fbc_setup.reason_hash_mismatch",
+                "version_switch": "fbc_setup.reason_version_switch",
             }.get(reason, "fbc_setup.reason_default")
             self._open_fbc_setup_dialog(tr(reason_key, ver=FBC_TARGET_VERSION))
 
@@ -247,11 +349,12 @@ class UpdatesController(ContextAwareController):
             self.fbc_cmd = result["path"]
             if result.get("version"):
                 self.fbc_version = result["version"]
-                if hasattr(self, "lbl_third_party_ver"):
-                    try:
-                        self.lbl_third_party_ver.setText(f"<b>{tr('about.third_party_ver', ver=self.fbc_version)}</b>")
-                    except RuntimeError:
-                        pass
+            is_mismatch = bool(result.get("mismatch"))
+            self._update_fbc_ui_status(
+                version=self.fbc_version,
+                mismatch=is_mismatch,
+                path=self.fbc_cmd,
+            )
             if hasattr(self, "update_header_status"):
                 try:
                     self.update_header_status()
@@ -271,11 +374,57 @@ class UpdatesController(ContextAwareController):
                     tr("fbc_setup.unverified_warn", path=result["path"]),
                     "warning",
                 )
+            if is_mismatch:
+                target_ver = str(result.get("target_version") or FBC_TARGET_VERSION)
+                pair = f"{target_ver}:{self.fbc_version}"
+                if str(self.app_settings.get("fbc_suppressed_mismatch") or "").strip() != pair:
+                    action, dont_remind = self._ask_fbc_mismatch_dialog(
+                        detected_ver=self.fbc_version,
+                        target_ver=target_ver,
+                        version_status=str(result.get("version_status") or ""),
+                        source_scope=str(result.get("source_scope") or ""),
+                        binary_path=str(result.get("path") or ""),
+                    )
+                    if action == "install":
+                        self.app_settings["fbc_custom_path"] = ""
+                        self.app_settings["fbc_suppressed_mismatch"] = ""
+                        self.save_app_settings()
+                        QTimer.singleShot(
+                            0,
+                            lambda c=cb: self._ensure_fbc_on_startup(
+                                interactive=True,
+                                on_ready=c,
+                                force_download=True,
+                            ),
+                        )
+                        return
+                    if action == "keep" and dont_remind:
+                        self.app_settings["fbc_suppressed_mismatch"] = pair
+                        self.save_app_settings()
             if cb is not None:
                 QTimer.singleShot(0, cb)
             return
 
         if result.get("cancelled"):
+            return
+
+        if result.get("pinned_release_missing"):
+            action = self._ask_fbc_pinned_missing_dialog(
+                target_ver=str(result.get("target_version") or FBC_TARGET_VERSION),
+                error_detail=str(result.get("error") or ""),
+            )
+            if action == "browse":
+                self.choose_custom_fbc_binary(on_ready=cb)
+            elif action == "retry":
+                force_dl = bool(result.get("force_download"))
+                QTimer.singleShot(
+                    0,
+                    lambda c=cb, fd=force_dl: self._ensure_fbc_on_startup(
+                        interactive=True,
+                        on_ready=c,
+                        force_download=fd,
+                    ),
+                )
             return
 
         err_text = result.get("error") or result.get("reason") or "unknown error"

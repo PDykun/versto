@@ -36,9 +36,13 @@ from ui.dialogs.progress import (
 )
 from ui.dialogs.reverse_sync_dialog import ReverseSyncDialog
 from ui.dialogs.setup_update import (
+    FbcPinnedMissingDialog,
     FbcSetupDialog,
+    FbcVersionMismatchDialog,
     RebrandUpdateDialog,
     UpdateDownloadDialog,
+    show_fbc_pinned_missing_dialog,
+    show_fbc_version_mismatch_dialog,
     show_rebrand_update_dialog,
 )
 from ui.dialogs.tts_script_dialog import TtsScriptDialog
@@ -59,9 +63,13 @@ __all__ = [
     "ConversionProgressDialog",
     "ImportProgressDialog",
     "FirstRunWizardDialog",
+    "FbcPinnedMissingDialog",
     "FbcSetupDialog",
+    "FbcVersionMismatchDialog",
     "RebrandUpdateDialog",
     "UpdateDownloadDialog",
+    "show_fbc_pinned_missing_dialog",
+    "show_fbc_version_mismatch_dialog",
     "show_rebrand_update_dialog",
     "BatchCleanerDialog",
     "BookInspectorDialog",

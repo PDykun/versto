@@ -459,4 +459,6 @@ def get_default_app_settings():
         "plugin_settings": {},
         "debug_logging": "false",
         "last_update_check": 0,
+        "fbc_suppressed_mismatch": "",
+        "fbc_custom_path": "",
     }

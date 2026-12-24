@@ -2,6 +2,7 @@ import hmac
 import json
 import os
 import re
+import shutil
 import stat
 import tarfile
 import tempfile
@@ -13,8 +14,10 @@ from core.fb2cng_local import (
     FBC_TARGET_VERSION,
     KNOWN_FBC_HASHES,
     FbcDownloadCancelledError,
+    FbcPinnedReleaseMissingError,
     _matches_verified_cache,
     _save_verified_cache,
+    classify_fbc_version,
     compute_file_hashes,
     get_fbc_binary_name,
     inspect_fbc_binary,
@@ -374,10 +377,12 @@ def download_and_install_fbc(
             e.close()
         except Exception as close_err:
             logger.debug("Не удалось закрыть HTTP-ответ %s: %s", code, close_err)
-        if code == 404 and target_version != "latest":
-            release = fetch_rel(version="latest", timeout=15)
-        else:
-            raise
+        if code == 404 and str(target_version).lower() != "latest":
+            raise FbcPinnedReleaseMissingError(
+                f"Pinned fb2cng release v{target_version} was not found on GitHub (HTTP 404)",
+                target_version=str(target_version),
+            ) from e
+        raise
 
     if cancel_event is not None and cancel_event.is_set():
         raise FbcDownloadCancelledError("Download cancelled")
@@ -494,9 +499,31 @@ def download_and_install_fbc(
                     raise RuntimeError("Downloaded fbc binary SHA256 mismatch")
 
             final_path = os.path.join(user_data_dir, bin_name)
-            atomic_replace(extracted_tmp, final_path)
-            if os.name != "nt":
-                os.chmod(final_path, 0o755)
+            backup_path = f"{final_path}.bak"
+            has_backup = False
+            if os.path.isfile(final_path):
+                try:
+                    shutil.copy2(final_path, backup_path)
+                    has_backup = True
+                except OSError as bak_err:
+                    logger.debug("Не удалось создать резервную копию %s: %s", final_path, bak_err)
+            try:
+                atomic_replace(extracted_tmp, final_path)
+                if os.name != "nt":
+                    os.chmod(final_path, 0o755)
+            except Exception:
+                if has_backup and os.path.isfile(backup_path):
+                    try:
+                        os.replace(backup_path, final_path)
+                    except OSError:
+                        pass
+                raise
+            else:
+                if has_backup and os.path.isfile(backup_path):
+                    try:
+                        os.remove(backup_path)
+                    except OSError:
+                        pass
         except Exception:
             if os.path.exists(extracted_tmp):
                 try:
@@ -519,10 +546,15 @@ def download_and_install_fbc(
         "Установлен fb2cng v%s (%s, md5=%s) из GitHub (%s)",
         info["version"], final_path, info["md5"], asset_name,
     )
+    ver_status = classify_fbc_version(info["version"], target_version=target_version)
     return {
         "ok": True,
         "path": final_path,
         "version": info["version"],
+        "target_version": str(target_version),
+        "version_status": ver_status,
+        "mismatch": ver_status != "exact_match",
+        "source_scope": "managed",
         "md5": info["md5"],
         "sha256": info["sha256"],
         "source": "github_download",

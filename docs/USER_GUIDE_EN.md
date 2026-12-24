@@ -53,10 +53,11 @@ In **Basic** mode, secondary controls stay out of the way without overwriting yo
 You can switch between **Basic** and **Studio** mode anytime via **Settings → General → Interface mode**, **View → Interface Mode**, the one-click Studio upgrade buttons in Settings and Styles, or by re-running the wizard.
 
 ### Automatic `fb2cng` Setup
-The third-party `fb2cng` (`fbc` / `fbc.exe`) converter is not bundled with installers. On first launch, Versto:
-1. Scans your system `PATH` and standard install directories for a compatible `fb2cng` (`>= 2.1.1`).
-2. If not found, offers to download the official GitHub release automatically with **SHA-256 / MD5** checksum verification.
-3. You can skip `fb2cng` installation if desired — built-in comic/graphic-PDF conversion (`CBZ`/`CBR`/`PDF`), e-reader sync, Library management, and TTS audiobooks work independently.
+The third-party `fb2cng` (`fbc` / `fbc.exe`) converter is not bundled with installers. Each Versto release is pinned to a verified recommended `fb2cng` version (currently `v2.1.1`). On launch, Versto:
+1. Searches for `fb2cng` in priority order: user-selected binary → Versto's managed copy in the app data directory → system `PATH` and standard install directories.
+2. If the detected version differs from the recommended one (older or newer), Versto prompts you to upgrade or downgrade to the pinned version, or keep the current binary (with a "Don't remind me for this version pair" option that automatically re-triggers when a future Versto release targets a new `fb2cng` version).
+3. If `fb2cng` is not found, Versto downloads strictly the pinned official GitHub release with **SHA-256 / MD5** checksum verification and automatic rollback on failure. If the pinned release is unavailable (HTTP 404), Versto stops without silently falling back to another version and lets you pick an `fbc` binary manually.
+4. You can switch to the recommended version or select a custom `fbc` binary anytime on the **About** page, or skip `fb2cng` installation altogether — built-in comic/graphic-PDF conversion (`CBZ`/`CBR`/`PDF`), e-reader sync, Library management, and TTS audiobooks work independently.
 
 ### User Data Directory, Permissions & Auto-Recovery
 Application settings and user assets are stored in the `Versto` folder inside your OS application data directory (when upgrading from **FBC GUI v2.x**, settings, presets, CSS styles, fonts, local databases, keychain secrets, and autostart are automatically and non-destructively copied from the legacy `FBC_GUI` folder on first launch): `settings.json`, `config.yaml`, `ebook_styles.css`, the reading tracker database `user_state.db` (which can be relocated to a cloud folder in Settings), the INPX cache `library_cache.sqlite`, `fonts/`, `presets/`, `themes/`, `locales/`, `plugins/` (external metadata and catalog plugins), and `versto.log`.

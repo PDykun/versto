@@ -802,6 +802,14 @@ def load_app_settings(settings_path, app_settings):
         if app_settings.get("onboarding_completed") != norm_onboard:
             app_settings["onboarding_completed"] = norm_onboard
             changed = True
+        for fbc_str_key in ("fbc_suppressed_mismatch", "fbc_custom_path"):
+            raw_fbc_val = app_settings.get(fbc_str_key, "")
+            if not isinstance(raw_fbc_val, str):
+                app_settings[fbc_str_key] = ""
+                changed = True
+            elif raw_fbc_val != raw_fbc_val.strip():
+                app_settings[fbc_str_key] = raw_fbc_val.strip()
+                changed = True
 
         available_langs = {code for _, code in LOCALE.discover_locales()}
         lang = app_settings.get("language", "")

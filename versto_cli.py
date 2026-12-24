@@ -42,7 +42,7 @@ from core.fb2_processor import (
     should_skip_existing_conversion,
     simulate_fbc_target,
 )
-from core.fb2cng_manager import resolve_local_fbc
+from core.fb2cng_manager import FBC_TARGET_VERSION, resolve_local_fbc
 from core.fs_utils import atomic_write_bytes
 from core.i18n import LOCALE, init_locale
 from core.logger import get_logger, init_logging, set_debug_logging
@@ -139,8 +139,14 @@ def load_cli_runtime(data_dir: str = "", fbc_override: str = "", *, debug_log: b
 
     fbc_cmd = str(fbc_override or "").strip()
     if not fbc_cmd:
-        found = resolve_local_fbc(user_data_dir=base_dir)
+        custom_fbc_path = str(app_settings.get("fbc_custom_path") or "").strip() or None
+        found = resolve_local_fbc(user_data_dir=base_dir, custom_fbc_path=custom_fbc_path)
         fbc_cmd = found["path"] if found else ""
+        if found and found.get("mismatch"):
+            _safe_print(
+                f"Warning: detected fb2cng v{found.get('version')}, recommended for this Versto version is v{FBC_TARGET_VERSION}.",
+                file=sys.stderr,
+            )
 
     fonts_dir = os.path.join(base_dir, "fonts")
     if not os.path.isdir(fonts_dir):

@@ -381,6 +381,12 @@ class MainWindow(
     def _cancel_update_dl_worker(self):
         return self.updates_controller._cancel_update_dl_worker()
 
+    def install_recommended_fbc(self, on_ready=None):
+        return self.updates_controller.install_recommended_fbc(on_ready=on_ready)
+
+    def choose_custom_fbc_binary(self, on_ready=None):
+        return self.updates_controller.choose_custom_fbc_binary(on_ready=on_ready)
+
     def is_lan_server_running(self) -> bool:
         return self.lan_server_controller.is_lan_server_running()
 

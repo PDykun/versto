@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import os
+import sys
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
+    QFileDialog,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -24,12 +26,16 @@ from core.config import (
     UI_MODE_STUDIO,
     normalize_ui_mode,
 )
-from core.fb2cng_manager import FBC_TARGET_VERSION, FbcEnsureWorker
+from core.fb2cng_manager import (  # noqa: F401
+    FBC_TARGET_VERSION,
+    FbcEnsureWorker,
+    register_user_selected_fbc,
+)
 from core.i18n import tr
 from core.presets import list_presets, load_preset_file
 from core.settings_services import profile_to_device_family, resolve_device_family
 from core.workers import stop_qthread_safely
-from ui.dialogs.common import apply_themed_dialog_style
+from ui.dialogs.common import apply_themed_dialog_style, show_themed_message
 from ui.svg_icons import SvgIconLabel
 from ui.theme import PillSelector, create_section_card
 
@@ -137,6 +143,12 @@ class FirstRunWizardDialog(QDialog):
 
         self._fbc_cmd = str(initial_fbc_cmd or "")
         self._fbc_version = str(initial_fbc_version or "")
+        self._fbc_custom_path = str(self._app_settings.get("fbc_custom_path") or "")
+        self._fbc_mismatch = bool(
+            self._fbc_cmd
+            and self._fbc_version
+            and self._fbc_version != FBC_TARGET_VERSION
+        )
         self._fbc_ready = bool(self._fbc_cmd and os.path.isfile(self._fbc_cmd))
         self._fbc_worker = None
         self._fbc_attempted = False
@@ -398,12 +410,30 @@ class FirstRunWizardDialog(QDialog):
 
         actions_row = QHBoxLayout()
         actions_row.setSpacing(8)
+        self.btn_fbc_install_rec = QPushButton(
+            tr("wizard.btn_install_recommended", ver=FBC_TARGET_VERSION)
+        )
+        self.btn_fbc_install_rec.setObjectName("AccentButton")
+        self.btn_fbc_install_rec.setProperty("variant", "primary")
+        self.btn_fbc_install_rec.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_fbc_install_rec.setVisible(self._fbc_ready and self._fbc_mismatch)
+        self.btn_fbc_install_rec.clicked.connect(lambda: self._start_fbc_setup(force_download=True))
+        actions_row.addWidget(self.btn_fbc_install_rec)
+
+        self.btn_fbc_browse = QPushButton(tr("wizard.btn_choose_file"))
+        self.btn_fbc_browse.setObjectName("AccentButton")
+        self.btn_fbc_browse.setProperty("variant", "primary")
+        self.btn_fbc_browse.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_fbc_browse.setVisible(False)
+        self.btn_fbc_browse.clicked.connect(self._on_browse_fbc_clicked)
+        actions_row.addWidget(self.btn_fbc_browse)
+
         self.btn_fbc_retry = QPushButton(tr("fbc_setup.btn_retry"))
         self.btn_fbc_retry.setObjectName("SecondaryButton")
         self.btn_fbc_retry.setProperty("variant", "secondary")
         self.btn_fbc_retry.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_fbc_retry.setVisible(False)
-        self.btn_fbc_retry.clicked.connect(self._start_fbc_setup)
+        self.btn_fbc_retry.clicked.connect(lambda: self._start_fbc_setup())
         actions_row.addWidget(self.btn_fbc_retry)
 
         self.btn_fbc_skip = QPushButton(tr("wizard.btn_skip_fbc"))
@@ -543,14 +573,16 @@ class FirstRunWizardDialog(QDialog):
 
     # --- Шаг 3: встроенная установка fb2cng ---
 
-    def _start_fbc_setup(self):
-        if self._fbc_ready:
+    def _start_fbc_setup(self, *, force_download: bool = False):
+        if self._fbc_ready and not force_download:
             return
         if self._fbc_worker is not None and self._fbc_worker.isRunning():
             return
         self._fbc_attempted = True
         self._fbc_skipped = False
         self.btn_fbc_retry.setVisible(False)
+        self.btn_fbc_browse.setVisible(False)
+        self.btn_fbc_install_rec.setVisible(False)
         self.btn_fbc_skip.setVisible(True)
         self.fbc_status_icon.set_icon_name("download")
         self.lbl_fbc_status.setText(tr("fbc_setup.searching"))
@@ -563,6 +595,8 @@ class FirstRunWizardDialog(QDialog):
                 user_data_dir=self._base_dir,
                 target_version=FBC_TARGET_VERSION,
                 allow_download=True,
+                custom_fbc_path="" if force_download else self._fbc_custom_path,
+                force_download=force_download,
                 parent=self,
             )
         self._fbc_worker = worker
@@ -585,6 +619,7 @@ class FirstRunWizardDialog(QDialog):
                 "not_found": "fbc_setup.reason_not_found",
                 "incompatible_version": "fbc_setup.reason_incompatible_version",
                 "hash_mismatch": "fbc_setup.reason_hash_mismatch",
+                "version_switch": "fbc_setup.reason_version_switch",
             }.get(reason, "fbc_setup.reason_default")
             self.lbl_fbc_status.setText(tr(reason_key, ver=FBC_TARGET_VERSION))
 
@@ -611,12 +646,24 @@ class FirstRunWizardDialog(QDialog):
             self._fbc_ready = True
             self._fbc_cmd = str(result["path"])
             self._fbc_version = str(result.get("version") or FBC_TARGET_VERSION)
-            self.fbc_status_icon.set_icon_name("check")
-            self.lbl_fbc_status.setText(tr("wizard.fbc_ready", ver=self._fbc_version))
+            self._fbc_mismatch = bool(result.get("mismatch"))
+            if result.get("downloaded"):
+                self._fbc_custom_path = ""
             self.pb_fbc.setRange(0, 100)
             self.pb_fbc.setValue(100)
             self.btn_fbc_retry.setVisible(False)
+            self.btn_fbc_browse.setVisible(False)
             self.btn_fbc_skip.setVisible(False)
+            if self._fbc_mismatch:
+                self.fbc_status_icon.set_icon_name("warning")
+                self.lbl_fbc_status.setText(
+                    tr("wizard.fbc_mismatch", detected=self._fbc_version, target=FBC_TARGET_VERSION)
+                )
+                self.btn_fbc_install_rec.setVisible(True)
+            else:
+                self.fbc_status_icon.set_icon_name("check")
+                self.lbl_fbc_status.setText(tr("wizard.fbc_ready", ver=self._fbc_version))
+                self.btn_fbc_install_rec.setVisible(False)
         elif result.get("cancelled") or self._fbc_skipped:
             self._fbc_skipped = True
             self.fbc_status_icon.set_icon_name("info")
@@ -624,6 +671,18 @@ class FirstRunWizardDialog(QDialog):
             self.pb_fbc.setRange(0, 100)
             self.pb_fbc.setValue(0)
             self.btn_fbc_retry.setVisible(True)
+            self.btn_fbc_browse.setVisible(False)
+            self.btn_fbc_install_rec.setVisible(False)
+        elif result.get("pinned_release_missing"):
+            self.fbc_status_icon.set_icon_name("warning")
+            self.lbl_fbc_status.setText(
+                tr("wizard.fbc_pinned_missing", target=str(result.get("target_version") or FBC_TARGET_VERSION))
+            )
+            self.pb_fbc.setRange(0, 100)
+            self.pb_fbc.setValue(0)
+            self.btn_fbc_browse.setVisible(True)
+            self.btn_fbc_retry.setVisible(True)
+            self.btn_fbc_install_rec.setVisible(False)
         else:
             err_text = result.get("error") or result.get("reason") or "unknown error"
             self.fbc_status_icon.set_icon_name("warning")
@@ -631,6 +690,54 @@ class FirstRunWizardDialog(QDialog):
             self.pb_fbc.setRange(0, 100)
             self.pb_fbc.setValue(0)
             self.btn_fbc_retry.setVisible(True)
+            self.btn_fbc_browse.setVisible(True)
+            self.btn_fbc_install_rec.setVisible(False)
+        self._sync_finish_button_state()
+
+    def _on_browse_fbc_clicked(self):
+        file_filter = "fb2cng (*.exe);;All files (*.*)" if sys.platform.startswith("win") else "All files (*)"
+        chosen, _ = QFileDialog.getOpenFileName(
+            self,
+            tr("fbc_setup.dlg_choose_binary_title"),
+            os.path.dirname(self._fbc_cmd) if self._fbc_cmd else os.path.expanduser("~"),
+            file_filter,
+        )
+        if not chosen:
+            return
+        res = register_user_selected_fbc(
+            chosen,
+            user_data_dir=self._base_dir,
+            target_version=FBC_TARGET_VERSION,
+        )
+        if not res.get("ok"):
+            err_text = res.get("error") or res.get("reason") or "unknown error"
+            show_themed_message(
+                self,
+                tr("common.error"),
+                tr("fbc_setup.err_invalid_binary", e=err_text),
+                "error",
+            )
+            return
+        self._fbc_ready = True
+        self._fbc_cmd = str(res["path"])
+        self._fbc_custom_path = self._fbc_cmd
+        self._fbc_version = str(res.get("version") or FBC_TARGET_VERSION)
+        self._fbc_mismatch = bool(res.get("mismatch"))
+        self.pb_fbc.setRange(0, 100)
+        self.pb_fbc.setValue(100)
+        self.btn_fbc_browse.setVisible(False)
+        self.btn_fbc_retry.setVisible(False)
+        self.btn_fbc_skip.setVisible(False)
+        if self._fbc_mismatch:
+            self.fbc_status_icon.set_icon_name("warning")
+            self.lbl_fbc_status.setText(
+                tr("wizard.fbc_mismatch", detected=self._fbc_version, target=FBC_TARGET_VERSION)
+            )
+            self.btn_fbc_install_rec.setVisible(True)
+        else:
+            self.fbc_status_icon.set_icon_name("check")
+            self.lbl_fbc_status.setText(tr("wizard.fbc_ready", ver=self._fbc_version))
+            self.btn_fbc_install_rec.setVisible(False)
         self._sync_finish_button_state()
 
     def _on_skip_fbc_clicked(self):
@@ -665,4 +772,6 @@ class FirstRunWizardDialog(QDialog):
             "ui_mode": self._selected_ui_mode,
             "fbc_cmd": self._fbc_cmd if self._fbc_ready else "",
             "fbc_version": self._fbc_version if self._fbc_ready else "",
+            "fbc_custom_path": self._fbc_custom_path,
+            "fbc_mismatch": self._fbc_mismatch,
         }

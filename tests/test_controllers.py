@@ -553,6 +553,97 @@ class TestControllers(unittest.TestCase):
         mock_msg.assert_called_once()
         self.assertEqual(mock_msg.call_args[0][3], "warning")
 
+    def test_updates_controller_fbc_mismatch_prompt_suppression_and_404_fallback(self):
+        from unittest.mock import patch
+
+        class _FakeFbcMismatchHost(UpdatesController):
+            def __init__(self):
+                self._closing = False
+                self._fbc_worker = None
+                self._fbc_setup_dlg = None
+                self._fbc_ready_callback = None
+                self._warned_unverified_fbc = False
+                self.base_dir = "/tmp"
+                self.fbc_cmd = ""
+                self.fbc_version = ""
+                self.app_settings = {
+                    "fbc_custom_path": "/custom/fbc",
+                    "fbc_suppressed_mismatch": "",
+                }
+                self.saved = 0
+                self.ensure_calls = []
+                self.browse_calls = []
+
+            def save_app_settings(self):
+                self.saved += 1
+
+            def update_header_status(self):
+                pass
+
+            def _ensure_fbc_on_startup(self, interactive=False, on_ready=None, *, force_download=False):
+                self.ensure_calls.append((interactive, force_download))
+
+            def choose_custom_fbc_binary(self, on_ready=None):
+                self.browse_calls.append(on_ready)
+                return True
+
+        host = _FakeFbcMismatchHost()
+        mismatch_res = {
+            "ok": True,
+            "path": "/usr/local/bin/fbc",
+            "version": "2.2.1",
+            "target_version": "2.1.1",
+            "version_status": "newer_untested",
+            "source_scope": "system",
+            "mismatch": True,
+        }
+
+        # 1. Пользователь выбирает «Оставить» + «Не напоминать» → сохраняется пара 2.1.1:2.2.1
+        with patch.object(host, "_ask_fbc_mismatch_dialog", return_value=("keep", True)) as mock_dlg:
+            host._on_fbc_check_finished(mismatch_res)
+            mock_dlg.assert_called_once()
+        self.assertEqual(host.app_settings["fbc_suppressed_mismatch"], "2.1.1:2.2.1")
+        self.assertEqual(host.saved, 1)
+
+        # 2. Повторный запуск с той же парой → диалог подавлен
+        with patch.object(host, "_ask_fbc_mismatch_dialog", return_value=("keep", False)) as mock_dlg:
+            host._on_fbc_check_finished(mismatch_res)
+            mock_dlg.assert_not_called()
+
+        # 3. Вышла новая версия Versto с target_version=2.3.0 → пара не совпадает, диалог снова показывается
+        upgraded_target = dict(mismatch_res, target_version="2.3.0", version_status="older_compatible")
+        with patch.object(host, "_ask_fbc_mismatch_dialog", return_value=("install", False)) as mock_dlg, \
+             patch("ui.controllers.updates_controller.QTimer.singleShot", side_effect=lambda _ms, fn: fn()):
+            host._on_fbc_check_finished(upgraded_target)
+            mock_dlg.assert_called_once()
+        self.assertEqual(host.app_settings["fbc_custom_path"], "")
+        self.assertEqual(host.app_settings["fbc_suppressed_mismatch"], "")
+        self.assertEqual(host.ensure_calls, [(True, True)])
+
+        # 4. install_recommended_fbc сбрасывает custom_path и запускает force_download=True
+        host.ensure_calls.clear()
+        host.app_settings["fbc_custom_path"] = "/other/fbc"
+        host.app_settings["fbc_suppressed_mismatch"] = "2.1.1:2.2.1"
+        host.install_recommended_fbc()
+        self.assertEqual(host.app_settings["fbc_custom_path"], "")
+        self.assertEqual(host.app_settings["fbc_suppressed_mismatch"], "")
+        self.assertEqual(host.ensure_calls, [(True, True)])
+
+        # 5. HTTP 404 (pinned_release_missing=True): жёсткий стоп с выбором файла вручную
+        missing_res = {
+            "ok": False,
+            "pinned_release_missing": True,
+            "target_version": "2.1.1",
+            "error": "HTTP 404",
+            "force_download": True,
+        }
+        with patch.object(host, "_ask_fbc_pinned_missing_dialog", return_value="browse") as mock_404, \
+             patch.object(host, "_ask_update_dialog") as mock_generic:
+            host._on_fbc_check_finished(missing_res)
+            mock_404.assert_called_once()
+            mock_generic.assert_not_called()
+        self.assertEqual(len(host.browse_calls), 1)
+
     def test_tray_controller_quit_application_closes_modals_and_schedules_quit(self):
         import os
         from unittest.mock import patch
