@@ -113,6 +113,12 @@ __all__ = [
 ]
 
 
+
+def _rv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "reader", None) if views is not None else None
+
+
 class ReaderController(
     ReaderTreeControllerMixin,
     ReaderTransferControllerMixin,
@@ -343,8 +349,8 @@ class ReaderController(
         settings = getattr(self, "app_settings", None) or {}
         preset_name = (settings.get("active_user_preset") or "").strip() or tr("settings.preset_option_none")
         device_label = self._get_device_profile_label(settings.get("device_profile", "custom"))
-        if hasattr(self, "lbl_reader_profile_info"):
-            self.lbl_reader_profile_info.setText(
+        if (_rv(self) is not None):
+            _rv(self).lbl_reader_profile_info.setText(
                 tr("reader.profile_info", preset=preset_name, device=device_label)
             )
 
@@ -381,17 +387,17 @@ class ReaderController(
             reader_report = evaluate_connected_device_compatibility([], settings)
         prev_reader_status = getattr(getattr(self, "_last_reader_compat_report", None), "status", None)
         self._last_reader_compat_report = reader_report
-        if hasattr(self, "reader_mismatch_bar"):
+        if (_rv(self) is not None):
             if reader_report.status == "mismatch":
                 msg, btn_txt = self._format_mismatch_report(reader_report, page_prefix="reader")
-                if hasattr(self, "lbl_reader_mismatch"):
-                    self.lbl_reader_mismatch.setText(msg)
-                if hasattr(self, "btn_reader_mismatch_switch"):
-                    self.btn_reader_mismatch_switch.setText(btn_txt)
-                    self.btn_reader_mismatch_switch.setVisible(bool(btn_txt))
-                self.reader_mismatch_bar.setVisible(True)
+                if (_rv(self) is not None):
+                    _rv(self).lbl_reader_mismatch.setText(msg)
+                if (_rv(self) is not None):
+                    _rv(self).btn_reader_mismatch_switch.setText(btn_txt)
+                    _rv(self).btn_reader_mismatch_switch.setVisible(bool(btn_txt))
+                _rv(self).reader_mismatch_bar.setVisible(True)
             else:
-                self.reader_mismatch_bar.setVisible(False)
+                _rv(self).reader_mismatch_bar.setVisible(False)
 
         if prev_reader_status != reader_report.status and getattr(self, "_reader_book_match_keys", None):
             self._refresh_reader_highlights_everywhere()
@@ -478,14 +484,14 @@ class ReaderController(
             self._reader_loaded_signature = None
             self._populate_reader_folder_tree([], [])
             self._populate_reader_table([])
-            if hasattr(self, "lbl_reader_title"):
-                self.lbl_reader_title.setText(tr("reader.title_empty"))
-            if hasattr(self, "lbl_reader_storage"):
-                self.lbl_reader_storage.setText(tr("reader.storage_unknown"))
-            if hasattr(self, "reader_storage_bar"):
-                self.reader_storage_bar.setVisible(False)
-            if hasattr(self, "lbl_reader_status"):
-                self.lbl_reader_status.setText(tr("reader.status_disconnected"))
+            if (_rv(self) is not None):
+                _rv(self).lbl_reader_title.setText(tr("reader.title_empty"))
+            if (_rv(self) is not None):
+                _rv(self).lbl_reader_storage.setText(tr("reader.storage_unknown"))
+            if (_rv(self) is not None):
+                _rv(self).reader_storage_bar.setVisible(False)
+            if (_rv(self) is not None):
+                _rv(self).lbl_reader_status.setText(tr("reader.status_disconnected"))
             self._refresh_reader_highlights_everywhere()
             return
 
@@ -495,28 +501,28 @@ class ReaderController(
 
     def _sync_reader_device_selector(self):
         readers = getattr(self, "_connected_readers", None) or []
-        if not hasattr(self, "reader_device_combo"):
+        if not (_rv(self) is not None):
             return
-        cur_id = self.reader_device_combo.currentData()
-        self.reader_device_combo.blockSignals(True)
+        cur_id = _rv(self).reader_device_combo.currentData()
+        _rv(self).reader_device_combo.blockSignals(True)
         try:
-            self.reader_device_combo.clear()
+            _rv(self).reader_device_combo.clear()
             for r in readers:
                 proto = _reader_proto_label(r)
-                self.reader_device_combo.addItem(f"{r.name} ({proto})", r.identity_key)
+                _rv(self).reader_device_combo.addItem(f"{r.name} ({proto})", r.identity_key)
             if cur_id is not None:
-                idx = self.reader_device_combo.findData(cur_id)
+                idx = _rv(self).reader_device_combo.findData(cur_id)
                 if idx >= 0:
-                    self.reader_device_combo.setCurrentIndex(idx)
-            self.reader_device_combo.setVisible(len(readers) > 1)
+                    _rv(self).reader_device_combo.setCurrentIndex(idx)
+            _rv(self).reader_device_combo.setVisible(len(readers) > 1)
         finally:
-            self.reader_device_combo.blockSignals(False)
+            _rv(self).reader_device_combo.blockSignals(False)
 
         active = self._get_active_reader()
         if active is not None:
             proto = _reader_proto_label(active)
-            if hasattr(self, "lbl_reader_title"):
-                self.lbl_reader_title.setText(f"{active.name} ({proto})")
+            if (_rv(self) is not None):
+                _rv(self).lbl_reader_title.setText(f"{active.name} ({proto})")
             caps = resolve_reader_capabilities(
                 active.kind,
                 getattr(self, "app_settings", None),
@@ -525,36 +531,36 @@ class ReaderController(
             is_mtp = active.kind == "mtp"
             can_delete = bool(caps.can_delete_books)
             show_sidecars = can_delete and active.kind != "remarkable"
-            if hasattr(self, "lbl_reader_scope"):
-                self.lbl_reader_scope.setVisible(is_mtp)
-            if hasattr(self, "reader_scope_combo"):
-                self.reader_scope_combo.setVisible(is_mtp)
-            if hasattr(self, "chk_reader_delete_sidecars"):
-                self.chk_reader_delete_sidecars.setVisible(show_sidecars)
-            if hasattr(self, "btn_reader_delete"):
-                self.btn_reader_delete.setVisible(can_delete)
+            if (_rv(self) is not None):
+                _rv(self).lbl_reader_scope.setVisible(is_mtp)
+            if (_rv(self) is not None):
+                _rv(self).reader_scope_combo.setVisible(is_mtp)
+            if (_rv(self) is not None):
+                _rv(self).chk_reader_delete_sidecars.setVisible(show_sidecars)
+            if (_rv(self) is not None):
+                _rv(self).btn_reader_delete.setVisible(can_delete)
             in_trash = getattr(self, "_reader_selected_folder_key", "") == READER_FOLDER_TRASH
-            if hasattr(self, "btn_reader_upload"):
-                self.btn_reader_upload.setVisible(bool(caps.can_upload_books))
-            if hasattr(self, "btn_reader_download"):
-                self.btn_reader_download.setVisible(bool(caps.can_download_books))
-            if hasattr(self, "btn_reader_new_folder"):
-                self.btn_reader_new_folder.setVisible(bool(caps.can_manage_folders))
-            if hasattr(self, "btn_reader_reload_ui"):
-                self.btn_reader_reload_ui.setVisible(bool(caps.requires_ui_reload))
-            if hasattr(self, "btn_reader_pull_sync"):
-                self.btn_reader_pull_sync.setVisible(bool(caps.can_pull_reading_state))
-            if hasattr(self, "btn_reader_restore"):
-                self.btn_reader_restore.setVisible(bool(caps.has_trash and in_trash))
-            if hasattr(self, "reader_table"):
-                self.reader_table.setDragEnabled(bool(caps.can_move_books) and not (caps.has_trash and in_trash))
+            if (_rv(self) is not None):
+                _rv(self).btn_reader_upload.setVisible(bool(caps.can_upload_books))
+            if (_rv(self) is not None):
+                _rv(self).btn_reader_download.setVisible(bool(caps.can_download_books))
+            if (_rv(self) is not None):
+                _rv(self).btn_reader_new_folder.setVisible(bool(caps.can_manage_folders))
+            if (_rv(self) is not None):
+                _rv(self).btn_reader_reload_ui.setVisible(bool(caps.requires_ui_reload))
+            if (_rv(self) is not None):
+                _rv(self).btn_reader_pull_sync.setVisible(bool(caps.can_pull_reading_state))
+            if (_rv(self) is not None):
+                _rv(self).btn_reader_restore.setVisible(bool(caps.has_trash and in_trash))
+            if (_rv(self) is not None):
+                _rv(self).reader_table.setDragEnabled(bool(caps.can_move_books) and not (caps.has_trash and in_trash))
 
     def _get_active_reader(self) -> ReaderConnectionInfo | None:
         readers = getattr(self, "_connected_readers", None) or []
         if not readers:
             return None
-        if hasattr(self, "reader_device_combo") and self.reader_device_combo.count() > 0:
-            key = self.reader_device_combo.currentData()
+        if (_rv(self) is not None) and _rv(self).reader_device_combo.count() > 0:
+            key = _rv(self).reader_device_combo.currentData()
             for r in readers:
                 if r.identity_key == key:
                     return r
@@ -573,7 +579,7 @@ class ReaderController(
         return None
 
     def _get_reader_scan_root(self) -> str:
-        scope = self.reader_scope_combo.currentData() if hasattr(self, "reader_scope_combo") else "target"
+        scope = _rv(self).reader_scope_combo.currentData() if (_rv(self) is not None) else "target"
         if scope == "documents":
             return "documents"
         target = str(self.app_settings.get("device_sync_target", "documents/books") or "").strip().strip("/\\")
@@ -584,10 +590,10 @@ class ReaderController(
         if hasattr(self, "_sync_quick_preset_combos"):
             self._sync_quick_preset_combos(selected_name=self.app_settings.get("active_user_preset", ""))
         self._update_device_mismatch_banners()
-        if hasattr(self, "chk_reader_highlight"):
-            self.chk_reader_highlight.blockSignals(True)
-            self.chk_reader_highlight.setChecked(self.is_reader_highlight_enabled())
-            self.chk_reader_highlight.blockSignals(False)
+        if (_rv(self) is not None):
+            _rv(self).chk_reader_highlight.blockSignals(True)
+            _rv(self).chk_reader_highlight.setChecked(self.is_reader_highlight_enabled())
+            _rv(self).chk_reader_highlight.blockSignals(False)
         if self._get_active_reader() is not None:
             self.refresh_reader_books(force=False)
 

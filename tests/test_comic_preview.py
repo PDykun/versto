@@ -316,8 +316,10 @@ class _DummyQueueHost(QueueTableMenusMixin, QueueInspectorCleanerMixin):
             self.image_color_profile_cb.addItem(val, val)
         self.jpeg_qual_cb = QComboBox()
         self.jpeg_qual_cb.addItems(["75", "80", "85", "90", "92", "95", "100"])
-        self.btn_preview_simulate_eink = QPushButton()
-        self.btn_preview_simulate_eink.setCheckable(True)
+        from types import SimpleNamespace as _NS
+        btn_sim = QPushButton()
+        btn_sim.setCheckable(True)
+        self.views = _NS(preview=_NS(btn_preview_simulate_eink=btn_sim))
 
         self.save_app_settings = MagicMock()
         self._notify_success = MagicMock()
@@ -363,12 +365,13 @@ class _DummyQueueHost(QueueTableMenusMixin, QueueInspectorCleanerMixin):
             "comic_spread_mode_cb",
             "image_color_profile_cb",
             "jpeg_qual_cb",
-            "btn_preview_simulate_eink",
         ):
             w = getattr(self, attr, None)
             if w is not None:
                 w.close()
                 w.deleteLater()
+        self.views.preview.btn_preview_simulate_eink.close()
+        self.views.preview.btn_preview_simulate_eink.deleteLater()
         QApplication.processEvents()
 
 
@@ -472,7 +475,7 @@ class TestComicPreviewQueueIntegration(unittest.TestCase):
             self.assertEqual(host.comic_spread_mode_cb.currentData(), "split")
             self.assertEqual(host.image_color_profile_cb.currentData(), "eink_kaleido3")
             self.assertEqual(host.jpeg_qual_cb.currentText(), "85")
-            self.assertTrue(host.btn_preview_simulate_eink.isChecked())
+            self.assertTrue(host.views.preview.btn_preview_simulate_eink.isChecked())
             host.save_app_settings.assert_called_once()
             host._notify_success.assert_called_once()
         finally:

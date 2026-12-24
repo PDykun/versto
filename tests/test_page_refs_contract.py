@@ -18,8 +18,6 @@ _UNMIGRATED_PAGE_FILES: frozenset[str] = frozenset(
         "ui/pages/converter_page.py",
         "ui/pages/css_page.py",
         "ui/pages/library_page.py",
-        "ui/pages/preview_page.py",
-        "ui/pages/reader_page.py",
         "ui/pages/settings/__init__.py",
         "ui/pages/settings/ai.py",
         "ui/pages/settings/automation.py",
@@ -247,6 +245,72 @@ class TestPageRefsContract(unittest.TestCase):
                 win.deleteLater()
                 app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
                 app.processEvents()
+
+
+    def test_build_preview_pane_returns_typed_refs_without_mutating_win(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QSlider, QStackedWidget, QWidget
+
+        from ui.pages.preview_page import build_preview_pane
+        from ui.pages.refs import PreviewPageRefs
+
+        app = QApplication.instance() or QApplication([])
+
+        class _StubPreviewWin:
+            def __init__(self):
+                self.app_settings = {}
+
+            def __getattr__(self, _name):
+                return lambda *a, **kw: None
+
+        win = _StubPreviewWin()
+        before_attrs = set(win.__dict__.keys())
+        parent = QWidget()
+        try:
+            pane, refs = build_preview_pane(win, parent)
+            self.assertIsInstance(pane, QWidget)
+            self.assertIsInstance(refs, PreviewPageRefs)
+            self.assertIsInstance(refs.lbl_preview_active_device, QLabel)
+            self.assertIsInstance(refs.btn_preview_fullscreen, QPushButton)
+            self.assertIsInstance(refs.preview_stage_stack, QStackedWidget)
+            self.assertIsInstance(refs.preview_font_scale_slider, QSlider)
+            self.assertEqual(len(refs.preview_anchor_buttons), 7)
+            self.assertEqual(set(win.__dict__.keys()), before_attrs)
+        finally:
+            parent.deleteLater()
+            app.processEvents()
+
+    def test_build_reader_page_returns_typed_refs_without_mutating_win(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication, QComboBox, QLabel, QLineEdit, QSplitter, QTableWidget, QWidget
+
+        from ui.pages.reader_page import build_reader_page
+        from ui.pages.refs import ReaderPageRefs
+
+        app = QApplication.instance() or QApplication([])
+
+        class _StubReaderWin:
+            def is_reader_highlight_enabled(self) -> bool:
+                return True
+
+            def __getattr__(self, _name):
+                return lambda *a, **kw: None
+
+        win = _StubReaderWin()
+        before_attrs = set(win.__dict__.keys())
+        parent = QWidget()
+        try:
+            refs = build_reader_page(win, parent)
+            self.assertIsInstance(refs, ReaderPageRefs)
+            self.assertIsInstance(refs.lbl_reader_title, QLabel)
+            self.assertIsInstance(refs.reader_device_combo, QComboBox)
+            self.assertIsInstance(refs.reader_splitter, QSplitter)
+            self.assertIsInstance(refs.reader_search_edit, QLineEdit)
+            self.assertIsInstance(refs.reader_table, QTableWidget)
+            self.assertEqual(set(win.__dict__.keys()), before_attrs)
+        finally:
+            parent.deleteLater()
+            app.processEvents()
 
 
 if __name__ == "__main__":

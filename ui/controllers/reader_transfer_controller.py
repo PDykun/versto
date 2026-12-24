@@ -79,6 +79,12 @@ def _reader_proto_label(reader: ReaderConnectionInfo | None) -> str:
     return "USB"
 
 
+
+def _rv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "reader", None) if views is not None else None
+
+
 class _NumericTableItem(QTableWidgetItem):
     """Ячейка таблицы с числовой сортировкой по UserRole."""
 
@@ -112,29 +118,29 @@ class ReaderTransferControllerMixin(ContextAwareController):
         return False
 
     def _set_reader_busy(self, busy: bool):
-        if hasattr(self, "btn_reader_refresh"):
-            self.btn_reader_refresh.setEnabled(not busy)
-        if hasattr(self, "btn_reader_pull_sync"):
-            self.btn_reader_pull_sync.setEnabled(not busy)
-        if hasattr(self, "btn_reader_cancel"):
-            self.btn_reader_cancel.setVisible(busy)
-        if hasattr(self, "reader_scope_combo"):
-            self.reader_scope_combo.setEnabled(not busy)
-        if hasattr(self, "reader_device_combo"):
-            self.reader_device_combo.setEnabled(not busy)
-        if hasattr(self, "btn_reader_new_folder"):
-            self.btn_reader_new_folder.setEnabled(not busy)
-        if hasattr(self, "btn_reader_reload_ui"):
-            self.btn_reader_reload_ui.setEnabled(not busy)
-        if hasattr(self, "btn_reader_upload"):
-            self.btn_reader_upload.setEnabled(not busy)
+        if (_rv(self) is not None):
+            _rv(self).btn_reader_refresh.setEnabled(not busy)
+        if (_rv(self) is not None):
+            _rv(self).btn_reader_pull_sync.setEnabled(not busy)
+        if (_rv(self) is not None):
+            _rv(self).btn_reader_cancel.setVisible(busy)
+        if (_rv(self) is not None):
+            _rv(self).reader_scope_combo.setEnabled(not busy)
+        if (_rv(self) is not None):
+            _rv(self).reader_device_combo.setEnabled(not busy)
+        if (_rv(self) is not None):
+            _rv(self).btn_reader_new_folder.setEnabled(not busy)
+        if (_rv(self) is not None):
+            _rv(self).btn_reader_reload_ui.setEnabled(not busy)
+        if (_rv(self) is not None):
+            _rv(self).btn_reader_upload.setEnabled(not busy)
         if busy:
-            if hasattr(self, "btn_reader_delete"):
-                self.btn_reader_delete.setEnabled(False)
-            if hasattr(self, "btn_reader_download"):
-                self.btn_reader_download.setEnabled(False)
-            if hasattr(self, "btn_reader_restore"):
-                self.btn_reader_restore.setEnabled(False)
+            if (_rv(self) is not None):
+                _rv(self).btn_reader_delete.setEnabled(False)
+            if (_rv(self) is not None):
+                _rv(self).btn_reader_download.setEnabled(False)
+            if (_rv(self) is not None):
+                _rv(self).btn_reader_restore.setEnabled(False)
         else:
             self.on_reader_selection_changed()
 
@@ -161,8 +167,8 @@ class ReaderTransferControllerMixin(ContextAwareController):
         cancel_ev = threading.Event()
         self._reader_scan_cancel = cancel_ev
         self._set_reader_busy(True)
-        if hasattr(self, "lbl_reader_status"):
-            self.lbl_reader_status.setText(tr("reader.status_loading", name=reader.name))
+        if (_rv(self) is not None):
+            _rv(self).lbl_reader_status.setText(tr("reader.status_loading", name=reader.name))
 
         def _work():
             if reader.kind == "folder":
@@ -200,12 +206,12 @@ class ReaderTransferControllerMixin(ContextAwareController):
             if err is not None:
                 if isinstance(err, MtpCancelledError):
                     self._reader_loaded_signature = None
-                    if hasattr(self, "lbl_reader_status"):
-                        self.lbl_reader_status.setText(tr("reader.status_cancelled"))
+                    if (_rv(self) is not None):
+                        _rv(self).lbl_reader_status.setText(tr("reader.status_cancelled"))
                     return
                 logger.warning("Ошибка чтения книг с ридера (%s): %s", reader.name, err)
-                if hasattr(self, "lbl_reader_status"):
-                    self.lbl_reader_status.setText(tr("reader.status_error", e=err))
+                if (_rv(self) is not None):
+                    _rv(self).lbl_reader_status.setText(tr("reader.status_error", e=err))
                 return
 
             dev_info = res["dev_info"]
@@ -237,36 +243,36 @@ class ReaderTransferControllerMixin(ContextAwareController):
     def _update_reader_storage_ui(self, dev_info):
         if dev_info is None:
             return
-        if hasattr(self, "lbl_reader_title") and dev_info.display_name:
+        if (_rv(self) is not None) and dev_info.display_name:
             active = self._get_active_reader()
             proto = _reader_proto_label(active)
-            self.lbl_reader_title.setText(f"{dev_info.display_name} ({proto})")
+            _rv(self).lbl_reader_title.setText(f"{dev_info.display_name} ({proto})")
         total = dev_info.total_capacity
         free = dev_info.total_free_space
         if total > 0:
             used = max(0, total - free)
             pct = int(round((used / total) * 100))
-            if hasattr(self, "lbl_reader_storage"):
-                self.lbl_reader_storage.setText(
+            if (_rv(self) is not None):
+                _rv(self).lbl_reader_storage.setText(
                     tr("reader.storage_info", free=_format_bytes_human(free), total=_format_bytes_human(total))
                 )
-            if hasattr(self, "reader_storage_bar"):
-                self.reader_storage_bar.setValue(max(0, min(100, pct)))
-                self.reader_storage_bar.setVisible(True)
+            if (_rv(self) is not None):
+                _rv(self).reader_storage_bar.setValue(max(0, min(100, pct)))
+                _rv(self).reader_storage_bar.setVisible(True)
         else:
-            if hasattr(self, "lbl_reader_storage"):
-                self.lbl_reader_storage.setText(tr("reader.storage_unknown"))
-            if hasattr(self, "reader_storage_bar"):
-                self.reader_storage_bar.setVisible(False)
+            if (_rv(self) is not None):
+                _rv(self).lbl_reader_storage.setText(tr("reader.storage_unknown"))
+            if (_rv(self) is not None):
+                _rv(self).reader_storage_bar.setVisible(False)
 
     def _populate_reader_table(self, books: list[MtpBookItem]):
-        if not hasattr(self, "reader_table"):
+        if not (_rv(self) is not None):
             return
-        was_sorting = self.reader_table.isSortingEnabled()
-        self.reader_table.setSortingEnabled(False)
-        self.reader_table.setUpdatesEnabled(False)
+        was_sorting = _rv(self).reader_table.isSortingEnabled()
+        _rv(self).reader_table.setSortingEnabled(False)
+        _rv(self).reader_table.setUpdatesEnabled(False)
         try:
-            self.reader_table.setRowCount(len(books))
+            _rv(self).reader_table.setRowCount(len(books))
             for row, book in enumerate(books):
                 e = book.entry
                 folder_rel = os.path.dirname(e.path) or "/"
@@ -279,39 +285,39 @@ class ReaderTransferControllerMixin(ContextAwareController):
                 if book.sidecars:
                     sc_names = ", ".join(s.name for s in book.sidecars)
                     it_name.setToolTip(tr("reader.tooltip_sidecars", files=sc_names))
-                self.reader_table.setItem(row, 0, it_name)
-                self.reader_table.setItem(row, 1, QTableWidgetItem(folder_rel))
-                self.reader_table.setItem(row, 2, QTableWidgetItem(fmt_label))
+                _rv(self).reader_table.setItem(row, 0, it_name)
+                _rv(self).reader_table.setItem(row, 1, QTableWidgetItem(folder_rel))
+                _rv(self).reader_table.setItem(row, 2, QTableWidgetItem(fmt_label))
 
                 size_label = "—" if (e.storage_id == "remarkable" and not e.size) else _format_bytes_human(e.size)
                 it_size = _NumericTableItem(size_label)
                 it_size.setData(Qt.ItemDataRole.UserRole, int(e.size or 0))
-                self.reader_table.setItem(row, 3, it_size)
+                _rv(self).reader_table.setItem(row, 3, it_size)
 
                 it_date = _NumericTableItem(_format_ts(e.modified_ts))
                 it_date.setData(Qt.ItemDataRole.UserRole, int(e.modified_ts or 0))
-                self.reader_table.setItem(row, 4, it_date)
+                _rv(self).reader_table.setItem(row, 4, it_date)
         finally:
-            self.reader_table.setUpdatesEnabled(True)
-            self.reader_table.setSortingEnabled(was_sorting)
+            _rv(self).reader_table.setUpdatesEnabled(True)
+            _rv(self).reader_table.setSortingEnabled(was_sorting)
         self.apply_reader_filter()
         self.on_reader_selection_changed()
 
     def apply_reader_filter(self, _text=None):
-        if not hasattr(self, "reader_table"):
+        if not (_rv(self) is not None):
             return
-        query = (self.reader_search_edit.text() if hasattr(self, "reader_search_edit") else "").strip().lower()
+        query = (_rv(self).reader_search_edit.text() if (_rv(self) is not None) else "").strip().lower()
         tokens = [t for t in query.split() if t]
         folder_key = getattr(self, "_reader_selected_folder_key", READER_FOLDER_ALL) or READER_FOLDER_ALL
         include_sub = self._is_reader_subfolders_included()
         folder_filtered = folder_key != READER_FOLDER_ALL
 
-        total = self.reader_table.rowCount()
+        total = _rv(self).reader_table.rowCount()
         shown = 0
         shown_bytes = 0
         for r in range(total):
-            it_name = self.reader_table.item(r, 0)
-            it_dir = self.reader_table.item(r, 1)
+            it_name = _rv(self).reader_table.item(r, 0)
+            it_dir = _rv(self).reader_table.item(r, 1)
             bk = it_name.data(_ROLE_READER_BOOK) if it_name is not None else None
             visible = True
             if isinstance(bk, MtpBookItem):
@@ -319,34 +325,34 @@ class ReaderTransferControllerMixin(ContextAwareController):
             if visible and tokens:
                 hay = f"{it_name.text() if it_name else ''} {it_dir.text() if it_dir else ''}".lower()
                 visible = all(tok in hay for tok in tokens)
-            self.reader_table.setRowHidden(r, not visible)
+            _rv(self).reader_table.setRowHidden(r, not visible)
             if visible:
                 shown += 1
                 if isinstance(bk, MtpBookItem):
                     shown_bytes += int(bk.entry.size or 0)
 
-        if hasattr(self, "lbl_reader_status"):
+        if (_rv(self) is not None):
             active = self._get_active_reader()
             is_filtered = bool(tokens) or folder_filtered
             size_str = "—" if (active and active.kind == "remarkable" and shown_bytes == 0) else _format_bytes_human(shown_bytes)
             if is_filtered:
-                self.lbl_reader_status.setText(
+                _rv(self).lbl_reader_status.setText(
                     tr("reader.status_filtered", shown=shown, total=total, size=size_str)
                 )
             else:
-                self.lbl_reader_status.setText(
+                _rv(self).lbl_reader_status.setText(
                     tr("reader.status_ready", count=shown, size=size_str)
                 )
 
     def _get_selected_reader_books(self) -> list[MtpBookItem]:
-        if not hasattr(self, "reader_table"):
+        if not (_rv(self) is not None):
             return []
         books: list[MtpBookItem] = []
-        for idx in self.reader_table.selectionModel().selectedRows():
+        for idx in _rv(self).reader_table.selectionModel().selectedRows():
             r = idx.row()
-            if self.reader_table.isRowHidden(r):
+            if _rv(self).reader_table.isRowHidden(r):
                 continue
-            it = self.reader_table.item(r, 0)
+            it = _rv(self).reader_table.item(r, 0)
             bk = it.data(_ROLE_READER_BOOK) if it is not None else None
             if isinstance(bk, MtpBookItem):
                 books.append(bk)
@@ -361,25 +367,25 @@ class ReaderTransferControllerMixin(ContextAwareController):
             getattr(self, "_reader_selected_folder_key", "") == READER_FOLDER_TRASH
             and bool(caps.has_trash)
         )
-        if hasattr(self, "btn_reader_download"):
-            self.btn_reader_download.setVisible(can_download)
-            self.btn_reader_download.setEnabled(cnt > 0 and can_download)
-        if hasattr(self, "btn_reader_restore"):
-            self.btn_reader_restore.setVisible(is_in_trash)
-            self.btn_reader_restore.setEnabled(cnt > 0 and is_in_trash)
-        if hasattr(self, "btn_reader_delete"):
-            self.btn_reader_delete.setVisible(can_delete)
-            self.btn_reader_delete.setEnabled(cnt > 0 and can_delete)
-            self.btn_reader_delete.setText(tr("reader.btn_delete_empty"))
-            if hasattr(self.btn_reader_delete, "set_badge_count"):
-                self.btn_reader_delete.set_badge_count(cnt if can_delete else 0)
-        if hasattr(self, "reader_table"):
-            self.reader_table.setDragEnabled(bool(caps.can_move_books) and not is_in_trash)
+        if (_rv(self) is not None):
+            _rv(self).btn_reader_download.setVisible(can_download)
+            _rv(self).btn_reader_download.setEnabled(cnt > 0 and can_download)
+        if (_rv(self) is not None):
+            _rv(self).btn_reader_restore.setVisible(is_in_trash)
+            _rv(self).btn_reader_restore.setEnabled(cnt > 0 and is_in_trash)
+        if (_rv(self) is not None):
+            _rv(self).btn_reader_delete.setVisible(can_delete)
+            _rv(self).btn_reader_delete.setEnabled(cnt > 0 and can_delete)
+            _rv(self).btn_reader_delete.setText(tr("reader.btn_delete_empty"))
+            if hasattr(_rv(self).btn_reader_delete, "set_badge_count"):
+                _rv(self).btn_reader_delete.set_badge_count(cnt if can_delete else 0)
+        if (_rv(self) is not None):
+            _rv(self).reader_table.setDragEnabled(bool(caps.can_move_books) and not is_in_trash)
 
     def on_reader_context_menu(self, pos):
-        if not hasattr(self, "reader_table"):
+        if not (_rv(self) is not None):
             return
-        idx = self.reader_table.indexAt(pos)
+        idx = _rv(self).reader_table.indexAt(pos)
         if not idx.isValid():
             return
         books = self._get_selected_reader_books()
@@ -414,7 +420,7 @@ class ReaderTransferControllerMixin(ContextAwareController):
         try:
             if act_dl is None and act_move is None and act_rename is None and act_restore is None and act_del is None:
                 return
-            chosen = menu.exec(self.reader_table.viewport().mapToGlobal(pos))
+            chosen = menu.exec(_rv(self).reader_table.viewport().mapToGlobal(pos))
             if act_dl is not None and chosen == act_dl:
                 self.download_selected_reader_books()
             elif act_move is not None and chosen == act_move:
@@ -466,8 +472,8 @@ class ReaderTransferControllerMixin(ContextAwareController):
         cancel_ev = threading.Event()
         self._reader_op_cancel = cancel_ev
         self._set_reader_busy(True)
-        if hasattr(self, "lbl_reader_status"):
-            self.lbl_reader_status.setText(tr("reader.status_moving_books", count=len(books)))
+        if (_rv(self) is not None):
+            _rv(self).lbl_reader_status.setText(tr("reader.status_moving_books", count=len(books)))
 
         def _work():
             if reader.kind == "folder":
@@ -502,8 +508,8 @@ class ReaderTransferControllerMixin(ContextAwareController):
             self._set_reader_busy(False)
             if err is not None:
                 if isinstance(err, MtpCancelledError):
-                    if hasattr(self, "lbl_reader_status"):
-                        self.lbl_reader_status.setText(tr("reader.status_cancelled"))
+                    if (_rv(self) is not None):
+                        _rv(self).lbl_reader_status.setText(tr("reader.status_cancelled"))
                     return
                 _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_move_books", e=err), "error")
                 return
@@ -623,8 +629,8 @@ class ReaderTransferControllerMixin(ContextAwareController):
         cancel_ev = threading.Event()
         self._reader_op_cancel = cancel_ev
         self._set_reader_busy(True)
-        if hasattr(self, "lbl_reader_status"):
-            self.lbl_reader_status.setText(tr("reader.status_uploading_books", count=len(files)))
+        if (_rv(self) is not None):
+            _rv(self).lbl_reader_status.setText(tr("reader.status_uploading_books", count=len(files)))
 
         def _work():
             if reader.kind == "folder":
@@ -678,8 +684,8 @@ class ReaderTransferControllerMixin(ContextAwareController):
             self._set_reader_busy(False)
             if err is not None:
                 if isinstance(err, MtpCancelledError):
-                    if hasattr(self, "lbl_reader_status"):
-                        self.lbl_reader_status.setText(tr("reader.status_cancelled"))
+                    if (_rv(self) is not None):
+                        _rv(self).lbl_reader_status.setText(tr("reader.status_cancelled"))
                     return
                 _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_upload_books", e=err), "error")
                 return
@@ -766,8 +772,8 @@ class ReaderTransferControllerMixin(ContextAwareController):
             and bool(caps.has_trash)
         )
         include_sidecars = (
-            self.chk_reader_delete_sidecars.isChecked()
-            if hasattr(self, "chk_reader_delete_sidecars")
+            _rv(self).chk_reader_delete_sidecars.isChecked()
+            if (_rv(self) is not None)
             else True
         )
         if reader.kind == "remarkable":
@@ -789,8 +795,8 @@ class ReaderTransferControllerMixin(ContextAwareController):
         cancel_ev = threading.Event()
         self._reader_op_cancel = cancel_ev
         self._set_reader_busy(True)
-        if hasattr(self, "lbl_reader_status"):
-            self.lbl_reader_status.setText(tr("reader.status_deleting", count=len(books)))
+        if (_rv(self) is not None):
+            _rv(self).lbl_reader_status.setText(tr("reader.status_deleting", count=len(books)))
 
         deleted_ids: set[str] = set()
 
@@ -876,8 +882,8 @@ class ReaderTransferControllerMixin(ContextAwareController):
                 if deleted_ids:
                     _apply_deleted(deleted_ids)
                 if isinstance(err, MtpCancelledError):
-                    if hasattr(self, "lbl_reader_status"):
-                        self.lbl_reader_status.setText(tr("reader.status_cancelled"))
+                    if (_rv(self) is not None):
+                        _rv(self).lbl_reader_status.setText(tr("reader.status_cancelled"))
                     return
                 _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_delete", e=err), "error")
                 return
@@ -937,8 +943,8 @@ class ReaderTransferControllerMixin(ContextAwareController):
         cancel_ev = threading.Event()
         self._reader_op_cancel = cancel_ev
         self._set_reader_busy(True)
-        if hasattr(self, "lbl_reader_status"):
-            self.lbl_reader_status.setText(tr("reader.status_downloading", count=len(targets)))
+        if (_rv(self) is not None):
+            _rv(self).lbl_reader_status.setText(tr("reader.status_downloading", count=len(targets)))
 
         def _work():
             saved = []
@@ -996,8 +1002,8 @@ class ReaderTransferControllerMixin(ContextAwareController):
             self.apply_reader_filter()
             if err is not None:
                 if isinstance(err, MtpCancelledError):
-                    if hasattr(self, "lbl_reader_status"):
-                        self.lbl_reader_status.setText(tr("reader.status_cancelled"))
+                    if (_rv(self) is not None):
+                        _rv(self).lbl_reader_status.setText(tr("reader.status_cancelled"))
                     return
                 _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_download", e=err), "error")
                 return

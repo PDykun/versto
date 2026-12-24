@@ -96,7 +96,6 @@ class _DummyConverterHost(QueueTableViewMixin, QObject):
         self._syncing_cards_selection = False
         self._halos_active = False
         self.watch_table_row_delegate = None
-        self.reader_table_row_delegate = None
         self.saved_count = 0
         self.actions_log: list[tuple] = []
 

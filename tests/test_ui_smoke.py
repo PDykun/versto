@@ -776,10 +776,10 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
                 win.switch_page(PAGE_READER_INDEX)
                 win.focus_active_search()
-                self.assertTrue(win.reader_search_edit.hasFocus())
-                win.reader_search_edit.setText("book")
-                self.assertTrue(win.eventFilter(win.reader_search_edit, esc_ev))
-                self.assertEqual(win.reader_search_edit.text(), "")
+                self.assertTrue(win.views.reader.reader_search_edit.hasFocus())
+                win.views.reader.reader_search_edit.setText("book")
+                self.assertTrue(win.eventFilter(win.views.reader.reader_search_edit, esc_ev))
+                self.assertEqual(win.views.reader.reader_search_edit.text(), "")
 
                 win.switch_page(PAGE_LIBRARY_INDEX)
                 win.lib_left_stack.setCurrentIndex(0)
@@ -1344,10 +1344,10 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 win._connected_readers = [reader]
                 win._reader_books = [r_book]
                 win._populate_reader_table([r_book])
-                win.reader_table.selectRow(0)
+                win.views.reader.reader_table.selectRow(0)
                 self._app.processEvents()
-                self.assertEqual(win.btn_reader_delete.badge_count, 1)
-                self.assertNotIn("(", win.btn_reader_delete.text())
+                self.assertEqual(win.views.reader.btn_reader_delete.badge_count, 1)
+                self.assertNotIn("(", win.views.reader.btn_reader_delete.text())
 
                 # Конвертер: чип-бейджи на кнопке конвертации и панели выделения
                 win.files_data = {
@@ -1369,14 +1369,14 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
                 del_ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Delete, Qt.KeyboardModifier.NoModifier)
                 with patch.object(win, "delete_selected_reader_books") as mock_del:
-                    self.assertTrue(win.eventFilter(win.reader_table, del_ev))
+                    self.assertTrue(win.eventFilter(win.views.reader.reader_table, del_ev))
                     mock_del.assert_called_once()
 
                 # Во время активной операции ридера Delete игнорируется
                 with patch.object(win, "_is_reader_op_running", return_value=True), patch.object(
                     win, "delete_selected_reader_books"
                 ) as mock_del_busy:
-                    self.assertFalse(win.eventFilter(win.reader_table, del_ev))
+                    self.assertFalse(win.eventFilter(win.views.reader.reader_table, del_ev))
                     mock_del_busy.assert_not_called()
             finally:
                 win._force_quit = True
@@ -1743,7 +1743,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
                 # 4. Режим «На весь экран» скрывает редактор, Esc возвращает Split View
                 self.assertFalse(win.styles_editor_pane.isHidden())
-                win.btn_preview_fullscreen.click()
+                win.views.preview.btn_preview_fullscreen.click()
                 self._app.processEvents()
                 self.assertTrue(win._preview_fullscreen)
                 self.assertTrue(win.styles_editor_pane.isHidden())

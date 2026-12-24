@@ -86,10 +86,10 @@ def capture_ui_state(win) -> UiStateSnapshot:
         snap.css_code_expanded = bool(win.btn_toggle_css_code.isChecked())
     snap.preview_fullscreen = bool(getattr(win, "_preview_fullscreen", False))
 
-    if hasattr(win, "reader_scope_combo"):
-        snap.reader_scope = win.reader_scope_combo.currentData()
-    if hasattr(win, "reader_search_edit"):
-        snap.reader_search = win.reader_search_edit.text()
+    reader_view = getattr(getattr(win, "views", None), "reader", None)
+    if reader_view is not None:
+        snap.reader_scope = reader_view.reader_scope_combo.currentData()
+        snap.reader_search = reader_view.reader_search_edit.text()
 
     if hasattr(win, "lib_mode_selector"):
         snap.library_left_mode = win.lib_mode_selector.get() or "authors"
@@ -148,16 +148,18 @@ def restore_ui_state(win, snap: UiStateSnapshot) -> None:
             win._sync_titlebar_panel_toggles()
 
     # 2. Ридер
-    if snap.reader_scope is not None and hasattr(win, "reader_scope_combo"):
-        win.reader_scope_combo.blockSignals(True)
-        r_idx = win.reader_scope_combo.findData(snap.reader_scope)
-        if r_idx >= 0:
-            win.reader_scope_combo.setCurrentIndex(r_idx)
-        win.reader_scope_combo.blockSignals(False)
-    if snap.reader_search and hasattr(win, "reader_search_edit"):
-        win.reader_search_edit.blockSignals(True)
-        win.reader_search_edit.setText(snap.reader_search)
-        win.reader_search_edit.blockSignals(False)
+    reader_view = getattr(getattr(win, "views", None), "reader", None)
+    if reader_view is not None:
+        if snap.reader_scope is not None:
+            reader_view.reader_scope_combo.blockSignals(True)
+            r_idx = reader_view.reader_scope_combo.findData(snap.reader_scope)
+            if r_idx >= 0:
+                reader_view.reader_scope_combo.setCurrentIndex(r_idx)
+            reader_view.reader_scope_combo.blockSignals(False)
+        if snap.reader_search:
+            reader_view.reader_search_edit.blockSignals(True)
+            reader_view.reader_search_edit.setText(snap.reader_search)
+            reader_view.reader_search_edit.blockSignals(False)
     if getattr(win, "_connected_readers", None) and hasattr(win, "_sync_reader_device_selector"):
         win._sync_reader_device_selector()
     if getattr(win, "_reader_books", None) and hasattr(win, "_populate_reader_table"):

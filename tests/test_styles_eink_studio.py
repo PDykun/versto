@@ -398,7 +398,7 @@ class TestStylesEinkStudioUI(unittest.TestCase):
                 # 1. Трёхпанельная компоновка: левая колонка + центр + правая сцена с рамкой устройства
                 self.assertFalse(win.styles_left_pane.isHidden())
                 self.assertFalse(win.styles_center_pane.isHidden())
-                self.assertTrue(win.reader_device_frame.is_frame_enabled())
+                self.assertTrue(win.views.preview.reader_device_frame.is_frame_enabled())
                 self.assertEqual(len(win._style_theme_cards), 5)
 
                 # Сворачивание и разворачивание левой колонки
@@ -459,11 +459,11 @@ class TestStylesEinkStudioUI(unittest.TestCase):
 
                 # 6. Отрисовка всех 6 рамок устройств и режима без рамки
                 for spec in PREVIEW_DEVICE_FRAMES:
-                    win.reader_device_frame.set_device_frame(spec["id"])
-                    win.reader_device_frame.set_frame_enabled(True)
-                    self.assertFalse(win.reader_device_frame.grab().isNull())
-                win.reader_device_frame.set_frame_enabled(False)
-                self.assertFalse(win.reader_device_frame.grab().isNull())
+                    win.views.preview.reader_device_frame.set_device_frame(spec["id"])
+                    win.views.preview.reader_device_frame.set_frame_enabled(True)
+                    self.assertFalse(win.views.preview.reader_device_frame.grab().isNull())
+                win.views.preview.reader_device_frame.set_frame_enabled(False)
+                self.assertFalse(win.views.preview.reader_device_frame.grab().isNull())
 
                 # 7. Синхронизация бейджа кнопки «Конвертировать» на вкладке Стили
                 win.files_data = {
@@ -473,7 +473,7 @@ class TestStylesEinkStudioUI(unittest.TestCase):
                 win._repopulate_table_from_files_data("1")
                 win.table.selectAll()
                 self._app.processEvents()
-                self.assertEqual(win.btn_styles_convert.badge_count, 2)
+                self.assertEqual(win.views.preview.btn_styles_convert.badge_count, 2)
 
                 # 8. Левая колонка расширяема (>=320px), подписи карточек переносятся, hover полей работает
                 self.assertGreaterEqual(win.styles_left_pane.maximumWidth(), 320)
@@ -491,59 +491,59 @@ class TestStylesEinkStudioUI(unittest.TestCase):
                 # 9. Гибридное превью (Вариант 3), SVG-кнопки и привязка к активному профилю устройства
                 self.assertFalse(hasattr(win, "preview_device_combo"))
                 self.assertFalse(hasattr(win, "btn_preview_frame"))
-                self.assertIsInstance(win.btn_preview_real_render, SvgIconButton)
-                self.assertIsInstance(win.btn_preview_more, SvgIconButton)
-                self.assertEqual(len(win.preview_anchor_buttons), 7)
+                self.assertIsInstance(win.views.preview.btn_preview_real_render, SvgIconButton)
+                self.assertIsInstance(win.views.preview.btn_preview_more, SvgIconButton)
+                self.assertEqual(len(win.views.preview.preview_anchor_buttons), 7)
                 win.on_device_profile_changed("remarkable")
                 self._app.processEvents()
-                self.assertEqual(win.lbl_preview_active_device.text(), "reMarkable Paper Pro")
-                self.assertEqual(win.reader_device_frame.device_id(), "remarkable")
-                self.assertTrue(win.reader_device_frame.is_frame_enabled())
-                for anchor_btn in win.preview_anchor_buttons.values():
+                self.assertEqual(win.views.preview.lbl_preview_active_device.text(), "reMarkable Paper Pro")
+                self.assertEqual(win.views.preview.reader_device_frame.device_id(), "remarkable")
+                self.assertTrue(win.views.preview.reader_device_frame.is_frame_enabled())
+                for anchor_btn in win.views.preview.preview_anchor_buttons.values():
                     self.assertIsInstance(anchor_btn, SvgIconButton)
 
                 # По умолчанию активен быстрый HTML-слой (индекс 0)
-                self.assertEqual(win.preview_stage_stack.currentIndex(), 0)
-                self.assertFalse(win.preview_anchors_bar.isHidden())
-                self.assertTrue(win.preview_real_nav_bar.isHidden())
+                self.assertEqual(win.views.preview.preview_stage_stack.currentIndex(), 0)
+                self.assertFalse(win.views.preview.preview_anchors_bar.isHidden())
+                self.assertTrue(win.views.preview.preview_real_nav_bar.isHidden())
 
                 # Включаем точный рендер (без запуска реального fb2cng в тесте)
                 with patch.object(win.preview_controller, "_schedule_real_preview_render") as mock_sched:
-                    win.btn_preview_real_render.setChecked(True)
+                    win.views.preview.btn_preview_real_render.setChecked(True)
                     self._app.processEvents()
                     self.assertTrue(mock_sched.called)
-                self.assertEqual(win.preview_stage_stack.currentIndex(), 1)
-                self.assertTrue(win.preview_anchors_bar.isHidden())
-                self.assertFalse(win.preview_real_nav_bar.isHidden())
+                self.assertEqual(win.views.preview.preview_stage_stack.currentIndex(), 1)
+                self.assertTrue(win.views.preview.preview_anchors_bar.isHidden())
+                self.assertFalse(win.views.preview.preview_real_nav_bar.isHidden())
 
                 # Инспектор временно переключает обратно на HTML-слой, а при выключении возвращает реальный рендер
                 with patch.object(win.preview_controller, "_schedule_real_preview_render"):
-                    win.btn_preview_inspect.setChecked(True)
+                    win.views.preview.btn_preview_inspect.setChecked(True)
                     self._app.processEvents()
-                    self.assertEqual(win.preview_stage_stack.currentIndex(), 0)
-                    win.btn_preview_inspect.setChecked(False)
+                    self.assertEqual(win.views.preview.preview_stage_stack.currentIndex(), 0)
+                    win.views.preview.btn_preview_inspect.setChecked(False)
                     self._app.processEvents()
-                    self.assertEqual(win.preview_stage_stack.currentIndex(), 1)
+                    self.assertEqual(win.views.preview.preview_stage_stack.currentIndex(), 1)
 
                 # Пагинация RealBookPreviewWidget и обновление счётчика страниц
                 tiny_png = base64.b64decode(
                     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
                 )
-                win.real_preview_widget.set_pages((tiny_png, tiny_png, tiny_png), keep_page=False)
+                win.views.preview.real_preview_widget.set_pages((tiny_png, tiny_png, tiny_png), keep_page=False)
                 self._app.processEvents()
-                self.assertEqual(win.lbl_real_page_counter.text(), "1 / 3")
-                self.assertFalse(win.btn_real_prev_page.isEnabled())
-                self.assertTrue(win.btn_real_next_page.isEnabled())
+                self.assertEqual(win.views.preview.lbl_real_page_counter.text(), "1 / 3")
+                self.assertFalse(win.views.preview.btn_real_prev_page.isEnabled())
+                self.assertTrue(win.views.preview.btn_real_next_page.isEnabled())
 
-                win.real_preview_widget.next_page()
+                win.views.preview.real_preview_widget.next_page()
                 self._app.processEvents()
-                self.assertEqual(win.lbl_real_page_counter.text(), "2 / 3")
-                self.assertTrue(win.btn_real_prev_page.isEnabled())
-                self.assertTrue(win.btn_real_next_page.isEnabled())
+                self.assertEqual(win.views.preview.lbl_real_page_counter.text(), "2 / 3")
+                self.assertTrue(win.views.preview.btn_real_prev_page.isEnabled())
+                self.assertTrue(win.views.preview.btn_real_next_page.isEnabled())
 
-                win.btn_preview_real_render.setChecked(False)
+                win.views.preview.btn_preview_real_render.setChecked(False)
                 self._app.processEvents()
-                self.assertEqual(win.preview_stage_stack.currentIndex(), 0)
+                self.assertEqual(win.views.preview.preview_stage_stack.currentIndex(), 0)
             finally:
                 win._force_quit = True
                 win.close()

@@ -451,8 +451,10 @@ class TestReaderFolderTreeUI(unittest.TestCase):
                 pass
 
         host = _Host()
-        page = build_reader_page(host, host)
-        host._page = page
+        from types import SimpleNamespace
+        reader_refs = build_reader_page(host, host)
+        host.views = SimpleNamespace(reader=reader_refs)
+        host._page = host
         return host
 
     def _cleanup(self, host):
@@ -465,9 +467,9 @@ class TestReaderFolderTreeUI(unittest.TestCase):
 
     def _visible_book_names(self, host) -> list[str]:
         names = []
-        for r in range(host.reader_table.rowCount()):
-            if not host.reader_table.isRowHidden(r):
-                it = host.reader_table.item(r, 0)
+        for r in range(host.views.reader.reader_table.rowCount()):
+            if not host.views.reader.reader_table.isRowHidden(r):
+                it = host.views.reader.reader_table.item(r, 0)
                 if it is not None:
                     names.append(it.text())
         return names
@@ -495,7 +497,7 @@ class TestReaderFolderTreeUI(unittest.TestCase):
             self.assertEqual(len(self._visible_book_names(host)), 3)
 
             # Узел Root (/) раскрыт по умолчанию
-            root_item = host.reader_folder_tree.topLevelItem(1)
+            root_item = host.views.reader.reader_folder_tree.topLevelItem(1)
             self.assertIsNotNone(root_item)
             assert root_item is not None
             self.assertTrue(root_item.isExpanded())
@@ -510,21 +512,21 @@ class TestReaderFolderTreeUI(unittest.TestCase):
             self.assertEqual(self._visible_book_names(host), ["Dune.epub", "Foundation.epub"])
 
             # Отключение «Включать подпапки» оставляет только Dune.epub и обновляет счётчик в дереве
-            host.chk_reader_subfolders.setChecked(False)
+            host.views.reader.chk_reader_subfolders.setChecked(False)
             self.assertEqual(self._visible_book_names(host), ["Dune.epub"])
-            fic_item = host.reader_folder_tree.currentItem()
+            fic_item = host.views.reader.reader_folder_tree.currentItem()
             self.assertIsNotNone(fic_item)
             assert fic_item is not None
             self.assertEqual(fic_item.text(1), "1")
 
             # Включение обратно + поиск внутри выбранной папки
-            host.chk_reader_subfolders.setChecked(True)
+            host.views.reader.chk_reader_subfolders.setChecked(True)
             self.assertEqual(fic_item.text(1), "2")
-            host.reader_search_edit.setText("found")
+            host.views.reader.reader_search_edit.setText("found")
             self.assertEqual(self._visible_book_names(host), ["Foundation.epub"])
 
             # Выбор пустой папки показывает 0 книг
-            host.reader_search_edit.setText("")
+            host.views.reader.reader_search_edit.setText("")
             self.assertTrue(host._select_reader_folder_by_key("EmptyFolder"))
             self.assertEqual(self._visible_book_names(host), [])
 
@@ -543,19 +545,19 @@ class TestReaderFolderTreeUI(unittest.TestCase):
             host._refresh_reader_folder_tree_icons()
 
             # Индикаторы раскрытия подпапок (+ / -) в дереве и безопасная отрисовка
-            self.assertGreaterEqual(host.reader_folder_tree.indentation(), 18)
-            fresh_root = host.reader_folder_tree.topLevelItem(1)
+            self.assertGreaterEqual(host.views.reader.reader_folder_tree.indentation(), 18)
+            fresh_root = host.views.reader.reader_folder_tree.topLevelItem(1)
             self.assertIsNotNone(fresh_root)
             assert fresh_root is not None
-            root_idx = host.reader_folder_tree.indexFromItem(fresh_root)
-            self.assertTrue(host.reader_folder_tree.model().hasChildren(root_idx))
-            pix = host.reader_folder_tree.grab()
+            root_idx = host.views.reader.reader_folder_tree.indexFromItem(fresh_root)
+            self.assertTrue(host.views.reader.reader_folder_tree.model().hasChildren(root_idx))
+            pix = host.views.reader.reader_folder_tree.grab()
             self.assertFalse(pix.isNull())
 
             # Отключение ридера сбрасывает дерево и выбранную папку
             host._on_connected_readers_changed([])
             self.assertEqual(host._reader_selected_folder_key, READER_FOLDER_ALL)
-            self.assertEqual(host.reader_table.rowCount(), 0)
+            self.assertEqual(host.views.reader.reader_table.rowCount(), 0)
         finally:
             self._cleanup(host)
 
@@ -587,7 +589,7 @@ class TestReaderFolderTreeUI(unittest.TestCase):
 
                 # Выделение жирным и тултип в дереве
                 self.assertTrue(host._select_reader_folder_by_key("Fiction"))
-                cur_item = host.reader_folder_tree.currentItem()
+                cur_item = host.views.reader.reader_folder_tree.currentItem()
                 self.assertIsNotNone(cur_item)
                 assert cur_item is not None
                 self.assertTrue(cur_item.font(0).bold())
@@ -640,10 +642,10 @@ class TestReaderFolderTreeUI(unittest.TestCase):
                 ReaderConnectionInfo(kind="folder", name="PocketBook", path="/tmp/pb", device_id="/tmp/pb")
             ]
             host._sync_reader_device_selector()
-            self.assertTrue(host.btn_reader_new_folder.isHidden() is False)
-            self.assertTrue(host.btn_reader_delete.isHidden() is False)
-            self.assertTrue(host.btn_reader_reload_ui.isHidden())
-            self.assertTrue(host.btn_reader_restore.isHidden())
+            self.assertTrue(host.views.reader.btn_reader_new_folder.isHidden() is False)
+            self.assertTrue(host.views.reader.btn_reader_delete.isHidden() is False)
+            self.assertTrue(host.views.reader.btn_reader_reload_ui.isHidden())
+            self.assertTrue(host.views.reader.btn_reader_restore.isHidden())
 
             # reMarkable USB Web: только скачивание
             host._connected_readers = [
@@ -651,18 +653,18 @@ class TestReaderFolderTreeUI(unittest.TestCase):
             ]
             host.app_settings["remarkable_transport"] = "usb_web"
             host._sync_reader_device_selector()
-            self.assertTrue(host.btn_reader_new_folder.isHidden())
-            self.assertTrue(host.btn_reader_delete.isHidden())
-            self.assertTrue(host.btn_reader_reload_ui.isHidden())
-            self.assertTrue(host.btn_reader_download.isHidden() is False)
+            self.assertTrue(host.views.reader.btn_reader_new_folder.isHidden())
+            self.assertTrue(host.views.reader.btn_reader_delete.isHidden())
+            self.assertTrue(host.views.reader.btn_reader_reload_ui.isHidden())
+            self.assertTrue(host.views.reader.btn_reader_download.isHidden() is False)
 
             # reMarkable SSH: доступны папки, удаление, перезапуск UI и Корзина
             host.app_settings["remarkable_transport"] = "ssh"
             host._sync_reader_device_selector()
-            self.assertTrue(host.btn_reader_new_folder.isHidden() is False)
-            self.assertTrue(host.btn_reader_delete.isHidden() is False)
-            self.assertTrue(host.btn_reader_reload_ui.isHidden() is False)
-            self.assertTrue(host.chk_reader_delete_sidecars.isHidden())
+            self.assertTrue(host.views.reader.btn_reader_new_folder.isHidden() is False)
+            self.assertTrue(host.views.reader.btn_reader_delete.isHidden() is False)
+            self.assertTrue(host.views.reader.btn_reader_reload_ui.isHidden() is False)
+            self.assertTrue(host.views.reader.chk_reader_delete_sidecars.isHidden())
 
             books = [
                 _make_book("Active.pdf", object_id="u-act", storage_id="remarkable"),
@@ -674,22 +676,22 @@ class TestReaderFolderTreeUI(unittest.TestCase):
 
             # В режиме «Все книги» книга из Корзины скрыта, кнопка «Восстановить» скрыта
             self.assertEqual(self._visible_book_names(host), ["Active.pdf"])
-            self.assertTrue(host.btn_reader_restore.isHidden())
+            self.assertTrue(host.views.reader.btn_reader_restore.isHidden())
 
             # Переход в Корзину показывает Trashed.pdf и кнопку «Восстановить»
             self.assertTrue(host._select_reader_folder_by_key(READER_FOLDER_TRASH))
             self.assertEqual(self._visible_book_names(host), ["Trashed.pdf"])
-            self.assertTrue(host.btn_reader_restore.isHidden() is False)
-            self.assertFalse(host.btn_reader_restore.isEnabled())
+            self.assertTrue(host.views.reader.btn_reader_restore.isHidden() is False)
+            self.assertFalse(host.views.reader.btn_reader_restore.isEnabled())
 
             # Выделение книги в Корзине включает кнопку «Восстановить»
-            for r in range(host.reader_table.rowCount()):
-                if not host.reader_table.isRowHidden(r):
-                    host.reader_table.selectRow(r)
+            for r in range(host.views.reader.reader_table.rowCount()):
+                if not host.views.reader.reader_table.isRowHidden(r):
+                    host.views.reader.reader_table.selectRow(r)
                     break
             self._app.processEvents()
-            self.assertTrue(host.btn_reader_restore.isEnabled())
-            self.assertTrue(host.btn_reader_delete.isEnabled())
+            self.assertTrue(host.views.reader.btn_reader_restore.isEnabled())
+            self.assertTrue(host.views.reader.btn_reader_delete.isEnabled())
         finally:
             self._cleanup(host)
 
@@ -1093,7 +1095,9 @@ class TestStage3BookOpsAndRemarkableSettings(unittest.TestCase):
         settings_container = QWidget()
         settings_layout = QVBoxLayout(settings_container)
         _build_device_sync_section(host, settings_layout)
-        reader_page = build_reader_page(host, host)
+        from types import SimpleNamespace
+        reader_refs = build_reader_page(host, host)
+        host.views = SimpleNamespace(reader=reader_refs)
         try:
             # Настройки reMarkable: порт, целевая папка, кнопка сброса, автоперезапуск
             self.assertIsInstance(host.remarkable_ssh_port_edit, QLineEdit)
@@ -1136,9 +1140,9 @@ class TestStage3BookOpsAndRemarkableSettings(unittest.TestCase):
             host._populate_reader_table(books)
 
             # Выделяем первую видимую книгу (Dune)
-            for r in range(host.reader_table.rowCount()):
-                if not host.reader_table.isRowHidden(r):
-                    host.reader_table.selectRow(r)
+            for r in range(host.views.reader.reader_table.rowCount()):
+                if not host.views.reader.reader_table.isRowHidden(r):
+                    host.views.reader.reader_table.selectRow(r)
                     break
             app.processEvents()
 
@@ -1169,9 +1173,6 @@ class TestStage3BookOpsAndRemarkableSettings(unittest.TestCase):
                 self.assertEqual(sorted(del_mock.call_args.args[0]), ["dir-tr", "doc-tr"])
                 self.assertTrue(del_mock.call_args.kwargs.get("permanent"))
         finally:
-            if reader_page is not None:
-                reader_page.close()
-                reader_page.deleteLater()
             settings_container.close()
             settings_container.deleteLater()
             host.close()
@@ -1335,11 +1336,13 @@ class TestStage4StorageMoveFolderUploadAndDnD(unittest.TestCase):
                 return False
 
         host = _Host()
-        page = build_reader_page(host, host)
+        from types import SimpleNamespace
+        reader_refs = build_reader_page(host, host)
+        host.views = SimpleNamespace(reader=reader_refs)
         try:
             host._sync_reader_device_selector()
-            self.assertFalse(host.btn_reader_upload.isHidden())
-            self.assertTrue(host.reader_table.dragEnabled())
+            self.assertFalse(host.views.reader.btn_reader_upload.isHidden())
+            self.assertTrue(host.views.reader.reader_table.dragEnabled())
 
             books = [
                 _make_book("Dune", object_id="doc-1", storage_id="remarkable"),
@@ -1394,7 +1397,7 @@ class TestStage4StorageMoveFolderUploadAndDnD(unittest.TestCase):
                     self.assertTrue(up_mock.call_args.kwargs.get("auto_restart_xochitl"))
 
             # Drag-and-Drop: mimeData таблицы и перенос книги на папку Archive
-            mime = host.reader_table.mimeData([host.reader_table.item(0, 0)])
+            mime = host.views.reader.reader_table.mimeData([host.views.reader.reader_table.item(0, 0)])
             self.assertTrue(mime.hasFormat(READER_BOOKS_MIME_TYPE))
             decoded_ids = json.loads(bytes(mime.data(READER_BOOKS_MIME_TYPE)).decode("utf-8"))
             self.assertEqual(decoded_ids, ["doc-1"])
@@ -1409,11 +1412,8 @@ class TestStage4StorageMoveFolderUploadAndDnD(unittest.TestCase):
 
             # В Корзине drag отключён
             self.assertTrue(host._select_reader_folder_by_key(READER_FOLDER_TRASH))
-            self.assertFalse(host.reader_table.dragEnabled())
+            self.assertFalse(host.views.reader.reader_table.dragEnabled())
         finally:
-            if page is not None:
-                page.close()
-                page.deleteLater()
             host.close()
             host.deleteLater()
             app.processEvents()

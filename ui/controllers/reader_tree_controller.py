@@ -46,6 +46,12 @@ def _rc_attr(name: str, default):
     return getattr(mod, name, default) if mod is not None else default
 
 
+
+def _rv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "reader", None) if views is not None else None
+
+
 class ReaderTreeControllerMixin(ContextAwareController):
     """Управление деревом папок, целевой папкой загрузки и CRUD папок на ридере."""
 
@@ -132,7 +138,7 @@ class ReaderTreeControllerMixin(ContextAwareController):
         item.setToolTip(0, " — ".join(tip_parts))
 
     def _is_reader_subfolders_included(self) -> bool:
-        chk = getattr(self, "chk_reader_subfolders", None)
+        chk = ((_rv(self)).chk_reader_subfolders if (_rv(self)) is not None else None)
         return chk.isChecked() if chk is not None else True
 
     def _get_selected_reader_folder(self) -> ReaderFolderNode | None:
@@ -161,7 +167,7 @@ class ReaderTreeControllerMixin(ContextAwareController):
         books: list[MtpBookItem],
         folders: list[MtpEntry] | None = None,
     ):
-        tree = getattr(self, "reader_folder_tree", None)
+        tree = ((_rv(self)).reader_folder_tree if (_rv(self)) is not None else None)
         include_trash = bool(self._get_active_reader_capabilities().has_trash)
         nodes = build_reader_folder_tree(books, folders or (), include_trash=include_trash)
         self._reader_folder_tree_nodes = nodes
@@ -241,7 +247,7 @@ class ReaderTreeControllerMixin(ContextAwareController):
             tree.blockSignals(False)
 
     def _refresh_reader_folder_tree_icons(self):
-        tree = getattr(self, "reader_folder_tree", None)
+        tree = ((_rv(self)).reader_folder_tree if (_rv(self)) is not None else None)
         if tree is None or tree.topLevelItemCount() == 0:
             return
         icon_all = self._get_reader_tree_icon("all")
@@ -261,7 +267,7 @@ class ReaderTreeControllerMixin(ContextAwareController):
             _walk(tree.topLevelItem(idx))
 
     def _update_reader_folder_tree_counts(self):
-        tree = getattr(self, "reader_folder_tree", None)
+        tree = ((_rv(self)).reader_folder_tree if (_rv(self)) is not None else None)
         if tree is None or tree.topLevelItemCount() == 0:
             return
         include_sub = self._is_reader_subfolders_included()
@@ -277,7 +283,7 @@ class ReaderTreeControllerMixin(ContextAwareController):
             _walk(tree.topLevelItem(idx))
 
     def _select_reader_folder_by_key(self, folder_key: str) -> bool:
-        tree = getattr(self, "reader_folder_tree", None)
+        tree = ((_rv(self)).reader_folder_tree if (_rv(self)) is not None else None)
         if tree is None:
             self._reader_selected_folder_key = folder_key
             self.apply_reader_filter()
@@ -382,7 +388,7 @@ class ReaderTreeControllerMixin(ContextAwareController):
         return True
 
     def on_reader_folder_context_menu(self, pos):
-        tree = getattr(self, "reader_folder_tree", None)
+        tree = ((_rv(self)).reader_folder_tree if (_rv(self)) is not None else None)
         if tree is None or tree.topLevelItemCount() == 0:
             return
         item = tree.itemAt(pos)

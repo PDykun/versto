@@ -29,6 +29,12 @@ from ui.pages import PAGE_STYLES_INDEX
 logger = get_logger("app")
 
 
+
+def _pv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "preview", None) if views is not None else None
+
+
 class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMixin, ContextAwareController):
     """Контроллер шрифтов, визуального редактора CSS и предпросмотра книги."""
 
@@ -113,7 +119,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             else:
                 collapsed = str(self.app_settings.get("styles_left_panel_collapsed", "false")).lower() == "true"
                 left_pane.setVisible(not collapsed)
-        btn = getattr(self, "btn_preview_fullscreen", None)
+        btn = ((_pv(self)).btn_preview_fullscreen if (_pv(self)) is not None else None)
         if btn is not None:
             btn.blockSignals(True)
             btn.setChecked(flag)
@@ -327,14 +333,14 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             self._book_preview_inflight_key = None
 
         self._sync_preview_book_combo(mode, selected_data)
-        if hasattr(self, "lbl_preview_source"):
+        if (_pv(self) is not None):
             if mode == "book" and book_preview:
                 disp_title = book_preview.get("title") or selected_data.get("display_name") or ""
-                self.lbl_preview_source.setText(tr("preview.showing_book", title=disp_title))
+                _pv(self).lbl_preview_source.setText(tr("preview.showing_book", title=disp_title))
             elif mode == "book":
-                self.lbl_preview_source.setText(tr("preview.no_book_selected"))
+                _pv(self).lbl_preview_source.setText(tr("preview.no_book_selected"))
             else:
-                self.lbl_preview_source.setText(tr("preview.info_bar"))
+                _pv(self).lbl_preview_source.setText(tr("preview.info_bar"))
 
         from core.style_presets import resolve_active_preview_device
 
@@ -345,7 +351,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
         active_dev = resolve_active_preview_device(self.app_settings)
         annotation_enable = str(self.app_settings.get("annotation_enable", "true")).lower() != "false"
         vp_w, vp_h = (0, 0)
-        frame_widget = getattr(self, "reader_device_frame", None)
+        frame_widget = ((_pv(self)).reader_device_frame if (_pv(self)) is not None else None)
         if frame_widget is not None and hasattr(frame_widget, "screen_size"):
             try:
                 vp_w, vp_h = frame_widget.screen_size()
@@ -363,7 +369,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             grayscale=(self.app_settings.get("grayscale", "none") == "luma"),
             book_preview=book_preview,
             dropcaps_enable=(str(self.app_settings.get("dropcaps_enable", "true")).lower() == "true"),
-            use_web_engine=bool(getattr(self, "preview_is_webengine", False)),
+            use_web_engine=bool((_pv(self)).preview_is_webengine if (_pv(self)) is not None else False),
             image_color_profile=self.app_settings.get("image_color_profile", "none"),
             simulate_eink=(str(self.app_settings.get("preview_simulate_eink", "true")).lower() == "true"),
             image_color_profile_custom=self.app_settings.get("image_color_profile_custom"),
@@ -385,7 +391,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
         )
 
     def refresh_preview(self, force: bool = False):
-        if getattr(self, "_closing", False) or not hasattr(self, 'preview_browser'):
+        if getattr(self, "_closing", False) or not (_pv(self) is not None):
             return
         if not force and hasattr(self, "pages") and self.pages.currentIndex() != PAGE_STYLES_INDEX:
             self._preview_dirty = True
@@ -393,10 +399,10 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
         self._preview_dirty = False
         try:
             html = self._call_host_or_self("_build_full_preview_html", for_browser=False)
-            if hasattr(self.preview_browser, "set_preview_html"):
-                self.preview_browser.set_preview_html(html, self.base_dir)
+            if hasattr(_pv(self).preview_browser, "set_preview_html"):
+                _pv(self).preview_browser.set_preview_html(html, self.base_dir)
             else:
-                self.preview_browser.setHtml(html)
+                _pv(self).preview_browser.setHtml(html)
         except Exception as e:
             logger.warning("Ошибка превью: %s", e)
 
@@ -419,7 +425,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
         self._real_preview_req_id = getattr(self, "_real_preview_req_id", 0) + 1
 
     def _schedule_real_preview_render(self, delay_ms: int = 600, force: bool = False):
-        if getattr(self, "_closing", False) or not hasattr(self, "real_preview_widget"):
+        if getattr(self, "_closing", False) or not (_pv(self) is not None):
             return
         if delay_ms <= 0:
             self._start_real_preview_render(force=force)
@@ -438,7 +444,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
         timer.start(int(delay_ms))
 
     def _start_real_preview_render(self, force: bool = False):
-        if getattr(self, "_closing", False) or not hasattr(self, "real_preview_widget"):
+        if getattr(self, "_closing", False) or not (_pv(self) is not None):
             return
         if hasattr(self, "_is_real_preview_active") and not self._is_real_preview_active():
             return
@@ -455,7 +461,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
 
         fbc_cmd = str(getattr(self, "fbc_cmd", "") or "")
         if not fbc_cmd or not os.path.isfile(fbc_cmd):
-            self.real_preview_widget.set_error(tr("preview.err_fbc_missing"))
+            _pv(self).real_preview_widget.set_error(tr("preview.err_fbc_missing"))
             return
 
         from core.style_presets import resolve_active_preview_device
@@ -505,10 +511,10 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             if sample_key in cache:
                 cache.move_to_end(sample_key)
                 cached_res = cache[sample_key]
-                self.real_preview_widget.set_pages(cached_res.pages_png, keep_page=True)
+                _pv(self).real_preview_widget.set_pages(cached_res.pages_png, keep_page=True)
                 return
 
-        self.real_preview_widget.set_loading(True, tr("preview.real_rendering"))
+        _pv(self).real_preview_widget.set_loading(True, tr("preview.real_rendering"))
 
         workers_set = getattr(self, "_real_preview_workers", None)
         if workers_set is None:
@@ -564,14 +570,14 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
                 if isinstance(err, ConversionCancelledError):
                     return
                 logger.warning("Ошибка реального рендера превью (fb2cng): %s", err)
-                self.real_preview_widget.set_error(format_user_error(err))
+                _pv(self).real_preview_widget.set_error(format_user_error(err))
                 return
             cache_key, res = payload
             cache[cache_key] = res
             cache.move_to_end(cache_key)
             while len(cache) > 8:
                 cache.popitem(last=False)
-            self.real_preview_widget.set_pages(res.pages_png, keep_page=True)
+            _pv(self).real_preview_widget.set_pages(res.pages_png, keep_page=True)
 
         worker.finished_task.connect(_on_done)
         worker.finished.connect(worker.deleteLater)

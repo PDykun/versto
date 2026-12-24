@@ -91,11 +91,13 @@ class PresetsController(ContextAwareController):
             if selected_name is not None
             else str(self.app_settings.get("active_user_preset", "") or "")
         )
-        combos = [
-            getattr(self, attr, None)
-            for attr in ("converter_preset_combo", "reader_preset_combo")
-        ]
-        combos = [cb for cb in combos if cb is not None]
+        combos = []
+        conv_cb = getattr(self, "converter_preset_combo", None)
+        if conv_cb is not None:
+            combos.append(conv_cb)
+        reader_view = getattr(getattr(self, "views", None), "reader", None)
+        if reader_view is not None:
+            combos.append(reader_view.reader_preset_combo)
         if not combos:
             return
         if presets is None:

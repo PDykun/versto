@@ -32,6 +32,11 @@ from ui.dialogs.common import ask_themed_text
 from ui.widgets.style_preset_cards import StyleThemeCard
 
 
+def _pv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "preview", None) if views is not None else None
+
+
 class StylesStudioMixin:
     """Миксин интерактивной студии стилей (подключается в PreviewController)."""
 
@@ -184,7 +189,7 @@ class StylesStudioMixin:
         collapsed = bool(collapsed)
         pane.setVisible(not collapsed)
         self.app_settings["styles_left_panel_collapsed"] = "true" if collapsed else "false"
-        btn = getattr(self, "btn_toggle_styles_left", None)
+        btn = ((_pv(self)).btn_toggle_styles_left if (_pv(self)) is not None else None)
         if btn is not None:
             btn.blockSignals(True)
             btn.setChecked(not collapsed)
@@ -381,9 +386,9 @@ class StylesStudioMixin:
         except (TypeError, ValueError):
             scale_pct = 100
 
-        if hasattr(self, "lbl_preview_active_device"):
+        if (_pv(self) is not None):
             lbl_text = str(active_dev.get("label") or "")
-            self.lbl_preview_active_device.setText(lbl_text)
+            _pv(self).lbl_preview_active_device.setText(lbl_text)
             scr_tip = (
                 f"{lbl_text} — {active_dev['screen_width']}×{active_dev['screen_height']} "
                 f"• {active_dev['screen_dpi']} DPI"
@@ -391,39 +396,39 @@ class StylesStudioMixin:
             img_prof = str(active_dev.get("image_color_profile") or "none")
             if img_prof and img_prof != "none":
                 scr_tip += f" • {img_prof}"
-            self.lbl_preview_active_device.setToolTip(scr_tip)
+            _pv(self).lbl_preview_active_device.setToolTip(scr_tip)
 
-        if hasattr(self, "preview_display_mode_selector"):
-            self.preview_display_mode_selector.set(disp_mode)
+        if (_pv(self) is not None):
+            _pv(self).preview_display_mode_selector.set(disp_mode)
 
-        if hasattr(self, "btn_preview_real_render"):
-            self.btn_preview_real_render.blockSignals(True)
-            self.btn_preview_real_render.setChecked(real_render)
-            self.btn_preview_real_render.blockSignals(False)
+        if (_pv(self) is not None):
+            _pv(self).btn_preview_real_render.blockSignals(True)
+            _pv(self).btn_preview_real_render.setChecked(real_render)
+            _pv(self).btn_preview_real_render.blockSignals(False)
 
-        if hasattr(self, "reader_device_frame"):
-            self.reader_device_frame.set_device_spec(active_dev)
-            self.reader_device_frame.set_frame_enabled(True)
-            self.reader_device_frame.set_display_mode(disp_mode)
+        if (_pv(self) is not None):
+            _pv(self).reader_device_frame.set_device_spec(active_dev)
+            _pv(self).reader_device_frame.set_frame_enabled(True)
+            _pv(self).reader_device_frame.set_display_mode(disp_mode)
 
-        if hasattr(self, "real_preview_widget"):
-            self.real_preview_widget.set_display_mode(disp_mode)
+        if (_pv(self) is not None):
+            _pv(self).real_preview_widget.set_display_mode(disp_mode)
 
-        if hasattr(self, "preview_font_scale_slider"):
-            self.preview_font_scale_slider.blockSignals(True)
-            self.preview_font_scale_slider.setValue(scale_pct)
-            self.preview_font_scale_slider.blockSignals(False)
-        if hasattr(self, "lbl_preview_font_scale_val"):
-            self.lbl_preview_font_scale_val.setText(f"{scale_pct}%")
+        if (_pv(self) is not None):
+            _pv(self).preview_font_scale_slider.blockSignals(True)
+            _pv(self).preview_font_scale_slider.setValue(scale_pct)
+            _pv(self).preview_font_scale_slider.blockSignals(False)
+        if (_pv(self) is not None):
+            _pv(self).lbl_preview_font_scale_val.setText(f"{scale_pct}%")
 
         # Левая колонка: восстановить свёрнутость
         collapsed = str(self.app_settings.get("styles_left_panel_collapsed", "false")).lower() == "true"
         if hasattr(self, "styles_left_pane"):
             self.styles_left_pane.setVisible(not collapsed)
-        if hasattr(self, "btn_toggle_styles_left"):
-            self.btn_toggle_styles_left.blockSignals(True)
-            self.btn_toggle_styles_left.setChecked(not collapsed)
-            self.btn_toggle_styles_left.blockSignals(False)
+        if (_pv(self) is not None):
+            _pv(self).btn_toggle_styles_left.blockSignals(True)
+            _pv(self).btn_toggle_styles_left.setChecked(not collapsed)
+            _pv(self).btn_toggle_styles_left.blockSignals(False)
 
         self._sync_preview_layer_visibility()
 
@@ -436,16 +441,16 @@ class StylesStudioMixin:
     def _sync_preview_layer_visibility(self):
         """Синхронизирует видимость HTML-слоя, PDF-слоя и нижней панели навигации."""
         show_real = self._is_real_preview_active()
-        stack = getattr(self, "preview_stage_stack", None)
+        stack = ((_pv(self)).preview_stage_stack if (_pv(self)) is not None else None)
         if stack is not None:
             stack.setCurrentIndex(1 if show_real else 0)
-        anchors_bar = getattr(self, "preview_anchors_bar", None)
+        anchors_bar = ((_pv(self)).preview_anchors_bar if (_pv(self)) is not None else None)
         if anchors_bar is not None:
             anchors_bar.setVisible(not show_real)
-        real_nav = getattr(self, "preview_real_nav_bar", None)
+        real_nav = ((_pv(self)).preview_real_nav_bar if (_pv(self)) is not None else None)
         if real_nav is not None:
             real_nav.setVisible(show_real)
-        scale_box = getattr(self, "preview_scale_box", None)
+        scale_box = ((_pv(self)).preview_scale_box if (_pv(self)) is not None else None)
         if scale_box is not None:
             scale_box.setVisible(not show_real)
 
@@ -459,16 +464,16 @@ class StylesStudioMixin:
         self.refresh_preview(force=flag)
 
     def on_real_preview_page_changed(self, page_idx: int, total_pages: int):
-        lbl = getattr(self, "lbl_real_page_counter", None)
+        lbl = ((_pv(self)).lbl_real_page_counter if (_pv(self)) is not None else None)
         if lbl is not None:
             if total_pages > 0:
                 lbl.setText(tr("preview.real_page_counter", cur=page_idx + 1, total=total_pages))
             else:
                 lbl.setText("— / —")
-        btn_prev = getattr(self, "btn_real_prev_page", None)
+        btn_prev = ((_pv(self)).btn_real_prev_page if (_pv(self)) is not None else None)
         if btn_prev is not None:
             btn_prev.setEnabled(total_pages > 0 and page_idx > 0)
-        btn_next = getattr(self, "btn_real_next_page", None)
+        btn_next = ((_pv(self)).btn_real_next_page if (_pv(self)) is not None else None)
         if btn_next is not None:
             btn_next.setEnabled(total_pages > 0 and (page_idx + 1) < total_pages)
 
@@ -496,10 +501,10 @@ class StylesStudioMixin:
         mode = str(mode or "eink").strip().lower()
         self.app_settings["preview_display_mode"] = mode
         self.app_settings["preview_simulate_eink"] = "true" if mode == "eink" else "false"
-        if hasattr(self, "reader_device_frame"):
-            self.reader_device_frame.set_display_mode(mode)
-        if hasattr(self, "real_preview_widget"):
-            self.real_preview_widget.set_display_mode(mode)
+        if (_pv(self) is not None):
+            _pv(self).reader_device_frame.set_display_mode(mode)
+        if (_pv(self) is not None):
+            _pv(self).real_preview_widget.set_display_mode(mode)
         self.save_app_settings()
         self.refresh_preview()
 
@@ -530,10 +535,10 @@ class StylesStudioMixin:
             sections[sec].set_expanded(True, emit_signal=True)
 
     def on_preview_anchor_clicked(self, anchor_id: str):
-        browser = getattr(self, "preview_browser", None)
+        browser = ((_pv(self)).preview_browser if (_pv(self)) is not None else None)
         if browser is not None and hasattr(browser, "scroll_to_anchor"):
             browser.scroll_to_anchor(anchor_id)
-        anchor_btns = getattr(self, "preview_anchor_buttons", None) or {}
+        anchor_btns = ((_pv(self)).preview_anchor_buttons if (_pv(self)) is not None else None) or {}
         for aid, btn in anchor_btns.items():
             btn.blockSignals(True)
             btn.setChecked(aid == anchor_id)
@@ -542,13 +547,13 @@ class StylesStudioMixin:
     def on_preview_font_scale_changed(self, value: int):
         pct = max(85, min(135, int(value)))
         self.app_settings["preview_font_scale"] = pct
-        if hasattr(self, "lbl_preview_font_scale_val"):
-            self.lbl_preview_font_scale_val.setText(f"{pct}%")
+        if (_pv(self) is not None):
+            _pv(self).lbl_preview_font_scale_val.setText(f"{pct}%")
         self._schedule_refresh_preview(120)
 
     def open_preview_more_menu(self):
         """Открывает компактное overflow-меню сцены предпросмотра (с гарантированным deleteLater)."""
-        btn = getattr(self, "btn_preview_more", None)
+        btn = ((_pv(self)).btn_preview_more if (_pv(self)) is not None else None)
         menu = QMenu(self._qt_parent())
         menu.aboutToHide.connect(menu.deleteLater)
 

@@ -51,9 +51,10 @@ class MainWindowLifecycleMixin:
             self.settings_search_edit.setFocus()
             self.settings_search_edit.selectAll()
             return
-        if cur_idx == PAGE_READER_INDEX and hasattr(self, "reader_search_edit"):
-            self.reader_search_edit.setFocus()
-            self.reader_search_edit.selectAll()
+        reader_view = getattr(getattr(self, "views", None), "reader", None)
+        if cur_idx == PAGE_READER_INDEX and reader_view is not None:
+            reader_view.reader_search_edit.setFocus()
+            reader_view.reader_search_edit.selectAll()
             return
         if cur_idx == PAGE_LIBRARY_INDEX:
             src_stack = getattr(self, "lib_source_stack", None)
@@ -116,7 +117,6 @@ class MainWindowLifecycleMixin:
             ("online_lib_splitter", "online_library_splitter_state"),
             ("styles_preview_splitter", "styles_preview_splitter_state"),
             ("styles_editor_pane", "styles_editor_splitter_state"),
-            ("reader_splitter", "reader_splitter_state"),
         ):
             sp = getattr(self, attr, None)
             if sp is not None:
@@ -124,6 +124,14 @@ class MainWindowLifecycleMixin:
                     self.app_settings[key] = self._encode_qt_state(sp.saveState())
                 except Exception as e:
                     logger.debug("Не удалось сохранить состояние сплиттера %s: %s", attr, e)
+        reader_view = getattr(getattr(self, "views", None), "reader", None)
+        if reader_view is not None:
+            try:
+                self.app_settings["reader_splitter_state"] = self._encode_qt_state(
+                    reader_view.reader_splitter.saveState()
+                )
+            except Exception as e:
+                logger.debug("Не удалось сохранить состояние сплиттера reader_splitter: %s", e)
 
     def _restore_window_geometry(self):
         """Восстанавливает геометрию главного окна с защитой от отсоединённых мониторов."""
@@ -172,7 +180,6 @@ class MainWindowLifecycleMixin:
             ("online_lib_splitter", "online_library_splitter_state"),
             ("styles_preview_splitter", "styles_preview_splitter_state"),
             ("styles_editor_pane", "styles_editor_splitter_state"),
-            ("reader_splitter", "reader_splitter_state"),
         ):
             sp = getattr(self, attr, None)
             if sp is not None:
@@ -182,6 +189,14 @@ class MainWindowLifecycleMixin:
                         sp.restoreState(raw_sp)
                     except Exception as e:
                         logger.debug("Не удалось восстановить состояние сплиттера %s: %s", attr, e)
+        reader_view = getattr(getattr(self, "views", None), "reader", None)
+        if reader_view is not None:
+            raw_sp = self._decode_qt_state(self.app_settings.get("reader_splitter_state", ""))
+            if not raw_sp.isEmpty():
+                try:
+                    reader_view.reader_splitter.restoreState(raw_sp)
+                except Exception as e:
+                    logger.debug("Не удалось восстановить состояние сплиттера reader_splitter: %s", e)
 
     def _get_active_workers(self, names=None):
         worker_names = names or (
@@ -237,7 +252,8 @@ class MainWindowLifecycleMixin:
         )
 
     def _detach_preview_native_view(self):
-        browser = getattr(self, "preview_browser", None)
+        preview_view = getattr(getattr(self, "views", None), "preview", None)
+        browser = preview_view.preview_browser if preview_view is not None else None
         if browser is not None and hasattr(browser, "_detach_native_view"):
             try:
                 browser._detach_native_view()
@@ -426,9 +442,10 @@ class MainWindowLifecycleMixin:
                         self.status_filter_combo.blockSignals(False)
                 self.on_status_filter_changed("all")
                 return True
+            reader_view = getattr(getattr(self, "views", None), "reader", None)
             if obj in (
                 getattr(self, "settings_search_edit", None),
-                getattr(self, "reader_search_edit", None),
+                reader_view.reader_search_edit if reader_view is not None else None,
                 getattr(self, "lib_left_filter_edit", None),
                 getattr(self, "online_lib_search_edit", None),
             ):
@@ -461,7 +478,8 @@ class MainWindowLifecycleMixin:
                     if event.key() == Qt.Key.Key_Down:
                         self.move_selected_rows(1)
                         return True
-        if obj is getattr(self, "reader_table", None) and event.type() == QEvent.Type.KeyPress:
+        reader_view = getattr(getattr(self, "views", None), "reader", None)
+        if reader_view is not None and obj is reader_view.reader_table and event.type() == QEvent.Type.KeyPress:
             if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
                 if not self._is_reader_op_running() and self._get_selected_reader_books():
                     self.delete_selected_reader_books()

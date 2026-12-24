@@ -27,6 +27,12 @@ from ui.dialogs.reverse_sync_dialog import ReverseSyncDialog
 logger = get_logger("app")
 
 
+
+def _rv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "reader", None) if views is not None else None
+
+
 class ReaderReverseSyncMixin(ContextAwareController):
     """Чтение прогресса чтения и цитат с подключённого ридера и просмотр цитат книги."""
 
@@ -67,8 +73,8 @@ class ReaderReverseSyncMixin(ContextAwareController):
         cancel_ev = threading.Event()
         self._reader_op_cancel = cancel_ev
         self._set_reader_busy(True)
-        if hasattr(self, "lbl_reader_status"):
-            self.lbl_reader_status.setText(tr("reader.status_pulling_sync", name=device_name))
+        if (_rv(self) is not None):
+            _rv(self).lbl_reader_status.setText(tr("reader.status_pulling_sync", name=device_name))
 
         def _work():
             if reader.kind == "remarkable":

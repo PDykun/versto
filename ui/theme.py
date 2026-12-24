@@ -494,7 +494,6 @@ def refresh_widget_halos(window, qss_text="", mode="dark", *, force_clear=False)
     for delegate_attr, table_attr in (
         ("table_row_delegate", "table"),
         ("watch_table_row_delegate", "watch_table"),
-        ("reader_table_row_delegate", "reader_table"),
         ("converter_cards_delegate", "converter_cards_view"),
     ):
         delegate = getattr(window, delegate_attr, None)
@@ -503,6 +502,10 @@ def refresh_widget_halos(window, qss_text="", mode="dark", *, force_clear=False)
             tbl = getattr(window, table_attr, None)
             if tbl is not None:
                 tbl.viewport().update()
+    reader_view = getattr(getattr(window, "views", None), "reader", None)
+    if reader_view is not None:
+        reader_view.reader_table_row_delegate.set_tokens(tokens)
+        reader_view.reader_table.viewport().update()
 
     has_halo = _has_visible_halo(c_primary, c_secondary, c_nav, c_pill)
     was_active = bool(getattr(window, "_halos_active", False))

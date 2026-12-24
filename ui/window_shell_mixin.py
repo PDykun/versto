@@ -652,7 +652,11 @@ class MainWindowShellMixin:
         self.pages.addWidget(self.page_library)
 
         self.page_reader = QWidget()
-        build_reader_page(self, self.page_reader)
+        reader_refs = build_reader_page(self, self.page_reader)
+        if hasattr(self, "app_context") and self.app_context is not None:
+            self.app_context.views.reader = reader_refs
+        elif hasattr(self, "views") and self.views is not None:
+            self.views.reader = reader_refs
         self.pages.addWidget(self.page_reader)
 
         self._build_drop_overlay(central)
@@ -738,7 +742,8 @@ class MainWindowShellMixin:
             )
 
         if idx == PAGE_READER_INDEX:
-            splitter = getattr(self, "reader_splitter", None)
+            reader_view = getattr(getattr(self, "views", None), "reader", None)
+            splitter = reader_view.reader_splitter if reader_view is not None else None
             left_pane = splitter.widget(0) if splitter is not None and splitter.count() > 1 else None
             return (left_pane is not None, bool(left_pane is not None and not left_pane.isHidden()), False, False)
 
@@ -769,7 +774,8 @@ class MainWindowShellMixin:
                 if pane is not None:
                     pane.setVisible(pane.isHidden())
         elif idx == PAGE_READER_INDEX:
-            splitter = getattr(self, "reader_splitter", None)
+            reader_view = getattr(getattr(self, "views", None), "reader", None)
+            splitter = reader_view.reader_splitter if reader_view is not None else None
             if splitter is not None and splitter.count() > 1:
                 pane = splitter.widget(0)
                 pane.setVisible(pane.isHidden())

@@ -59,7 +59,7 @@ class _FakeRemarkableHost(ReaderRemarkableMixin):
         self._reader_op_cancel = None
         self._closing = False
         self.app_settings = {"remarkable_ssh_host": "10.11.99.1"}
-        self.lbl_reader_status = MagicMock()
+        self.views = SimpleNamespace(reader=SimpleNamespace(lbl_reader_status=MagicMock()))
         self.busy_calls: list[bool] = []
         self.toasts: list[tuple[str, str]] = []
         self.filter_calls = 0
@@ -111,7 +111,7 @@ class _FakeReverseSyncHost(ReaderReverseSyncMixin):
         self._reader_op_cancel = None
         self._closing = False
         self.app_settings = {"reverse_sync_conflict_policy": "newest"}
-        self.lbl_reader_status = MagicMock()
+        self.views = SimpleNamespace(reader=SimpleNamespace(lbl_reader_status=MagicMock()))
         self._store = MagicMock()
         self._lib_index = MagicMock()
         self.busy_calls: list[bool] = []

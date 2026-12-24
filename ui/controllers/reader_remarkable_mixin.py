@@ -19,6 +19,11 @@ from ui.controllers.reader_tree_controller import _rc_attr
 from ui.dialogs import show_themed_confirm, show_themed_message
 
 
+def _rv(host):
+    views = getattr(host, "views", None)
+    return getattr(views, "reader", None) if views is not None else None
+
+
 class ReaderRemarkableMixin(ContextAwareController):
     """Операции Корзины и перезапуска UI для устройств reMarkable."""
 
@@ -37,8 +42,8 @@ class ReaderRemarkableMixin(ContextAwareController):
 
         cfg_snap = dict(getattr(self, "app_settings", None) or {})
         self._set_reader_busy(True)
-        if hasattr(self, "lbl_reader_status"):
-            self.lbl_reader_status.setText(tr("reader.status_reloading_ui"))
+        if (_rv(self) is not None):
+            _rv(self).lbl_reader_status.setText(tr("reader.status_reloading_ui"))
 
         worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(
             lambda: _rc_attr("restart_remarkable_xochitl_ssh", restart_remarkable_xochitl_ssh)(settings=cfg_snap),
@@ -106,8 +111,8 @@ class ReaderRemarkableMixin(ContextAwareController):
         cancel_ev = threading.Event()
         self._reader_op_cancel = cancel_ev
         self._set_reader_busy(True)
-        if hasattr(self, "lbl_reader_status"):
-            self.lbl_reader_status.setText(tr("reader.status_emptying_trash"))
+        if (_rv(self) is not None):
+            _rv(self).lbl_reader_status.setText(tr("reader.status_emptying_trash"))
 
         worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(
             lambda: _rc_attr("delete_remarkable_items_ssh", delete_remarkable_items_ssh)(
@@ -130,8 +135,8 @@ class ReaderRemarkableMixin(ContextAwareController):
             self._set_reader_busy(False)
             if err is not None:
                 if isinstance(err, MtpCancelledError):
-                    if hasattr(self, "lbl_reader_status"):
-                        self.lbl_reader_status.setText(tr("reader.status_cancelled"))
+                    if (_rv(self) is not None):
+                        _rv(self).lbl_reader_status.setText(tr("reader.status_cancelled"))
                     return
                 _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_empty_trash", e=err), "error")
                 return
@@ -161,8 +166,8 @@ class ReaderRemarkableMixin(ContextAwareController):
         cancel_ev = threading.Event()
         self._reader_op_cancel = cancel_ev
         self._set_reader_busy(True)
-        if hasattr(self, "lbl_reader_status"):
-            self.lbl_reader_status.setText(tr("reader.status_restoring", count=len(books)))
+        if (_rv(self) is not None):
+            _rv(self).lbl_reader_status.setText(tr("reader.status_restoring", count=len(books)))
 
         ids = [bk.entry.object_id for bk in books]
         worker = _rc_attr("BackgroundTaskWorker", BackgroundTaskWorker)(
@@ -181,8 +186,8 @@ class ReaderRemarkableMixin(ContextAwareController):
             self._set_reader_busy(False)
             if err is not None:
                 if isinstance(err, MtpCancelledError):
-                    if hasattr(self, "lbl_reader_status"):
-                        self.lbl_reader_status.setText(tr("reader.status_cancelled"))
+                    if (_rv(self) is not None):
+                        _rv(self).lbl_reader_status.setText(tr("reader.status_cancelled"))
                     return
                 _rc_attr("show_themed_message", show_themed_message)(self._qt_parent(), tr("common.error"), tr("reader.err_restore", e=err), "error")
                 return

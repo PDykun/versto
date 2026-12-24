@@ -609,8 +609,9 @@ class QueueInspectorCleanerMixin(ContextAwareController):
             finally:
                 cb.blockSignals(False)
 
-        if "preview_simulate_eink" in applied and hasattr(self, "btn_preview_simulate_eink"):
-            btn = self.btn_preview_simulate_eink
+        preview_view = getattr(getattr(self, "views", None), "preview", None)
+        if "preview_simulate_eink" in applied and preview_view is not None:
+            btn = preview_view.btn_preview_simulate_eink
             btn.blockSignals(True)
             try:
                 btn.setChecked(str(applied["preview_simulate_eink"]).lower() == "true")

@@ -1158,7 +1158,13 @@ def build_visual_css_page(win, parent):
     editor_splitter.setStretchFactor(1, 62)
     editor_splitter.setSizes([230, 370])
 
-    win.page_preview = build_preview_pane(win, splitter)
+    win.page_preview, preview_refs = build_preview_pane(win, splitter)
+    app_ctx = getattr(win, "app_context", None)
+    views = getattr(app_ctx, "views", None) if app_ctx is not None else None
+    if views is None or callable(views):
+        views = getattr(win, "views", None)
+    if views is not None and not callable(views):
+        views.preview = preview_refs
 
     splitter.addWidget(editor_splitter)
     splitter.addWidget(win.page_preview)
