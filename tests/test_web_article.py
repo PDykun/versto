@@ -949,10 +949,10 @@ class TestWebArticleGui(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                patch.object(versto.MainWindow, "init_tray_and_watch"),
+                patch.object(versto.TrayWatchController, "init_tray_and_watch"),
                 patch.object(versto.MainWindow, "init_reader_monitor"),
-                patch.object(versto.MainWindow, "_ensure_fbc_on_startup"),
-                patch.object(versto.MainWindow, "_schedule_startup_update_check"),
+                patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"),
+                patch.object(versto.UpdatesController, "_schedule_startup_update_check"),
                 patch.object(versto.MainWindow, "save_app_settings"),
                 patch.object(versto.MainWindow, "update_fbc_config_file"),
             ):

@@ -39,6 +39,7 @@ from ui.app_runtime import (
     AppRuntimePaths,
     FbcApplication,
     _read_startup_debug_flag,
+    build_controller_dispatch_map,
     get_user_guide_url,
     resolve_runtime_dirs,
 )
@@ -184,6 +185,13 @@ class MainWindow(
     settings_changed = pyqtSignal(str, object)
     reader_connected = pyqtSignal(list)
 
+    _CONTROLLER_SPECS: tuple[tuple[str, type], ...] = (
+        ("updates_controller", UpdatesController),
+        ("lan_server_controller", LanServerController),
+        ("tray_watch_controller", TrayWatchController),
+    )
+    _CONTROLLER_DISPATCH: dict[str, str] = build_controller_dispatch_map(_CONTROLLER_SPECS)
+
     def __init__(self, runtime: AppRuntimePaths | None = None):
         runtime_paths = runtime if runtime is not None else init_app_runtime()
         if runtime is not None:
@@ -277,6 +285,13 @@ class MainWindow(
         self.updates_controller = UpdatesController(self.app_context)
         self.lan_server_controller = LanServerController(self.app_context)
         self.tray_watch_controller = TrayWatchController(self.app_context)
+        self.app_context.controllers.update(
+            {
+                "updates": self.updates_controller,
+                "lan_server": self.lan_server_controller,
+                "tray_watch": self.tray_watch_controller,
+            }
+        )
 
         self.load_app_settings()
         LOCALE.set_language(self.app_settings.get("language", ""))
@@ -361,151 +376,13 @@ class MainWindow(
             logger.exception("Ошибка инициализации менеджера плагинов: %s", exc)
             self.plugin_manager = None
 
-    # --- Тонкие делегирующие методы композиции контроллеров (Updates, LAN/OPDS, Tray/Watch) ---
-
-    def open_first_run_wizard(self, *, is_first_run=False):
-        return self.updates_controller.open_first_run_wizard(is_first_run=is_first_run)
-
-    def _ensure_fbc_on_startup(self, interactive=False, on_ready=None):
-        return self.updates_controller._ensure_fbc_on_startup(interactive=interactive, on_ready=on_ready)
-
-    def _schedule_startup_update_check(self):
-        return self.updates_controller._schedule_startup_update_check()
-
-    def check_for_updates(self, manual=False):
-        return self.updates_controller.check_for_updates(manual=manual)
-
-    def _cancel_fbc_worker(self):
-        return self.updates_controller._cancel_fbc_worker()
-
-    def _cancel_update_dl_worker(self):
-        return self.updates_controller._cancel_update_dl_worker()
-
-    def install_recommended_fbc(self, on_ready=None):
-        return self.updates_controller.install_recommended_fbc(on_ready=on_ready)
-
-    def choose_custom_fbc_binary(self, on_ready=None):
-        return self.updates_controller.choose_custom_fbc_binary(on_ready=on_ready)
-
-    def is_lan_server_running(self) -> bool:
-        return self.lan_server_controller.is_lan_server_running()
-
-    def is_clipper_enabled(self) -> bool:
-        return self.lan_server_controller.is_clipper_enabled()
-
-    def is_clipper_server_running(self) -> bool:
-        return self.lan_server_controller.is_clipper_server_running()
-
-    def get_clipper_status(self) -> dict:
-        return self.lan_server_controller.get_clipper_status()
-
-    def ensure_clipper_token(self) -> str:
-        return self.lan_server_controller.ensure_clipper_token()
-
-    def regenerate_clipper_token(self) -> str:
-        return self.lan_server_controller.regenerate_clipper_token()
-
-    def sync_clipper_server_state(self, *, quiet: bool = True) -> None:
-        return self.lan_server_controller.sync_clipper_server_state(quiet=quiet)
-
-    def get_lan_server_urls(self) -> tuple[str, str]:
-        return self.lan_server_controller.get_lan_server_urls()
-
-    def sync_lan_server_queue_snapshot(self) -> tuple[int, int]:
-        return self.lan_server_controller.sync_lan_server_queue_snapshot()
-
-    def refresh_lan_server_ui_state(self) -> None:
-        return self.lan_server_controller.refresh_lan_server_ui_state()
-
-    def refresh_clipper_ui_state(self) -> None:
-        return self.lan_server_controller.refresh_clipper_ui_state()
-
-    def copy_clipper_token_to_clipboard(self) -> None:
-        return self.lan_server_controller.copy_clipper_token_to_clipboard()
-
-    def regenerate_clipper_token_clicked(self) -> None:
-        return self.lan_server_controller.regenerate_clipper_token_clicked()
-
-    def start_lan_server_background(self, *, quiet: bool = False) -> bool:
-        return self.lan_server_controller.start_lan_server_background(quiet=quiet)
-
-    def stop_lan_server(self, *, refresh_ui: bool = True, force_shutdown: bool = False) -> None:
-        return self.lan_server_controller.stop_lan_server(
-            refresh_ui=refresh_ui,
-            force_shutdown=force_shutdown,
-        )
-
-    def toggle_lan_server_background(self) -> None:
-        return self.lan_server_controller.toggle_lan_server_background()
-
-    def copy_lan_opds_url_to_clipboard(self) -> None:
-        return self.lan_server_controller.copy_lan_opds_url_to_clipboard()
-
-    def init_lan_server_autostart(self) -> None:
-        return self.lan_server_controller.init_lan_server_autostart()
-
-    def on_lan_server_setting_changed(self, key: str, value) -> None:
-        return self.lan_server_controller.on_lan_server_setting_changed(key, value)
-
-    def open_lan_server_dialog(self, initial_mode: str = "web") -> None:
-        return self.lan_server_controller.open_lan_server_dialog(initial_mode=initial_mode)
-
-    def init_tray_and_watch(self):
-        return self.tray_watch_controller.init_tray_and_watch()
-
-    def _sync_tray_icon_state(self):
-        return self.tray_watch_controller._sync_tray_icon_state()
-
-    def is_tray_active(self):
-        return self.tray_watch_controller.is_tray_active()
-
-    def should_minimize_to_tray_on_close(self):
-        return self.tray_watch_controller.should_minimize_to_tray_on_close()
-
-    def refresh_tray_menu(self):
-        return self.tray_watch_controller.refresh_tray_menu()
-
-    def hide_to_tray(self):
-        return self.tray_watch_controller.hide_to_tray()
-
-    def restore_from_tray(self):
-        return self.tray_watch_controller.restore_from_tray()
-
-    def toggle_watch_pause(self):
-        return self.tray_watch_controller.toggle_watch_pause()
-
-    def quit_application(self):
-        return self.tray_watch_controller.quit_application()
-
-    def on_tray_enabled_changed(self, val):
-        return self.tray_watch_controller.on_tray_enabled_changed(val)
-
-    def on_tray_minimize_on_close_changed(self, val):
-        return self.tray_watch_controller.on_tray_minimize_on_close_changed(val)
-
-    def on_tray_hide_dock_changed(self, val):
-        return self.tray_watch_controller.on_tray_hide_dock_changed(val)
-
-    def on_watch_notifications_changed(self, val):
-        return self.tray_watch_controller.on_watch_notifications_changed(val)
-
-    def on_autostart_changed(self, val):
-        return self.tray_watch_controller.on_autostart_changed(val)
-
-    def add_watch_folder_clicked(self):
-        return self.tray_watch_controller.add_watch_folder_clicked()
-
-    def on_watch_table_context_menu(self, pos):
-        return self.tray_watch_controller.on_watch_table_context_menu(pos)
-
-    def edit_watch_folder_clicked(self):
-        return self.tray_watch_controller.edit_watch_folder_clicked()
-
-    def delete_watch_folder_clicked(self):
-        return self.tray_watch_controller.delete_watch_folder_clicked()
-
-    def refresh_watch_folders_table(self):
-        return self.tray_watch_controller.refresh_watch_folders_table()
+    def __getattr__(self, name: str):
+        ctrl_attr = self._CONTROLLER_DISPATCH.get(name)
+        if ctrl_attr is not None:
+            ctrl = self.__dict__.get(ctrl_attr)
+            if ctrl is not None:
+                return getattr(ctrl, name)
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
 
 
 def main():

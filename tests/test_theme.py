@@ -455,7 +455,7 @@ class TestThemeRegistry(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication, QFrame
 
         from ui.theme import build_theme_qss
-        from versto import MainWindow
+        from versto import MainWindow, TrayWatchController, UpdatesController
 
         for family in ("Modern", "Golden"):
             qss = build_theme_qss(family, family, "light")
@@ -463,10 +463,10 @@ class TestThemeRegistry(unittest.TestCase):
 
         app = QApplication.instance() or QApplication([])
         with (
-            patch.object(MainWindow, "init_tray_and_watch"),
+            patch.object(TrayWatchController, "init_tray_and_watch"),
             patch.object(MainWindow, "init_reader_monitor"),
-            patch.object(MainWindow, "_ensure_fbc_on_startup"),
-            patch.object(MainWindow, "_schedule_startup_update_check"),
+            patch.object(UpdatesController, "_ensure_fbc_on_startup"),
+            patch.object(UpdatesController, "_schedule_startup_update_check"),
             patch.object(MainWindow, "save_app_settings"),
             patch.object(MainWindow, "update_fbc_config_file"),
         ):
@@ -529,10 +529,10 @@ class TestThemeRegistry(unittest.TestCase):
         from ui.pages import PAGE_LIBRARY_INDEX
 
         app = QApplication.instance() or QApplication([])
-        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+        with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
             versto.MainWindow, "init_reader_monitor"
-        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            versto.MainWindow, "_schedule_startup_update_check"
+        ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
+            versto.UpdatesController, "_schedule_startup_update_check"
         ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
             versto.MainWindow, "update_fbc_config_file"
         ), patch("ui.theme.detect_system_dark_mode", return_value=False):
@@ -580,10 +580,10 @@ class TestThemeRegistry(unittest.TestCase):
         import versto
 
         app = QApplication.instance() or QApplication([])
-        with patch.object(versto.MainWindow, "init_tray_and_watch"), patch.object(
+        with patch.object(versto.TrayWatchController, "init_tray_and_watch"), patch.object(
             versto.MainWindow, "init_reader_monitor"
-        ), patch.object(versto.MainWindow, "_ensure_fbc_on_startup"), patch.object(
-            versto.MainWindow, "_schedule_startup_update_check"
+        ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
+            versto.UpdatesController, "_schedule_startup_update_check"
         ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
             versto.MainWindow, "update_fbc_config_file"
         ):

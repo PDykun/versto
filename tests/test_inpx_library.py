@@ -288,8 +288,8 @@ class TestInpxLibrary(unittest.TestCase):
 
         with (
             patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
-            patch.object(versto.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
-            patch.object(versto.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+            patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+            patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
         ):
             win = versto.MainWindow()
             try:

@@ -98,14 +98,15 @@ class TestControllers(unittest.TestCase):
         ):
             self.assertTrue(issubclass(versto.MainWindow, ctrl))
 
-        # UpdatesController, LanServerController и TrayWatchController подключены через композицию
+        # UpdatesController, LanServerController и TrayWatchController подключены через композицию и _CONTROLLER_DISPATCH
         for delegated_sym in (
             "check_for_updates",
             "_ensure_fbc_on_startup",
             "_schedule_startup_update_check",
             "open_first_run_wizard",
         ):
-            self.assertTrue(callable(getattr(versto.MainWindow, delegated_sym, None)))
+            self.assertIn(delegated_sym, versto.MainWindow._CONTROLLER_DISPATCH)
+            self.assertNotIn(delegated_sym, versto.MainWindow.__dict__)
 
         # Проверка ключевых реэкспортов фасадов после декомпозиции
         for sym in (
@@ -142,8 +143,8 @@ class TestControllers(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         with (
             patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
-            patch.object(versto.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
-            patch.object(versto.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+            patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+            patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
         ):
             win = versto.MainWindow()
             try:
@@ -351,8 +352,8 @@ class TestControllers(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         app = QApplication.instance() or QApplication([])
         with (
-            patch.object(versto.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
-            patch.object(versto.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+            patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+            patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
         ):
             win = versto.MainWindow()
             try:
@@ -1638,8 +1639,8 @@ class TestControllers(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         with (
             patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
-            patch.object(versto.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
-            patch.object(versto.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+            patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+            patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
         ):
             win = versto.MainWindow()
             try:
@@ -1966,8 +1967,8 @@ class TestControllers(unittest.TestCase):
             # 5. MainWindow._has_blocking_workers включает _reader_scan_worker и _reader_op_worker и блокирует apply_language
             with (
                 patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
-                patch.object(versto.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
-                patch.object(versto.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+                patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+                patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
             ):
                 win = versto.MainWindow()
                 try:

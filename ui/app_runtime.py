@@ -146,6 +146,7 @@ class AppContext:
     desktop_service: Any = field(default_factory=DesktopService)
     host: Any = None
     signals: dict[str, Any] = field(default_factory=dict)
+    controllers: dict[str, Any] = field(default_factory=dict)
     app_name: str = ""
     app_version: str = ""
     build_number: int = 0
@@ -180,6 +181,13 @@ class ContextAwareController:
         ctx = object.__getattribute__(self, "_ctx") if "_ctx" in self.__dict__ else None
         if ctx is not None:
             return ctx.parent_widget
+        return self
+
+    def _host_or_self(self) -> Any:
+        """Возвращает host-объект (MainWindow) в режиме композиции или self в legacy/standalone-режиме."""
+        ctx = self.__dict__.get("_ctx")
+        if ctx is not None and ctx.host is not None:
+            return ctx.host
         return self
 
     def _call_host_or_self(self, method_name: str, *args, **kwargs) -> Any:
@@ -220,6 +228,34 @@ class ContextAwareController:
             setattr(ctx.host, name, value)
             return
         object.__setattr__(self, name, value)
+
+
+_DISPATCH_SKIP_NAMES: frozenset[str] = frozenset({"_notify_message"})
+
+
+def build_controller_dispatch_map(
+    controller_specs: tuple[tuple[str, type], ...] | list[tuple[str, type]],
+    *,
+    skip_names: frozenset[str] = _DISPATCH_SKIP_NAMES,
+) -> dict[str, str]:
+    """Строит O(1)-карту ``method_name -> controller_attr`` для композиции контроллеров в MainWindow."""
+    dispatch: dict[str, str] = {}
+    for attr_name, ctrl_cls in controller_specs:
+        for base in ctrl_cls.__mro__:
+            if base in (ContextAwareController, object):
+                continue
+            for member_name, member_val in base.__dict__.items():
+                if member_name.startswith("__") or member_name in skip_names:
+                    continue
+                if not (callable(member_val) or isinstance(member_val, (staticmethod, classmethod, property))):
+                    continue
+                prev = dispatch.get(member_name)
+                if prev is not None and prev != attr_name:
+                    raise ValueError(
+                        f"Controller dispatch collision for {member_name!r}: {prev!r} vs {attr_name!r}"
+                    )
+                dispatch[member_name] = attr_name
+    return dispatch
 
 
 def _copy_bundle_asset_writable(src_path: str, dst_path: str) -> None:

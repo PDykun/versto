@@ -80,9 +80,9 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
             self.assertFalse(issubclass(versto.MainWindow, TrayWatchController))
             with (
                 patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
-                patch.object(versto.MainWindow, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
-                patch.object(versto.MainWindow, "_schedule_startup_update_check", lambda self, *a, **kw: None),
-                patch.object(versto.MainWindow, "init_tray_and_watch", lambda self: None),
+                patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+                patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+                patch.object(versto.TrayWatchController, "init_tray_and_watch", lambda self: None),
                 patch.object(versto.MainWindow, "init_reader_monitor", lambda self: None),
                 patch.object(versto.MainWindow, "save_visual_css", lambda self, *a, **kw: None),
             ):
@@ -268,6 +268,85 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             ctx = AppContext(runtime=self._make_runtime(td))
             self.assertIsInstance(ctx.desktop_service, DesktopService)
+
+    def test_controller_dispatch_map_and_host_or_self_without_recursion(self):
+        import versto
+        from ui.app_runtime import ContextAwareController, build_controller_dispatch_map
+
+        class _CtrlA(ContextAwareController):
+            def alpha(self):
+                return "a"
+
+            def _notify_message(self):
+                return "skip"
+
+        class _CtrlB(ContextAwareController):
+            def beta(self):
+                return "b"
+
+            def _notify_message(self):
+                return "skip"
+
+        class _CtrlCollide(ContextAwareController):
+            def alpha(self):
+                return "dup"
+
+        dispatch = build_controller_dispatch_map((("a", _CtrlA), ("b", _CtrlB)))
+        self.assertEqual(dispatch["alpha"], "a")
+        self.assertEqual(dispatch["beta"], "b")
+        self.assertNotIn("_notify_message", dispatch)
+
+        with self.assertRaises(ValueError):
+            build_controller_dispatch_map((("a", _CtrlA), ("c", _CtrlCollide)))
+
+        # _host_or_self возвращает host в композиции и self в standalone/legacy режиме
+        with tempfile.TemporaryDirectory() as td:
+            rt = self._make_runtime(td)
+            standalone = _CtrlA(AppContext(runtime=rt))
+            self.assertIs(standalone._host_or_self(), standalone)
+            fake_host = object()
+            composed = _CtrlA(AppContext(runtime=rt, host=fake_host))
+            self.assertIs(composed._host_or_self(), fake_host)
+            legacy = _CtrlA()
+            self.assertIs(legacy._host_or_self(), legacy)
+
+            # MainWindow не держит ручных прокси-методов в __dict__, регистрирует контроллеры в AppContext
+            # и не уходит в рекурсию на несуществующих атрибутах
+            for removed_proxy in (
+                "open_first_run_wizard",
+                "is_lan_server_running",
+                "init_tray_and_watch",
+                "refresh_watch_folders_table",
+            ):
+                self.assertNotIn(removed_proxy, versto.MainWindow.__dict__)
+                self.assertIn(removed_proxy, versto.MainWindow._CONTROLLER_DISPATCH)
+
+            with (
+                patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
+                patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+                patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+                patch.object(versto.TrayWatchController, "init_tray_and_watch", lambda self: None),
+                patch.object(versto.MainWindow, "init_reader_monitor", lambda self: None),
+                patch.object(versto.MainWindow, "save_visual_css", lambda self, *a, **kw: None),
+            ):
+                win = versto.MainWindow(runtime=rt)
+                try:
+                    self.assertIs(win.app_context.controllers["updates"], win.updates_controller)
+                    self.assertIs(win.app_context.controllers["lan_server"], win.lan_server_controller)
+                    self.assertIs(win.app_context.controllers["tray_watch"], win.tray_watch_controller)
+                    self.assertFalse(win.is_lan_server_running())
+                    with self.assertRaises(AttributeError):
+                        _ = win.nonexistent_attr_stage0_xyz
+                    with self.assertRaises(AttributeError):
+                        _ = win.updates_controller.nonexistent_attr_stage0_xyz
+                finally:
+                    from PyQt6.QtCore import QEvent
+
+                    win._force_quit = True
+                    win.close()
+                    win.deleteLater()
+                    self._app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                    self._app.processEvents()
 
 
 if __name__ == "__main__":
