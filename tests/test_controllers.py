@@ -91,18 +91,16 @@ class TestControllers(unittest.TestCase):
         import versto
         from core import fb2_processor
 
-        for ctrl in (
-            LibraryController,
-        ):
-            self.assertTrue(issubclass(versto.MainWindow, ctrl))
-
+        # Все 10 контроллеров подключены композицией (без множественного наследования в MainWindow)
         for composed_ctrl in (
+            UpdatesController,
             PresetsController,
             ConversionController,
             PreviewController,
             ReaderController,
             SettingsController,
             QueueController,
+            LibraryController,
         ):
             self.assertFalse(issubclass(versto.MainWindow, composed_ctrl))
 
@@ -136,6 +134,13 @@ class TestControllers(unittest.TestCase):
             "inspect_book_row",
             "open_cover_studio_rows",
             "open_web_article_dialog",
+            "is_library_enabled",
+            "on_library_page_opened",
+            "choose_library_inpx_clicked",
+            "reindex_library_clicked",
+            "manage_shelves_clicked",
+            "_select_library_source",
+            "_sync_active_online_source",
         ):
             self.assertIn(delegated_sym, versto.MainWindow._CONTROLLER_DISPATCH)
             self.assertNotIn(delegated_sym, versto.MainWindow.__dict__)

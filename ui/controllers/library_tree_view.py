@@ -8,7 +8,7 @@ from typing import Any
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QAction, QColor, QFont, QPixmap
-from PyQt6.QtWidgets import QApplication, QListWidgetItem, QMenu, QTreeWidgetItem, QWidget
+from PyQt6.QtWidgets import QApplication, QListWidgetItem, QMenu, QTreeWidgetItem
 
 from core.i18n import tr
 from core.library_models import TrackerFilter
@@ -20,6 +20,7 @@ from core.library_services import (
 )
 from core.logger import get_logger
 from core.user_state import make_book_key
+from ui.app_runtime import ContextAwareController
 from ui.dialogs.library_dialogs import make_color_dot_icon
 from ui.pages import PAGE_LIBRARY_INDEX
 
@@ -120,7 +121,7 @@ def apply_tracker_item_presentation(
             item.setData(col, Qt.ItemDataRole.ForegroundRole, None)
 
 
-class LibraryTreeViewMixin:
+class LibraryTreeViewMixin(ContextAwareController):
     """Рендеринг QTreeWidget, левого списка, чекбоксов, подсветки, карточки трекера и меню библиотеки."""
 
     def _get_tracker_status_colors(self) -> dict[str, QColor]:
@@ -956,8 +957,7 @@ class LibraryTreeViewMixin:
         return specs
 
     def _exec_library_menu(self, specs: Sequence[LibraryMenuActionSpec], global_pos: Any) -> Any:
-        parent = self if isinstance(self, QWidget) else None
-        menu = QMenu(parent)
+        menu = QMenu(self._qt_parent())
         handlers: dict[Any, Callable[[], None]] = {}
 
         def _populate(target_menu: QMenu, items: Sequence[LibraryMenuActionSpec]) -> None:

@@ -35,6 +35,7 @@ from core.online_libraries.services import (
     summarize_selected_books,
 )
 from core.online_libraries.storage import MAX_ONLINE_SEARCH_LIMIT
+from ui.app_runtime import ContextAwareController
 from ui.dialogs import (
     BookEditDialog,
     show_themed_confirm,
@@ -44,7 +45,7 @@ from ui.dialogs import (
 logger = get_logger("online_library_controller")
 
 
-class OnlineLibraryActionsMixin:
+class OnlineLibraryActionsMixin(ContextAwareController):
     """Фоновые операции сетевых библиотек: синк, скачивание, импорт, правка и упорядочивание."""
 
     def _sync_active_online_source(self) -> None:
@@ -130,7 +131,7 @@ class OnlineLibraryActionsMixin:
             return
         self._set_online_busy_ui(False)
         self._refresh_online_books_view()
-        show_themed_message(self, tr("common.error"), tr("online_lib.err_sync", error=format_user_error(err)), "error")
+        show_themed_message(self._qt_parent(), tr("common.error"), tr("online_lib.err_sync", error=format_user_error(err)), "error")
 
     def _download_selected_online_books(self) -> None:
         self._ensure_online_library_state()
@@ -191,7 +192,7 @@ class OnlineLibraryActionsMixin:
         if len(books) > 25:
             confirm = confirm_fn if confirm_fn is not None else show_themed_confirm
             if not confirm(
-                self,
+                self._qt_parent(),
                 tr("online_lib.confirm_dl_all_title"),
                 tr("online_lib.confirm_dl_all_msg", count=len(books), name=src.name),
             ):
@@ -245,7 +246,7 @@ class OnlineLibraryActionsMixin:
             return
         self._set_online_busy_ui(False)
         self._refresh_online_books_view()
-        show_themed_message(self, tr("common.error"), tr("online_lib.err_download", error=format_user_error(err)), "error")
+        show_themed_message(self._qt_parent(), tr("common.error"), tr("online_lib.err_download", error=format_user_error(err)), "error")
 
     def _cancel_online_library_task(self) -> None:
         self._get_online_library_task_runner().cancel_active()
@@ -288,10 +289,10 @@ class OnlineLibraryActionsMixin:
     def _send_online_books_to_reader(self, _checked: bool = False, *, explicit_format: str = "") -> None:
         self._ensure_online_library_state()
         if hasattr(self, "_has_blocking_workers") and self._has_blocking_workers():
-            show_themed_message(self, tr("common.warning"), tr("common.busy_workers_warning"), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("common.busy_workers_warning"), "warning")
             return
         if self._is_online_library_busy():
-            show_themed_message(self, tr("common.info"), tr("online_lib.warn_busy"), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), tr("online_lib.warn_busy"), "info")
             return
         entries = self._resolve_online_import_entries(explicit_format=explicit_format)
         if not entries:
@@ -316,7 +317,7 @@ class OnlineLibraryActionsMixin:
                     lines.append(f"• {name} — {reason_label}")
                 if len(skipped) > max_shown:
                     lines.append(tr("converter.msg_import_skipped_more", count=len(skipped) - max_shown))
-                show_themed_message(self, tr("common.warning"), "\n".join(lines), "warning")
+                show_themed_message(self._qt_parent(), tr("common.warning"), "\n".join(lines), "warning")
             if cancelled or not imported_items:
                 return
             self.send_to_reader_clicked(target_items=imported_items)
@@ -331,7 +332,7 @@ class OnlineLibraryActionsMixin:
         """Открывает редактор метаданных/обложки для локальной книги или комикса и сразу обновляет кэш."""
         self._ensure_online_library_state()
         if self._is_online_library_busy():
-            show_themed_message(self, tr("common.info"), tr("online_lib.warn_busy"), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), tr("online_lib.warn_busy"), "info")
             return
         if not can_write_back_local_book(book):
             return
@@ -348,7 +349,7 @@ class OnlineLibraryActionsMixin:
             fn_mode = str(self.app_settings.get("filename_mode", "default") or "default")
             fn_tokens = self.app_settings.get("filename_tokens")
             dlg = BookEditDialog(
-                self,
+                self._qt_parent(),
                 data,
                 out_fmt,
                 filename_mode=fn_mode,
@@ -394,7 +395,7 @@ class OnlineLibraryActionsMixin:
                     return
                 self._set_online_busy_ui(False)
                 self._refresh_online_books_view()
-                show_themed_message(self, tr("common.error"), tr("online_lib.err_edit_meta", error=format_user_error(err)), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("online_lib.err_edit_meta", error=format_user_error(err)), "error")
 
             self._set_online_busy_ui(True)
             self._get_online_library_task_runner().start_bg_task(
@@ -407,7 +408,7 @@ class OnlineLibraryActionsMixin:
             if getattr(self, "_closing", False):
                 return
             self._set_online_busy_ui(False)
-            show_themed_message(self, tr("common.error"), tr("online_lib.err_edit_meta", error=format_user_error(err)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("online_lib.err_edit_meta", error=format_user_error(err)), "error")
 
         self._set_online_busy_ui(True)
         self._get_online_library_task_runner().start_bg_task(
@@ -420,7 +421,7 @@ class OnlineLibraryActionsMixin:
         """Конвертирует локальный .cbr в .cbz рядом с исходником и сразу регистрирует его в каталоге."""
         self._ensure_online_library_state()
         if self._is_online_library_busy():
-            show_themed_message(self, tr("common.info"), tr("online_lib.warn_busy"), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), tr("online_lib.warn_busy"), "info")
             return
         if not is_local_cbr_book(book):
             return
@@ -452,7 +453,7 @@ class OnlineLibraryActionsMixin:
                 return
             self._set_online_busy_ui(False)
             self._refresh_online_books_view()
-            show_themed_message(self, tr("common.error"), tr("online_lib.err_cbr_to_cbz", error=format_user_error(err)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("online_lib.err_cbr_to_cbz", error=format_user_error(err)), "error")
 
         self._set_online_busy_ui(True)
         self._get_online_library_task_runner().start_bg_task(
@@ -465,7 +466,7 @@ class OnlineLibraryActionsMixin:
         """Перемещает выбранные файлы локальной папки-библиотеки по шаблону пути и обновляет индекс."""
         self._ensure_online_library_state()
         if self._is_online_library_busy():
-            show_themed_message(self, tr("common.info"), tr("online_lib.warn_busy"), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), tr("online_lib.warn_busy"), "info")
             return
         src = self._get_online_source_by_id(self._active_library_source_id)
         if not is_local_folder_source(src) or not books:
@@ -550,7 +551,7 @@ class OnlineLibraryActionsMixin:
                 return
             self._set_online_busy_ui(False)
             self._refresh_online_books_view()
-            show_themed_message(self, tr("common.error"), tr("online_lib.err_organize", error=format_user_error(err)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("online_lib.err_organize", error=format_user_error(err)), "error")
 
         self._set_online_busy_ui(True, tr("online_lib.status_organizing", count=len(target_books)))
         self._get_online_library_task_runner().start_bg_task(

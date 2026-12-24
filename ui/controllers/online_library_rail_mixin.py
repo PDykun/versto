@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace as dataclass_replace
 
-from PyQt6.QtCore import QObject, Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import QTreeWidgetItem
 
@@ -32,6 +32,7 @@ from core.online_libraries.services import (
     make_online_book_tracker_row,
     sort_online_library_sources,
 )
+from ui.app_runtime import ContextAwareController
 from ui.svg_icons import SvgTextButton, render_svg_icon
 
 ONLINE_RAIL_WIDTH_EXPANDED = 192
@@ -41,7 +42,7 @@ _ROLE_REMOTE_ID = Qt.ItemDataRole.UserRole + 101
 _ROLE_ONLINE_RAW_TITLE = Qt.ItemDataRole.UserRole + 102
 
 
-class OnlineLibraryRailMixin:
+class OnlineLibraryRailMixin(ContextAwareController):
     """Миксин левой панели источников, прогресса и карточки превью/трекера книги."""
 
     def _is_library_rail_collapsed(self) -> bool:
@@ -501,8 +502,7 @@ class OnlineLibraryRailMixin:
             return
         timer = getattr(self, "_online_search_debounce_timer", None)
         if timer is None:
-            parent = self if isinstance(self, QObject) else None
-            timer = QTimer(parent)
+            timer = QTimer(self._qt_parent())
             timer.setSingleShot(True)
             timer.timeout.connect(self._refresh_online_books_view)
             self._online_search_debounce_timer = timer

@@ -17,6 +17,7 @@ from ui.app_runtime import AppContext, AppRuntimePaths
 from ui.controllers import (
     ConversionController,
     LanServerController,
+    LibraryController,
     PresetsController,
     PreviewController,
     QueueController,
@@ -94,6 +95,7 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
             self.assertFalse(issubclass(versto.MainWindow, ReaderController))
             self.assertFalse(issubclass(versto.MainWindow, SettingsController))
             self.assertFalse(issubclass(versto.MainWindow, QueueController))
+            self.assertFalse(issubclass(versto.MainWindow, LibraryController))
             with (
                 patch.object(versto.SettingsController, "load_app_settings", lambda self: None),
                 patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
@@ -116,12 +118,14 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
                     self.assertIsInstance(win.reader_controller, ReaderController)
                     self.assertIsInstance(win.settings_controller, SettingsController)
                     self.assertIsInstance(win.queue_controller, QueueController)
+                    self.assertIsInstance(win.library_controller, LibraryController)
                     self.assertIs(win.app_context.controllers["conversion"], win.conversion_controller)
                     self.assertIs(win.app_context.controllers["presets"], win.presets_controller)
                     self.assertIs(win.app_context.controllers["preview"], win.preview_controller)
                     self.assertIs(win.app_context.controllers["reader"], win.reader_controller)
                     self.assertIs(win.app_context.controllers["settings"], win.settings_controller)
                     self.assertIs(win.app_context.controllers["queue"], win.queue_controller)
+                    self.assertIs(win.app_context.controllers["library"], win.library_controller)
                     self.assertFalse(win.is_lan_server_running())
                 finally:
                     from PyQt6.QtCore import QEvent
@@ -452,6 +456,14 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
             self.assertTrue(host._updating_table_items)
             runner = queue_ctrl._get_queue_task_runner()
             self.assertIs(runner._host, host)
+
+            lib_ctrl = LibraryController(ctx)
+            self.assertFalse(lib_ctrl.is_library_enabled())
+            lib_ctrl._active_library_source_id = "inpx_default"
+            self.assertEqual(host._active_library_source_id, "inpx_default")
+            self.assertIs(lib_ctrl._get_inpx_controller()._host, host)
+            self.assertIs(lib_ctrl._get_backup_controller()._host, host)
+            self.assertIs(lib_ctrl._get_online_controller()._host, host)
 
 
 if __name__ == "__main__":

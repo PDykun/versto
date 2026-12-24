@@ -8,7 +8,7 @@ import sqlite3
 import threading
 from urllib.parse import unquote
 
-from PyQt6.QtCore import QObject, QTimer
+from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import QFileDialog
 
@@ -32,6 +32,7 @@ from core.online_libraries.services import (
     upsert_online_source,
 )
 from core.workers import BackgroundTaskWorker
+from ui.app_runtime import ContextAwareController
 from ui.controllers.library_backup_mixin import LibraryBackupMixin
 from ui.controllers.library_subcontrollers import InpxLibraryController
 from ui.controllers.library_task_runner import LibraryTaskRunner
@@ -68,8 +69,58 @@ from ui.pages import PAGE_CONVERTER_INDEX, PAGE_LIBRARY_INDEX
 logger = get_logger("app")
 
 
-class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryControllerMixin):
+class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryControllerMixin, ContextAwareController):
     """Фасад экрана «Библиотека»: связывает INPX-индекс, user_state, дерево книг, воркеры и сетевые библиотеки."""
+
+    _HOST_SYNC_ATTRS: frozenset[str] = frozenset(
+        {
+            "_inpx_subcontroller",
+            "_backup_subcontroller",
+            "_online_subcontroller",
+            "_lib_index",
+            "_lib_task_runner",
+            "_lib_backup_service",
+            "_user_state_store",
+            "_lib_loaded_inpx_path",
+            "_lib_loaded_inpx_key",
+            "_lib_alpha_prefix",
+            "_lib_search_timer",
+            "_lib_note_timer",
+            "_lib_preview_timer",
+            "_lib_adv_req_id",
+            "_lib_preview_req_id",
+            "_lib_current_book",
+            "_lib_current_book_details",
+            "_lib_dirty_note_book",
+            "_lib_pending_preview_book",
+            "_lib_current_raw_books",
+            "_lib_current_total",
+            "_lib_current_truncated",
+            "_lib_updating_tree",
+            "_lib_syncing_card",
+            "_active_library_source_id",
+            "_online_catalog_index",
+            "_online_credentials",
+            "_online_rail_buttons",
+            "_online_books_by_rid",
+            "_online_checked_rids",
+            "_online_lib_task_runner",
+            "_online_lib_sync_worker",
+            "_online_lib_dl_worker",
+            "_online_lib_bg_worker",
+            "_online_lib_preview_workers",
+            "_online_lib_preview_worker",
+            "_online_preview_req_id",
+            "_online_current_book",
+            "_online_dirty_note_book",
+            "_online_note_timer",
+            "_online_search_debounce_timer",
+            "_online_syncing_card",
+            "_online_filter_mode",
+            "_cached_undownloaded_visible_count",
+            "_cached_undownloaded_cache_key",
+        }
+    )
 
     def is_library_enabled(self):
         return str(self.app_settings.get("library_enabled", "false")).lower() == "true"
@@ -145,7 +196,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
     def _get_inpx_controller(self) -> InpxLibraryController:
         ctrl = getattr(self, "_inpx_subcontroller", None)
         if ctrl is None:
-            ctrl = InpxLibraryController(self, bg_worker_factory=lambda: BackgroundTaskWorker)
+            ctrl = InpxLibraryController(self._host_or_self(), bg_worker_factory=lambda: BackgroundTaskWorker)
             self._inpx_subcontroller = ctrl
         return ctrl
 
@@ -254,7 +305,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
 
     def _edit_active_inpx_source(self):
         if self._is_library_indexing_running():
-            show_themed_message(self, tr("common.info"), tr("online_lib.warn_busy"), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), tr("online_lib.warn_busy"), "info")
             return
         src = self._get_active_inpx_source()
         if src is None:
@@ -265,7 +316,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
             self.app_settings.get("online_libraries_path_template", DEFAULT_PATH_TEMPLATE) or DEFAULT_PATH_TEMPLATE
         )
         dlg = OnlineLibrarySourceDialog(
-            self,
+            self._qt_parent(),
             source=src,
             existing_ids=existing_ids,
             default_path_template=default_tpl,
@@ -287,13 +338,13 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
 
     def _delete_active_inpx_source(self):
         if self._is_library_indexing_running():
-            show_themed_message(self, tr("common.info"), tr("online_lib.warn_busy"), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), tr("online_lib.warn_busy"), "info")
             return
         src = self._get_active_inpx_source()
         if src is None:
             return
         if not show_themed_confirm(
-            self,
+            self._qt_parent(),
             tr("online_lib.confirm_delete_title"),
             tr("online_lib.confirm_delete_msg", name=src.name),
         ):
@@ -377,7 +428,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         cur_path = self._get_active_inpx_path()
         start_dir = os.path.dirname(cur_path) if (cur_path and os.path.isdir(os.path.dirname(cur_path))) else os.path.expanduser("~")
         path, _ = QFileDialog.getOpenFileName(
-            self,
+            self._qt_parent(),
             tr("library.dlg_select_inpx"),
             start_dir,
             tr("library.filter_inpx"),
@@ -405,7 +456,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
     def reindex_library_clicked(self):
         inpx_path = self._get_active_inpx_path()
         if not inpx_path or not os.path.isfile(inpx_path):
-            show_themed_message(self, tr("common.warning"), tr("library.warn_no_inpx"), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("library.warn_no_inpx"), "warning")
             return
         self._start_library_indexing(inpx_path)
 
@@ -447,7 +498,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
             return
         if not ok:
             self._set_library_status(tr("library.status_error", e=payload))
-            show_themed_message(self, tr("common.error"), tr("library.err_index", e=format_user_error(payload)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("library.err_index", e=format_user_error(payload)), "error")
             return
 
         inpx_path = self._get_active_inpx_path()
@@ -501,8 +552,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
     def on_library_left_filter_changed(self, _text=None):
         timer = getattr(self, "_lib_search_timer", None)
         if timer is None:
-            parent = self if isinstance(self, QObject) else None
-            timer = QTimer(parent)
+            timer = QTimer(self._qt_parent())
             timer.setSingleShot(True)
             timer.timeout.connect(self._reload_library_left_list)
             self._lib_search_timer = timer
@@ -771,8 +821,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         self._lib_dirty_note_book = dict(book)
         timer = getattr(self, "_lib_note_timer", None)
         if timer is None:
-            parent = self if isinstance(self, QObject) else None
-            timer = QTimer(parent)
+            timer = QTimer(self._qt_parent())
             timer.setSingleShot(True)
             timer.timeout.connect(self.flush_library_card_note_save)
             self._lib_note_timer = timer
@@ -791,7 +840,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         self._after_library_state_mutated(recheck_filter=False)
 
     def _prompt_create_new_shelf(self):
-        name, ok = ask_themed_text(self, tr("library.dlg_new_shelf_title"), tr("library.dlg_new_shelf_prompt"), "")
+        name, ok = ask_themed_text(self._qt_parent(), tr("library.dlg_new_shelf_title"), tr("library.dlg_new_shelf_prompt"), "")
         if not ok:
             return None
         clean = (name or "").strip()
@@ -800,7 +849,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         try:
             shelf = self._get_user_state_store().create_shelf(clean)
         except sqlite3.IntegrityError:
-            show_themed_message(self, tr("common.warning"), tr("library.err_shelf_exists", name=clean), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("library.err_shelf_exists", name=clean), "warning")
             return None
         self._refresh_library_shelves_filter()
         return shelf
@@ -812,8 +861,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
             self.lib_book_cover.setText(tr("library.cover_loading"))
         timer = getattr(self, "_lib_preview_timer", None)
         if timer is None:
-            parent = self if isinstance(self, QObject) else None
-            timer = QTimer(parent)
+            timer = QTimer(self._qt_parent())
             timer.setSingleShot(True)
             timer.timeout.connect(self._flush_book_details_load)
             self._lib_preview_timer = timer
@@ -964,7 +1012,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
             if not series_books:
                 return
             if not unread:
-                show_themed_message(self, tr("common.info"), tr("library.msg_series_no_unread", series=series_name), "info")
+                show_themed_message(self._qt_parent(), tr("common.info"), tr("library.msg_series_no_unread", series=series_name), "info")
                 return
             self._send_library_books_to_converter(unread)
 
@@ -978,7 +1026,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
                 return
             if status == "read" and len(series_books) > 20:
                 if not show_themed_confirm(
-                    self,
+                    self._qt_parent(),
                     tr("common.warning"),
                     tr("library.confirm_series_mark_read", series=series_name, count=len(series_books)),
                 ):
@@ -1007,11 +1055,11 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
     def _send_library_books_to_reader(self, book_rows):
         """Загружает метаданные выбранных книг из INPX, конвертирует и отправляет на ридер выбранным в настройках способом."""
         if self._has_blocking_workers():
-            show_themed_message(self, tr("common.warning"), tr("common.busy_workers_warning"), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("common.busy_workers_warning"), "warning")
             return
         inpx_path = self._get_active_inpx_path()
         if not inpx_path or not os.path.isfile(inpx_path):
-            show_themed_message(self, tr("common.warning"), tr("library.warn_no_inpx"), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("library.warn_no_inpx"), "warning")
             return
         rows = list(book_rows or [])
         if not rows:
@@ -1033,11 +1081,11 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
 
     def _start_library_books_to_reader(self, resolved, missing):
         if self._has_blocking_workers():
-            show_themed_message(self, tr("common.warning"), tr("common.busy_workers_warning"), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("common.busy_workers_warning"), "warning")
             return
         if not resolved:
             show_themed_message(
-                self,
+                self._qt_parent(),
                 tr("common.warning"),
                 tr("library.err_files_not_found", count=len(missing)),
                 "warning",
@@ -1060,7 +1108,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
                     lines.append(f"• {name} — {reason_label}")
                 if len(skipped) > max_shown:
                     lines.append(tr("converter.msg_import_skipped_more", count=len(skipped) - max_shown))
-                show_themed_message(self, tr("common.warning"), "\n".join(lines), "warning")
+                show_themed_message(self._qt_parent(), tr("common.warning"), "\n".join(lines), "warning")
             if cancelled or not imported_items:
                 return
             self.send_to_reader_clicked(target_items=imported_items)
@@ -1092,7 +1140,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
     def _send_library_books_to_converter(self, book_rows):
         inpx_path = self._get_active_inpx_path()
         if not inpx_path or not os.path.isfile(inpx_path):
-            show_themed_message(self, tr("common.warning"), tr("library.warn_no_inpx"), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("library.warn_no_inpx"), "warning")
             return
         rows = list(book_rows or [])
         if not rows:
@@ -1117,12 +1165,12 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         if hasattr(self, "show_toast"):
             self.show_toast(text, kind="success")
         else:
-            show_themed_message(self, title, text, "info")
+            show_themed_message(self._qt_parent(), title, text, "info")
 
     def _finish_send_library_books_to_converter(self, resolved, missing):
         if not resolved:
             show_themed_message(
-                self,
+                self._qt_parent(),
                 tr("common.warning"),
                 tr("library.err_files_not_found", count=len(missing)),
                 "warning",
@@ -1138,7 +1186,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
             self.lbl_lib_results_info.setText(msg)
         if missing:
             show_themed_message(
-                self,
+                self._qt_parent(),
                 tr("common.warning"),
                 tr("library.warn_partial_missing", added=len(resolved), missing=len(missing)),
                 "warning",

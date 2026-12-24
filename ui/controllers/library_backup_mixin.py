@@ -10,6 +10,7 @@ from core.error_messages import format_user_error
 from core.i18n import tr
 from core.library_services import LibraryBackupService, atomic_copy_sqlite_file
 from core.logger import get_logger
+from ui.app_runtime import ContextAwareController
 from ui.controllers.library_subcontrollers import UserStateBackupController
 from ui.dialogs import show_themed_message
 from ui.dialogs.library_dialogs import BackupImportModeDialog, ManageShelvesDialog
@@ -17,13 +18,13 @@ from ui.dialogs.library_dialogs import BackupImportModeDialog, ManageShelvesDial
 logger = get_logger("app")
 
 
-class LibraryBackupMixin:
+class LibraryBackupMixin(ContextAwareController):
     """Управление файлом user_state.db, экспортом/импортом JSON/CSV и диалогом полок."""
 
     def _get_backup_controller(self) -> UserStateBackupController:
         ctrl = getattr(self, "_backup_subcontroller", None)
         if ctrl is None:
-            ctrl = UserStateBackupController(self)
+            ctrl = UserStateBackupController(self._host_or_self())
             self._backup_subcontroller = ctrl
         return ctrl
 
@@ -53,7 +54,7 @@ class LibraryBackupMixin:
         def _on_done(_copied, err):
             if err is not None:
                 logger.error("Ошибка переключения user_state.db на %s: %s", target, err)
-                show_themed_message(self, tr("common.error"), tr("library.err_user_state_db", e=format_user_error(err)), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("library.err_user_state_db", e=format_user_error(err)), "error")
                 return
             try:
                 self.app_settings["user_state_db_path"] = "" if save_empty else target
@@ -69,7 +70,7 @@ class LibraryBackupMixin:
                 )
             except Exception as e:
                 logger.exception("Ошибка переключения user_state.db на %s: %s", target, e)
-                show_themed_message(self, tr("common.error"), tr("library.err_user_state_db", e=format_user_error(e)), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("library.err_user_state_db", e=format_user_error(e)), "error")
 
         self._get_library_task_runner().run_latest_query(
             "switch_db",
@@ -81,7 +82,7 @@ class LibraryBackupMixin:
     def choose_user_state_db_clicked(self):
         cur = self._get_user_state_db_path()
         path, _ = QFileDialog.getSaveFileName(
-            self,
+            self._qt_parent(),
             tr("library.dlg_choose_user_state_db"),
             cur,
             tr("library.filter_sqlite_db"),
@@ -97,7 +98,7 @@ class LibraryBackupMixin:
     def export_user_state_json_clicked(self):
         default_fp = os.path.join(os.path.expanduser("~"), "fbc_reading_backup.json")
         path, _ = QFileDialog.getSaveFileName(
-            self,
+            self._qt_parent(),
             tr("library.dlg_export_json"),
             default_fp,
             tr("library.filter_json"),
@@ -110,7 +111,7 @@ class LibraryBackupMixin:
         def _on_done(stats, err):
             if err is not None:
                 logger.error("Ошибка экспорта JSON бэкапа: %s", err)
-                show_themed_message(self, tr("common.error"), tr("library.err_backup_io", e=format_user_error(err)), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("library.err_backup_io", e=format_user_error(err)), "error")
                 return
             self._notify_library_info(
                 tr("common.success"),
@@ -125,11 +126,11 @@ class LibraryBackupMixin:
         )
 
     def _ask_backup_import_mode(self):
-        return BackupImportModeDialog.ask(self)
+        return BackupImportModeDialog.ask(self._qt_parent())
 
     def import_user_state_json_clicked(self):
         path, _ = QFileDialog.getOpenFileName(
-            self,
+            self._qt_parent(),
             tr("library.dlg_import_json"),
             os.path.expanduser("~"),
             tr("library.filter_json"),
@@ -145,7 +146,7 @@ class LibraryBackupMixin:
         def _on_done(stats, err):
             if err is not None:
                 logger.error("Ошибка импорта JSON бэкапа: %s", err)
-                show_themed_message(self, tr("common.error"), tr("library.err_backup_io", e=format_user_error(err)), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("library.err_backup_io", e=format_user_error(err)), "error")
                 return
             self._refresh_library_shelves_filter()
             self._after_library_state_mutated(recheck_filter=True)
@@ -164,7 +165,7 @@ class LibraryBackupMixin:
     def export_user_state_csv_clicked(self):
         default_fp = os.path.join(os.path.expanduser("~"), "fbc_reading_list.csv")
         path, _ = QFileDialog.getSaveFileName(
-            self,
+            self._qt_parent(),
             tr("library.dlg_export_csv"),
             default_fp,
             tr("library.filter_csv"),
@@ -178,7 +179,7 @@ class LibraryBackupMixin:
         def _on_done(count, err):
             if err is not None:
                 logger.error("Ошибка экспорта CSV: %s", err)
-                show_themed_message(self, tr("common.error"), tr("library.err_backup_io", e=format_user_error(err)), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("library.err_backup_io", e=format_user_error(err)), "error")
                 return
             self._notify_library_info(tr("common.success"), tr("library.msg_export_csv_ok", count=count))
 
@@ -193,7 +194,7 @@ class LibraryBackupMixin:
         saved_dir = str((getattr(self, "app_settings", None) or {}).get("highlights_export_dir") or "").strip()
         start_dir = saved_dir if (saved_dir and os.path.isdir(saved_dir)) else os.path.expanduser("~")
         folder = QFileDialog.getExistingDirectory(
-            self,
+            self._qt_parent(),
             tr("library.dlg_export_highlights_dir"),
             start_dir,
         )
@@ -209,7 +210,7 @@ class LibraryBackupMixin:
         def _on_done(res, err):
             if err is not None:
                 logger.error("Ошибка экспорта цитат в Markdown/Obsidian: %s", err)
-                show_themed_message(self, tr("common.error"), tr("library.err_export_highlights_md", e=format_user_error(err)), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("library.err_export_highlights_md", e=format_user_error(err)), "error")
                 return
             if not res or res.books_exported == 0:
                 self._notify_library_info(tr("common.info"), tr("library.msg_export_highlights_empty"))
@@ -234,7 +235,7 @@ class LibraryBackupMixin:
     def manage_shelves_clicked(self):
         ManageShelvesDialog.open_modal(
             self._get_user_state_store(),
-            self,
+            self._qt_parent(),
             on_shelves_changed=self._refresh_library_shelves_filter,
             on_state_mutated=lambda: self._after_library_state_mutated(recheck_filter=True),
         )

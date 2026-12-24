@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import os
 
-from PyQt6.QtCore import QObject, QTimer, QUrl
+from PyQt6.QtCore import QTimer, QUrl
 from PyQt6.QtGui import QAction, QDesktopServices
-from PyQt6.QtWidgets import QFileDialog, QMenu, QWidget
+from PyQt6.QtWidgets import QFileDialog, QMenu
 
 from core.error_messages import format_user_error
 from core.i18n import tr
@@ -127,7 +127,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
     def _get_online_controller(self) -> OnlineLibraryController:
         ctrl = getattr(self, "_online_subcontroller", None)
         if ctrl is None:
-            ctrl = OnlineLibraryController(self)
+            ctrl = OnlineLibraryController(self._host_or_self())
             self._online_subcontroller = ctrl
         return ctrl
 
@@ -288,7 +288,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
     def _add_online_library_source(self) -> None:
         self._ensure_online_library_state()
         if self._is_online_library_busy():
-            show_themed_message(self, tr("common.info"), tr("online_lib.warn_busy"), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), tr("online_lib.warn_busy"), "info")
             return
         sources = self._get_online_library_sources()
         existing_ids = {s.source_id for s in sources}
@@ -296,7 +296,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
             self.app_settings.get("online_libraries_path_template", DEFAULT_PATH_TEMPLATE) or DEFAULT_PATH_TEMPLATE
         )
         dlg = OnlineLibrarySourceDialog(
-            self,
+            self._qt_parent(),
             source=None,
             existing_ids=existing_ids,
             default_path_template=default_tpl,
@@ -322,7 +322,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
     def _edit_active_online_source(self) -> None:
         self._ensure_online_library_state()
         if self._is_online_library_busy():
-            show_themed_message(self, tr("common.info"), tr("online_lib.warn_busy"), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), tr("online_lib.warn_busy"), "info")
             return
         src = self._get_online_source_by_id(self._active_library_source_id)
         if src is None:
@@ -333,7 +333,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
             self.app_settings.get("online_libraries_path_template", DEFAULT_PATH_TEMPLATE) or DEFAULT_PATH_TEMPLATE
         )
         dlg = OnlineLibrarySourceDialog(
-            self,
+            self._qt_parent(),
             source=src,
             existing_ids=existing_ids,
             default_path_template=default_tpl,
@@ -363,13 +363,13 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
     def _delete_active_online_source(self) -> None:
         self._ensure_online_library_state()
         if self._is_online_library_busy():
-            show_themed_message(self, tr("common.info"), tr("online_lib.warn_busy"), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), tr("online_lib.warn_busy"), "info")
             return
         src = self._get_online_source_by_id(self._active_library_source_id)
         if src is None:
             return
         if not show_themed_confirm(
-            self,
+            self._qt_parent(),
             tr("online_lib.confirm_delete_title"),
             tr("online_lib.confirm_delete_msg", name=src.name),
         ):
@@ -423,7 +423,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
         """Подтверждает и удаляет выбранные книги/статьи локальной папки из базы каталога и с диска."""
         self._ensure_online_library_state()
         if self._is_online_library_busy():
-            show_themed_message(self, tr("common.info"), tr("online_lib.warn_busy"), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), tr("online_lib.warn_busy"), "info")
             return
         src = self._get_online_source_by_id(self._active_library_source_id)
         if not is_local_folder_source(src) or not books:
@@ -435,7 +435,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
         else:
             confirm_msg = tr("online_lib.confirm_delete_books_multi_msg", count=len(target_books))
 
-        if not show_themed_confirm(self, tr("online_lib.confirm_delete_books_title"), confirm_msg):
+        if not show_themed_confirm(self._qt_parent(), tr("online_lib.confirm_delete_books_title"), confirm_msg):
             return
 
         db_path = self._online_catalog_db_path()
@@ -489,7 +489,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
                 return
             self._set_online_busy_ui(False)
             self._refresh_online_books_view()
-            show_themed_message(self, tr("common.error"), tr("online_lib.err_delete_books", error=format_user_error(err)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("online_lib.err_delete_books", error=format_user_error(err)), "error")
 
         self._set_online_busy_ui(True, tr("online_lib.status_deleting_books", count=len(target_books)))
         self._get_online_library_task_runner().start_bg_task(
@@ -544,8 +544,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
         self._online_dirty_note_book = book
         timer = getattr(self, "_online_note_timer", None)
         if timer is None:
-            parent = self if isinstance(self, QObject) else None
-            timer = QTimer(parent)
+            timer = QTimer(self._qt_parent())
             timer.setSingleShot(True)
             timer.timeout.connect(self._flush_online_card_note_save)
             self._online_note_timer = timer
@@ -592,8 +591,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
             return
         store = self._get_user_state_store()
         rows = [make_online_book_tracker_row(book)]
-        parent = self if isinstance(self, QWidget) else None
-        menu = QMenu(parent)
+        menu = QMenu(self._qt_parent())
         try:
             memberships = build_shelf_membership_list(store, rows)
             for m in memberships:
@@ -621,8 +619,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
     def _show_library_rail_io_menu(self, _checked: bool = False, *, anchor_btn=None) -> None:
         self._ensure_online_library_state()
         btn = anchor_btn if anchor_btn is not None else getattr(self, "lib_rail_io_btn", None)
-        parent = self if isinstance(self, QWidget) else None
-        menu = QMenu(parent)
+        menu = QMenu(self._qt_parent())
         try:
             act_exp = menu.addAction(tr("online_lib.menu_export_libs"))
             act_exp.triggered.connect(self._export_libraries_config_clicked)
@@ -645,7 +642,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
         self._ensure_online_library_state()
         default_fp = os.path.join(os.path.expanduser("~"), "versto_libraries_config.json")
         path, _ = QFileDialog.getSaveFileName(
-            self,
+            self._qt_parent(),
             tr("online_lib.dlg_export_libs_title"),
             default_fp,
             tr("library.filter_json"),
@@ -657,7 +654,7 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
         try:
             count = export_libraries_config(path, self.app_settings)
         except OSError as exc:
-            show_themed_message(self, tr("common.error"), tr("online_lib.err_export_libs", error=format_user_error(exc)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("online_lib.err_export_libs", error=format_user_error(exc)), "error")
             return
         self._notify_online_toast(
             tr("online_lib.toast_libs_exported", count=count, path=os.path.basename(path)),
@@ -667,10 +664,10 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
     def _import_libraries_config_clicked(self) -> None:
         self._ensure_online_library_state()
         if self._is_online_library_busy():
-            show_themed_message(self, tr("common.info"), tr("online_lib.warn_busy"), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), tr("online_lib.warn_busy"), "info")
             return
         path, _ = QFileDialog.getOpenFileName(
-            self,
+            self._qt_parent(),
             tr("online_lib.dlg_import_libs_title"),
             os.path.expanduser("~"),
             tr("library.filter_json"),
@@ -680,16 +677,16 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
         try:
             preview = parse_libraries_import_file(path)
         except (OSError, ValueError) as exc:
-            show_themed_message(self, tr("common.error"), tr("online_lib.err_import_libs", error=format_user_error(exc)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("online_lib.err_import_libs", error=format_user_error(exc)), "error")
             return
 
         if not preview.sources:
-            show_themed_message(self, tr("common.info"), tr("online_lib.msg_import_libs_empty"), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), tr("online_lib.msg_import_libs_empty"), "info")
             return
 
         existing_sources = self._get_online_library_sources()
         if existing_sources:
-            mode = BackupImportModeDialog.ask(self)
+            mode = BackupImportModeDialog.ask(self._qt_parent())
             if not mode:
                 return
         else:
@@ -725,6 +722,6 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
             notes.append(tr("online_lib.msg_import_libs_reauth", names=", ".join(summary.reauth_required)))
 
         if summary.missing_local_paths or summary.reauth_required:
-            show_themed_message(self, tr("common.info"), "\n\n".join(notes), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), "\n\n".join(notes), "info")
         else:
             self._notify_online_toast(notes[0], kind="success")

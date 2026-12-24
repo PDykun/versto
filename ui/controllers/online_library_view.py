@@ -461,7 +461,7 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
             src_slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", (src.name if src is not None else "books")).strip("_") or "books"
             default_file = os.path.join(os.path.expanduser("~"), f"{src_slug}_undownloaded.html")
             chosen_path, _flt = QFileDialog.getSaveFileName(
-                self,
+                self._qt_parent(),
                 tr("online_lib.dlg_export_html_title"),
                 default_file,
                 tr("online_lib.filter_html"),
@@ -485,7 +485,7 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
         try:
             atomic_write_text(chosen_path, html_doc)
         except OSError as exc:
-            show_themed_message(self, tr("common.error"), tr("online_lib.err_export_html", error=format_user_error(exc)), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("online_lib.err_export_html", error=format_user_error(exc)), "error")
             return ""
 
         self._notify_online_toast(
@@ -606,7 +606,7 @@ class OnlineLibraryViewMixin(OnlineLibraryRailMixin):
         src = self._get_online_source_by_id(self._active_library_source_id)
         allow_comics = self._active_online_allow_comics(src)
         pref_formats = src.format_priority if src is not None else None
-        menu = QMenu(self)
+        menu = QMenu(self._qt_parent())
         selection = summarize_selected_books(
             books,
             allow_comics=allow_comics,

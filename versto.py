@@ -170,7 +170,6 @@ class MainWindow(
     FramelessWindowMixin,
     MainWindowShellMixin,
     MainWindowLifecycleMixin,
-    LibraryController,
     QMainWindow,
 ):
     """Главное окно Versto — тонкий координатор страниц, тем, жизненного цикла и контроллеров."""
@@ -189,6 +188,7 @@ class MainWindow(
         ("reader_controller", ReaderController),
         ("settings_controller", SettingsController),
         ("queue_controller", QueueController),
+        ("library_controller", LibraryController),
     )
     _CONTROLLER_DISPATCH: dict[str, str] = build_controller_dispatch_map(_CONTROLLER_SPECS)
 
@@ -285,6 +285,7 @@ class MainWindow(
         self.reader_controller = ReaderController(self.app_context)
         self.settings_controller = SettingsController(self.app_context)
         self.queue_controller = QueueController(self.app_context)
+        self.library_controller = LibraryController(self.app_context)
         self.app_context.controllers.update(
             {
                 "updates": self.updates_controller,
@@ -296,6 +297,7 @@ class MainWindow(
                 "reader": self.reader_controller,
                 "settings": self.settings_controller,
                 "queue": self.queue_controller,
+                "library": self.library_controller,
             }
         )
         self.undo_stack.canUndoChanged.connect(self._update_undo_redo_ui)
