@@ -27,6 +27,9 @@ def _rv(host):
 class ReaderRemarkableMixin(ContextAwareController):
     """Операции Корзины и перезапуска UI для устройств reMarkable."""
 
+    _reader_books: list[MtpBookItem]
+    _reader_op_cancel: threading.Event | None
+
     def restart_remarkable_ui(self) -> bool:
         """Перезапускает интерфейс xochitl на reMarkable по SSH."""
         if self._is_reader_op_running():

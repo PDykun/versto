@@ -189,10 +189,14 @@ class ReaderTreeControllerMixin(ContextAwareController):
                 if k:
                     expanded_keys.add(str(k))
             for i in range(item.childCount()):
-                _collect_expanded(item.child(i))
+                child = item.child(i)
+                if child is not None:
+                    _collect_expanded(child)
 
         for idx in range(tree.topLevelItemCount()):
-            _collect_expanded(tree.topLevelItem(idx))
+            top = tree.topLevelItem(idx)
+            if top is not None:
+                _collect_expanded(top)
 
         include_sub = self._is_reader_subfolders_included()
         icon_all = self._get_reader_tree_icon("all")
@@ -261,10 +265,14 @@ class ReaderTreeControllerMixin(ContextAwareController):
                 item, node, icon_all, icon_folder, icon_folder_target, icon_trash
             )
             for i in range(item.childCount()):
-                _walk(item.child(i))
+                child = item.child(i)
+                if child is not None:
+                    _walk(child)
 
         for idx in range(tree.topLevelItemCount()):
-            _walk(tree.topLevelItem(idx))
+            top = tree.topLevelItem(idx)
+            if top is not None:
+                _walk(top)
 
     def _update_reader_folder_tree_counts(self):
         tree = ((_rv(self)).reader_folder_tree if (_rv(self)) is not None else None)
@@ -277,10 +285,14 @@ class ReaderTreeControllerMixin(ContextAwareController):
             if isinstance(node, ReaderFolderNode):
                 item.setText(1, str(self._node_display_count(node, include_sub)))
             for i in range(item.childCount()):
-                _walk(item.child(i))
+                child = item.child(i)
+                if child is not None:
+                    _walk(child)
 
         for idx in range(tree.topLevelItemCount()):
-            _walk(tree.topLevelItem(idx))
+            top = tree.topLevelItem(idx)
+            if top is not None:
+                _walk(top)
 
     def _select_reader_folder_by_key(self, folder_key: str) -> bool:
         tree = ((_rv(self)).reader_folder_tree if (_rv(self)) is not None else None)
@@ -293,13 +305,16 @@ class ReaderTreeControllerMixin(ContextAwareController):
             if item.data(0, _ROLE_FOLDER_KEY) == folder_key:
                 return item
             for i in range(item.childCount()):
-                res = _find(item.child(i))
-                if res is not None:
-                    return res
+                child = item.child(i)
+                if child is not None:
+                    res = _find(child)
+                    if res is not None:
+                        return res
             return None
 
         for idx in range(tree.topLevelItemCount()):
-            target = _find(tree.topLevelItem(idx))
+            top = tree.topLevelItem(idx)
+            target = _find(top) if top is not None else None
             if target is not None:
                 tree.setCurrentItem(target)
                 return True

@@ -134,7 +134,8 @@ class DeliverySettingsControllerMixin(ContextAwareController):
         self._schedule_settings_save(update_fbc_config=False)
 
     def send_test_email_clicked(self) -> None:
-        if getattr(self, "_test_email_worker", None) is not None and self._test_email_worker.isRunning():
+        existing = getattr(self, "_test_email_worker", None)
+        if existing is not None and existing.isRunning():
             return
         msg_fn = _resolve_symbol("show_themed_message")
         if not is_smtp_configured(self.app_settings):
@@ -312,7 +313,8 @@ class DeliverySettingsControllerMixin(ContextAwareController):
             return
         if getattr(self, "_closing", False):
             return
-        if getattr(self, "_sync_test_worker", None) is not None and self._sync_test_worker.isRunning():
+        existing = getattr(self, "_sync_test_worker", None)
+        if existing is not None and existing.isRunning():
             return
         from core.remarkable_driver import register_remarkable_cloud_device
 
@@ -807,7 +809,8 @@ class DeliverySettingsControllerMixin(ContextAwareController):
         explicit_files: list[str] | None = None,
         device_id: str | None = None,
     ) -> None:
-        if getattr(self, "_device_sync_worker", None) is not None and self._device_sync_worker.isRunning():
+        existing = getattr(self, "_device_sync_worker", None)
+        if existing is not None and existing.isRunning():
             return
         msg_fn = _resolve_symbol("show_themed_message")
         access_fn = _resolve_symbol("check_directory_access")

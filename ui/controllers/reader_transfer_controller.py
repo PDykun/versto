@@ -99,6 +99,10 @@ class _NumericTableItem(QTableWidgetItem):
 class ReaderTransferControllerMixin(ContextAwareController):
     """Сканирование каталога ридера, таблица книг, фильтрация и перенос/удаление файлов."""
 
+    _reader_books: list[MtpBookItem]
+    _reader_scan_cancel: threading.Event | None
+    _reader_op_cancel: threading.Event | None
+
     def cancel_reader_scan(self, _checked=False, *, cancel_ops: bool = True):
         attrs = ("_reader_scan_cancel", "_reader_op_cancel") if cancel_ops else ("_reader_scan_cancel",)
         for attr in attrs:
@@ -617,9 +621,12 @@ class ReaderTransferControllerMixin(ContextAwareController):
 
         cfg_snap = dict(getattr(self, "app_settings", None) or {})
         rm_transport = str(cfg_snap.get("remarkable_transport") or "usb_web").strip().lower()
-        is_folder = target_node is not None and target_node.kind == "folder"
-        target_rel = target_node.path if is_folder else ""
-        target_id = str(target_node.object_id or "").strip() if is_folder else ""
+        if target_node is not None and target_node.kind == "folder":
+            target_rel = target_node.path
+            target_id = str(target_node.object_id or "").strip()
+        else:
+            target_rel = ""
+            target_id = ""
         if reader.kind == "remarkable" and rm_transport == "usb_web":
             target_label = tr("reader.folder_root")
         else:

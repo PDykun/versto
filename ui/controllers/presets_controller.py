@@ -242,7 +242,7 @@ class PresetsController(ContextAwareController):
             cur_page = self.pages.currentIndex()
             old_settings_page = getattr(self, "page_settings", None)
             settings_idx = self.pages.indexOf(old_settings_page) if old_settings_page is not None else -1
-            if settings_idx >= 0:
+            if settings_idx >= 0 and old_settings_page is not None:
                 new_settings_page = QWidget()
                 host = self._host_or_self()
                 settings_refs = build_settings_page(host, new_settings_page)

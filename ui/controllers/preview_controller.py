@@ -238,6 +238,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
     def _compute_book_preview_cache_key(data):
         source_key = data.get("source_key") or data.get("path") or ""
         path = data.get("path") or ""
+        file_sig: tuple[int | None, int | None]
         try:
             st = os.stat(path)
             file_sig = (st.st_mtime_ns, st.st_size)
@@ -352,7 +353,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
 
         self._sync_preview_book_combo(mode, selected_data)
         if (_pv(self) is not None):
-            if mode == "book" and book_preview:
+            if mode == "book" and book_preview and selected_data is not None:
                 disp_title = book_preview.get("title") or selected_data.get("display_name") or ""
                 _pv(self).lbl_preview_source.setText(tr("preview.showing_book", title=disp_title))
             elif mode == "book":

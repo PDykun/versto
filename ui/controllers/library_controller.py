@@ -277,7 +277,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         else:
             need_reindex = index.needs_reindex(inpx_path)
         if need_reindex:
-            self._lib_loaded_inpx_path = None
+            self._lib_loaded_inpx_path: str | None = None
             self._lib_loaded_inpx_key = None
             self._start_library_indexing(inpx_path)
         else:
@@ -818,7 +818,7 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
         book = getattr(self, "_lib_current_book", None)
         if not book:
             return
-        self._lib_dirty_note_book = dict(book)
+        self._lib_dirty_note_book: dict | None = dict(book)
         timer = getattr(self, "_lib_note_timer", None)
         if timer is None:
             timer = QTimer(self._qt_parent())

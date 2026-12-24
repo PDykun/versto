@@ -205,8 +205,8 @@ class QueueAiControllerMixin(ContextAwareController):
                     tr("common.success"),
                     tr(
                         "xray.msg_applied_queue",
-                        xray=len(glossary.entities) if has_xray else 0,
-                        ww=len(wordwise.hints) if has_ww else 0,
+                        xray=len(glossary.entities) if (has_xray and glossary is not None) else 0,
+                        ww=len(wordwise.hints) if (has_ww and wordwise is not None) else 0,
                     ),
                     action_text=tr("common.toast_undo"),
                     action_callback=self.undo_last_action,

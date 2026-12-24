@@ -11,10 +11,6 @@ from unittest.mock import patch
 ROOT_DIR = Path(__file__).resolve().parent.parent
 UI_PAGES_DIR = ROOT_DIR / "ui" / "pages"
 
-# Убывающий список ещё не мигрированных модулей ui/pages/, которые пока пишут виджеты в win.<attr>.
-# Все модули ui/pages/ переведены на типизированные *PageRefs.
-_UNMIGRATED_PAGE_FILES: frozenset[str] = frozenset()
-
 
 def _find_win_attr_writes(py_path: Path) -> list[tuple[int, str]]:
     """Возвращает список (line, target) записей вида `win.<attr> = ...` или `setattr(win, ...)`."""
@@ -50,36 +46,36 @@ def _find_win_attr_writes(py_path: Path) -> list[tuple[int, str]]:
 
 
 class TestPageRefsContract(unittest.TestCase):
-    def test_migrated_ui_pages_do_not_write_widgets_onto_win(self):
+    def test_all_ui_pages_do_not_write_widgets_onto_win(self):
         all_page_files = sorted(
             p.relative_to(ROOT_DIR).as_posix()
             for p in UI_PAGES_DIR.rglob("*.py")
             if p.name != "__pycache__"
         )
+        self.assertGreater(len(all_page_files), 0)
         violations: list[str] = []
-        stale_whitelist: list[str] = []
-
         for rel_path in all_page_files:
             writes = _find_win_attr_writes(ROOT_DIR / rel_path)
-            if rel_path in _UNMIGRATED_PAGE_FILES:
-                if not writes:
-                    stale_whitelist.append(rel_path)
-            elif writes:
+            if writes:
                 sample = ", ".join(f"L{ln}:{tgt}" for ln, tgt in writes[:5])
                 violations.append(f"{rel_path} ({len(writes)} writes: {sample})")
 
-        missing_whitelist = sorted(p for p in _UNMIGRATED_PAGE_FILES if not (ROOT_DIR / p).is_file())
-        self.assertEqual(missing_whitelist, [], f"Non-existent entries in _UNMIGRATED_PAGE_FILES: {missing_whitelist}")
-        self.assertEqual(
-            stale_whitelist,
-            [],
-            f"Remove already-migrated files from _UNMIGRATED_PAGE_FILES: {stale_whitelist}",
-        )
         self.assertEqual(
             violations,
             [],
-            "Migrated ui/pages/ modules must return *PageRefs instead of writing to win.<attr>:\n"
+            "All ui/pages/ modules must return *PageRefs instead of writing to win.<attr>:\n"
             + "\n".join(violations),
+        )
+
+    def test_window_views_declares_all_page_ref_slots(self):
+        from dataclasses import fields
+
+        from ui.pages.refs import WindowViews
+
+        slot_names = {f.name for f in fields(WindowViews)}
+        self.assertEqual(
+            slot_names,
+            {"about", "converter", "css", "library", "preview", "reader", "settings"},
         )
 
     def test_build_about_page_returns_typed_refs_without_mutating_win(self):

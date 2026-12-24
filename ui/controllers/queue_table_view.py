@@ -48,6 +48,8 @@ def _cv(host):
 class QueueTableViewMixin(QueueTableMenusMixin):
     """Работа с QTableWidget очереди: строки, статусы, фильтры, чекбоксы, колонки и меню."""
 
+    files_data: dict[str, dict]
+
     @staticmethod
     def _make_file_cell_item(item_id, data, *, checked=False):
         display_name = data.get("display_name") or os.path.basename(data.get("path", ""))

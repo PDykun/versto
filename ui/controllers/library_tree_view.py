@@ -142,7 +142,7 @@ class LibraryTreeViewMixin(ContextAwareController):
         }
 
     def _clear_library_views(self) -> None:
-        self._lib_loaded_inpx_path = None
+        self._lib_loaded_inpx_path: str | None = None
         if self._libv("lib_entity_list") is not None:
             self._libv("lib_entity_list").clear()
         self._clear_library_book_tree()

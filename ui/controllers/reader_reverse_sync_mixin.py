@@ -36,6 +36,8 @@ def _rv(host):
 class ReaderReverseSyncMixin(ContextAwareController):
     """Чтение прогресса чтения и цитат с подключённого ридера и просмотр цитат книги."""
 
+    _reader_op_cancel: threading.Event | None
+
     def _get_online_catalog_for_sync(self):
         if hasattr(self, "_online_catalog_db_path"):
             try:

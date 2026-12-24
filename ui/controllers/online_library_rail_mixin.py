@@ -43,6 +43,9 @@ _ROLE_ONLINE_RAW_TITLE = Qt.ItemDataRole.UserRole + 102
 
 
 class OnlineLibraryRailMixin(ContextAwareController):
+    _active_library_source_id: str
+    _cached_undownloaded_visible_count: int | None
+    _cached_undownloaded_cache_key: tuple[str, bool, int] | None
     """Миксин левой панели источников, прогресса и карточки превью/трекера книги."""
 
     def _libv(self, name: str):

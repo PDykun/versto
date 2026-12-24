@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QFileDialog as QFileDialog
@@ -169,11 +170,11 @@ class ReaderController(
         self._reader_book_match_keys: set[str] = set()
         self._reader_loaded_signature: tuple | None = None
         self._reader_scan_worker = None
-        self._reader_scan_cancel = None
+        self._reader_scan_cancel: threading.Event | None = None
         self._reader_op_worker = None
-        self._reader_op_cancel = None
-        self._last_converter_compat_report = None
-        self._last_reader_compat_report = None
+        self._reader_op_cancel: threading.Event | None = None
+        self._last_converter_compat_report: object | None = None
+        self._last_reader_compat_report: object | None = None
 
         monitor = getattr(self, "_reader_monitor", None)
         if monitor is None:
