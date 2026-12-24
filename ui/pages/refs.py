@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFrame,
+    QGridLayout,
     QLabel,
     QLineEdit,
     QListWidget,
+    QMenu,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -36,7 +40,9 @@ if TYPE_CHECKING:
         AdaptiveProfileInfoLabel,
         BadgeButton,
         ColorPickerWidget,
+        FilenameTemplateBuilder,
         FormatComboBox,
+        NavTabButton,
         PillSelector,
         RoundedRowDelegate,
     )
@@ -401,6 +407,244 @@ class LibraryPageRefs:
 
 
 @dataclass(slots=True)
+class SettingsPageRefs:
+    """Ссылки на виджеты страницы «Настройки» (все категории и реестр фильтрации)."""
+
+    settings_search_edit: QLineEdit
+    settings_cat_buttons: dict[str, NavTabButton]
+    btn_settings_switch_studio: QPushButton
+    settings_scroll: QScrollArea
+    lbl_settings_search_empty: QLabel
+    settings_cards: list[dict[str, Any]]
+    settings_rows: list[dict[str, Any]]
+    settings_sub_conditions: list[tuple[QWidget, Callable[[], bool]]]
+    # Основные (general.py)
+    ui_mode_selector: PillSelector
+    theme_selector: PillSelector
+    lang_selector: PillSelector
+    btn_run_setup_wizard: QPushButton
+    user_preset_combo: FormatComboBox
+    btn_preset_apply: QPushButton
+    btn_preset_save: QPushButton
+    preset_more_menu: QMenu
+    btn_preset_delete: QAction | None
+    btn_preset_restore: QAction | None
+    btn_preset_export: QAction | None
+    btn_preset_import: QAction | None
+    btn_preset_more: QPushButton
+    save_mode_selector: PillSelector
+    lbl_custom_dir: QLabel
+    btn_choose_dir: QPushButton
+    # Профиль, формат и текст (format_text.py)
+    device_profile_combo: FormatComboBox
+    format_selector: PillSelector
+    screen_w_edit: QLineEdit
+    screen_h_edit: QLineEdit
+    screen_dpi_edit: QLineEdit
+    filename_mode_selector: PillSelector
+    filename_builder: FilenameTemplateBuilder
+    fn_translit_selector: PillSelector
+    azw3_comp_selector: PillSelector
+    azw3_apnx_selector: PillSelector
+    kfx_comp_selector: PillSelector
+    md_images_selector: PillSelector
+    workers_selector: PillSelector
+    fix_zip_selector: PillSelector
+    footnotes_mode_selector: PillSelector
+    soft_hyphen_selector: PillSelector
+    dropcaps_enable_selector: PillSelector
+    tt_speech_selector: PillSelector
+    tt_dashes_selector: PillSelector
+    tt_dialogue_selector: PillSelector
+    annotation_enable_selector: PillSelector
+    annotation_in_toc_selector: PillSelector
+    toc_type_selector: PillSelector
+    toc_placement_selector: PillSelector
+    toc_untitled_selector: PillSelector
+    open_from_cover_selector: PillSelector
+    meta_translit_selector: PillSelector
+    title_mode_selector: PillSelector
+    title_template_builder: FilenameTemplateBuilder
+    page_map_enable_selector: PillSelector
+    page_map_size_edit: QLineEdit
+    page_map_adobe_selector: PillSelector
+    # Изображения и обложки (images.py)
+    raster_fmt_selector: PillSelector
+    rasterize_svg_selector: PillSelector
+    rem_trans_selector: PillSelector
+    optimize_img_selector: PillSelector
+    jpeg_qual_cb: QComboBox
+    image_scale_cb: QComboBox
+    baseline_jpeg_selector: PillSelector
+    cover_generate_selector: PillSelector
+    no_cover_selector: PillSelector
+    comic_fit_screen_selector: PillSelector
+    comic_crop_margins_selector: PillSelector
+    comic_manga_rtl_selector: PillSelector
+    comic_spread_mode_cb: QComboBox
+    comic_webtoon_mode_selector: PillSelector
+    comic_kaleido_anti_moire_selector: PillSelector
+    pdf_import_mode_selector: PillSelector
+    # Доставка и клиппер (delivery.py)
+    device_sync_mode_combo: FormatComboBox
+    device_sync_target_edit: QLineEdit
+    btn_choose_sync_target: QPushButton
+    btn_detect_sync_target: QPushButton
+    kobo_db_enabled_selector: PillSelector
+    kobo_shelf_mode_selector: PillSelector
+    kobo_first_plug_selector: PillSelector
+    remarkable_transport_selector: PillSelector
+    remarkable_host_edit: QLineEdit
+    remarkable_ssh_port_edit: QLineEdit
+    remarkable_ssh_user_edit: QLineEdit
+    remarkable_ssh_key_edit: QLineEdit
+    remarkable_target_folder_edit: QLineEdit
+    btn_rm_reset_target: QPushButton
+    remarkable_auto_restart_selector: PillSelector
+    remarkable_cloud_url_edit: QLineEdit
+    remarkable_cloud_token_edit: QLineEdit
+    btn_rm_pair_cloud: QPushButton
+    webdav_url_edit: QLineEdit
+    webdav_user_edit: QLineEdit
+    webdav_pass_edit: QLineEdit
+    webdav_remote_dir_edit: QLineEdit
+    sftp_host_edit: QLineEdit
+    sftp_port_edit: QLineEdit
+    sftp_user_edit: QLineEdit
+    sftp_key_edit: QLineEdit
+    sftp_remote_dir_edit: QLineEdit
+    koreader_host_edit: QLineEdit
+    koreader_port_edit: QLineEdit
+    koreader_pass_edit: QLineEdit
+    koreader_remote_dir_edit: QLineEdit
+    device_sync_delete_after_selector: PillSelector
+    btn_sync_test_conn: QPushButton
+    btn_sync_dry_run: QPushButton
+    btn_sync_now: QPushButton
+    lbl_lan_settings_status: QLabel
+    btn_lan_settings_toggle: QPushButton
+    btn_lan_settings_qr: QPushButton
+    lan_port_edit: QLineEdit
+    lan_opds_enabled_selector: PillSelector
+    lan_opds_on_demand_selector: PillSelector
+    lan_bg_mode_selector: PillSelector
+    lan_autostart_selector: PillSelector
+    lan_auth_mode_combo: FormatComboBox
+    lan_user_edit: QLineEdit
+    lan_pass_edit: QLineEdit
+    lan_only_selector: PillSelector
+    clipper_enabled_selector: PillSelector
+    lbl_clipper_settings_status: QLabel
+    clipper_action_selector: PillSelector
+    clipper_images_selector: PillSelector
+    clipper_token_edit: QLineEdit
+    btn_clipper_copy_token: QPushButton
+    btn_clipper_regen_token: QPushButton
+    clipper_allow_lan_selector: PillSelector
+    email_auto_selector: PillSelector
+    smtp_host_edit: QLineEdit
+    smtp_port_edit: QLineEdit
+    smtp_sec_selector: PillSelector
+    smtp_user_edit: QLineEdit
+    smtp_pass_edit: QLineEdit
+    email_from_edit: QLineEdit
+    email_to_edit: QLineEdit
+    btn_test_email: QPushButton
+    # Автоматизация и метаданные (automation.py)
+    tray_enabled_selector: PillSelector
+    tray_minimize_selector: PillSelector
+    watch_notify_selector: PillSelector
+    btn_watch_add: QPushButton
+    btn_watch_edit: QPushButton
+    btn_watch_delete: QPushButton
+    watch_table: QTableWidget
+    watch_table_row_delegate: RoundedRowDelegate
+    lookup_providers_layout: QGridLayout
+    lookup_provider_checks: dict[str, QCheckBox]
+    google_books_key_edit: QLineEdit
+    opds_url_edit: QLineEdit
+    opds_user_edit: QLineEdit
+    opds_pass_edit: QLineEdit
+    comicvine_key_edit: QLineEdit
+    metron_user_edit: QLineEdit
+    metron_pass_edit: QLineEdit
+    # Библиотека (library.py)
+    library_enabled_selector: PillSelector
+    lbl_library_output_dir: QLabel
+    btn_choose_library_output_dir: QPushButton
+    library_metadata_policy_selector: PillSelector
+    lbl_user_state_db_path: QLabel
+    btn_choose_user_state_db: QPushButton
+    btn_default_user_state_db: QPushButton
+    btn_user_state_export_json: QPushButton
+    btn_user_state_import_json: QPushButton
+    btn_user_state_export_csv: QPushButton
+    btn_user_state_export_md: QPushButton
+    btn_manage_shelves: QPushButton
+    # AI (ai.py)
+    ai_enabled_selector: PillSelector
+    ai_allow_local_selector: PillSelector
+    lbl_ai_cache_stats: QLabel
+    btn_ai_clear_cache: QPushButton
+    ai_llm_enabled_selector: PillSelector
+    lbl_ai_llm_status: QLabel
+    ai_llm_provider_combo: FormatComboBox
+    ai_llm_url_edit: QLineEdit
+    ai_llm_model_edit: QLineEdit
+    btn_ai_llm_fetch_models: QPushButton
+    btn_ai_llm_pull_model: QPushButton
+    ai_llm_num_ctx_selector: PillSelector
+    ai_llm_key_edit: QLineEdit
+    btn_ai_test_llm: QPushButton
+    ai_image_enabled_selector: PillSelector
+    lbl_ai_image_status: QLabel
+    ai_image_provider_combo: FormatComboBox
+    ai_image_url_edit: QLineEdit
+    ai_image_model_edit: QLineEdit
+    btn_ai_image_fetch_models: QPushButton
+    ai_image_timeout_edit: QLineEdit
+    ai_image_key_edit: QLineEdit
+    btn_ai_test_image: QPushButton
+    ai_tts_enabled_selector: PillSelector
+    lbl_ai_tts_status: QLabel
+    ai_tts_engine_combo: FormatComboBox
+    lbl_ai_tts_ollama_note: QLabel
+    ai_tts_url_edit: QLineEdit
+    ai_tts_voice_edit: QLineEdit
+    btn_ai_tts_fetch_voices: QPushButton
+    lbl_ai_tts_voice_profile: QLabel
+    btn_ai_tts_voice_profiles: QPushButton
+    ai_tts_instruct_edit: QLineEdit
+    ai_tts_exag_edit: QLineEdit
+    ai_tts_cfg_edit: QLineEdit
+    ai_tts_model_edit: QLineEdit
+    btn_ai_tts_fetch_models: QPushButton
+    btn_ai_tts_pull_model: QPushButton
+    ai_tts_bitrate_selector: PillSelector
+    ai_tts_mode_selector: PillSelector
+    ai_tts_norm_ru_selector: PillSelector
+    ai_tts_ruaccent_selector: PillSelector
+    ai_tts_loudnorm_selector: PillSelector
+    ai_tts_resume_selector: PillSelector
+    btn_ai_tts_setup: QPushButton
+    btn_ai_test_tts: QPushButton
+    # Плагины (plugins.py)
+    plugins_enabled_selector: PillSelector
+    btn_plugin_install: QPushButton
+    btn_plugin_reload: QPushButton
+    btn_plugin_open_folder: QPushButton
+    btn_plugin_remove: QPushButton
+    plugins_table: QTableWidget
+    plugins_table_row_delegate: RoundedRowDelegate
+    lbl_plugins_empty: QLabel
+    lbl_plugins_security_warn: QLabel
+    # Платформозависимые и динамические поля
+    tray_hide_dock_selector: PillSelector | None = None
+    autostart_selector: PillSelector | None = None
+    active_category: str = "general"
+
+
+@dataclass(slots=True)
 class WindowViews:
     """Корневой контейнер типизированных ссылок на виджеты страниц главного окна."""
 
@@ -410,6 +654,7 @@ class WindowViews:
     library: LibraryPageRefs | None = None
     preview: PreviewPageRefs | None = None
     reader: ReaderPageRefs | None = None
+    settings: SettingsPageRefs | None = None
 
 
 __all__ = [
@@ -419,5 +664,6 @@ __all__ = [
     "LibraryPageRefs",
     "PreviewPageRefs",
     "ReaderPageRefs",
+    "SettingsPageRefs",
     "WindowViews",
 ]

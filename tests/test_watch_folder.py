@@ -4,6 +4,7 @@ import plistlib
 import tempfile
 import unittest
 import zipfile
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from PyQt6.QtWidgets import QApplication
@@ -443,6 +444,7 @@ class TestWatchFolderAndTray(unittest.TestCase):
                 self.watch_table = QTableWidget(1, 6)
                 self.watch_table.selectRow(0)
                 self.watch_table.setCurrentCell(0, 1)
+                self.views = SimpleNamespace(settings=SimpleNamespace(watch_table=self.watch_table))
                 self.watch_manager = MagicMock()
                 self._tray_icon = None
                 self._tray_menu = None
@@ -479,6 +481,12 @@ class TestWatchFolderAndTray(unittest.TestCase):
                 self.watch_table_row_delegate = RoundedRowDelegate(self.watch_table)
                 self.watch_table.setItemDelegate(self.watch_table_row_delegate)
                 self.watch_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                self.views = SimpleNamespace(
+                    settings=SimpleNamespace(
+                        watch_table=self.watch_table,
+                        watch_table_row_delegate=self.watch_table_row_delegate,
+                    )
+                )
                 self.watch_manager = MagicMock()
                 self.watch_manager.get_rule_status.return_value = "active"
                 self._tray_icon = None

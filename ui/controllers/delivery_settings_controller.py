@@ -80,6 +80,11 @@ def _resolve_symbol(name: str) -> Any:
 class DeliverySettingsControllerMixin(ContextAwareController):
     """Управление SMTP-доставкой, режимами синхронизации ридеров, сетевой доставкой, метаданными и OPDS."""
 
+    def _setv(self, name: str) -> Any:
+        views = getattr(self, "views", None)
+        srefs = getattr(views, "settings", None) if views is not None else None
+        return getattr(srefs, name, None) if srefs is not None else None
+
     def _widget_parent(self) -> QWidget | None:
         return self._qt_parent()
 
@@ -135,9 +140,10 @@ class DeliverySettingsControllerMixin(ContextAwareController):
         if not is_smtp_configured(self.app_settings):
             msg_fn(self._widget_parent(), tr("common.warning"), tr("settings.email_test_incomplete"), "warning")
             return
-        if hasattr(self, "btn_test_email"):
-            self.btn_test_email.setEnabled(False)
-            self.btn_test_email.setText(tr("settings.btn_test_email_sending"))
+        btn_test = self._setv("btn_test_email")
+        if btn_test is not None:
+            btn_test.setEnabled(False)
+            btn_test.setText(tr("settings.btn_test_email_sending"))
         worker_cls = _resolve_symbol("TestEmailWorker")
         worker = worker_cls(
             dict(self.app_settings),
@@ -154,10 +160,11 @@ class DeliverySettingsControllerMixin(ContextAwareController):
         self._test_email_worker = None
         if getattr(self, "_closing", False):
             return
-        if hasattr(self, "btn_test_email"):
+        btn_test = self._setv("btn_test_email")
+        if btn_test is not None:
             try:
-                self.btn_test_email.setEnabled(True)
-                self.btn_test_email.setText(tr("settings.btn_test_email"))
+                btn_test.setEnabled(True)
+                btn_test.setText(tr("settings.btn_test_email"))
             except RuntimeError:
                 pass
         msg_fn = _resolve_symbol("show_themed_message")
@@ -182,15 +189,17 @@ class DeliverySettingsControllerMixin(ContextAwareController):
             mode = "mtp"
         self.app_settings["device_sync_mode"] = mode
         self.save_app_settings()
-        if hasattr(self, "device_sync_mode_combo"):
-            idx = self.device_sync_mode_combo.findData(mode)
-            if idx >= 0 and self.device_sync_mode_combo.currentIndex() != idx:
-                self.device_sync_mode_combo.blockSignals(True)
-                self.device_sync_mode_combo.setCurrentIndex(idx)
-                self.device_sync_mode_combo.blockSignals(False)
-        if hasattr(self, "btn_choose_sync_target"):
-            self.btn_choose_sync_target.setEnabled(mode == "folder")
-            self.btn_choose_sync_target.setToolTip(
+        sync_cb = self._setv("device_sync_mode_combo")
+        if sync_cb is not None:
+            idx = sync_cb.findData(mode)
+            if idx >= 0 and sync_cb.currentIndex() != idx:
+                sync_cb.blockSignals(True)
+                sync_cb.setCurrentIndex(idx)
+                sync_cb.blockSignals(False)
+        btn_sync = self._setv("btn_choose_sync_target")
+        if btn_sync is not None:
+            btn_sync.setEnabled(mode == "folder")
+            btn_sync.setToolTip(
                 tr("settings.dlg_choose_sync_dir") if mode == "folder" else tr("settings.tip_choose_sync_dir_mtp")
             )
         self.refresh_settings_visibility()
@@ -253,13 +262,13 @@ class DeliverySettingsControllerMixin(ContextAwareController):
     def _sync_remarkable_target_folder_settings_ui(self) -> None:
         target_path = str(self.app_settings.get("remarkable_target_folder_path") or "").strip()
         target_id = str(self.app_settings.get("remarkable_target_folder_id") or "").strip()
-        edit = getattr(self, "remarkable_target_folder_edit", None)
+        edit = self._setv("remarkable_target_folder_edit")
         if edit is not None:
             try:
                 edit.setText(target_path or "/")
             except RuntimeError:
                 pass
-        btn = getattr(self, "btn_rm_reset_target", None)
+        btn = self._setv("btn_rm_reset_target")
         if btn is not None:
             try:
                 btn.setEnabled(bool(target_id))
@@ -282,8 +291,9 @@ class DeliverySettingsControllerMixin(ContextAwareController):
         fp, _ = file_dlg.getOpenFileName(self._widget_parent(), tr("settings.dlg_choose_ssh_key"), start)
         if fp:
             self.app_settings["remarkable_ssh_key"] = fp
-            if hasattr(self, "remarkable_ssh_key_edit"):
-                self.remarkable_ssh_key_edit.setText(fp)
+            rm_key_ed = self._setv("remarkable_ssh_key_edit")
+            if rm_key_ed is not None:
+                rm_key_ed.setText(fp)
             self.save_app_settings()
 
     def pair_remarkable_cloud_clicked(self) -> None:
@@ -322,8 +332,9 @@ class DeliverySettingsControllerMixin(ContextAwareController):
                 msg_fn(self._widget_parent(), tr("common.error"), tr("settings.err_rm_pair", e=format_user_error(err)), "error")
                 return
             self.app_settings["remarkable_cloud_token"] = str(token or "").strip()
-            if hasattr(self, "remarkable_cloud_token_edit"):
-                self.remarkable_cloud_token_edit.setText(self.app_settings["remarkable_cloud_token"])
+            rm_tok_ed = self._setv("remarkable_cloud_token_edit")
+            if rm_tok_ed is not None:
+                rm_tok_ed.setText(self.app_settings["remarkable_cloud_token"])
             self.save_app_settings()
             msg_fn(self._widget_parent(), tr("common.success"), tr("settings.msg_rm_pair_ok"), "info")
 
@@ -361,8 +372,9 @@ class DeliverySettingsControllerMixin(ContextAwareController):
         fp, _ = file_dlg.getOpenFileName(self._widget_parent(), tr("settings.dlg_choose_ssh_key"), start)
         if fp:
             self.app_settings["sftp_key_path"] = fp
-            if hasattr(self, "sftp_key_edit"):
-                self.sftp_key_edit.setText(fp)
+            sftp_ed = self._setv("sftp_key_edit")
+            if sftp_ed is not None:
+                sftp_ed.setText(fp)
             self.save_app_settings()
 
     def test_device_sync_connection_clicked(self) -> None:
@@ -370,9 +382,10 @@ class DeliverySettingsControllerMixin(ContextAwareController):
             return
         mode = str(self.app_settings.get("device_sync_mode", "mtp")).strip().lower()
         cfg_snapshot = dict(self.app_settings)
-        if hasattr(self, "btn_sync_test_conn"):
-            self.btn_sync_test_conn.setEnabled(False)
-            self.btn_sync_test_conn.setText(tr("settings.btn_sync_testing"))
+        btn_conn = self._setv("btn_sync_test_conn")
+        if btn_conn is not None:
+            btn_conn.setEnabled(False)
+            btn_conn.setText(tr("settings.btn_sync_testing"))
         from core.network_delivery import test_network_delivery_connection
 
         worker_cls = _resolve_symbol("BackgroundTaskWorker")
@@ -384,10 +397,11 @@ class DeliverySettingsControllerMixin(ContextAwareController):
                 self._sync_test_worker = None
             if getattr(self, "_closing", False):
                 return
-            if hasattr(self, "btn_sync_test_conn"):
+            btn_done = self._setv("btn_sync_test_conn")
+            if btn_done is not None:
                 try:
-                    self.btn_sync_test_conn.setEnabled(True)
-                    self.btn_sync_test_conn.setText(tr("settings.btn_sync_test_conn"))
+                    btn_done.setEnabled(True)
+                    btn_done.setText(tr("settings.btn_sync_test_conn"))
                 except RuntimeError:
                     pass
             msg_fn = _resolve_symbol("show_themed_message")
@@ -468,8 +482,9 @@ class DeliverySettingsControllerMixin(ContextAwareController):
         folder = file_dlg.getExistingDirectory(self._widget_parent(), tr("settings.dlg_choose_sync_dir"), start_dir)
         if folder:
             self.app_settings["device_sync_target"] = folder
-            if hasattr(self, "device_sync_target_edit"):
-                self.device_sync_target_edit.setText(folder)
+            tgt_ed = self._setv("device_sync_target_edit")
+            if tgt_ed is not None:
+                tgt_ed.setText(folder)
             self.save_app_settings()
 
     def detect_device_sync_target_clicked(self) -> None:
@@ -499,8 +514,9 @@ class DeliverySettingsControllerMixin(ContextAwareController):
 
         self.on_device_sync_mode_changed("folder")
         self.app_settings["device_sync_target"] = chosen["path"]
-        if hasattr(self, "device_sync_target_edit"):
-            self.device_sync_target_edit.setText(chosen["path"])
+        tgt_ed = self._setv("device_sync_target_edit")
+        if tgt_ed is not None:
+            tgt_ed.setText(chosen["path"])
         self.save_app_settings()
         msg_fn(
             self._widget_parent(),
@@ -515,7 +531,7 @@ class DeliverySettingsControllerMixin(ContextAwareController):
         return resolve_device_sync_source_dir(self.app_settings, getattr(self, "files_data", None) or {})
 
     def _set_sync_buttons_enabled(self, enabled: bool) -> None:
-        buttons = [getattr(self, attr, None) for attr in ("btn_sync_now", "btn_sync_dry_run")]
+        buttons = [self._setv(attr) for attr in ("btn_sync_now", "btn_sync_dry_run")]
         conv_view = getattr(getattr(self, "views", None), "converter", None)
         if conv_view is not None:
             buttons.append(getattr(conv_view, "btn_sync_device", None))

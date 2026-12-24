@@ -7,6 +7,7 @@ import os
 import tempfile
 import unittest
 import zipfile
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from PyQt6.QtWidgets import QApplication, QCheckBox, QVBoxLayout, QWidget
@@ -24,7 +25,7 @@ from core.plugins.manager import (
 from core.plugins.manifest import PluginManifest
 from ui.controllers.plugins_settings_controller import PluginsSettingsControllerMixin
 from ui.pages.settings.automation import _build_metadata_lookup_section
-from ui.pages.settings.common import apply_settings_filter_and_visibility
+from ui.pages.settings.common import SettingsBuildRegistry, apply_settings_filter_and_visibility
 from ui.pages.settings.plugins import _build_plugins_section
 
 _APP = QApplication.instance() or QApplication([])
@@ -76,9 +77,6 @@ class _DummySettingsHost(PluginsSettingsControllerMixin, QWidget):
         self.saved_count = 0
         self.rail_rebuilt_count = 0
         self.toasts: list[str] = []
-        self._settings_cards = []
-        self._settings_rows = []
-        self._settings_sub_conditions = []
         self._settings_active_category = "ai"
         self.plugin_manager = PluginManager(
             plugins_dir=plugins_dir,
@@ -86,8 +84,27 @@ class _DummySettingsHost(PluginsSettingsControllerMixin, QWidget):
         )
 
         lay = QVBoxLayout(self)
-        _build_metadata_lookup_section(self, lay)
-        _build_plugins_section(self, lay)
+        registry = SettingsBuildRegistry()
+        meta_refs = _build_metadata_lookup_section(self, lay, registry)
+        plug_refs = _build_plugins_section(self, lay, registry)
+        from dataclasses import fields as dc_fields
+
+        self.views = SimpleNamespace(
+            settings=SimpleNamespace(
+                **{f.name: getattr(meta_refs, f.name) for f in dc_fields(meta_refs)},
+                **{f.name: getattr(plug_refs, f.name) for f in dc_fields(plug_refs)},
+                settings_cards=registry.cards,
+                settings_rows=registry.rows,
+                settings_sub_conditions=registry.sub_conditions,
+                settings_search_edit=None,
+                settings_cat_buttons={},
+                lbl_settings_search_empty=None,
+                btn_settings_switch_studio=None,
+                settings_scroll=None,
+                active_category="ai",
+            )
+        )
+        self.refresh_plugins_table()
 
     def save_app_settings(self):
         self.saved_count += 1
@@ -140,8 +157,9 @@ class TestPluginsSettingsUI(unittest.TestCase):
             self._tmp.cleanup()
 
     def test_studio_only_visibility(self):
+        srefs = self.host.views.settings
         plugins_card = next(
-            c["card"] for c in self.host._settings_cards if c["category"] == "ai"
+            c["card"] for c in srefs.settings_cards if c["category"] == "ai"
         )
         self.host.app_settings["ui_mode"] = "studio"
         self.host._settings_active_category = "ai"
@@ -153,8 +171,9 @@ class TestPluginsSettingsUI(unittest.TestCase):
         self.assertTrue(plugins_card.isHidden())
 
     def test_table_rendering_all_statuses_and_empty_hint(self):
-        self.assertEqual(self.host.plugins_table.rowCount(), 0)
-        self.assertFalse(self.host.lbl_plugins_empty.isHidden())
+        srefs = self.host.views.settings
+        self.assertEqual(srefs.plugins_table.rowCount(), 0)
+        self.assertFalse(srefs.lbl_plugins_empty.isHidden())
 
         m_ok = PluginManifest(
             plugin_id="plug_ok",
@@ -184,21 +203,22 @@ class TestPluginsSettingsUI(unittest.TestCase):
         with patch.object(self.host.plugin_manager, "list_plugins", return_value=fake_records):
             self.host.refresh_plugins_table()
 
-        self.assertEqual(self.host.plugins_table.rowCount(), 4)
-        self.assertTrue(self.host.lbl_plugins_empty.isHidden())
-        self.assertEqual(self.host.plugins_table.item(0, 1).text(), "Loaded Plug")
-        self.assertEqual(self.host.plugins_table.item(0, 2).text(), "1.2.3")
-        self.assertIn("boom", self.host.plugins_table.item(2, 4).toolTip())
-        self.assertIn("api=99", self.host.plugins_table.item(3, 4).toolTip())
+        self.assertEqual(srefs.plugins_table.rowCount(), 4)
+        self.assertTrue(srefs.lbl_plugins_empty.isHidden())
+        self.assertEqual(srefs.plugins_table.item(0, 1).text(), "Loaded Plug")
+        self.assertEqual(srefs.plugins_table.item(0, 2).text(), "1.2.3")
+        self.assertIn("boom", srefs.plugins_table.item(2, 4).toolTip())
+        self.assertIn("api=99", srefs.plugins_table.item(3, 4).toolTip())
 
-        chk0 = self.host.plugins_table.cellWidget(0, 0).findChild(QCheckBox)
-        chk1 = self.host.plugins_table.cellWidget(1, 0).findChild(QCheckBox)
+        chk0 = srefs.plugins_table.cellWidget(0, 0).findChild(QCheckBox)
+        chk1 = srefs.plugins_table.cellWidget(1, 0).findChild(QCheckBox)
         self.assertIsNotNone(chk0)
         self.assertIsNotNone(chk1)
         self.assertTrue(chk0.isChecked())
         self.assertFalse(chk1.isChecked())
 
     def test_install_toggle_global_toggle_and_remove_flow(self):
+        srefs = self.host.views.settings
         zpath = _make_plugin_zip(os.path.join(self._tmp.name, "demo_meta_plug.zip"))
 
         with (
@@ -210,9 +230,9 @@ class TestPluginsSettingsUI(unittest.TestCase):
         ):
             self.host.install_plugin_zip_clicked()
 
-        self.assertEqual(self.host.plugins_table.rowCount(), 1)
+        self.assertEqual(srefs.plugins_table.rowCount(), 1)
         self.assertIn("plugin_demo_meta", list_metadata_provider_ids(include_plugins=True))
-        self.assertIn("plugin_demo_meta", self.host.lookup_provider_checks)
+        self.assertIn("plugin_demo_meta", srefs.lookup_provider_checks)
         self.assertTrue(mock_msg.called)
 
         # Повторная установка того же ZIP запрашивает перезапись
@@ -234,19 +254,19 @@ class TestPluginsSettingsUI(unittest.TestCase):
         self.host.on_plugin_row_toggled("demo_meta_plug", False)
         self.assertIn("demo_meta_plug", self.host.app_settings["plugins_disabled"])
         self.assertNotIn("plugin_demo_meta", list_metadata_provider_ids(include_plugins=True))
-        self.assertNotIn("plugin_demo_meta", self.host.lookup_provider_checks)
+        self.assertNotIn("plugin_demo_meta", srefs.lookup_provider_checks)
 
         # Включение обратно
         self.host.on_plugin_row_toggled("demo_meta_plug", True)
         self.assertNotIn("demo_meta_plug", self.host.app_settings["plugins_disabled"])
         self.assertIn("plugin_demo_meta", list_metadata_provider_ids(include_plugins=True))
-        self.assertIn("plugin_demo_meta", self.host.lookup_provider_checks)
+        self.assertIn("plugin_demo_meta", srefs.lookup_provider_checks)
 
         # Глобальное отключение плагинов
         self.host.on_plugins_enabled_changed("false")
         self.assertEqual(self.host.app_settings["plugins_enabled"], "false")
         self.assertNotIn("plugin_demo_meta", list_metadata_provider_ids(include_plugins=True))
-        chk0 = self.host.plugins_table.cellWidget(0, 0).findChild(QCheckBox)
+        chk0 = srefs.plugins_table.cellWidget(0, 0).findChild(QCheckBox)
         self.assertFalse(chk0.isEnabled())
 
         # Глобальное включение обратно
@@ -259,9 +279,9 @@ class TestPluginsSettingsUI(unittest.TestCase):
         self.assertEqual(len(self.host.toasts), 1)
 
         # Удаление выбранного плагина
-        self.host.plugins_table.selectRow(0)
-        self.host.plugins_table.setCurrentCell(0, 1)
-        self.assertTrue(self.host.btn_plugin_remove.isEnabled())
+        srefs.plugins_table.selectRow(0)
+        srefs.plugins_table.setCurrentCell(0, 1)
+        self.assertTrue(srefs.btn_plugin_remove.isEnabled())
         with (
             patch(
                 "ui.controllers.plugins_settings_controller.show_themed_confirm",
@@ -271,10 +291,10 @@ class TestPluginsSettingsUI(unittest.TestCase):
         ):
             self.host.remove_plugin_clicked()
 
-        self.assertEqual(self.host.plugins_table.rowCount(), 0)
-        self.assertFalse(self.host.btn_plugin_remove.isEnabled())
+        self.assertEqual(srefs.plugins_table.rowCount(), 0)
+        self.assertFalse(srefs.btn_plugin_remove.isEnabled())
         self.assertNotIn("plugin_demo_meta", list_metadata_provider_ids(include_plugins=True))
-        self.assertNotIn("plugin_demo_meta", self.host.lookup_provider_checks)
+        self.assertNotIn("plugin_demo_meta", srefs.lookup_provider_checks)
         # Убедимся, что реестр каталогов не пострадал
         self.assertTrue(len(list_provider_descriptors()) >= 4)
 

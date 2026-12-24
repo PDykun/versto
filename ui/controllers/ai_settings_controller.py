@@ -22,13 +22,18 @@ logger = get_logger("app")
 class AiSettingsControllerMixin(ContextAwareController):
     """Управление настройками LLM/Image/TTS, Ollama-моделями, голосами, проверками соединений и AiCache."""
 
+    def _setv(self, name: str) -> Any:
+        views = getattr(self, "views", None)
+        srefs = getattr(views, "settings", None) if views is not None else None
+        return getattr(srefs, name, None) if srefs is not None else None
+
     def _get_ai_cache_path(self) -> str:
         from core.ai import DEFAULT_AI_CACHE_FILENAME
 
         return os.path.join(getattr(self, "base_dir", "."), DEFAULT_AI_CACHE_FILENAME)
 
     def refresh_ai_cache_stats_label(self) -> None:
-        lbl = getattr(self, "lbl_ai_cache_stats", None)
+        lbl = self._setv("lbl_ai_cache_stats")
         if lbl is None:
             return
         cache_path = self._get_ai_cache_path()
@@ -62,7 +67,7 @@ class AiSettingsControllerMixin(ContextAwareController):
             ("lbl_ai_tts_status", "tts"),
         )
         for attr, svc in mapping:
-            lbl = getattr(self, attr, None)
+            lbl = self._setv(attr)
             if lbl is None:
                 continue
             st = statuses[svc]
@@ -84,7 +89,7 @@ class AiSettingsControllerMixin(ContextAwareController):
             return
 
         if res.updated_url_field:
-            ed = getattr(self, res.updated_url_field, None)
+            ed = self._setv(res.updated_url_field)
             if ed is not None:
                 ed.blockSignals(True)
                 ed.setText(res.updated_url or "")
@@ -92,8 +97,9 @@ class AiSettingsControllerMixin(ContextAwareController):
                     ed.setPlaceholderText(res.updated_url_placeholder)
                 ed.blockSignals(False)
 
-        if res.updated_model_placeholder is not None and hasattr(self, "ai_tts_model_edit"):
-            self.ai_tts_model_edit.setPlaceholderText(
+        tts_model_ed = self._setv("ai_tts_model_edit")
+        if res.updated_model_placeholder is not None and tts_model_ed is not None:
+            tts_model_ed.setPlaceholderText(
                 res.updated_model_placeholder or tr("settings.ph_ai_tts_model")
             )
 
@@ -141,19 +147,20 @@ class AiSettingsControllerMixin(ContextAwareController):
                 for key, val in patch.items():
                     self.app_settings[key] = str(val or "").strip()
                 eng = self.app_settings.get("ai_tts_engine", "kokoro")
-                if hasattr(self, "ai_tts_engine_combo"):
-                    idx = self.ai_tts_engine_combo.findData(eng)
+                eng_cb = self._setv("ai_tts_engine_combo")
+                if eng_cb is not None:
+                    idx = eng_cb.findData(eng)
                     if idx >= 0:
-                        self.ai_tts_engine_combo.blockSignals(True)
-                        self.ai_tts_engine_combo.setCurrentIndex(idx)
-                        self.ai_tts_engine_combo.blockSignals(False)
+                        eng_cb.blockSignals(True)
+                        eng_cb.setCurrentIndex(idx)
+                        eng_cb.blockSignals(False)
                 for attr, key in (
                     ("ai_tts_url_edit", "ai_tts_base_url"),
                     ("ai_tts_model_edit", "ai_tts_model"),
                     ("ai_tts_voice_edit", "ai_tts_voice"),
                 ):
-                    if key in patch and hasattr(self, attr):
-                        ed = getattr(self, attr)
+                    ed = self._setv(attr)
+                    if key in patch and ed is not None:
                         ed.blockSignals(True)
                         ed.setText(str(self.app_settings.get(key) or ""))
                         ed.blockSignals(False)
@@ -180,8 +187,9 @@ class AiSettingsControllerMixin(ContextAwareController):
             if dlg.exec() == QDialog.DialogCode.Accepted:
                 slug = dlg.selected_profile_slug()
                 self.app_settings["ai_tts_voice_profile"] = slug
-                if hasattr(self, "lbl_ai_tts_voice_profile"):
-                    self.lbl_ai_tts_voice_profile.setText(
+                lbl_prof = self._setv("lbl_ai_tts_voice_profile")
+                if lbl_prof is not None:
+                    lbl_prof.setText(
                         tr("settings.ai_tts_profile_active", slug=slug)
                         if slug
                         else tr("settings.ai_tts_profile_none")
@@ -205,7 +213,7 @@ class AiSettingsControllerMixin(ContextAwareController):
         if existing is not None and existing.isRunning():
             return None
 
-        btn = getattr(self, btn_attr, None)
+        btn = self._setv(btn_attr)
         if btn is not None:
             btn.setEnabled(False)
             btn.setText(busy_text)
@@ -268,10 +276,11 @@ class AiSettingsControllerMixin(ContextAwareController):
             )
             if ok and chosen:
                 self.app_settings["ai_tts_voice"] = chosen
-                if hasattr(self, "ai_tts_voice_edit"):
-                    self.ai_tts_voice_edit.blockSignals(True)
-                    self.ai_tts_voice_edit.setText(chosen)
-                    self.ai_tts_voice_edit.blockSignals(False)
+                voice_ed = self._setv("ai_tts_voice_edit")
+                if voice_ed is not None:
+                    voice_ed.blockSignals(True)
+                    voice_ed.setText(chosen)
+                    voice_ed.blockSignals(False)
                 self.save_app_settings()
 
         self._run_ai_bg_button_task(
@@ -345,7 +354,7 @@ class AiSettingsControllerMixin(ContextAwareController):
             ("btn_ai_tts_fetch_models", tts_is_ollama),
             ("btn_ai_tts_pull_model", tts_is_ollama),
         ):
-            w = getattr(self, attr, None)
+            w = self._setv(attr)
             if w is not None:
                 try:
                     w.setVisible(visible)
@@ -398,7 +407,7 @@ class AiSettingsControllerMixin(ContextAwareController):
             )
             if ok and chosen:
                 self.app_settings[setting_key] = chosen
-                ed = getattr(self, edit_attr, None)
+                ed = self._setv(edit_attr)
                 if ed is not None:
                     ed.blockSignals(True)
                     ed.setText(chosen)
@@ -441,7 +450,7 @@ class AiSettingsControllerMixin(ContextAwareController):
                 pulled = dlg.pulled_model()
                 if pulled:
                     self.app_settings[setting_key] = pulled
-                    ed = getattr(self, edit_attr, None)
+                    ed = self._setv(edit_attr)
                     if ed is not None:
                         ed.blockSignals(True)
                         ed.setText(pulled)
@@ -487,7 +496,7 @@ class AiSettingsControllerMixin(ContextAwareController):
             )
             if ok and chosen:
                 self.app_settings["ai_image_model"] = chosen
-                ed = getattr(self, "ai_image_model_edit", None)
+                ed = self._setv("ai_image_model_edit")
                 if ed is not None:
                     ed.blockSignals(True)
                     ed.setText(chosen)

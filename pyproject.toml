@@ -31,6 +31,16 @@ files = [
     "ui/pages/library_page.py",
     "ui/pages/preview_page.py",
     "ui/pages/reader_page.py",
+    "ui/pages/settings/__init__.py",
+    "ui/pages/settings/common.py",
+    "ui/pages/settings/general.py",
+    "ui/pages/settings/format_text.py",
+    "ui/pages/settings/images.py",
+    "ui/pages/settings/delivery.py",
+    "ui/pages/settings/automation.py",
+    "ui/pages/settings/library.py",
+    "ui/pages/settings/ai.py",
+    "ui/pages/settings/plugins.py",
     "ui/controllers/updates_controller.py",
 ]
 check_untyped_defs = true

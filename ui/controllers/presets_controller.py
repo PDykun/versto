@@ -29,7 +29,7 @@ from core.presets import (
 )
 from ui.app_runtime import ContextAwareController
 from ui.dialogs import ask_themed_text, show_themed_message
-from ui.pages.settings import build_settings_page
+from ui.pages.settings import build_settings_page, post_bind_settings_page
 
 logger = get_logger("app")
 
@@ -46,10 +46,16 @@ class PresetsController(ContextAwareController):
         else:
             show_themed_message(self._qt_parent(), title, text, "info")
 
+    def _setv(self, name: str):
+        views = getattr(self, "views", None)
+        srefs = getattr(views, "settings", None) if views is not None else None
+        return getattr(srefs, name, None) if srefs is not None else None
+
     def _update_preset_buttons_state(self):
-        if not hasattr(self, "user_preset_combo"):
+        cb = self._setv("user_preset_combo")
+        if cb is None:
             return
-        item = self.user_preset_combo.currentData()
+        item = cb.currentData()
         is_none = item == self._PRESET_NONE_DATA
         has_item = isinstance(item, dict) and bool(item.get("path"))
         has_builtin = False
@@ -61,12 +67,15 @@ class PresetsController(ContextAwareController):
                     filename=item.get("filename"),
                 )
             )
-        if hasattr(self, "btn_preset_apply"):
-            self.btn_preset_apply.setEnabled(has_item or is_none)
-        if hasattr(self, "btn_preset_delete"):
-            self.btn_preset_delete.setEnabled(has_item)
-        if hasattr(self, "btn_preset_restore"):
-            self.btn_preset_restore.setEnabled(has_builtin)
+        btn_apply = self._setv("btn_preset_apply")
+        if btn_apply is not None:
+            btn_apply.setEnabled(has_item or is_none)
+        btn_del = self._setv("btn_preset_delete")
+        if btn_del is not None:
+            btn_del.setEnabled(has_item)
+        btn_restore = self._setv("btn_preset_restore")
+        if btn_restore is not None:
+            btn_restore.setEnabled(has_builtin)
 
     def _list_presets_with_profiles(self):
         presets_dir = getattr(self, "presets_dir", "")
@@ -159,10 +168,10 @@ class PresetsController(ContextAwareController):
     def refresh_user_presets_combo(self, selected_name=None):
         presets_dir = getattr(self, "presets_dir", "")
         presets = list_user_presets(presets_dir) if presets_dir and os.path.isdir(presets_dir) else []
-        if not hasattr(self, "user_preset_combo"):
+        cb = self._setv("user_preset_combo")
+        if cb is None:
             self._sync_quick_preset_combos(selected_name=selected_name, presets=presets)
             return
-        cb = self.user_preset_combo
         if selected_name is not None:
             prev_name = selected_name
         else:
@@ -208,9 +217,10 @@ class PresetsController(ContextAwareController):
         return False
 
     def on_user_preset_activated(self, _idx):
-        if not hasattr(self, "user_preset_combo"):
+        cb = self._setv("user_preset_combo")
+        if cb is None:
             return
-        if self.user_preset_combo.currentData() == self._PRESET_NONE_DATA:
+        if cb.currentData() == self._PRESET_NONE_DATA:
             self.reset_to_default_preset()
 
     def _current_preset_css_and_settings(self):
@@ -234,7 +244,13 @@ class PresetsController(ContextAwareController):
             settings_idx = self.pages.indexOf(old_settings_page) if old_settings_page is not None else -1
             if settings_idx >= 0:
                 new_settings_page = QWidget()
-                build_settings_page(self._host_or_self(), new_settings_page)
+                host = self._host_or_self()
+                settings_refs = build_settings_page(host, new_settings_page)
+                if hasattr(host, "app_context") and host.app_context is not None:
+                    host.app_context.views.settings = settings_refs
+                elif hasattr(host, "views") and host.views is not None:
+                    host.views.settings = settings_refs
+                post_bind_settings_page(host)
                 self.pages.removeWidget(old_settings_page)
                 old_settings_page.deleteLater()
                 self.pages.insertWidget(settings_idx, new_settings_page)
@@ -316,8 +332,9 @@ class PresetsController(ContextAwareController):
 
     def save_user_preset_clicked(self):
         default_name = ""
-        if hasattr(self, "user_preset_combo") and isinstance(self.user_preset_combo.currentData(), dict):
-            default_name = self.user_preset_combo.currentData().get("name", "")
+        cb = self._setv("user_preset_combo")
+        if cb is not None and isinstance(cb.currentData(), dict):
+            default_name = cb.currentData().get("name", "")
         if not default_name:
             fmt = self.app_settings.get("output_format", DEFAULT_OUTPUT_FORMAT).upper()
             prof = self.app_settings.get("device_profile", "custom")
@@ -349,9 +366,10 @@ class PresetsController(ContextAwareController):
             show_themed_message(self._qt_parent(), tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def apply_user_preset_clicked(self):
-        if not hasattr(self, "user_preset_combo"):
+        cb = self._setv("user_preset_combo")
+        if cb is None:
             return
-        item = self.user_preset_combo.currentData()
+        item = cb.currentData()
         if item == self._PRESET_NONE_DATA:
             self.reset_to_default_preset()
             return
@@ -367,9 +385,10 @@ class PresetsController(ContextAwareController):
             show_themed_message(self._qt_parent(), tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def delete_user_preset_clicked(self):
-        if not hasattr(self, "user_preset_combo"):
+        cb = self._setv("user_preset_combo")
+        if cb is None:
             return
-        item = self.user_preset_combo.currentData()
+        item = cb.currentData()
         if not isinstance(item, dict) or not item.get("path"):
             return
         try:
@@ -388,9 +407,10 @@ class PresetsController(ContextAwareController):
             show_themed_message(self._qt_parent(), tr("common.error"), tr("settings.err_preset_io", e=format_user_error(e)), "error")
 
     def restore_user_preset_clicked(self):
-        if not hasattr(self, "user_preset_combo"):
+        cb = self._setv("user_preset_combo")
+        if cb is None:
             return
-        item = self.user_preset_combo.currentData()
+        item = cb.currentData()
         if not isinstance(item, dict):
             return
         try:
@@ -409,8 +429,9 @@ class PresetsController(ContextAwareController):
 
     def export_user_preset_clicked(self):
         preset_name = ""
-        if hasattr(self, "user_preset_combo") and isinstance(self.user_preset_combo.currentData(), dict):
-            preset_name = self.user_preset_combo.currentData().get("name", "")
+        cb = self._setv("user_preset_combo")
+        if cb is not None and isinstance(cb.currentData(), dict):
+            preset_name = cb.currentData().get("name", "")
         if not preset_name:
             preset_name = f"fbc_{self.app_settings.get('output_format', DEFAULT_OUTPUT_FORMAT)}"
 

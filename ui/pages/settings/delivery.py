@@ -1,28 +1,123 @@
 """Категория «Доставка»: синхронизация с ридером, LAN/OPDS-сервер и отправка по Email."""
 
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from core.config import is_secure_password_storage_available
 from core.i18n import tr
-from ui.pages.settings.common import _is_true, _register_card, _register_row, _register_sub_cond
+from ui.pages.settings.common import (
+    SettingsBuildRegistry,
+    _is_true,
+    _register_card,
+    _register_row,
+    _register_sub_cond,
+)
 from ui.theme import FormatComboBox, PillSelector, create_section_card
 
 
-def _build_device_sync_section(win, s_layout):
+@dataclass(slots=True)
+class _DeviceSyncRefs:
+    device_sync_mode_combo: FormatComboBox
+    device_sync_target_edit: QLineEdit
+    btn_choose_sync_target: QPushButton
+    btn_detect_sync_target: QPushButton
+    kobo_db_enabled_selector: PillSelector
+    kobo_shelf_mode_selector: PillSelector
+    kobo_first_plug_selector: PillSelector
+    remarkable_transport_selector: PillSelector
+    remarkable_host_edit: QLineEdit
+    remarkable_ssh_port_edit: QLineEdit
+    remarkable_ssh_user_edit: QLineEdit
+    remarkable_ssh_key_edit: QLineEdit
+    remarkable_target_folder_edit: QLineEdit
+    btn_rm_reset_target: QPushButton
+    remarkable_auto_restart_selector: PillSelector
+    remarkable_cloud_url_edit: QLineEdit
+    remarkable_cloud_token_edit: QLineEdit
+    btn_rm_pair_cloud: QPushButton
+    webdav_url_edit: QLineEdit
+    webdav_user_edit: QLineEdit
+    webdav_pass_edit: QLineEdit
+    webdav_remote_dir_edit: QLineEdit
+    sftp_host_edit: QLineEdit
+    sftp_port_edit: QLineEdit
+    sftp_user_edit: QLineEdit
+    sftp_key_edit: QLineEdit
+    sftp_remote_dir_edit: QLineEdit
+    koreader_host_edit: QLineEdit
+    koreader_port_edit: QLineEdit
+    koreader_pass_edit: QLineEdit
+    koreader_remote_dir_edit: QLineEdit
+    device_sync_delete_after_selector: PillSelector
+    btn_sync_test_conn: QPushButton
+    btn_sync_dry_run: QPushButton
+    btn_sync_now: QPushButton
+
+
+@dataclass(slots=True)
+class _LanServerRefs:
+    lbl_lan_settings_status: QLabel
+    btn_lan_settings_toggle: QPushButton
+    btn_lan_settings_qr: QPushButton
+    lan_port_edit: QLineEdit
+    lan_opds_enabled_selector: PillSelector
+    lan_opds_on_demand_selector: PillSelector
+    lan_bg_mode_selector: PillSelector
+    lan_autostart_selector: PillSelector
+    lan_auth_mode_combo: FormatComboBox
+    lan_user_edit: QLineEdit
+    lan_pass_edit: QLineEdit
+    lan_only_selector: PillSelector
+
+
+@dataclass(slots=True)
+class _ClipperRefs:
+    clipper_enabled_selector: PillSelector
+    lbl_clipper_settings_status: QLabel
+    clipper_action_selector: PillSelector
+    clipper_images_selector: PillSelector
+    clipper_token_edit: QLineEdit
+    btn_clipper_copy_token: QPushButton
+    btn_clipper_regen_token: QPushButton
+    clipper_allow_lan_selector: PillSelector
+
+
+@dataclass(slots=True)
+class _EmailRefs:
+    email_auto_selector: PillSelector
+    smtp_host_edit: QLineEdit
+    smtp_port_edit: QLineEdit
+    smtp_sec_selector: PillSelector
+    smtp_user_edit: QLineEdit
+    smtp_pass_edit: QLineEdit
+    email_from_edit: QLineEdit
+    email_to_edit: QLineEdit
+    btn_test_email: QPushButton
+
+
+def _build_device_sync_section(
+    win: Any,
+    s_layout: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+) -> _DeviceSyncRefs:
     title = tr("settings.sec_device_sync")
     card_sync, l_sync = create_section_card(title)
-    _register_card(win, card_sync, "delivery", title)
+    _register_card(registry, card_sync, "delivery", title)
 
-    def _cur_sync_mode():
+    def _cur_sync_mode() -> str:
         return str(win.app_settings.get("device_sync_mode", "mtp")).strip().lower()
 
-    def _cur_rm_transport():
+    def _cur_rm_transport() -> str:
         return str(win.app_settings.get("remarkable_transport", "usb_web")).strip().lower()
 
     sync_mode = _cur_sync_mode()
-    win.device_sync_mode_combo = FormatComboBox()
-    win.device_sync_mode_combo.setMinimumWidth(240)
+    device_sync_mode_combo = FormatComboBox()
+    device_sync_mode_combo.setMinimumWidth(240)
     for label, val in (
         (tr("settings.opt_sync_mtp"), "mtp"),
         (tr("settings.opt_sync_usb"), "usb"),
@@ -32,19 +127,19 @@ def _build_device_sync_section(win, s_layout):
         (tr("settings.opt_sync_sftp"), "sftp"),
         (tr("settings.opt_sync_koreader"), "koreader"),
     ):
-        win.device_sync_mode_combo.addItem(label, val)
-    sm_idx = win.device_sync_mode_combo.findData(sync_mode)
-    win.device_sync_mode_combo.setCurrentIndex(sm_idx if sm_idx >= 0 else 0)
-    win.device_sync_mode_combo.currentIndexChanged.connect(
-        lambda idx: win.on_device_sync_mode_changed(win.device_sync_mode_combo.itemData(idx))
-        if idx >= 0 and win.device_sync_mode_combo.itemData(idx)
+        device_sync_mode_combo.addItem(label, val)
+    sm_idx = device_sync_mode_combo.findData(sync_mode)
+    device_sync_mode_combo.setCurrentIndex(sm_idx if sm_idx >= 0 else 0)
+    device_sync_mode_combo.currentIndexChanged.connect(
+        lambda idx: win.on_device_sync_mode_changed(device_sync_mode_combo.itemData(idx))
+        if idx >= 0 and device_sync_mode_combo.itemData(idx)
         else None
     )
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_sync_mode"),
         tr("settings.desc_sync_mode"),
-        win.device_sync_mode_combo,
+        device_sync_mode_combo,
     )
 
     # --- Путь назначения для MTP / USB / Folder ---
@@ -52,29 +147,29 @@ def _build_device_sync_section(win, s_layout):
     sync_tgt_layout = QHBoxLayout(sync_tgt_widget)
     sync_tgt_layout.setContentsMargins(0, 0, 0, 0)
     sync_tgt_layout.setSpacing(8)
-    win.device_sync_target_edit = QLineEdit(str(win.app_settings.get("device_sync_target", "documents/books")))
-    win.device_sync_target_edit.setProperty("mono", True)
-    win.device_sync_target_edit.setMinimumWidth(220)
-    win.device_sync_target_edit.textChanged.connect(win.on_device_sync_target_changed)
-    sync_tgt_layout.addWidget(win.device_sync_target_edit)
+    device_sync_target_edit = QLineEdit(str(win.app_settings.get("device_sync_target", "documents/books")))
+    device_sync_target_edit.setProperty("mono", True)
+    device_sync_target_edit.setMinimumWidth(220)
+    device_sync_target_edit.textChanged.connect(win.on_device_sync_target_changed)
+    sync_tgt_layout.addWidget(device_sync_target_edit)
 
-    win.btn_choose_sync_target = QPushButton(tr("settings.btn_choose_dir"))
-    win.btn_choose_sync_target.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_choose_sync_target.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
-    win.btn_choose_sync_target.setEnabled(sync_mode == "folder")
-    win.btn_choose_sync_target.setToolTip(
+    btn_choose_sync_target = QPushButton(tr("settings.btn_choose_dir"))
+    btn_choose_sync_target.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_choose_sync_target.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
+    btn_choose_sync_target.setEnabled(sync_mode == "folder")
+    btn_choose_sync_target.setToolTip(
         tr("settings.dlg_choose_sync_dir") if sync_mode == "folder" else tr("settings.tip_choose_sync_dir_mtp")
     )
-    win.btn_choose_sync_target.clicked.connect(win.choose_device_sync_target_dir)
-    sync_tgt_layout.addWidget(win.btn_choose_sync_target)
+    btn_choose_sync_target.clicked.connect(win.choose_device_sync_target_dir)
+    sync_tgt_layout.addWidget(btn_choose_sync_target)
 
-    win.btn_detect_sync_target = QPushButton(tr("settings.btn_detect_reader"))
-    win.btn_detect_sync_target.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_detect_sync_target.clicked.connect(win.detect_device_sync_target_clicked)
-    sync_tgt_layout.addWidget(win.btn_detect_sync_target)
+    btn_detect_sync_target = QPushButton(tr("settings.btn_detect_reader"))
+    btn_detect_sync_target.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_detect_sync_target.clicked.connect(win.detect_device_sync_target_clicked)
+    sync_tgt_layout.addWidget(btn_detect_sync_target)
 
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_sync_target"),
         tr("settings.desc_sync_target"),
         sync_tgt_widget,
@@ -85,20 +180,20 @@ def _build_device_sync_section(win, s_layout):
     kobo_mode_cond = lambda: _cur_sync_mode() in ("usb", "folder")  # noqa: E731
     kobo_on_cond = lambda: kobo_mode_cond() and _is_true(win, "kobo_db_sync_enabled", "true")  # noqa: E731
 
-    win.kobo_db_enabled_selector = PillSelector(
+    kobo_db_enabled_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("kobo_db_sync_enabled", "true")),
         callback=lambda v: win.on_kobo_db_field_changed("kobo_db_sync_enabled", v),
     )
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_kobo_db_enable"),
         tr("settings.desc_kobo_db_enable"),
-        win.kobo_db_enabled_selector,
+        kobo_db_enabled_selector,
         cond=kobo_mode_cond,
     )
 
-    win.kobo_shelf_mode_selector = PillSelector(
+    kobo_shelf_mode_selector = PillSelector(
         [
             (tr("settings.opt_kobo_shelf_off"), "off"),
             (tr("settings.opt_kobo_shelf_series"), "series"),
@@ -109,29 +204,29 @@ def _build_device_sync_section(win, s_layout):
         callback=lambda v: win.on_kobo_db_field_changed("kobo_shelf_mode", v),
     )
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_kobo_shelf_mode"),
         tr("settings.desc_kobo_shelf_mode"),
-        win.kobo_shelf_mode_selector,
+        kobo_shelf_mode_selector,
         cond=kobo_on_cond,
     )
 
-    win.kobo_first_plug_selector = PillSelector(
+    kobo_first_plug_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("kobo_write_series_first_plug", "true")),
         callback=lambda v: win.on_kobo_db_field_changed("kobo_write_series_first_plug", v),
     )
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_kobo_first_plug"),
         tr("settings.desc_kobo_first_plug"),
-        win.kobo_first_plug_selector,
+        kobo_first_plug_selector,
         cond=kobo_on_cond,
     )
 
     # --- reMarkable (USB Web / SSH / Cloud API) ---
     rm_cond = lambda: _cur_sync_mode() == "remarkable"  # noqa: E731
-    win.remarkable_transport_selector = PillSelector(
+    remarkable_transport_selector = PillSelector(
         [
             (tr("settings.opt_rm_usb_web"), "usb_web"),
             (tr("settings.opt_rm_ssh"), "ssh"),
@@ -141,10 +236,10 @@ def _build_device_sync_section(win, s_layout):
         callback=lambda v: win.on_remarkable_field_changed("remarkable_transport", v),
     )
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_rm_transport"),
         tr("settings.desc_rm_transport"),
-        win.remarkable_transport_selector,
+        remarkable_transport_selector,
         cond=rm_cond,
     )
 
@@ -152,24 +247,24 @@ def _build_device_sync_section(win, s_layout):
     rm_host_layout = QHBoxLayout(rm_host_widget)
     rm_host_layout.setContentsMargins(0, 0, 0, 0)
     rm_host_layout.setSpacing(8)
-    win.remarkable_host_edit = QLineEdit(str(win.app_settings.get("remarkable_host", "10.11.99.1")))
-    win.remarkable_host_edit.setPlaceholderText("10.11.99.1")
-    win.remarkable_host_edit.setMinimumWidth(200)
-    win.remarkable_host_edit.textChanged.connect(lambda v: win.on_remarkable_field_changed("remarkable_host", v))
-    rm_host_layout.addWidget(win.remarkable_host_edit)
+    remarkable_host_edit = QLineEdit(str(win.app_settings.get("remarkable_host", "10.11.99.1")))
+    remarkable_host_edit.setPlaceholderText("10.11.99.1")
+    remarkable_host_edit.setMinimumWidth(200)
+    remarkable_host_edit.textChanged.connect(lambda v: win.on_remarkable_field_changed("remarkable_host", v))
+    rm_host_layout.addWidget(remarkable_host_edit)
     lbl_rm_ssh_port = QLabel(tr("settings.lbl_port"))
     rm_host_layout.addWidget(lbl_rm_ssh_port)
-    win.remarkable_ssh_port_edit = QLineEdit(str(win.app_settings.get("remarkable_ssh_port", "22")))
-    win.remarkable_ssh_port_edit.setProperty("mono", True)
-    win.remarkable_ssh_port_edit.setPlaceholderText("22")
-    win.remarkable_ssh_port_edit.setFixedWidth(64)
-    win.remarkable_ssh_port_edit.textChanged.connect(lambda v: win.on_remarkable_field_changed("remarkable_ssh_port", v))
-    rm_host_layout.addWidget(win.remarkable_ssh_port_edit)
+    remarkable_ssh_port_edit = QLineEdit(str(win.app_settings.get("remarkable_ssh_port", "22")))
+    remarkable_ssh_port_edit.setProperty("mono", True)
+    remarkable_ssh_port_edit.setPlaceholderText("22")
+    remarkable_ssh_port_edit.setFixedWidth(64)
+    remarkable_ssh_port_edit.textChanged.connect(lambda v: win.on_remarkable_field_changed("remarkable_ssh_port", v))
+    rm_host_layout.addWidget(remarkable_ssh_port_edit)
     rm_ssh_port_cond = lambda: rm_cond() and _cur_rm_transport() == "ssh"  # noqa: E731
-    _register_sub_cond(win, lbl_rm_ssh_port, rm_ssh_port_cond)
-    _register_sub_cond(win, win.remarkable_ssh_port_edit, rm_ssh_port_cond)
+    _register_sub_cond(registry, lbl_rm_ssh_port, rm_ssh_port_cond)
+    _register_sub_cond(registry, remarkable_ssh_port_edit, rm_ssh_port_cond)
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_rm_host"),
         tr("settings.desc_rm_host"),
         rm_host_widget,
@@ -180,22 +275,22 @@ def _build_device_sync_section(win, s_layout):
     rm_ssh_layout = QHBoxLayout(rm_ssh_widget)
     rm_ssh_layout.setContentsMargins(0, 0, 0, 0)
     rm_ssh_layout.setSpacing(8)
-    win.remarkable_ssh_user_edit = QLineEdit(str(win.app_settings.get("remarkable_ssh_user", "root")))
-    win.remarkable_ssh_user_edit.setPlaceholderText("root")
-    win.remarkable_ssh_user_edit.setFixedWidth(96)
-    win.remarkable_ssh_user_edit.textChanged.connect(lambda v: win.on_remarkable_field_changed("remarkable_ssh_user", v))
-    rm_ssh_layout.addWidget(win.remarkable_ssh_user_edit)
-    win.remarkable_ssh_key_edit = QLineEdit(str(win.app_settings.get("remarkable_ssh_key", "")))
-    win.remarkable_ssh_key_edit.setPlaceholderText(tr("settings.ph_ssh_key"))
-    win.remarkable_ssh_key_edit.setMinimumWidth(180)
-    win.remarkable_ssh_key_edit.textChanged.connect(lambda v: win.on_remarkable_field_changed("remarkable_ssh_key", v))
-    rm_ssh_layout.addWidget(win.remarkable_ssh_key_edit)
+    remarkable_ssh_user_edit = QLineEdit(str(win.app_settings.get("remarkable_ssh_user", "root")))
+    remarkable_ssh_user_edit.setPlaceholderText("root")
+    remarkable_ssh_user_edit.setFixedWidth(96)
+    remarkable_ssh_user_edit.textChanged.connect(lambda v: win.on_remarkable_field_changed("remarkable_ssh_user", v))
+    rm_ssh_layout.addWidget(remarkable_ssh_user_edit)
+    remarkable_ssh_key_edit = QLineEdit(str(win.app_settings.get("remarkable_ssh_key", "")))
+    remarkable_ssh_key_edit.setPlaceholderText(tr("settings.ph_ssh_key"))
+    remarkable_ssh_key_edit.setMinimumWidth(180)
+    remarkable_ssh_key_edit.textChanged.connect(lambda v: win.on_remarkable_field_changed("remarkable_ssh_key", v))
+    rm_ssh_layout.addWidget(remarkable_ssh_key_edit)
     btn_rm_key = QPushButton(tr("settings.btn_choose_dir"))
     btn_rm_key.setCursor(Qt.CursorShape.PointingHandCursor)
     btn_rm_key.clicked.connect(win.choose_remarkable_ssh_key_clicked)
     rm_ssh_layout.addWidget(btn_rm_key)
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_rm_ssh_auth"),
         tr("settings.desc_rm_ssh_auth"),
         rm_ssh_widget,
@@ -208,46 +303,46 @@ def _build_device_sync_section(win, s_layout):
     rm_target_layout.setSpacing(8)
     _rm_target_path = str(win.app_settings.get("remarkable_target_folder_path") or "").strip()
     _rm_target_id = str(win.app_settings.get("remarkable_target_folder_id") or "").strip()
-    win.remarkable_target_folder_edit = QLineEdit(_rm_target_path or "/")
-    win.remarkable_target_folder_edit.setReadOnly(True)
-    win.remarkable_target_folder_edit.setProperty("mono", True)
-    win.remarkable_target_folder_edit.setMinimumWidth(200)
-    rm_target_layout.addWidget(win.remarkable_target_folder_edit)
-    win.btn_rm_reset_target = QPushButton(tr("settings.btn_rm_reset_target"))
-    win.btn_rm_reset_target.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_rm_reset_target.setEnabled(bool(_rm_target_id))
-    win.btn_rm_reset_target.clicked.connect(win.reset_remarkable_target_folder_clicked)
-    rm_target_layout.addWidget(win.btn_rm_reset_target)
+    remarkable_target_folder_edit = QLineEdit(_rm_target_path or "/")
+    remarkable_target_folder_edit.setReadOnly(True)
+    remarkable_target_folder_edit.setProperty("mono", True)
+    remarkable_target_folder_edit.setMinimumWidth(200)
+    rm_target_layout.addWidget(remarkable_target_folder_edit)
+    btn_rm_reset_target = QPushButton(tr("settings.btn_rm_reset_target"))
+    btn_rm_reset_target.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_rm_reset_target.setEnabled(bool(_rm_target_id))
+    btn_rm_reset_target.clicked.connect(win.reset_remarkable_target_folder_clicked)
+    rm_target_layout.addWidget(btn_rm_reset_target)
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_rm_target_folder"),
         tr("settings.desc_rm_target_folder"),
         rm_target_widget,
         cond=lambda: rm_cond() and _cur_rm_transport() == "ssh",
     )
 
-    win.remarkable_auto_restart_selector = PillSelector(
+    remarkable_auto_restart_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("remarkable_auto_restart_xochitl", "false")),
         callback=lambda v: win.on_remarkable_field_changed("remarkable_auto_restart_xochitl", v),
     )
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_rm_auto_restart"),
         tr("settings.desc_rm_auto_restart"),
-        win.remarkable_auto_restart_selector,
+        remarkable_auto_restart_selector,
         cond=lambda: rm_cond() and _cur_rm_transport() == "ssh",
     )
 
-    win.remarkable_cloud_url_edit = QLineEdit(str(win.app_settings.get("remarkable_cloud_url", "")))
-    win.remarkable_cloud_url_edit.setPlaceholderText("https://...")
-    win.remarkable_cloud_url_edit.setMinimumWidth(260)
-    win.remarkable_cloud_url_edit.textChanged.connect(lambda v: win.on_remarkable_field_changed("remarkable_cloud_url", v))
+    remarkable_cloud_url_edit = QLineEdit(str(win.app_settings.get("remarkable_cloud_url", "")))
+    remarkable_cloud_url_edit.setPlaceholderText("https://...")
+    remarkable_cloud_url_edit.setMinimumWidth(260)
+    remarkable_cloud_url_edit.textChanged.connect(lambda v: win.on_remarkable_field_changed("remarkable_cloud_url", v))
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_rm_cloud_url"),
         tr("settings.desc_rm_cloud_url"),
-        win.remarkable_cloud_url_edit,
+        remarkable_cloud_url_edit,
         cond=lambda: rm_cond() and _cur_rm_transport() == "cloud",
     )
 
@@ -255,20 +350,20 @@ def _build_device_sync_section(win, s_layout):
     rm_cloud_tok_lay = QHBoxLayout(rm_cloud_tok_widget)
     rm_cloud_tok_lay.setContentsMargins(0, 0, 0, 0)
     rm_cloud_tok_lay.setSpacing(8)
-    win.remarkable_cloud_token_edit = QLineEdit(str(win.app_settings.get("remarkable_cloud_token", "")))
-    win.remarkable_cloud_token_edit.setPlaceholderText(tr("settings.ph_rm_cloud_token"))
-    win.remarkable_cloud_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
-    win.remarkable_cloud_token_edit.setMinimumWidth(200)
-    win.remarkable_cloud_token_edit.textChanged.connect(
+    remarkable_cloud_token_edit = QLineEdit(str(win.app_settings.get("remarkable_cloud_token", "")))
+    remarkable_cloud_token_edit.setPlaceholderText(tr("settings.ph_rm_cloud_token"))
+    remarkable_cloud_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
+    remarkable_cloud_token_edit.setMinimumWidth(200)
+    remarkable_cloud_token_edit.textChanged.connect(
         lambda v: win.on_remarkable_field_changed("remarkable_cloud_token", v)
     )
-    rm_cloud_tok_lay.addWidget(win.remarkable_cloud_token_edit)
-    win.btn_rm_pair_cloud = QPushButton(tr("settings.btn_rm_pair"))
-    win.btn_rm_pair_cloud.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_rm_pair_cloud.clicked.connect(win.pair_remarkable_cloud_clicked)
-    rm_cloud_tok_lay.addWidget(win.btn_rm_pair_cloud)
+    rm_cloud_tok_lay.addWidget(remarkable_cloud_token_edit)
+    btn_rm_pair_cloud = QPushButton(tr("settings.btn_rm_pair"))
+    btn_rm_pair_cloud.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_rm_pair_cloud.clicked.connect(win.pair_remarkable_cloud_clicked)
+    rm_cloud_tok_lay.addWidget(btn_rm_pair_cloud)
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_rm_cloud_token"),
         tr("settings.desc_rm_cloud_token"),
         rm_cloud_tok_widget,
@@ -277,15 +372,15 @@ def _build_device_sync_section(win, s_layout):
 
     # --- WebDAV (Nextcloud / Synology / NAS) ---
     wd_cond = lambda: _cur_sync_mode() == "webdav"  # noqa: E731
-    win.webdav_url_edit = QLineEdit(str(win.app_settings.get("webdav_url", "")))
-    win.webdav_url_edit.setPlaceholderText("https://nas.local:5006/Books")
-    win.webdav_url_edit.setMinimumWidth(280)
-    win.webdav_url_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("webdav_url", v))
+    webdav_url_edit = QLineEdit(str(win.app_settings.get("webdav_url", "")))
+    webdav_url_edit.setPlaceholderText("https://nas.local:5006/Books")
+    webdav_url_edit.setMinimumWidth(280)
+    webdav_url_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("webdav_url", v))
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_webdav_url"),
         tr("settings.desc_webdav_url"),
-        win.webdav_url_edit,
+        webdav_url_edit,
         cond=wd_cond,
     )
 
@@ -293,34 +388,34 @@ def _build_device_sync_section(win, s_layout):
     wd_auth_lay = QHBoxLayout(wd_auth_widget)
     wd_auth_lay.setContentsMargins(0, 0, 0, 0)
     wd_auth_lay.setSpacing(8)
-    win.webdav_user_edit = QLineEdit(str(win.app_settings.get("webdav_username", "")))
-    win.webdav_user_edit.setPlaceholderText(tr("settings.ph_opds_user"))
-    win.webdav_user_edit.setFixedWidth(160)
-    win.webdav_user_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("webdav_username", v))
-    wd_auth_lay.addWidget(win.webdav_user_edit)
-    win.webdav_pass_edit = QLineEdit(str(win.app_settings.get("webdav_password", "")))
-    win.webdav_pass_edit.setPlaceholderText(tr("settings.ph_password"))
-    win.webdav_pass_edit.setEchoMode(QLineEdit.EchoMode.Password)
-    win.webdav_pass_edit.setFixedWidth(160)
-    win.webdav_pass_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("webdav_password", v))
-    wd_auth_lay.addWidget(win.webdav_pass_edit)
+    webdav_user_edit = QLineEdit(str(win.app_settings.get("webdav_username", "")))
+    webdav_user_edit.setPlaceholderText(tr("settings.ph_opds_user"))
+    webdav_user_edit.setFixedWidth(160)
+    webdav_user_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("webdav_username", v))
+    wd_auth_lay.addWidget(webdav_user_edit)
+    webdav_pass_edit = QLineEdit(str(win.app_settings.get("webdav_password", "")))
+    webdav_pass_edit.setPlaceholderText(tr("settings.ph_password"))
+    webdav_pass_edit.setEchoMode(QLineEdit.EchoMode.Password)
+    webdav_pass_edit.setFixedWidth(160)
+    webdav_pass_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("webdav_password", v))
+    wd_auth_lay.addWidget(webdav_pass_edit)
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_webdav_auth"),
         tr("settings.desc_webdav_auth"),
         wd_auth_widget,
         cond=wd_cond,
     )
 
-    win.webdav_remote_dir_edit = QLineEdit(str(win.app_settings.get("webdav_remote_dir", "")))
-    win.webdav_remote_dir_edit.setPlaceholderText("Books/Inbox")
-    win.webdav_remote_dir_edit.setMinimumWidth(220)
-    win.webdav_remote_dir_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("webdav_remote_dir", v))
+    webdav_remote_dir_edit = QLineEdit(str(win.app_settings.get("webdav_remote_dir", "")))
+    webdav_remote_dir_edit.setPlaceholderText("Books/Inbox")
+    webdav_remote_dir_edit.setMinimumWidth(220)
+    webdav_remote_dir_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("webdav_remote_dir", v))
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_remote_dir"),
         tr("settings.desc_remote_dir"),
-        win.webdav_remote_dir_edit,
+        webdav_remote_dir_edit,
         cond=wd_cond,
     )
 
@@ -330,20 +425,20 @@ def _build_device_sync_section(win, s_layout):
     sftp_srv_lay = QHBoxLayout(sftp_srv_widget)
     sftp_srv_lay.setContentsMargins(0, 0, 0, 0)
     sftp_srv_lay.setSpacing(8)
-    win.sftp_host_edit = QLineEdit(str(win.app_settings.get("sftp_host", "")))
-    win.sftp_host_edit.setPlaceholderText("nas.local")
-    win.sftp_host_edit.setFixedWidth(200)
-    win.sftp_host_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("sftp_host", v))
-    sftp_srv_lay.addWidget(win.sftp_host_edit)
+    sftp_host_edit = QLineEdit(str(win.app_settings.get("sftp_host", "")))
+    sftp_host_edit.setPlaceholderText("nas.local")
+    sftp_host_edit.setFixedWidth(200)
+    sftp_host_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("sftp_host", v))
+    sftp_srv_lay.addWidget(sftp_host_edit)
     sftp_srv_lay.addWidget(QLabel(tr("settings.lbl_port")))
-    win.sftp_port_edit = QLineEdit(str(win.app_settings.get("sftp_port", "22")))
-    win.sftp_port_edit.setProperty("mono", True)
-    win.sftp_port_edit.setPlaceholderText("22")
-    win.sftp_port_edit.setFixedWidth(64)
-    win.sftp_port_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("sftp_port", v))
-    sftp_srv_lay.addWidget(win.sftp_port_edit)
+    sftp_port_edit = QLineEdit(str(win.app_settings.get("sftp_port", "22")))
+    sftp_port_edit.setProperty("mono", True)
+    sftp_port_edit.setPlaceholderText("22")
+    sftp_port_edit.setFixedWidth(64)
+    sftp_port_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("sftp_port", v))
+    sftp_srv_lay.addWidget(sftp_port_edit)
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_sftp_server"),
         tr("settings.desc_sftp_server"),
         sftp_srv_widget,
@@ -354,37 +449,37 @@ def _build_device_sync_section(win, s_layout):
     sftp_auth_lay = QHBoxLayout(sftp_auth_widget)
     sftp_auth_lay.setContentsMargins(0, 0, 0, 0)
     sftp_auth_lay.setSpacing(8)
-    win.sftp_user_edit = QLineEdit(str(win.app_settings.get("sftp_username", "")))
-    win.sftp_user_edit.setPlaceholderText(tr("settings.ph_opds_user"))
-    win.sftp_user_edit.setFixedWidth(120)
-    win.sftp_user_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("sftp_username", v))
-    sftp_auth_lay.addWidget(win.sftp_user_edit)
-    win.sftp_key_edit = QLineEdit(str(win.app_settings.get("sftp_key_path", "")))
-    win.sftp_key_edit.setPlaceholderText(tr("settings.ph_ssh_key"))
-    win.sftp_key_edit.setMinimumWidth(160)
-    win.sftp_key_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("sftp_key_path", v))
-    sftp_auth_lay.addWidget(win.sftp_key_edit)
+    sftp_user_edit = QLineEdit(str(win.app_settings.get("sftp_username", "")))
+    sftp_user_edit.setPlaceholderText(tr("settings.ph_opds_user"))
+    sftp_user_edit.setFixedWidth(120)
+    sftp_user_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("sftp_username", v))
+    sftp_auth_lay.addWidget(sftp_user_edit)
+    sftp_key_edit = QLineEdit(str(win.app_settings.get("sftp_key_path", "")))
+    sftp_key_edit.setPlaceholderText(tr("settings.ph_ssh_key"))
+    sftp_key_edit.setMinimumWidth(160)
+    sftp_key_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("sftp_key_path", v))
+    sftp_auth_lay.addWidget(sftp_key_edit)
     btn_sftp_key = QPushButton(tr("settings.btn_choose_dir"))
     btn_sftp_key.setCursor(Qt.CursorShape.PointingHandCursor)
     btn_sftp_key.clicked.connect(win.choose_sftp_key_clicked)
     sftp_auth_lay.addWidget(btn_sftp_key)
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_sftp_auth"),
         tr("settings.desc_sftp_auth"),
         sftp_auth_widget,
         cond=sftp_cond,
     )
 
-    win.sftp_remote_dir_edit = QLineEdit(str(win.app_settings.get("sftp_remote_dir", "")))
-    win.sftp_remote_dir_edit.setPlaceholderText("/volume1/Books")
-    win.sftp_remote_dir_edit.setMinimumWidth(220)
-    win.sftp_remote_dir_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("sftp_remote_dir", v))
+    sftp_remote_dir_edit = QLineEdit(str(win.app_settings.get("sftp_remote_dir", "")))
+    sftp_remote_dir_edit.setPlaceholderText("/volume1/Books")
+    sftp_remote_dir_edit.setMinimumWidth(220)
+    sftp_remote_dir_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("sftp_remote_dir", v))
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_remote_dir"),
         tr("settings.desc_remote_dir"),
-        win.sftp_remote_dir_edit,
+        sftp_remote_dir_edit,
         cond=sftp_cond,
     )
 
@@ -394,20 +489,20 @@ def _build_device_sync_section(win, s_layout):
     kr_srv_lay = QHBoxLayout(kr_srv_widget)
     kr_srv_lay.setContentsMargins(0, 0, 0, 0)
     kr_srv_lay.setSpacing(8)
-    win.koreader_host_edit = QLineEdit(str(win.app_settings.get("koreader_host", "")))
-    win.koreader_host_edit.setPlaceholderText(tr("settings.ph_koreader_host"))
-    win.koreader_host_edit.setMinimumWidth(200)
-    win.koreader_host_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("koreader_host", v))
-    kr_srv_lay.addWidget(win.koreader_host_edit)
+    koreader_host_edit = QLineEdit(str(win.app_settings.get("koreader_host", "")))
+    koreader_host_edit.setPlaceholderText(tr("settings.ph_koreader_host"))
+    koreader_host_edit.setMinimumWidth(200)
+    koreader_host_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("koreader_host", v))
+    kr_srv_lay.addWidget(koreader_host_edit)
     kr_srv_lay.addWidget(QLabel(tr("settings.lbl_port")))
-    win.koreader_port_edit = QLineEdit(str(win.app_settings.get("koreader_port", "9090")))
-    win.koreader_port_edit.setProperty("mono", True)
-    win.koreader_port_edit.setPlaceholderText("9090")
-    win.koreader_port_edit.setFixedWidth(68)
-    win.koreader_port_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("koreader_port", v))
-    kr_srv_lay.addWidget(win.koreader_port_edit)
+    koreader_port_edit = QLineEdit(str(win.app_settings.get("koreader_port", "9090")))
+    koreader_port_edit.setProperty("mono", True)
+    koreader_port_edit.setPlaceholderText("9090")
+    koreader_port_edit.setFixedWidth(68)
+    koreader_port_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("koreader_port", v))
+    kr_srv_lay.addWidget(koreader_port_edit)
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_koreader_server"),
         tr("settings.desc_koreader_server"),
         kr_srv_widget,
@@ -418,37 +513,37 @@ def _build_device_sync_section(win, s_layout):
     kr_opt_lay = QHBoxLayout(kr_opt_widget)
     kr_opt_lay.setContentsMargins(0, 0, 0, 0)
     kr_opt_lay.setSpacing(8)
-    win.koreader_pass_edit = QLineEdit(str(win.app_settings.get("koreader_password", "")))
-    win.koreader_pass_edit.setPlaceholderText(tr("settings.ph_password"))
-    win.koreader_pass_edit.setEchoMode(QLineEdit.EchoMode.Password)
-    win.koreader_pass_edit.setFixedWidth(150)
-    win.koreader_pass_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("koreader_password", v))
-    kr_opt_lay.addWidget(win.koreader_pass_edit)
-    win.koreader_remote_dir_edit = QLineEdit(str(win.app_settings.get("koreader_remote_dir", "")))
-    win.koreader_remote_dir_edit.setPlaceholderText(tr("settings.ph_koreader_dir"))
-    win.koreader_remote_dir_edit.setFixedWidth(160)
-    win.koreader_remote_dir_edit.textChanged.connect(
+    koreader_pass_edit = QLineEdit(str(win.app_settings.get("koreader_password", "")))
+    koreader_pass_edit.setPlaceholderText(tr("settings.ph_password"))
+    koreader_pass_edit.setEchoMode(QLineEdit.EchoMode.Password)
+    koreader_pass_edit.setFixedWidth(150)
+    koreader_pass_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("koreader_password", v))
+    kr_opt_lay.addWidget(koreader_pass_edit)
+    koreader_remote_dir_edit = QLineEdit(str(win.app_settings.get("koreader_remote_dir", "")))
+    koreader_remote_dir_edit.setPlaceholderText(tr("settings.ph_koreader_dir"))
+    koreader_remote_dir_edit.setFixedWidth(160)
+    koreader_remote_dir_edit.textChanged.connect(
         lambda v: win.on_network_delivery_field_changed("koreader_remote_dir", v)
     )
-    kr_opt_lay.addWidget(win.koreader_remote_dir_edit)
+    kr_opt_lay.addWidget(koreader_remote_dir_edit)
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_koreader_opts"),
         tr("settings.desc_koreader_opts"),
         kr_opt_widget,
         cond=kr_cond,
     )
 
-    win.device_sync_delete_after_selector = PillSelector(
+    device_sync_delete_after_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("device_sync_delete_after_send", "false")),
         callback=win.on_device_sync_delete_after_changed,
     )
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_sync_delete_after"),
         tr("settings.desc_sync_delete_after"),
-        win.device_sync_delete_after_selector,
+        device_sync_delete_after_selector,
     )
 
     sync_act_widget = QWidget()
@@ -456,42 +551,84 @@ def _build_device_sync_section(win, s_layout):
     sync_act_layout.setContentsMargins(0, 0, 0, 0)
     sync_act_layout.setSpacing(8)
 
-    win.btn_sync_test_conn = QPushButton(tr("settings.btn_sync_test_conn"))
-    win.btn_sync_test_conn.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_sync_test_conn.clicked.connect(win.test_device_sync_connection_clicked)
-    sync_act_layout.addWidget(win.btn_sync_test_conn)
+    btn_sync_test_conn = QPushButton(tr("settings.btn_sync_test_conn"))
+    btn_sync_test_conn.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_sync_test_conn.clicked.connect(win.test_device_sync_connection_clicked)
+    sync_act_layout.addWidget(btn_sync_test_conn)
     _register_sub_cond(
-        win,
-        win.btn_sync_test_conn,
+        registry,
+        btn_sync_test_conn,
         lambda: _cur_sync_mode() in ("remarkable", "webdav", "sftp", "koreader"),
     )
 
-    win.btn_sync_dry_run = QPushButton(tr("settings.btn_sync_dry_run"))
-    win.btn_sync_dry_run.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_sync_dry_run.clicked.connect(lambda: win.run_device_sync(dry_run=True))
-    sync_act_layout.addWidget(win.btn_sync_dry_run)
+    btn_sync_dry_run = QPushButton(tr("settings.btn_sync_dry_run"))
+    btn_sync_dry_run.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_sync_dry_run.clicked.connect(lambda: win.run_device_sync(dry_run=True))
+    sync_act_layout.addWidget(btn_sync_dry_run)
 
-    win.btn_sync_now = QPushButton(tr("settings.btn_sync_now"))
-    win.btn_sync_now.setObjectName("SecondaryButton")
-    win.btn_sync_now.setProperty("variant", "secondary")
-    win.btn_sync_now.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_sync_now.clicked.connect(lambda: win.run_device_sync(dry_run=False))
-    sync_act_layout.addWidget(win.btn_sync_now)
+    btn_sync_now = QPushButton(tr("settings.btn_sync_now"))
+    btn_sync_now.setObjectName("SecondaryButton")
+    btn_sync_now.setProperty("variant", "secondary")
+    btn_sync_now.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_sync_now.clicked.connect(lambda: win.run_device_sync(dry_run=False))
+    sync_act_layout.addWidget(btn_sync_now)
 
     _register_row(
-        win, card_sync, "delivery", l_sync,
+        registry, card_sync, "delivery", l_sync,
         tr("settings.lbl_sync_action"),
         tr("settings.desc_sync_action"),
         sync_act_widget,
     )
     s_layout.addWidget(card_sync)
+    return _DeviceSyncRefs(
+        device_sync_mode_combo=device_sync_mode_combo,
+        device_sync_target_edit=device_sync_target_edit,
+        btn_choose_sync_target=btn_choose_sync_target,
+        btn_detect_sync_target=btn_detect_sync_target,
+        kobo_db_enabled_selector=kobo_db_enabled_selector,
+        kobo_shelf_mode_selector=kobo_shelf_mode_selector,
+        kobo_first_plug_selector=kobo_first_plug_selector,
+        remarkable_transport_selector=remarkable_transport_selector,
+        remarkable_host_edit=remarkable_host_edit,
+        remarkable_ssh_port_edit=remarkable_ssh_port_edit,
+        remarkable_ssh_user_edit=remarkable_ssh_user_edit,
+        remarkable_ssh_key_edit=remarkable_ssh_key_edit,
+        remarkable_target_folder_edit=remarkable_target_folder_edit,
+        btn_rm_reset_target=btn_rm_reset_target,
+        remarkable_auto_restart_selector=remarkable_auto_restart_selector,
+        remarkable_cloud_url_edit=remarkable_cloud_url_edit,
+        remarkable_cloud_token_edit=remarkable_cloud_token_edit,
+        btn_rm_pair_cloud=btn_rm_pair_cloud,
+        webdav_url_edit=webdav_url_edit,
+        webdav_user_edit=webdav_user_edit,
+        webdav_pass_edit=webdav_pass_edit,
+        webdav_remote_dir_edit=webdav_remote_dir_edit,
+        sftp_host_edit=sftp_host_edit,
+        sftp_port_edit=sftp_port_edit,
+        sftp_user_edit=sftp_user_edit,
+        sftp_key_edit=sftp_key_edit,
+        sftp_remote_dir_edit=sftp_remote_dir_edit,
+        koreader_host_edit=koreader_host_edit,
+        koreader_port_edit=koreader_port_edit,
+        koreader_pass_edit=koreader_pass_edit,
+        koreader_remote_dir_edit=koreader_remote_dir_edit,
+        device_sync_delete_after_selector=device_sync_delete_after_selector,
+        btn_sync_test_conn=btn_sync_test_conn,
+        btn_sync_dry_run=btn_sync_dry_run,
+        btn_sync_now=btn_sync_now,
+    )
 
-def _build_lan_server_section(win, s_layout):
+
+def _build_lan_server_section(
+    win: Any,
+    s_layout: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+) -> _LanServerRefs:
     title = tr("settings.sec_lan_server")
     card_lan, l_lan = create_section_card(title)
-    _register_card(win, card_lan, "delivery", title, studio_only=True)
+    _register_card(registry, card_lan, "delivery", title, studio_only=True)
 
-    def _cur_lan_auth():
+    def _cur_lan_auth() -> str:
         return str(win.app_settings.get("lan_server_auth_mode", "none") or "none").strip().lower()
 
     ctrl_widget = QWidget()
@@ -499,166 +636,182 @@ def _build_lan_server_section(win, s_layout):
     ctrl_lay.setContentsMargins(0, 0, 0, 0)
     ctrl_lay.setSpacing(8)
 
-    win.lbl_lan_settings_status = QLabel(tr("settings.lan_status_stopped"))
-    win.lbl_lan_settings_status.setObjectName("RowDesc")
-    ctrl_lay.addWidget(win.lbl_lan_settings_status)
+    lbl_lan_settings_status = QLabel(tr("settings.lan_status_stopped"))
+    lbl_lan_settings_status.setObjectName("RowDesc")
+    ctrl_lay.addWidget(lbl_lan_settings_status)
 
-    win.btn_lan_settings_toggle = QPushButton(tr("settings.btn_lan_start"))
-    win.btn_lan_settings_toggle.setObjectName("AccentButton")
-    win.btn_lan_settings_toggle.setProperty("variant", "primary")
-    win.btn_lan_settings_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_lan_settings_toggle.clicked.connect(win.toggle_lan_server_background)
-    ctrl_lay.addWidget(win.btn_lan_settings_toggle)
+    btn_lan_settings_toggle = QPushButton(tr("settings.btn_lan_start"))
+    btn_lan_settings_toggle.setObjectName("AccentButton")
+    btn_lan_settings_toggle.setProperty("variant", "primary")
+    btn_lan_settings_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_lan_settings_toggle.clicked.connect(win.toggle_lan_server_background)
+    ctrl_lay.addWidget(btn_lan_settings_toggle)
 
-    win.btn_lan_settings_qr = QPushButton(tr("settings.btn_lan_show_qr"))
-    win.btn_lan_settings_qr.setObjectName("SecondaryButton")
-    win.btn_lan_settings_qr.setProperty("variant", "secondary")
-    win.btn_lan_settings_qr.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_lan_settings_qr.clicked.connect(lambda: win.open_lan_server_dialog(initial_mode="web"))
-    ctrl_lay.addWidget(win.btn_lan_settings_qr)
+    btn_lan_settings_qr = QPushButton(tr("settings.btn_lan_show_qr"))
+    btn_lan_settings_qr.setObjectName("SecondaryButton")
+    btn_lan_settings_qr.setProperty("variant", "secondary")
+    btn_lan_settings_qr.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_lan_settings_qr.clicked.connect(lambda: win.open_lan_server_dialog(initial_mode="web"))
+    ctrl_lay.addWidget(btn_lan_settings_qr)
 
     _register_row(
-        win, card_lan, "delivery", l_lan,
+        registry, card_lan, "delivery", l_lan,
         tr("settings.lbl_lan_status"),
         tr("settings.desc_lan_status"),
         ctrl_widget,
     )
 
-    win.lan_port_edit = QLineEdit(str(win.app_settings.get("lan_server_port", "8787")))
-    win.lan_port_edit.setProperty("mono", True)
-    win.lan_port_edit.setPlaceholderText("8787")
-    win.lan_port_edit.setFixedWidth(96)
-    win.lan_port_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    win.lan_port_edit.textEdited.connect(
+    lan_port_edit = QLineEdit(str(win.app_settings.get("lan_server_port", "8787")))
+    lan_port_edit.setProperty("mono", True)
+    lan_port_edit.setPlaceholderText("8787")
+    lan_port_edit.setFixedWidth(96)
+    lan_port_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    lan_port_edit.textEdited.connect(
         lambda v: win.on_lan_server_setting_changed("lan_server_port", v.strip())
         if v.strip().isdigit()
         else None
     )
     _register_row(
-        win, card_lan, "delivery", l_lan,
+        registry, card_lan, "delivery", l_lan,
         tr("settings.lbl_lan_port"),
         tr("settings.desc_lan_port"),
-        win.lan_port_edit,
+        lan_port_edit,
     )
 
-    win.lan_opds_enabled_selector = PillSelector(
+    lan_opds_enabled_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("lan_server_opds_enabled", "true")),
         callback=lambda v: win.on_lan_server_setting_changed("lan_server_opds_enabled", v),
     )
     _register_row(
-        win, card_lan, "delivery", l_lan,
+        registry, card_lan, "delivery", l_lan,
         tr("settings.lbl_lan_opds_enable"),
         tr("settings.desc_lan_opds_enable"),
-        win.lan_opds_enabled_selector,
+        lan_opds_enabled_selector,
     )
 
-    win.lan_opds_on_demand_selector = PillSelector(
+    lan_opds_on_demand_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("lan_server_opds_on_demand", "true")),
         callback=lambda v: win.on_lan_server_setting_changed("lan_server_opds_on_demand", v),
     )
     _register_row(
-        win, card_lan, "delivery", l_lan,
+        registry, card_lan, "delivery", l_lan,
         tr("settings.lbl_lan_opds_on_demand"),
         tr("settings.desc_lan_opds_on_demand"),
-        win.lan_opds_on_demand_selector,
+        lan_opds_on_demand_selector,
     )
 
-    win.lan_bg_mode_selector = PillSelector(
+    lan_bg_mode_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("lan_server_background_mode", "false")),
         callback=lambda v: win.on_lan_server_setting_changed("lan_server_background_mode", v),
     )
     _register_row(
-        win, card_lan, "delivery", l_lan,
+        registry, card_lan, "delivery", l_lan,
         tr("settings.lbl_lan_bg_mode"),
         tr("settings.desc_lan_bg_mode"),
-        win.lan_bg_mode_selector,
+        lan_bg_mode_selector,
     )
 
-    win.lan_autostart_selector = PillSelector(
+    lan_autostart_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("lan_server_autostart", "false")),
         callback=lambda v: win.on_lan_server_setting_changed("lan_server_autostart", v),
     )
     _register_row(
-        win, card_lan, "delivery", l_lan,
+        registry, card_lan, "delivery", l_lan,
         tr("settings.lbl_lan_autostart"),
         tr("settings.desc_lan_autostart"),
-        win.lan_autostart_selector,
+        lan_autostart_selector,
     )
 
-    win.lan_auth_mode_combo = FormatComboBox()
-    win.lan_auth_mode_combo.setMinimumWidth(220)
+    lan_auth_mode_combo = FormatComboBox()
+    lan_auth_mode_combo.setMinimumWidth(220)
     for lbl_k, val in (
         ("lan_server.auth_none", "none"),
         ("lan_server.auth_token", "token"),
         ("lan_server.auth_basic", "basic"),
     ):
-        win.lan_auth_mode_combo.addItem(tr(lbl_k), val)
-    a_idx = win.lan_auth_mode_combo.findData(_cur_lan_auth())
-    win.lan_auth_mode_combo.setCurrentIndex(a_idx if a_idx >= 0 else 0)
-    win.lan_auth_mode_combo.currentIndexChanged.connect(
-        lambda idx: win.on_lan_server_setting_changed("lan_server_auth_mode", win.lan_auth_mode_combo.itemData(idx))
-        if idx >= 0 and win.lan_auth_mode_combo.itemData(idx)
+        lan_auth_mode_combo.addItem(tr(lbl_k), val)
+    a_idx = lan_auth_mode_combo.findData(_cur_lan_auth())
+    lan_auth_mode_combo.setCurrentIndex(a_idx if a_idx >= 0 else 0)
+    lan_auth_mode_combo.currentIndexChanged.connect(
+        lambda idx: win.on_lan_server_setting_changed("lan_server_auth_mode", lan_auth_mode_combo.itemData(idx))
+        if idx >= 0 and lan_auth_mode_combo.itemData(idx)
         else None
     )
     _register_row(
-        win, card_lan, "delivery", l_lan,
+        registry, card_lan, "delivery", l_lan,
         tr("settings.lbl_lan_auth_mode"),
         tr("settings.desc_lan_auth_mode"),
-        win.lan_auth_mode_combo,
+        lan_auth_mode_combo,
     )
 
     lan_creds_widget = QWidget()
     lan_creds_lay = QHBoxLayout(lan_creds_widget)
     lan_creds_lay.setContentsMargins(0, 0, 0, 0)
     lan_creds_lay.setSpacing(8)
-    win.lan_user_edit = QLineEdit(str(win.app_settings.get("lan_server_username", "fbc")))
-    win.lan_user_edit.setPlaceholderText(tr("lan_server.ph_username"))
-    win.lan_user_edit.setFixedWidth(150)
-    win.lan_user_edit.textChanged.connect(
+    lan_user_edit = QLineEdit(str(win.app_settings.get("lan_server_username", "fbc")))
+    lan_user_edit.setPlaceholderText(tr("lan_server.ph_username"))
+    lan_user_edit.setFixedWidth(150)
+    lan_user_edit.textChanged.connect(
         lambda v: win.on_lan_server_setting_changed("lan_server_username", v.strip() or "fbc")
     )
-    lan_creds_lay.addWidget(win.lan_user_edit)
-    win.lan_pass_edit = QLineEdit(str(win.app_settings.get("lan_server_password", "")))
-    win.lan_pass_edit.setPlaceholderText(tr("lan_server.ph_password"))
-    win.lan_pass_edit.setEchoMode(QLineEdit.EchoMode.Password)
-    win.lan_pass_edit.setFixedWidth(160)
-    win.lan_pass_edit.textChanged.connect(
+    lan_creds_lay.addWidget(lan_user_edit)
+    lan_pass_edit = QLineEdit(str(win.app_settings.get("lan_server_password", "")))
+    lan_pass_edit.setPlaceholderText(tr("lan_server.ph_password"))
+    lan_pass_edit.setEchoMode(QLineEdit.EchoMode.Password)
+    lan_pass_edit.setFixedWidth(160)
+    lan_pass_edit.textChanged.connect(
         lambda v: win.on_lan_server_setting_changed("lan_server_password", v)
     )
-    lan_creds_lay.addWidget(win.lan_pass_edit)
+    lan_creds_lay.addWidget(lan_pass_edit)
     _register_row(
-        win, card_lan, "delivery", l_lan,
+        registry, card_lan, "delivery", l_lan,
         tr("settings.lbl_lan_creds"),
         tr("settings.desc_lan_creds"),
         lan_creds_widget,
         cond=lambda: _cur_lan_auth() == "basic",
     )
 
-    win.lan_only_selector = PillSelector(
+    lan_only_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("lan_server_lan_only", "true")),
         callback=lambda v: win.on_lan_server_setting_changed("lan_server_lan_only", v),
     )
     _register_row(
-        win, card_lan, "delivery", l_lan,
+        registry, card_lan, "delivery", l_lan,
         tr("settings.lbl_lan_only"),
         tr("settings.desc_lan_only"),
-        win.lan_only_selector,
+        lan_only_selector,
     )
 
     s_layout.addWidget(card_lan)
-    if hasattr(win, "refresh_lan_server_ui_state"):
-        win.refresh_lan_server_ui_state()
+    return _LanServerRefs(
+        lbl_lan_settings_status=lbl_lan_settings_status,
+        btn_lan_settings_toggle=btn_lan_settings_toggle,
+        btn_lan_settings_qr=btn_lan_settings_qr,
+        lan_port_edit=lan_port_edit,
+        lan_opds_enabled_selector=lan_opds_enabled_selector,
+        lan_opds_on_demand_selector=lan_opds_on_demand_selector,
+        lan_bg_mode_selector=lan_bg_mode_selector,
+        lan_autostart_selector=lan_autostart_selector,
+        lan_auth_mode_combo=lan_auth_mode_combo,
+        lan_user_edit=lan_user_edit,
+        lan_pass_edit=lan_pass_edit,
+        lan_only_selector=lan_only_selector,
+    )
 
 
-def _build_clipper_section(win, s_layout):
+def _build_clipper_section(
+    win: Any,
+    s_layout: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+) -> _ClipperRefs:
     title = tr("settings.sec_clipper")
     card_clipper, l_clipper = create_section_card(title)
-    _register_card(win, card_clipper, "clipper", title)
+    _register_card(registry, card_clipper, "clipper", title)
 
     clipper_on = lambda: _is_true(win, "clipper_enabled", "false")  # noqa: E731
 
@@ -667,25 +820,25 @@ def _build_clipper_section(win, s_layout):
     enable_lay.setContentsMargins(0, 0, 0, 0)
     enable_lay.setSpacing(10)
 
-    win.clipper_enabled_selector = PillSelector(
+    clipper_enabled_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("clipper_enabled", "false")),
         callback=lambda v: win.on_lan_server_setting_changed("clipper_enabled", v),
     )
-    enable_lay.addWidget(win.clipper_enabled_selector)
+    enable_lay.addWidget(clipper_enabled_selector)
 
-    win.lbl_clipper_settings_status = QLabel(tr("settings.clipper_status_stopped"))
-    win.lbl_clipper_settings_status.setObjectName("RowDesc")
-    enable_lay.addWidget(win.lbl_clipper_settings_status)
+    lbl_clipper_settings_status = QLabel(tr("settings.clipper_status_stopped"))
+    lbl_clipper_settings_status.setObjectName("RowDesc")
+    enable_lay.addWidget(lbl_clipper_settings_status)
 
     _register_row(
-        win, card_clipper, "clipper", l_clipper,
+        registry, card_clipper, "clipper", l_clipper,
         tr("settings.lbl_clipper_enable"),
         tr("settings.desc_clipper_enable"),
         enable_widget,
     )
 
-    win.clipper_action_selector = PillSelector(
+    clipper_action_selector = PillSelector(
         [
             (tr("settings.opt_clipper_library_and_queue"), "library_and_queue"),
             (tr("settings.opt_clipper_library"), "library"),
@@ -694,23 +847,23 @@ def _build_clipper_section(win, s_layout):
         callback=lambda v: win.on_lan_server_setting_changed("clipper_default_action", v),
     )
     _register_row(
-        win, card_clipper, "clipper", l_clipper,
+        registry, card_clipper, "clipper", l_clipper,
         tr("settings.lbl_clipper_action"),
         tr("settings.desc_clipper_action"),
-        win.clipper_action_selector,
+        clipper_action_selector,
         cond=clipper_on,
     )
 
-    win.clipper_images_selector = PillSelector(
+    clipper_images_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("clipper_include_images", "true")),
         callback=lambda v: win.on_lan_server_setting_changed("clipper_include_images", v),
     )
     _register_row(
-        win, card_clipper, "clipper", l_clipper,
+        registry, card_clipper, "clipper", l_clipper,
         tr("settings.lbl_clipper_images"),
         tr("settings.desc_clipper_images"),
-        win.clipper_images_selector,
+        clipper_images_selector,
         cond=clipper_on,
     )
 
@@ -719,30 +872,30 @@ def _build_clipper_section(win, s_layout):
     tok_lay.setContentsMargins(0, 0, 0, 0)
     tok_lay.setSpacing(8)
 
-    win.clipper_token_edit = QLineEdit(str(win.app_settings.get("clipper_token", "")))
-    win.clipper_token_edit.setReadOnly(True)
-    win.clipper_token_edit.setProperty("mono", True)
-    win.clipper_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
-    win.clipper_token_edit.setPlaceholderText(tr("settings.ph_clipper_token"))
-    win.clipper_token_edit.setMinimumWidth(200)
-    tok_lay.addWidget(win.clipper_token_edit)
+    clipper_token_edit = QLineEdit(str(win.app_settings.get("clipper_token", "")))
+    clipper_token_edit.setReadOnly(True)
+    clipper_token_edit.setProperty("mono", True)
+    clipper_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
+    clipper_token_edit.setPlaceholderText(tr("settings.ph_clipper_token"))
+    clipper_token_edit.setMinimumWidth(200)
+    tok_lay.addWidget(clipper_token_edit)
 
-    win.btn_clipper_copy_token = QPushButton(tr("settings.btn_clipper_copy_token"))
-    win.btn_clipper_copy_token.setObjectName("SecondaryButton")
-    win.btn_clipper_copy_token.setProperty("variant", "secondary")
-    win.btn_clipper_copy_token.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_clipper_copy_token.clicked.connect(win.copy_clipper_token_to_clipboard)
-    tok_lay.addWidget(win.btn_clipper_copy_token)
+    btn_clipper_copy_token = QPushButton(tr("settings.btn_clipper_copy_token"))
+    btn_clipper_copy_token.setObjectName("SecondaryButton")
+    btn_clipper_copy_token.setProperty("variant", "secondary")
+    btn_clipper_copy_token.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_clipper_copy_token.clicked.connect(win.copy_clipper_token_to_clipboard)
+    tok_lay.addWidget(btn_clipper_copy_token)
 
-    win.btn_clipper_regen_token = QPushButton(tr("settings.btn_clipper_regen_token"))
-    win.btn_clipper_regen_token.setObjectName("SecondaryButton")
-    win.btn_clipper_regen_token.setProperty("variant", "secondary")
-    win.btn_clipper_regen_token.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_clipper_regen_token.clicked.connect(win.regenerate_clipper_token_clicked)
-    tok_lay.addWidget(win.btn_clipper_regen_token)
+    btn_clipper_regen_token = QPushButton(tr("settings.btn_clipper_regen_token"))
+    btn_clipper_regen_token.setObjectName("SecondaryButton")
+    btn_clipper_regen_token.setProperty("variant", "secondary")
+    btn_clipper_regen_token.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_clipper_regen_token.clicked.connect(win.regenerate_clipper_token_clicked)
+    tok_lay.addWidget(btn_clipper_regen_token)
 
     _register_row(
-        win, card_clipper, "clipper", l_clipper,
+        registry, card_clipper, "clipper", l_clipper,
         tr("settings.lbl_clipper_token"),
         tr("settings.desc_clipper_token"),
         tok_widget,
@@ -755,40 +908,53 @@ def _build_clipper_section(win, s_layout):
         lbl_clipper_kr_warn.setWordWrap(True)
         lbl_clipper_kr_warn.setProperty("status", "warn")
         l_clipper.addWidget(lbl_clipper_kr_warn)
-        _register_sub_cond(win, lbl_clipper_kr_warn, clipper_on)
+        _register_sub_cond(registry, lbl_clipper_kr_warn, clipper_on)
 
-    win.clipper_allow_lan_selector = PillSelector(
+    clipper_allow_lan_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("clipper_allow_lan", "false")),
         callback=lambda v: win.on_lan_server_setting_changed("clipper_allow_lan", v),
     )
     _register_row(
-        win, card_clipper, "clipper", l_clipper,
+        registry, card_clipper, "clipper", l_clipper,
         tr("settings.lbl_clipper_allow_lan"),
         tr("settings.desc_clipper_allow_lan"),
-        win.clipper_allow_lan_selector,
+        clipper_allow_lan_selector,
         cond=clipper_on,
     )
 
     s_layout.addWidget(card_clipper)
-    if hasattr(win, "refresh_clipper_ui_state"):
-        win.refresh_clipper_ui_state()
+    return _ClipperRefs(
+        clipper_enabled_selector=clipper_enabled_selector,
+        lbl_clipper_settings_status=lbl_clipper_settings_status,
+        clipper_action_selector=clipper_action_selector,
+        clipper_images_selector=clipper_images_selector,
+        clipper_token_edit=clipper_token_edit,
+        btn_clipper_copy_token=btn_clipper_copy_token,
+        btn_clipper_regen_token=btn_clipper_regen_token,
+        clipper_allow_lan_selector=clipper_allow_lan_selector,
+    )
 
-def _build_email_section(win, s_layout):
+
+def _build_email_section(
+    win: Any,
+    s_layout: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+) -> _EmailRefs:
     title = tr("settings.sec_email")
     card_email, l_email = create_section_card(title)
-    _register_card(win, card_email, "delivery", title)
+    _register_card(registry, card_email, "delivery", title)
 
-    win.email_auto_selector = PillSelector(
+    email_auto_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("email_auto_send", "false")),
         callback=win.on_email_auto_changed,
     )
     _register_row(
-        win, card_email, "delivery", l_email,
+        registry, card_email, "delivery", l_email,
         tr("settings.lbl_email_auto"),
         tr("settings.desc_email_auto"),
-        win.email_auto_selector,
+        email_auto_selector,
     )
 
     smtp_srv_widget = QWidget()
@@ -796,29 +962,29 @@ def _build_email_section(win, s_layout):
     smtp_srv_layout.setContentsMargins(0, 0, 0, 0)
     smtp_srv_layout.setSpacing(8)
 
-    win.smtp_host_edit = QLineEdit(win.app_settings.get("smtp_host", ""))
-    win.smtp_host_edit.setPlaceholderText("smtp.example.com")
-    win.smtp_host_edit.setFixedWidth(200)
-    win.smtp_host_edit.textChanged.connect(lambda v: win.on_email_field_changed("smtp_host", v))
-    smtp_srv_layout.addWidget(win.smtp_host_edit)
+    smtp_host_edit = QLineEdit(win.app_settings.get("smtp_host", ""))
+    smtp_host_edit.setPlaceholderText("smtp.example.com")
+    smtp_host_edit.setFixedWidth(200)
+    smtp_host_edit.textChanged.connect(lambda v: win.on_email_field_changed("smtp_host", v))
+    smtp_srv_layout.addWidget(smtp_host_edit)
 
     smtp_srv_layout.addWidget(QLabel(tr("settings.lbl_port")))
-    win.smtp_port_edit = QLineEdit(str(win.app_settings.get("smtp_port", "465")))
-    win.smtp_port_edit.setProperty("mono", True)
-    win.smtp_port_edit.setPlaceholderText("465")
-    win.smtp_port_edit.setFixedWidth(68)
-    win.smtp_port_edit.textChanged.connect(lambda v: win.on_email_field_changed("smtp_port", v))
-    smtp_srv_layout.addWidget(win.smtp_port_edit)
+    smtp_port_edit = QLineEdit(str(win.app_settings.get("smtp_port", "465")))
+    smtp_port_edit.setProperty("mono", True)
+    smtp_port_edit.setPlaceholderText("465")
+    smtp_port_edit.setFixedWidth(68)
+    smtp_port_edit.textChanged.connect(lambda v: win.on_email_field_changed("smtp_port", v))
+    smtp_srv_layout.addWidget(smtp_port_edit)
 
-    win.smtp_sec_selector = PillSelector(
+    smtp_sec_selector = PillSelector(
         [("SSL", "ssl"), ("STARTTLS", "starttls"), (tr("settings.opt_none"), "none")],
         default=win.app_settings.get("smtp_security", "ssl"),
         callback=lambda v: win.on_email_field_changed("smtp_security", v),
     )
-    smtp_srv_layout.addWidget(win.smtp_sec_selector)
+    smtp_srv_layout.addWidget(smtp_sec_selector)
 
     _register_row(
-        win, card_email, "delivery", l_email,
+        registry, card_email, "delivery", l_email,
         tr("settings.lbl_smtp"),
         tr("settings.desc_smtp"),
         smtp_srv_widget,
@@ -829,21 +995,21 @@ def _build_email_section(win, s_layout):
     smtp_auth_layout.setContentsMargins(0, 0, 0, 0)
     smtp_auth_layout.setSpacing(8)
 
-    win.smtp_user_edit = QLineEdit(win.app_settings.get("smtp_user", ""))
-    win.smtp_user_edit.setPlaceholderText("user@example.com")
-    win.smtp_user_edit.setFixedWidth(185)
-    win.smtp_user_edit.textChanged.connect(lambda v: win.on_email_field_changed("smtp_user", v))
-    smtp_auth_layout.addWidget(win.smtp_user_edit)
+    smtp_user_edit = QLineEdit(win.app_settings.get("smtp_user", ""))
+    smtp_user_edit.setPlaceholderText("user@example.com")
+    smtp_user_edit.setFixedWidth(185)
+    smtp_user_edit.textChanged.connect(lambda v: win.on_email_field_changed("smtp_user", v))
+    smtp_auth_layout.addWidget(smtp_user_edit)
 
-    win.smtp_pass_edit = QLineEdit(win.app_settings.get("smtp_password", ""))
-    win.smtp_pass_edit.setPlaceholderText(tr("settings.ph_password"))
-    win.smtp_pass_edit.setEchoMode(QLineEdit.EchoMode.Password)
-    win.smtp_pass_edit.setFixedWidth(185)
-    win.smtp_pass_edit.textChanged.connect(lambda v: win.on_email_field_changed("smtp_password", v))
-    smtp_auth_layout.addWidget(win.smtp_pass_edit)
+    smtp_pass_edit = QLineEdit(win.app_settings.get("smtp_password", ""))
+    smtp_pass_edit.setPlaceholderText(tr("settings.ph_password"))
+    smtp_pass_edit.setEchoMode(QLineEdit.EchoMode.Password)
+    smtp_pass_edit.setFixedWidth(185)
+    smtp_pass_edit.textChanged.connect(lambda v: win.on_email_field_changed("smtp_password", v))
+    smtp_auth_layout.addWidget(smtp_pass_edit)
 
     _register_row(
-        win, card_email, "delivery", l_email,
+        registry, card_email, "delivery", l_email,
         tr("settings.lbl_creds"),
         tr("settings.desc_creds"),
         smtp_auth_widget,
@@ -861,35 +1027,46 @@ def _build_email_section(win, s_layout):
     email_addr_layout.setContentsMargins(0, 0, 0, 0)
     email_addr_layout.setSpacing(8)
 
-    win.email_from_edit = QLineEdit(win.app_settings.get("email_from", ""))
-    win.email_from_edit.setPlaceholderText(tr("settings.ph_sender"))
-    win.email_from_edit.setFixedWidth(185)
-    win.email_from_edit.textChanged.connect(lambda v: win.on_email_field_changed("email_from", v))
-    email_addr_layout.addWidget(win.email_from_edit)
+    email_from_edit = QLineEdit(win.app_settings.get("email_from", ""))
+    email_from_edit.setPlaceholderText(tr("settings.ph_sender"))
+    email_from_edit.setFixedWidth(185)
+    email_from_edit.textChanged.connect(lambda v: win.on_email_field_changed("email_from", v))
+    email_addr_layout.addWidget(email_from_edit)
 
     email_addr_layout.addWidget(QLabel(tr("settings.lbl_to")))
-    win.email_to_edit = QLineEdit(win.app_settings.get("email_to", ""))
-    win.email_to_edit.setPlaceholderText("reader@kindle.com")
-    win.email_to_edit.setFixedWidth(185)
-    win.email_to_edit.textChanged.connect(lambda v: win.on_email_field_changed("email_to", v))
-    email_addr_layout.addWidget(win.email_to_edit)
+    email_to_edit = QLineEdit(win.app_settings.get("email_to", ""))
+    email_to_edit.setPlaceholderText("reader@kindle.com")
+    email_to_edit.setFixedWidth(185)
+    email_to_edit.textChanged.connect(lambda v: win.on_email_field_changed("email_to", v))
+    email_addr_layout.addWidget(email_to_edit)
 
     _register_row(
-        win, card_email, "delivery", l_email,
+        registry, card_email, "delivery", l_email,
         tr("settings.lbl_addrs"),
         tr("settings.desc_addrs"),
         email_addr_widget,
     )
 
-    win.btn_test_email = QPushButton(tr("settings.btn_test_email"))
-    win.btn_test_email.setObjectName("SecondaryButton")
-    win.btn_test_email.setProperty("variant", "secondary")
-    win.btn_test_email.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_test_email.clicked.connect(win.send_test_email_clicked)
+    btn_test_email = QPushButton(tr("settings.btn_test_email"))
+    btn_test_email.setObjectName("SecondaryButton")
+    btn_test_email.setProperty("variant", "secondary")
+    btn_test_email.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_test_email.clicked.connect(win.send_test_email_clicked)
     _register_row(
-        win, card_email, "delivery", l_email,
+        registry, card_email, "delivery", l_email,
         tr("settings.lbl_email_test"),
         tr("settings.desc_email_test"),
-        win.btn_test_email,
+        btn_test_email,
     )
     s_layout.addWidget(card_email)
+    return _EmailRefs(
+        email_auto_selector=email_auto_selector,
+        smtp_host_edit=smtp_host_edit,
+        smtp_port_edit=smtp_port_edit,
+        smtp_sec_selector=smtp_sec_selector,
+        smtp_user_edit=smtp_user_edit,
+        smtp_pass_edit=smtp_pass_edit,
+        email_from_edit=email_from_edit,
+        email_to_edit=email_to_edit,
+        btn_test_email=btn_test_email,
+    )

@@ -916,14 +916,15 @@ class TestLanServerDialogUI(unittest.TestCase):
         try:
             from core.i18n import tr
 
-            build_settings_page(host, container)
+            settings_refs = build_settings_page(host, container)
+            host.views = SimpleNamespace(settings=settings_refs)
             host._settings_active_category = "delivery"
             apply_settings_filter_and_visibility(host, reset_scroll=False)
 
             # При auth_mode="none" строка Basic Auth скрыта, при "basic" — показана
-            self.assertFalse(host.lan_user_edit.isVisibleTo(container))
+            self.assertFalse(settings_refs.lan_user_edit.isVisibleTo(container))
             host.on_lan_server_setting_changed("lan_server_auth_mode", "basic")
-            self.assertTrue(host.lan_user_edit.isVisibleTo(container))
+            self.assertTrue(settings_refs.lan_user_edit.isVisibleTo(container))
             host.on_lan_server_setting_changed("lan_server_auth_mode", "none")
 
             # Трей при остановленном сервере содержит пункт запуска

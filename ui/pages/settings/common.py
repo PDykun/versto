@@ -1,9 +1,20 @@
 """Общие хелперы категорий, фильтрации и условной видимости страницы настроек."""
 
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from PyQt6.QtWidgets import QWidget
+
 from core.config import DEFAULT_OUTPUT_FORMAT, is_basic_ui_mode
 from core.i18n import tr
 from core.metadata_lookup import get_default_enabled_providers
 from ui.theme import add_setting_row
+
+if TYPE_CHECKING:
+    from ui.pages.refs import SettingsPageRefs
 
 SETTINGS_CATEGORIES = (
     ("general", "settings.cat_general"),
@@ -20,23 +31,46 @@ SETTINGS_CATEGORIES = (
 STUDIO_ONLY_SETTINGS_CATEGORIES = frozenset({"text", "images", "automation", "ai"})
 
 
-def _is_true(win, key, default="false"):
+@dataclass(slots=True)
+class SettingsBuildRegistry:
+    """Реестр карточек, строк и условных подвиджетов, собираемый при построении страницы настроек."""
+
+    cards: list[dict[str, Any]] = field(default_factory=list)
+    rows: list[dict[str, Any]] = field(default_factory=list)
+    sub_conditions: list[tuple[QWidget, Callable[[], bool]]] = field(default_factory=list)
+
+
+def _get_settings_refs(win: Any, refs: SettingsPageRefs | None = None) -> SettingsPageRefs | None:
+    if refs is not None:
+        return refs
+    views = getattr(win, "views", None)
+    return getattr(views, "settings", None) if views is not None else None
+
+
+def _is_true(win: Any, key: str, default: str = "false") -> bool:
     return str(win.app_settings.get(key, default)).strip().lower() == "true"
 
 
-def _cur_format(win):
+def _cur_format(win: Any) -> str:
     return str(win.app_settings.get("output_format", DEFAULT_OUTPUT_FORMAT)).strip().lower()
 
 
-def _active_metadata_providers(win):
+def _active_metadata_providers(win: Any) -> set[str]:
     raw = win.app_settings.get("metadata_providers")
     if raw is None:
         return set(get_default_enabled_providers(win.app_settings.get("language")))
     return set(raw)
 
 
-def _register_card(win, card, category, title_text, *, studio_only=False):
-    win._settings_cards.append({
+def _register_card(
+    registry: SettingsBuildRegistry,
+    card: QWidget,
+    category: str,
+    title_text: str,
+    *,
+    studio_only: bool = False,
+) -> None:
+    registry.cards.append({
         "card": card,
         "category": category,
         "title": str(title_text or "").lower(),
@@ -44,9 +78,20 @@ def _register_card(win, card, category, title_text, *, studio_only=False):
     })
 
 
-def _register_row(win, card, category, parent_layout, title, subtitle, right_widget, *, cond=None, extra_widgets=None):
-    row_widget = add_setting_row(parent_layout, title, subtitle, right_widget)
-    win._settings_rows.append({
+def _register_row(
+    registry: SettingsBuildRegistry,
+    card: QWidget,
+    category: str,
+    parent_layout: Any,
+    title: str,
+    subtitle: str,
+    right_widget: QWidget,
+    *,
+    cond: Callable[[], bool] | None = None,
+    extra_widgets: list[tuple[QWidget, Callable[[], bool]]] | None = None,
+) -> QWidget:
+    row_widget: QWidget = add_setting_row(parent_layout, title, subtitle, right_widget)
+    registry.rows.append({
         "widget": row_widget,
         "card": card,
         "category": category,
@@ -57,12 +102,25 @@ def _register_row(win, card, category, parent_layout, title, subtitle, right_wid
     return row_widget
 
 
-def _register_sub_cond(win, widget, cond):
-    win._settings_sub_conditions.append((widget, cond))
+def _register_sub_cond(
+    registry: SettingsBuildRegistry,
+    widget: QWidget,
+    cond: Callable[[], bool],
+) -> None:
+    registry.sub_conditions.append((widget, cond))
 
 
-def _update_sidebar_buttons(win, *, active_cat, searching, cat_matches=None, hidden_cats=None):
-    buttons = getattr(win, "settings_cat_buttons", None) or {}
+def _update_sidebar_buttons(
+    win: Any,
+    *,
+    active_cat: str,
+    searching: bool,
+    cat_matches: dict[str, int] | None = None,
+    hidden_cats: frozenset[str] | None = None,
+    refs: SettingsPageRefs | None = None,
+) -> None:
+    srefs = _get_settings_refs(win, refs)
+    buttons = srefs.settings_cat_buttons if srefs is not None else {}
     matches = cat_matches or {}
     hidden = hidden_cats or frozenset()
     for cat_key, btn in buttons.items():
@@ -72,43 +130,53 @@ def _update_sidebar_buttons(win, *, active_cat, searching, cat_matches=None, hid
         btn.setObjectName("NavPillActive" if is_active else "NavPill")
         if hasattr(btn, "set_badge_count"):
             btn.set_badge_count(matches.get(cat_key, 0) if searching else 0)
-        btn.style().unpolish(btn)
-        btn.style().polish(btn)
+        style = btn.style()
+        if style is not None:
+            style.unpolish(btn)
+            style.polish(btn)
         btn.update()
     if hasattr(win, "_refresh_halos") and getattr(win, "_halos_active", False):
         win._refresh_halos()
 
 
-def apply_settings_filter_and_visibility(win, *, reset_scroll=False):
+def apply_settings_filter_and_visibility(
+    win: Any,
+    *,
+    reset_scroll: bool = False,
+    refs: SettingsPageRefs | None = None,
+) -> None:
     """Применяет активную категорию, живой поиск и контекстную видимость параметров."""
-    if not hasattr(win, "_settings_cards") or not hasattr(win, "_settings_rows"):
+    srefs = _get_settings_refs(win, refs)
+    if srefs is None:
         return
 
     basic_mode = is_basic_ui_mode(getattr(win, "app_settings", None))
     hidden_cats = STUDIO_ONLY_SETTINGS_CATEGORIES if basic_mode else frozenset()
 
-    search_edit = getattr(win, "settings_search_edit", None)
+    search_edit = srefs.settings_search_edit
     query = search_edit.text().strip().lower() if search_edit is not None else ""
     tokens = query.split() if query else []
-    active_cat = getattr(win, "_settings_active_category", "general")
+    active_cat = getattr(win, "_settings_active_category", None) or srefs.active_category or "general"
     valid_cats = {k for k, _ in SETTINGS_CATEGORIES}
     if active_cat not in valid_cats or active_cat in hidden_cats:
         active_cat = "general"
-        win._settings_active_category = active_cat
+    srefs.active_category = active_cat
 
-    for sub_w, cond_fn in getattr(win, "_settings_sub_conditions", ()):
+    for sub_w, cond_fn in srefs.settings_sub_conditions:
         try:
             sub_w.setVisible(bool(cond_fn()))
         except RuntimeError:
             pass
 
-    card_titles = {id(c["card"]): c["title"] for c in win._settings_cards}
-    studio_only_cards = {id(c["card"]) for c in win._settings_cards if c.get("studio_only")} if basic_mode else set()
-    card_has_visible = {id(c["card"]): False for c in win._settings_cards}
+    card_titles = {id(c["card"]): c["title"] for c in srefs.settings_cards}
+    studio_only_cards = (
+        {id(c["card"]) for c in srefs.settings_cards if c.get("studio_only")} if basic_mode else set()
+    )
+    card_has_visible = {id(c["card"]): False for c in srefs.settings_cards}
     cat_matches = {k: 0 for k, _ in SETTINGS_CATEGORIES}
     hidden_match_found = False
 
-    for entry in win._settings_rows:
+    for entry in srefs.settings_rows:
         card_id = id(entry["card"])
         hidden_in_basic = basic_mode and (entry["category"] in hidden_cats or card_id in studio_only_cards)
         if tokens:
@@ -137,7 +205,7 @@ def apply_settings_filter_and_visibility(win, *, reset_scroll=False):
                 cat_matches[entry["category"]] = cat_matches.get(entry["category"], 0) + 1
 
     any_card_visible = False
-    for c_entry in win._settings_cards:
+    for c_entry in srefs.settings_cards:
         vis = card_has_visible.get(id(c_entry["card"]), False)
         try:
             c_entry["card"].setVisible(vis)
@@ -146,7 +214,7 @@ def apply_settings_filter_and_visibility(win, *, reset_scroll=False):
         if vis:
             any_card_visible = True
 
-    empty_lbl = getattr(win, "lbl_settings_search_empty", None)
+    empty_lbl = srefs.lbl_settings_search_empty
     if empty_lbl is not None:
         try:
             show_empty = bool(tokens) and not any_card_visible
@@ -164,9 +232,10 @@ def apply_settings_filter_and_visibility(win, *, reset_scroll=False):
         searching=bool(tokens),
         cat_matches=cat_matches,
         hidden_cats=hidden_cats,
+        refs=srefs,
     )
 
-    btn_studio = getattr(win, "btn_settings_switch_studio", None)
+    btn_studio = srefs.btn_settings_switch_studio
     if btn_studio is not None:
         try:
             btn_studio.setVisible(basic_mode)
@@ -174,9 +243,11 @@ def apply_settings_filter_and_visibility(win, *, reset_scroll=False):
             pass
 
     if reset_scroll:
-        scroll = getattr(win, "settings_scroll", None)
+        scroll = srefs.settings_scroll
         if scroll is not None:
             try:
-                scroll.verticalScrollBar().setValue(0)
+                vbar = scroll.verticalScrollBar()
+                if vbar is not None:
+                    vbar.setValue(0)
             except RuntimeError:
                 pass

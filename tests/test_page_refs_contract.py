@@ -12,21 +12,8 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 UI_PAGES_DIR = ROOT_DIR / "ui" / "pages"
 
 # Убывающий список ещё не мигрированных модулей ui/pages/, которые пока пишут виджеты в win.<attr>.
-# По мере перевода каждой страницы на *PageRefs соответствующий путь обязан удаляться отсюда.
-_UNMIGRATED_PAGE_FILES: frozenset[str] = frozenset(
-    {
-        "ui/pages/settings/__init__.py",
-        "ui/pages/settings/ai.py",
-        "ui/pages/settings/automation.py",
-        "ui/pages/settings/common.py",
-        "ui/pages/settings/delivery.py",
-        "ui/pages/settings/format_text.py",
-        "ui/pages/settings/general.py",
-        "ui/pages/settings/images.py",
-        "ui/pages/settings/library.py",
-        "ui/pages/settings/plugins.py",
-    }
-)
+# Все модули ui/pages/ переведены на типизированные *PageRefs.
+_UNMIGRATED_PAGE_FILES: frozenset[str] = frozenset()
 
 
 def _find_win_attr_writes(py_path: Path) -> list[tuple[int, str]]:
@@ -442,6 +429,68 @@ class TestPageRefsContract(unittest.TestCase):
             self.assertIsInstance(refs.lib_source_combo, QComboBox)
             self.assertIsInstance(refs.online_lib_tree, QTreeWidget)
             self.assertIsInstance(refs.online_lib_search_edit, QLineEdit)
+            self.assertEqual(set(win.__dict__.keys()), before_attrs)
+        finally:
+            parent.deleteLater()
+            app.processEvents()
+
+    def test_build_settings_page_returns_typed_refs_without_mutating_win(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import (
+            QApplication,
+            QComboBox,
+            QLineEdit,
+            QScrollArea,
+            QTableWidget,
+            QWidget,
+        )
+
+        from ui.pages.refs import SettingsPageRefs
+        from ui.pages.settings import build_settings_page
+
+        app = QApplication.instance() or QApplication([])
+
+        class _StubSettingsWin:
+            def __init__(self):
+                self.app_settings = {}
+                self.files_data = {}
+                self.base_dir = "."
+                self.is_dark_theme = True
+                self.current_lang = "ru"
+
+            def is_autostart_enabled(self) -> bool:
+                return False
+
+            def is_debug_logging_enabled(self) -> bool:
+                return False
+
+            def get_available_fonts(self):
+                return []
+
+            def _get_user_state_db_path_text(self) -> str:
+                return "/tmp/state.db"
+
+            def _populate_data_combo(self, cb, options, default_val):
+                cb.clear()
+                for label, val in options:
+                    cb.addItem(label, val)
+
+            def __getattr__(self, _name):
+                return lambda *a, **kw: None
+
+        win = _StubSettingsWin()
+        before_attrs = set(win.__dict__.keys())
+        parent = QWidget()
+        try:
+            refs = build_settings_page(win, parent)
+            self.assertIsInstance(refs, SettingsPageRefs)
+            self.assertIsInstance(refs.settings_search_edit, QLineEdit)
+            self.assertIsInstance(refs.settings_scroll, QScrollArea)
+            self.assertIsInstance(refs.device_profile_combo, QComboBox)
+            self.assertIsInstance(refs.watch_table, QTableWidget)
+            self.assertIsInstance(refs.plugins_table, QTableWidget)
+            self.assertGreater(len(refs.settings_cards), 0)
+            self.assertGreater(len(refs.settings_cat_buttons), 0)
             self.assertEqual(set(win.__dict__.keys()), before_attrs)
         finally:
             parent.deleteLater()

@@ -71,13 +71,19 @@ def capture_ui_state(win) -> UiStateSnapshot:
             snap.converter_cards_scroll = csb.value()
         snap.converter_inspector_visible = not conv_view.converter_cover_panel.isHidden()
 
-    snap.settings_category = getattr(win, "_settings_active_category", "general") or "general"
-    if hasattr(win, "settings_search_edit"):
-        snap.settings_search = win.settings_search_edit.text()
-    if hasattr(win, "settings_scroll"):
-        sb = win.settings_scroll.verticalScrollBar()
-        if sb is not None:
-            snap.settings_scroll = sb.value()
+    settings_view = getattr(getattr(win, "views", None), "settings", None)
+    snap.settings_category = (
+        getattr(win, "_settings_active_category", None)
+        or (getattr(settings_view, "active_category", None) if settings_view is not None else None)
+        or "general"
+    )
+    if settings_view is not None:
+        if getattr(settings_view, "settings_search_edit", None) is not None:
+            snap.settings_search = settings_view.settings_search_edit.text()
+        if getattr(settings_view, "settings_scroll", None) is not None:
+            sb = settings_view.settings_scroll.verticalScrollBar()
+            if sb is not None:
+                snap.settings_scroll = sb.value()
 
     css_view = getattr(getattr(win, "views", None), "css", None)
     if css_view is not None and getattr(css_view, "btn_toggle_css_code", None) is not None:
@@ -175,16 +181,23 @@ def restore_ui_state(win, snap: UiStateSnapshot) -> None:
         win.set_preview_fullscreen(True)
 
     # 4. Настройки: активная категория, поиск и прокрутка
+    settings_view = getattr(getattr(win, "views", None), "settings", None)
     win._settings_active_category = snap.settings_category
-    if hasattr(win, "settings_search_edit"):
-        win.settings_search_edit.blockSignals(True)
-        win.settings_search_edit.setText(snap.settings_search)
-        win.settings_search_edit.blockSignals(False)
+    if settings_view is not None:
+        settings_view.active_category = snap.settings_category
+        if getattr(settings_view, "settings_search_edit", None) is not None:
+            settings_view.settings_search_edit.blockSignals(True)
+            settings_view.settings_search_edit.setText(snap.settings_search)
+            settings_view.settings_search_edit.blockSignals(False)
     from ui.pages.settings import apply_settings_filter_and_visibility
 
     apply_settings_filter_and_visibility(win, reset_scroll=False)
-    if hasattr(win, "settings_scroll") and snap.settings_scroll > 0:
-        sb = win.settings_scroll.verticalScrollBar()
+    if (
+        settings_view is not None
+        and getattr(settings_view, "settings_scroll", None) is not None
+        and snap.settings_scroll > 0
+    ):
+        sb = settings_view.settings_scroll.verticalScrollBar()
         if sb is not None:
             sb.setValue(snap.settings_scroll)
 

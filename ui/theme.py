@@ -491,10 +491,11 @@ def refresh_widget_halos(window, qss_text="", mode="dark", *, force_clear=False)
     c_nav = parse_qcolor(tokens["halo_nav"])
     c_pill = parse_qcolor(tokens["halo_pill"])
 
-    watch_delegate = getattr(window, "watch_table_row_delegate", None)
+    settings_view = getattr(getattr(window, "views", None), "settings", None)
+    watch_delegate = getattr(settings_view, "watch_table_row_delegate", None) if settings_view is not None else None
     if watch_delegate is not None:
         watch_delegate.set_tokens(tokens)
-        watch_tbl = getattr(window, "watch_table", None)
+        watch_tbl = getattr(settings_view, "watch_table", None)
         if watch_tbl is not None:
             watch_tbl.viewport().update()
     conv_view = getattr(getattr(window, "views", None), "converter", None)

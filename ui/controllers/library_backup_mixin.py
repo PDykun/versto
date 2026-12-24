@@ -60,8 +60,10 @@ class LibraryBackupMixin(ContextAwareController):
                 self.app_settings["user_state_db_path"] = "" if save_empty else target
                 self.save_app_settings()
                 self._get_user_state_store()
-                if hasattr(self, "lbl_user_state_db_path"):
-                    self.lbl_user_state_db_path.setText(self._get_user_state_db_path())
+                settings_view = getattr(getattr(self, "views", None), "settings", None)
+                lbl = getattr(settings_view, "lbl_user_state_db_path", None) if settings_view is not None else None
+                if lbl is not None:
+                    lbl.setText(self._get_user_state_db_path())
                 self._refresh_library_shelves_filter()
                 self._after_library_state_mutated(recheck_filter=True)
                 self._notify_library_info(

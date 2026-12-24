@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -109,6 +110,26 @@ class _FakeAiSettingsHost(QWidget, AiSettingsControllerMixin):
         self.btn_ai_llm_pull_model = QPushButton("Pull", self)
         self.btn_ai_tts_fetch_models = QPushButton("TTS Models", self)
         self.btn_ai_tts_pull_model = QPushButton("TTS Pull", self)
+        self.views = SimpleNamespace(
+            settings=SimpleNamespace(
+                ai_llm_url_edit=self.ai_llm_url_edit,
+                ai_image_url_edit=self.ai_image_url_edit,
+                ai_tts_url_edit=self.ai_tts_url_edit,
+                ai_tts_model_edit=self.ai_tts_model_edit,
+                ai_tts_voice_edit=self.ai_tts_voice_edit,
+                ai_llm_model_edit=self.ai_llm_model_edit,
+                lbl_ai_cache_stats=self.lbl_ai_cache_stats,
+                lbl_ai_llm_status=self.lbl_ai_llm_status,
+                lbl_ai_image_status=self.lbl_ai_image_status,
+                lbl_ai_tts_status=self.lbl_ai_tts_status,
+                btn_ai_test_llm=self.btn_ai_test_llm,
+                btn_ai_tts_fetch_voices=self.btn_ai_tts_fetch_voices,
+                btn_ai_llm_fetch_models=self.btn_ai_llm_fetch_models,
+                btn_ai_llm_pull_model=self.btn_ai_llm_pull_model,
+                btn_ai_tts_fetch_models=self.btn_ai_tts_fetch_models,
+                btn_ai_tts_pull_model=self.btn_ai_tts_pull_model,
+            )
+        )
 
     def save_app_settings(self) -> None:
         self.saved_count += 1
@@ -351,6 +372,20 @@ class _FakeDeliverySettingsHost(QWidget, DeliverySettingsControllerMixin):
             self.device_sync_mode_combo.addItem(m, m)
         self.device_sync_target_edit = QLineEdit(self)
         self.remarkable_cloud_token_edit = QLineEdit(self)
+        self.views = SimpleNamespace(
+            converter=SimpleNamespace(btn_convert=self.btn_convert),
+            settings=SimpleNamespace(
+                btn_test_email=self.btn_test_email,
+                btn_sync_test_conn=self.btn_sync_test_conn,
+                btn_sync_now=self.btn_sync_now,
+                btn_sync_dry_run=self.btn_sync_dry_run,
+                btn_sync_device=self.btn_sync_device,
+                btn_choose_sync_target=self.btn_choose_sync_target,
+                device_sync_mode_combo=self.device_sync_mode_combo,
+                device_sync_target_edit=self.device_sync_target_edit,
+                remarkable_cloud_token_edit=self.remarkable_cloud_token_edit,
+            ),
+        )
 
     def save_app_settings(self) -> None:
         self.saved_count += 1
@@ -585,6 +620,13 @@ class TestDeliverySettingsControllerMixin(unittest.TestCase):
                 for m in ("mtp", "usb", "folder", "remarkable", "webdav", "sftp", "koreader"):
                     self.device_sync_mode_combo.addItem(m, m)
                 self.btn_choose_sync_target = QPushButton("Choose", self)
+                self.views = SimpleNamespace(
+                    settings=SimpleNamespace(
+                        device_profile_combo=self.device_profile_combo,
+                        device_sync_mode_combo=self.device_sync_mode_combo,
+                        btn_choose_sync_target=self.btn_choose_sync_target,
+                    )
+                )
 
             def save_app_settings(self) -> None:
                 pass

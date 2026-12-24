@@ -67,21 +67,34 @@ class SettingsController(
         }
     )
 
+    def _setv(self, name: str):
+        views = getattr(self, "views", None)
+        srefs = getattr(views, "settings", None) if views is not None else None
+        return getattr(srefs, name, None) if srefs is not None else None
+
     def refresh_settings_visibility(self):
         from ui.pages.settings import apply_settings_filter_and_visibility
 
         apply_settings_filter_and_visibility(self._host_or_self(), reset_scroll=False)
+        srefs = getattr(getattr(self, "views", None), "settings", None)
+        if srefs is not None:
+            self._settings_active_category = srefs.active_category
 
     def select_settings_category(self, category_key):
         from ui.pages.settings import apply_settings_filter_and_visibility
 
         self._settings_active_category = str(category_key or "general")
-        search_edit = getattr(self, "settings_search_edit", None)
-        if search_edit is not None and search_edit.text():
-            search_edit.blockSignals(True)
-            search_edit.clear()
-            search_edit.blockSignals(False)
+        srefs = getattr(getattr(self, "views", None), "settings", None)
+        if srefs is not None:
+            srefs.active_category = self._settings_active_category
+            search_edit = getattr(srefs, "settings_search_edit", None)
+            if search_edit is not None and search_edit.text():
+                search_edit.blockSignals(True)
+                search_edit.clear()
+                search_edit.blockSignals(False)
         apply_settings_filter_and_visibility(self._host_or_self(), reset_scroll=True)
+        if srefs is not None:
+            self._settings_active_category = srefs.active_category
 
     def on_settings_search_changed(self, _text=None):
         from ui.pages.settings import apply_settings_filter_and_visibility
@@ -303,12 +316,13 @@ class SettingsController(
         write_fbc_config(self.fbc_config_path, self.css_path, self.app_settings)
 
     def _set_device_profile_combo(self, profile_key):
-        if hasattr(self, "device_profile_combo"):
-            idx = self.device_profile_combo.findData(profile_key)
-            if idx >= 0 and self.device_profile_combo.currentIndex() != idx:
-                self.device_profile_combo.blockSignals(True)
-                self.device_profile_combo.setCurrentIndex(idx)
-                self.device_profile_combo.blockSignals(False)
+        combo = self._setv("device_profile_combo")
+        if combo is not None:
+            idx = combo.findData(profile_key)
+            if idx >= 0 and combo.currentIndex() != idx:
+                combo.blockSignals(True)
+                combo.setCurrentIndex(idx)
+                combo.blockSignals(False)
 
     def on_format_changed(self, fmt_val):
         if not fmt_val:
@@ -323,8 +337,9 @@ class SettingsController(
         if hasattr(self, "settings_changed"):
             self.settings_changed.emit("output_format", fmt_val)
         self.update_header_status()
-        if hasattr(self, "format_selector") and self.format_selector.get() != fmt_val:
-            self.format_selector.set(fmt_val)
+        fmt_sel = self._setv("format_selector")
+        if fmt_sel is not None and fmt_sel.get() != fmt_val:
+            fmt_sel.set(fmt_val)
         conv_view = getattr(getattr(self, "views", None), "converter", None)
         if conv_view is not None:
             idx = conv_view.format_combo.findData(fmt_val)
@@ -353,8 +368,9 @@ class SettingsController(
         try:
             fmt_val = preset.get("output_format")
             if fmt_val:
-                if hasattr(self, "format_selector"):
-                    self.format_selector.set(fmt_val)
+                fmt_sel = self._setv("format_selector")
+                if fmt_sel is not None:
+                    fmt_sel.set(fmt_val)
                 conv_view = getattr(getattr(self, "views", None), "converter", None)
                 if conv_view is not None:
                     idx = conv_view.format_combo.findData(fmt_val)
@@ -365,15 +381,17 @@ class SettingsController(
 
             sync_mode = preset.get("device_sync_mode")
             if sync_mode:
-                if hasattr(self, "device_sync_mode_combo"):
-                    idx = self.device_sync_mode_combo.findData(sync_mode)
+                sync_cb = self._setv("device_sync_mode_combo")
+                if sync_cb is not None:
+                    idx = sync_cb.findData(sync_mode)
                     if idx >= 0:
-                        self.device_sync_mode_combo.blockSignals(True)
-                        self.device_sync_mode_combo.setCurrentIndex(idx)
-                        self.device_sync_mode_combo.blockSignals(False)
-                if hasattr(self, "btn_choose_sync_target"):
-                    self.btn_choose_sync_target.setEnabled(sync_mode == "folder")
-                    self.btn_choose_sync_target.setToolTip(
+                        sync_cb.blockSignals(True)
+                        sync_cb.setCurrentIndex(idx)
+                        sync_cb.blockSignals(False)
+                btn_sync = self._setv("btn_choose_sync_target")
+                if btn_sync is not None:
+                    btn_sync.setEnabled(sync_mode == "folder")
+                    btn_sync.setToolTip(
                         tr("settings.dlg_choose_sync_dir")
                         if sync_mode == "folder"
                         else tr("settings.tip_choose_sync_dir_mtp")
@@ -384,8 +402,8 @@ class SettingsController(
                 ("screen_h_edit", "screen_height"),
                 ("screen_dpi_edit", "screen_dpi"),
             ):
-                if skey in preset and hasattr(self, attr):
-                    ed = getattr(self, attr)
+                ed = self._setv(attr)
+                if skey in preset and ed is not None:
                     ed.blockSignals(True)
                     ed.setText(str(preset[skey]))
                     ed.blockSignals(False)
@@ -398,8 +416,9 @@ class SettingsController(
                 ("optimize_img_selector", "optimize_images"),
             ]
             for attr, skey in selector_sync:
-                if skey in preset and hasattr(self, attr):
-                    getattr(self, attr).set(str(preset[skey]))
+                sel = self._setv(attr)
+                if skey in preset and sel is not None:
+                    sel.set(str(preset[skey]))
 
             css_view = getattr(getattr(self, "views", None), "css", None)
             if css_view is not None:
@@ -415,10 +434,11 @@ class SettingsController(
                         self._set_combo_by_data(cb, str(preset[skey]))
                         cb.blockSignals(False)
 
-            if "jpeg_quality_level" in preset and hasattr(self, "jpeg_qual_cb"):
-                self.jpeg_qual_cb.blockSignals(True)
-                self.jpeg_qual_cb.setCurrentText(str(preset["jpeg_quality_level"]))
-                self.jpeg_qual_cb.blockSignals(False)
+            jpeg_cb = self._setv("jpeg_qual_cb")
+            if "jpeg_quality_level" in preset and jpeg_cb is not None:
+                jpeg_cb.blockSignals(True)
+                jpeg_cb.setCurrentText(str(preset["jpeg_quality_level"]))
+                jpeg_cb.blockSignals(False)
 
             self.save_app_settings()
             self.update_fbc_config_file()
@@ -455,8 +475,9 @@ class SettingsController(
         self.app_settings["filename_mode"] = mode
         self.save_app_settings()
         self.update_fbc_config_file()
-        if hasattr(self, "filename_builder"):
-            self.filename_builder.setVisible(mode == "custom")
+        fb = self._setv("filename_builder")
+        if fb is not None:
+            fb.setVisible(mode == "custom")
         self._refresh_all_target_filenames()
 
     def on_filename_tokens_changed(self, tokens):
@@ -470,8 +491,9 @@ class SettingsController(
         self.app_settings["title_template_mode"] = mode
         self.save_app_settings()
         self.update_fbc_config_file()
-        if hasattr(self, "title_template_builder"):
-            self.title_template_builder.setVisible(mode == "custom")
+        ttb = self._setv("title_template_builder")
+        if ttb is not None:
+            ttb.setVisible(mode == "custom")
 
     def on_title_template_tokens_changed(self, tokens):
         self.app_settings["title_template_tokens"] = tokens
@@ -481,7 +503,9 @@ class SettingsController(
     def on_save_mode_changed(self, mode_val):
         self.app_settings["save_mode"] = mode_val
         self.save_app_settings()
-        self.btn_choose_dir.setEnabled(mode_val == "custom")
+        btn_dir = self._setv("btn_choose_dir")
+        if btn_dir is not None:
+            btn_dir.setEnabled(mode_val == "custom")
         self.refresh_settings_visibility()
         self.update_header_status()
 
@@ -493,7 +517,9 @@ class SettingsController(
         )
         if folder:
             self.app_settings["custom_output_dir"] = folder
-            self.lbl_custom_dir.setText(folder)
+            lbl_dir = self._setv("lbl_custom_dir")
+            if lbl_dir is not None:
+                lbl_dir.setText(folder)
             self.save_app_settings()
 
     def choose_library_output_dir(self):
@@ -506,8 +532,9 @@ class SettingsController(
         )
         if folder:
             self.app_settings["library_output_dir"] = folder
-            if hasattr(self, "lbl_library_output_dir"):
-                self.lbl_library_output_dir.setText(folder)
+            lbl_lib_dir = self._setv("lbl_library_output_dir")
+            if lbl_lib_dir is not None:
+                lbl_lib_dir.setText(folder)
             self.save_app_settings()
 
     def is_debug_logging_enabled(self):

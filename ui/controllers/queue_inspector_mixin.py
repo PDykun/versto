@@ -564,6 +564,7 @@ class QueueInspectorCleanerMixin(ContextAwareController):
             if "image_color_profile" in applied and applied["image_color_profile"] != prev_profile:
                 app_settings.pop("image_color_profile_custom", None)
 
+        settings_view = getattr(getattr(self, "views", None), "settings", None)
         pill_map = (
             ("comic_manga_rtl", "comic_manga_rtl_selector"),
             ("comic_webtoon_mode", "comic_webtoon_mode_selector"),
@@ -571,25 +572,26 @@ class QueueInspectorCleanerMixin(ContextAwareController):
             ("comic_fit_screen", "comic_fit_screen_selector"),
             ("comic_kaleido_anti_moire", "comic_kaleido_anti_moire_selector"),
         )
-        for key, attr in pill_map:
-            if key not in applied or not hasattr(self, attr):
-                continue
-            widget = getattr(self, attr)
-            widget.blockSignals(True)
-            try:
-                widget.set(str(applied[key]))
-            finally:
-                widget.blockSignals(False)
-
-        if "comic_spread_mode" in applied and hasattr(self, "comic_spread_mode_cb"):
-            cb = self.comic_spread_mode_cb
-            idx = cb.findData(str(applied["comic_spread_mode"]))
-            if idx >= 0:
-                cb.blockSignals(True)
+        if settings_view is not None:
+            for key, attr in pill_map:
+                widget = getattr(settings_view, attr, None)
+                if key not in applied or widget is None:
+                    continue
+                widget.blockSignals(True)
                 try:
-                    cb.setCurrentIndex(idx)
+                    widget.set(str(applied[key]))
                 finally:
-                    cb.blockSignals(False)
+                    widget.blockSignals(False)
+
+            spread_cb = getattr(settings_view, "comic_spread_mode_cb", None)
+            if "comic_spread_mode" in applied and spread_cb is not None:
+                idx = spread_cb.findData(str(applied["comic_spread_mode"]))
+                if idx >= 0:
+                    spread_cb.blockSignals(True)
+                    try:
+                        spread_cb.setCurrentIndex(idx)
+                    finally:
+                        spread_cb.blockSignals(False)
 
         css_view = getattr(getattr(self, "views", None), "css", None)
         profile_cb = getattr(css_view, "image_color_profile_cb", None) if css_view is not None else None
@@ -602,18 +604,18 @@ class QueueInspectorCleanerMixin(ContextAwareController):
                 finally:
                     profile_cb.blockSignals(False)
 
-        if "jpeg_quality_level" in applied and hasattr(self, "jpeg_qual_cb"):
-            cb = self.jpeg_qual_cb
+        jpeg_cb = getattr(settings_view, "jpeg_qual_cb", None) if settings_view is not None else None
+        if "jpeg_quality_level" in applied and jpeg_cb is not None:
             q_text = str(applied["jpeg_quality_level"])
-            cb.blockSignals(True)
+            jpeg_cb.blockSignals(True)
             try:
-                idx = cb.findText(q_text)
+                idx = jpeg_cb.findText(q_text)
                 if idx >= 0:
-                    cb.setCurrentIndex(idx)
+                    jpeg_cb.setCurrentIndex(idx)
                 else:
-                    cb.setCurrentText(q_text)
+                    jpeg_cb.setCurrentText(q_text)
             finally:
-                cb.blockSignals(False)
+                jpeg_cb.blockSignals(False)
 
         preview_view = getattr(getattr(self, "views", None), "preview", None)
         if "preview_simulate_eink" in applied and preview_view is not None:

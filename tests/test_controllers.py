@@ -301,6 +301,14 @@ class TestControllers(unittest.TestCase):
                     self.btn_preset_apply = QPushButton()
                     self.btn_preset_delete = QPushButton()
                     self.btn_preset_restore = QPushButton()
+                    self.views = SimpleNamespace(
+                        settings=SimpleNamespace(
+                            user_preset_combo=self.user_preset_combo,
+                            btn_preset_apply=self.btn_preset_apply,
+                            btn_preset_delete=self.btn_preset_delete,
+                            btn_preset_restore=self.btn_preset_restore,
+                        )
+                    )
                     self.saved = 0
                     self.fbc_updated = 0
 

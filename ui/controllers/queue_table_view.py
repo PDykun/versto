@@ -232,10 +232,14 @@ class QueueTableViewMixin(QueueTableMenusMixin):
     def _refresh_filename_builder_preview(self):
         sample_meta = next(iter(self.files_data.values()))["meta"] if self.files_data else None
         out_fmt = self.app_settings.get("output_format", DEFAULT_OUTPUT_FORMAT)
-        if hasattr(self, "filename_builder"):
-            self.filename_builder.set_context(output_format=out_fmt, sample_meta=sample_meta)
-        if hasattr(self, "title_template_builder"):
-            self.title_template_builder.set_context(output_format=out_fmt, sample_meta=sample_meta)
+        srefs = getattr(getattr(self, "views", None), "settings", None)
+        if srefs is not None:
+            fb = getattr(srefs, "filename_builder", None)
+            if fb is not None:
+                fb.set_context(output_format=out_fmt, sample_meta=sample_meta)
+            ttb = getattr(srefs, "title_template_builder", None)
+            if ttb is not None:
+                ttb.set_context(output_format=out_fmt, sample_meta=sample_meta)
 
     def render_cover_preview(self, img_bytes, is_modified=False):
         if not img_bytes:

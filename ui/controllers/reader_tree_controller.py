@@ -354,10 +354,12 @@ class ReaderTreeControllerMixin(ContextAwareController):
             if not target_rel:
                 return False
             self.app_settings["device_sync_target"] = target_rel
-            if hasattr(self, "device_sync_target_edit"):
-                self.device_sync_target_edit.blockSignals(True)
-                self.device_sync_target_edit.setText(target_rel)
-                self.device_sync_target_edit.blockSignals(False)
+            srefs = getattr(getattr(self, "views", None), "settings", None)
+            tgt_ed = getattr(srefs, "device_sync_target_edit", None) if srefs is not None else None
+            if tgt_ed is not None:
+                tgt_ed.blockSignals(True)
+                tgt_ed.setText(target_rel)
+                tgt_ed.blockSignals(False)
             msg = tr("reader.msg_target_folder_set", path=target_rel)
         else:
             if not reader.path:
@@ -372,10 +374,12 @@ class ReaderTreeControllerMixin(ContextAwareController):
                 target_abs = os.path.abspath(os.path.join(reader.path, node.path))
                 disp_path = node.path or target_abs
             self.app_settings["device_sync_target"] = target_abs
-            if hasattr(self, "device_sync_target_edit"):
-                self.device_sync_target_edit.blockSignals(True)
-                self.device_sync_target_edit.setText(target_abs)
-                self.device_sync_target_edit.blockSignals(False)
+            srefs = getattr(getattr(self, "views", None), "settings", None)
+            tgt_ed = getattr(srefs, "device_sync_target_edit", None) if srefs is not None else None
+            if tgt_ed is not None:
+                tgt_ed.blockSignals(True)
+                tgt_ed.setText(target_abs)
+                tgt_ed.blockSignals(False)
             msg = tr("reader.msg_target_folder_set", path=disp_path)
 
         if hasattr(self, "save_app_settings"):

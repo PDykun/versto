@@ -562,12 +562,15 @@ class TestReaderFolderTreeUI(unittest.TestCase):
             self._cleanup(host)
 
     def test_set_target_folder_across_reader_types(self):
+        from types import SimpleNamespace
+
         from PyQt6.QtWidgets import QLineEdit
 
         host = self._make_host()
         saved_calls: list[bool] = []
         toasts: list[tuple[str, str]] = []
-        host.device_sync_target_edit = QLineEdit()
+        sync_edit = QLineEdit()
+        host.views.settings = SimpleNamespace(device_sync_target_edit=sync_edit)
         host.save_app_settings = lambda: saved_calls.append(True)
         host.show_toast = lambda msg, kind="info": toasts.append((msg, kind))
         try:
@@ -584,7 +587,7 @@ class TestReaderFolderTreeUI(unittest.TestCase):
                 self.assertIsNotNone(fic_node)
                 self.assertTrue(host.set_reader_target_folder(fic_node))
                 self.assertEqual(host.app_settings["device_sync_target"], os.path.abspath(fic_abs))
-                self.assertEqual(host.device_sync_target_edit.text(), os.path.abspath(fic_abs))
+                self.assertEqual(sync_edit.text(), os.path.abspath(fic_abs))
                 self.assertEqual(toasts[-1][1], "success")
 
                 # Выделение жирным и тултип в дереве
@@ -605,7 +608,7 @@ class TestReaderFolderTreeUI(unittest.TestCase):
             self.assertIsNotNone(sf_node)
             self.assertTrue(host.set_reader_target_folder(sf_node))
             self.assertEqual(host.app_settings["device_sync_target"], "documents/books/Sci-Fi")
-            self.assertEqual(host.device_sync_target_edit.text(), "documents/books/Sci-Fi")
+            self.assertEqual(sync_edit.text(), "documents/books/Sci-Fi")
 
             # 3. reMarkable (usb_web -> info toast, ssh -> success toast, root -> очистка ID)
             host._connected_readers = [
@@ -630,8 +633,8 @@ class TestReaderFolderTreeUI(unittest.TestCase):
             self.assertEqual(toasts[-1][1], "success")
             self.assertGreaterEqual(len(saved_calls), 4)
         finally:
-            host.device_sync_target_edit.close()
-            host.device_sync_target_edit.deleteLater()
+            sync_edit.close()
+            sync_edit.deleteLater()
             self._cleanup(host)
 
     def test_stage2_capabilities_ui_and_trash_visibility(self):
@@ -997,11 +1000,14 @@ class TestStage3BookOpsAndRemarkableSettings(unittest.TestCase):
 
     def test_stage3_ui_move_rename_empty_trash_and_settings_sync(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from types import SimpleNamespace
+
         from PyQt6.QtWidgets import QApplication, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
         from ui.controllers.delivery_settings_controller import DeliverySettingsControllerMixin
         from ui.controllers.reader_controller import ReaderController
         from ui.pages.reader_page import build_reader_page
+        from ui.pages.settings.common import SettingsBuildRegistry
         from ui.pages.settings.delivery import _build_device_sync_section
 
         app = QApplication.instance() or QApplication([])
@@ -1094,24 +1100,24 @@ class TestStage3BookOpsAndRemarkableSettings(unittest.TestCase):
         host = _Host()
         settings_container = QWidget()
         settings_layout = QVBoxLayout(settings_container)
-        _build_device_sync_section(host, settings_layout)
-        from types import SimpleNamespace
+        registry = SettingsBuildRegistry()
+        sync_refs = _build_device_sync_section(host, settings_layout, registry)
         reader_refs = build_reader_page(host, host)
-        host.views = SimpleNamespace(reader=reader_refs)
+        host.views = SimpleNamespace(reader=reader_refs, settings=sync_refs)
         try:
             # Настройки reMarkable: порт, целевая папка, кнопка сброса, автоперезапуск
-            self.assertIsInstance(host.remarkable_ssh_port_edit, QLineEdit)
-            self.assertEqual(host.remarkable_ssh_port_edit.text(), "2222")
-            self.assertEqual(host.remarkable_target_folder_edit.text(), "Books/Sci-Fi")
-            self.assertIsInstance(host.btn_rm_reset_target, QPushButton)
-            self.assertTrue(host.btn_rm_reset_target.isEnabled())
+            self.assertIsInstance(sync_refs.remarkable_ssh_port_edit, QLineEdit)
+            self.assertEqual(sync_refs.remarkable_ssh_port_edit.text(), "2222")
+            self.assertEqual(sync_refs.remarkable_target_folder_edit.text(), "Books/Sci-Fi")
+            self.assertIsInstance(sync_refs.btn_rm_reset_target, QPushButton)
+            self.assertTrue(sync_refs.btn_rm_reset_target.isEnabled())
 
             # Сброс целевой папки в корень
             host.reset_remarkable_target_folder_clicked()
             self.assertEqual(host.app_settings["remarkable_target_folder_id"], "")
             self.assertEqual(host.app_settings["remarkable_target_folder_path"], "")
-            self.assertEqual(host.remarkable_target_folder_edit.text(), "/")
-            self.assertFalse(host.btn_rm_reset_target.isEnabled())
+            self.assertEqual(sync_refs.remarkable_target_folder_edit.text(), "/")
+            self.assertFalse(sync_refs.btn_rm_reset_target.isEnabled())
 
             # Переключение автоперезапуска xochitl
             host.on_remarkable_field_changed("remarkable_auto_restart_xochitl", "true")

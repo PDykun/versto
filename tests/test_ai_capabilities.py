@@ -299,18 +299,19 @@ class TestAiUiGatingSmoke(unittest.TestCase):
             dlg.deleteLater()
 
     def test_ai_settings_combos_hide_local_providers_when_local_disabled(self):
+        from types import SimpleNamespace
+
         from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
         from ui.controllers.ai_settings_controller import AiSettingsControllerMixin
         from ui.pages.settings.ai import _build_ai_section
+        from ui.pages.settings.common import SettingsBuildRegistry
 
         class _DummySettingsWin(AiSettingsControllerMixin, QWidget):
             def __init__(self, settings):
                 super().__init__()
                 self.app_settings = settings
                 self.base_dir = tempfile.gettempdir()
-                self._settings_cards = []
-                self._settings_rows = []
                 self.saved_count = 0
                 self.visibility_refreshed = 0
 
@@ -333,35 +334,37 @@ class TestAiUiGatingSmoke(unittest.TestCase):
         win = _DummySettingsWin(cfg)
         try:
             lay = QVBoxLayout(win)
-            _build_ai_section(win, lay)
+            registry = SettingsBuildRegistry()
+            ai_refs = _build_ai_section(win, lay, registry)
+            win.views = SimpleNamespace(settings=ai_refs)
 
-            llm_items_all = [win.ai_llm_provider_combo.itemData(i) for i in range(win.ai_llm_provider_combo.count())]
-            img_items_all = [win.ai_image_provider_combo.itemData(i) for i in range(win.ai_image_provider_combo.count())]
-            tts_items_all = [win.ai_tts_engine_combo.itemData(i) for i in range(win.ai_tts_engine_combo.count())]
+            llm_items_all = [ai_refs.ai_llm_provider_combo.itemData(i) for i in range(ai_refs.ai_llm_provider_combo.count())]
+            img_items_all = [ai_refs.ai_image_provider_combo.itemData(i) for i in range(ai_refs.ai_image_provider_combo.count())]
+            tts_items_all = [ai_refs.ai_tts_engine_combo.itemData(i) for i in range(ai_refs.ai_tts_engine_combo.count())]
             self.assertIn("ollama", llm_items_all)
             self.assertIn("comfyui", img_items_all)
             self.assertIn("kokoro", tts_items_all)
 
             # Отключаем локальные серверы AI -> в комбобоксах только облачные сервисы
             win.on_ai_setting_changed("ai_allow_local_endpoints", "false")
-            llm_items_cloud = [win.ai_llm_provider_combo.itemData(i) for i in range(win.ai_llm_provider_combo.count())]
-            img_items_cloud = [win.ai_image_provider_combo.itemData(i) for i in range(win.ai_image_provider_combo.count())]
-            tts_items_cloud = [win.ai_tts_engine_combo.itemData(i) for i in range(win.ai_tts_engine_combo.count())]
+            llm_items_cloud = [ai_refs.ai_llm_provider_combo.itemData(i) for i in range(ai_refs.ai_llm_provider_combo.count())]
+            img_items_cloud = [ai_refs.ai_image_provider_combo.itemData(i) for i in range(ai_refs.ai_image_provider_combo.count())]
+            tts_items_cloud = [ai_refs.ai_tts_engine_combo.itemData(i) for i in range(ai_refs.ai_tts_engine_combo.count())]
             self.assertEqual(llm_items_cloud, ["openai", "openrouter", "gemini"])
             self.assertEqual(img_items_cloud, ["openai_images"])
             self.assertEqual(tts_items_cloud, ["edge_tts"])
-            self.assertEqual(win.ai_llm_provider_combo.currentData(), "openai")
-            self.assertEqual(win.ai_image_provider_combo.currentData(), "openai_images")
-            self.assertEqual(win.ai_tts_engine_combo.currentData(), "edge_tts")
-            self.assertEqual(win.ai_llm_url_edit.text(), "https://api.openai.com/v1")
-            self.assertEqual(win.ai_image_url_edit.text(), "https://api.openai.com/v1")
+            self.assertEqual(ai_refs.ai_llm_provider_combo.currentData(), "openai")
+            self.assertEqual(ai_refs.ai_image_provider_combo.currentData(), "openai_images")
+            self.assertEqual(ai_refs.ai_tts_engine_combo.currentData(), "edge_tts")
+            self.assertEqual(ai_refs.ai_llm_url_edit.text(), "https://api.openai.com/v1")
+            self.assertEqual(ai_refs.ai_image_url_edit.text(), "https://api.openai.com/v1")
 
             # Включаем обратно -> локальные провайдеры возвращаются, текущий облачный выбор сохраняется
             win.on_ai_setting_changed("ai_allow_local_endpoints", "true")
-            llm_items_restored = [win.ai_llm_provider_combo.itemData(i) for i in range(win.ai_llm_provider_combo.count())]
+            llm_items_restored = [ai_refs.ai_llm_provider_combo.itemData(i) for i in range(ai_refs.ai_llm_provider_combo.count())]
             self.assertIn("ollama", llm_items_restored)
             self.assertIn("openai", llm_items_restored)
-            self.assertEqual(win.ai_llm_provider_combo.currentData(), "openai")
+            self.assertEqual(ai_refs.ai_llm_provider_combo.currentData(), "openai")
         finally:
             win.close()
             win.deleteLater()

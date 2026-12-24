@@ -191,7 +191,7 @@ class TestUiModeAndWizardGui(unittest.TestCase):
             self.assertFalse(win.views.converter.btn_lan_server.isHidden())
             self.assertFalse(win.views.css.css_code_card.isHidden())
             self.assertFalse(win.views.converter.btn_sel_ai.isHidden())
-            self.assertFalse(win.settings_cat_buttons["ai"].isHidden())
+            self.assertFalse(win.views.settings.settings_cat_buttons["ai"].isHidden())
             self.assertTrue(win._act_ui_mode_studio.isChecked())
 
             studio_spec = win._build_table_context_menu_spec([0], 0, "1")
@@ -215,7 +215,7 @@ class TestUiModeAndWizardGui(unittest.TestCase):
             self.assertTrue(win.views.converter.btn_lan_server.isHidden())
             self.assertTrue(win.views.css.css_code_card.isHidden())
             self.assertTrue(win.views.converter.btn_sel_ai.isHidden())
-            self.assertTrue(win.settings_cat_buttons["ai"].isHidden())
+            self.assertTrue(win.views.settings.settings_cat_buttons["ai"].isHidden())
             self.assertEqual(win._settings_active_category, "general")
             self.assertTrue(win._act_ui_mode_basic.isChecked())
 
@@ -230,24 +230,24 @@ class TestUiModeAndWizardGui(unittest.TestCase):
             # Карточки Watch Folders и LAN-сервера скрыты в своих категориях
             win.select_settings_category("automation")
             studio_auto_cards = [
-                c["card"] for c in win._settings_cards if c["category"] == "automation" and c.get("studio_only")
+                c["card"] for c in win.views.settings.settings_cards if c["category"] == "automation" and c.get("studio_only")
             ]
             self.assertTrue(studio_auto_cards)
             self.assertTrue(all(card.isHidden() for card in studio_auto_cards))
 
             win.select_settings_category("delivery")
             studio_deliv_cards = [
-                c["card"] for c in win._settings_cards if c["category"] == "delivery" and c.get("studio_only")
+                c["card"] for c in win.views.settings.settings_cards if c["category"] == "delivery" and c.get("studio_only")
             ]
             self.assertTrue(studio_deliv_cards)
             self.assertTrue(all(card.isHidden() for card in studio_deliv_cards))
 
             # Живой поиск по скрытым настройкам показывает подсказку про режим «Студия»
-            win.settings_search_edit.setText("Ollama")
+            win.views.settings.settings_search_edit.setText("Ollama")
             self._app.processEvents()
-            self.assertFalse(win.lbl_settings_search_empty.isHidden())
-            self.assertEqual(win.lbl_settings_search_empty.text(), tr("settings.search_hidden_in_basic"))
-            win.settings_search_edit.clear()
+            self.assertFalse(win.views.settings.lbl_settings_search_empty.isHidden())
+            self.assertEqual(win.views.settings.lbl_settings_search_empty.text(), tr("settings.search_hidden_in_basic"))
+            win.views.settings.settings_search_edit.clear()
 
             # Пользовательский CSS не потерян
             self.assertEqual(win.views.css.custom_css_edit.toPlainText(), "p.custom { color: #333; }")
@@ -258,7 +258,7 @@ class TestUiModeAndWizardGui(unittest.TestCase):
             self.assertFalse(win.views.converter.btn_lan_server.isHidden())
             self.assertFalse(win.views.css.css_code_card.isHidden())
             self.assertFalse(win.views.converter.btn_sel_ai.isHidden())
-            self.assertFalse(win.settings_cat_buttons["ai"].isHidden())
+            self.assertFalse(win.views.settings.settings_cat_buttons["ai"].isHidden())
             self.assertTrue(win._act_ui_mode_studio.isChecked())
         finally:
             win._force_quit = True

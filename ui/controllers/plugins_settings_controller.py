@@ -45,8 +45,12 @@ class PluginsSettingsControllerMixin(ContextAwareController):
             return raw
         return str(raw).strip().lower() in ("true", "1", "yes")
 
+    def _setv(self, name: str):
+        srefs = getattr(getattr(self, "views", None), "settings", None)
+        return getattr(srefs, name, None) if srefs is not None else None
+
     def _selected_plugin_row(self) -> int:
-        table = getattr(self, "plugins_table", None)
+        table = self._setv("plugins_table")
         if table is None:
             return -1
         row = table.currentRow()
@@ -60,7 +64,7 @@ class PluginsSettingsControllerMixin(ContextAwareController):
         return -1
 
     def _selected_plugin_id(self) -> str:
-        table = getattr(self, "plugins_table", None)
+        table = self._setv("plugins_table")
         if table is None:
             return ""
         row = self._selected_plugin_row()
@@ -72,7 +76,7 @@ class PluginsSettingsControllerMixin(ContextAwareController):
         return str(it0.data(Qt.ItemDataRole.UserRole) or "").strip()
 
     def on_plugins_selection_changed(self) -> None:
-        btn = getattr(self, "btn_plugin_remove", None)
+        btn = self._setv("btn_plugin_remove")
         if btn is not None:
             btn.setEnabled(bool(self._selected_plugin_id()))
 
@@ -112,7 +116,7 @@ class PluginsSettingsControllerMixin(ContextAwareController):
             logger.warning("Не удалось обновить список провайдеров метаданных: %s", exc)
 
     def refresh_plugins_table(self) -> None:
-        table = getattr(self, "plugins_table", None)
+        table = self._setv("plugins_table")
         if table is None:
             return
 
@@ -199,7 +203,7 @@ class PluginsSettingsControllerMixin(ContextAwareController):
             hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
             hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
 
-        lbl_empty = getattr(self, "lbl_plugins_empty", None)
+        lbl_empty = self._setv("lbl_plugins_empty")
         if lbl_empty is not None:
             lbl_empty.setVisible(len(records) == 0)
 

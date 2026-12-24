@@ -45,7 +45,7 @@ from ui.pages.converter_page import build_converter_page
 from ui.pages.css_page import build_visual_css_page
 from ui.pages.library_page import LIB_SOURCE_VIEW_LOCAL, LIB_SOURCE_VIEW_ONLINE, build_library_page
 from ui.pages.reader_page import build_reader_page
-from ui.pages.settings import build_settings_page
+from ui.pages.settings import build_settings_page, post_bind_settings_page
 from ui.shell import (
     ActivityRail,
     BackgroundTasksPopover,
@@ -133,8 +133,10 @@ class MainWindowShellMixin:
             if save:
                 self.save_app_settings()
 
-            if hasattr(self, "theme_selector") and self.theme_selector.get() != mapped_choice:
-                self.theme_selector.set(mapped_choice)
+            settings_view = getattr(getattr(self, "views", None), "settings", None)
+            theme_sel = getattr(settings_view, "theme_selector", None) if settings_view is not None else None
+            if theme_sel is not None and theme_sel.get() != mapped_choice:
+                theme_sel.set(mapped_choice)
 
             eff_family, eff_mode = resolve_theme_family_and_mode(
                 mapped_choice,
@@ -298,7 +300,8 @@ class MainWindowShellMixin:
 
         basic = is_basic_ui_mode(self.app_settings)
 
-        sel = getattr(self, "ui_mode_selector", None)
+        settings_view = getattr(getattr(self, "views", None), "settings", None)
+        sel = getattr(settings_view, "ui_mode_selector", None) if settings_view is not None else None
         if sel is not None and sel.get() != target_mode:
             sel.set(target_mode)
 
@@ -378,9 +381,11 @@ class MainWindowShellMixin:
             return
         if self._has_blocking_workers():
             logger.warning("Смена языка отклонена: активны фоновые задачи")
-            if hasattr(self, "lang_selector"):
+            settings_view = getattr(getattr(self, "views", None), "settings", None)
+            lang_sel = getattr(settings_view, "lang_selector", None) if settings_view is not None else None
+            if lang_sel is not None:
                 try:
-                    self.lang_selector.set(LOCALE.lang_code)
+                    lang_sel.set(LOCALE.lang_code)
                 except RuntimeError:
                     pass
             _resolve_show_themed_message()(
@@ -639,7 +644,14 @@ class MainWindowShellMixin:
         self.pages.addWidget(self.page_css)
 
         self.page_settings = QWidget()
-        build_settings_page(self, self.page_settings)
+        if not getattr(self, "_settings_active_category", None):
+            self._settings_active_category = "general"
+        settings_refs = build_settings_page(self, self.page_settings)
+        if hasattr(self, "app_context") and self.app_context is not None:
+            self.app_context.views.settings = settings_refs
+        elif hasattr(self, "views") and self.views is not None:
+            self.views.settings = settings_refs
+        post_bind_settings_page(self)
         self.pages.addWidget(self.page_settings)
 
         self.page_about = QWidget()

@@ -241,6 +241,9 @@ class _DummyLibraryIOController(LibraryController):
         self.state_mutated = 0
         self.notifications: list[tuple[str, str]] = []
         self.lbl_user_state_db_path = QLabel("")
+        self.views = SimpleNamespace(
+            settings=SimpleNamespace(lbl_user_state_db_path=self.lbl_user_state_db_path)
+        )
 
     def save_app_settings(self) -> None:
         self.saved_count += 1

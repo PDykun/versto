@@ -47,9 +47,10 @@ class MainWindowLifecycleMixin:
     def focus_active_search(self):
         """Фокусирует поле поиска на текущей активной странице (или переключается на Конвертер)."""
         cur_idx = self.pages.currentIndex() if hasattr(self, "pages") else PAGE_CONVERTER_INDEX
-        if cur_idx == PAGE_SETTINGS_INDEX and hasattr(self, "settings_search_edit"):
-            self.settings_search_edit.setFocus()
-            self.settings_search_edit.selectAll()
+        settings_view = getattr(getattr(self, "views", None), "settings", None)
+        if cur_idx == PAGE_SETTINGS_INDEX and settings_view is not None:
+            settings_view.settings_search_edit.setFocus()
+            settings_view.settings_search_edit.selectAll()
             return
         reader_view = getattr(getattr(self, "views", None), "reader", None)
         if cur_idx == PAGE_READER_INDEX and reader_view is not None:
@@ -475,10 +476,11 @@ class MainWindowLifecycleMixin:
                     conv_view.status_filter_combo.blockSignals(False)
                 self.on_status_filter_changed("all")
                 return True
+            settings_view = getattr(getattr(self, "views", None), "settings", None)
             reader_view = getattr(getattr(self, "views", None), "reader", None)
             lib_view = getattr(getattr(self, "views", None), "library", None)
             if obj in (
-                getattr(self, "settings_search_edit", None),
+                getattr(settings_view, "settings_search_edit", None) if settings_view is not None else None,
                 reader_view.reader_search_edit if reader_view is not None else None,
                 getattr(lib_view, "lib_left_filter_edit", None) if lib_view is not None else None,
                 getattr(lib_view, "online_lib_search_edit", None) if lib_view is not None else None,

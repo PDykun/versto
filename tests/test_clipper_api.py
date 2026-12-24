@@ -650,6 +650,7 @@ class TestClipperSettingsUiAndTray(unittest.TestCase):
         from ui.pages.settings.common import (
             SETTINGS_CATEGORIES,
             STUDIO_ONLY_SETTINGS_CATEGORIES,
+            SettingsBuildRegistry,
             apply_settings_filter_and_visibility,
         )
         from ui.pages.settings.delivery import _build_clipper_section
@@ -696,9 +697,6 @@ class TestClipperSettingsUiAndTray(unittest.TestCase):
                     self.files_data = {}
                     self._lan_server = None
                     self._closing = False
-                    self._settings_cards = []
-                    self._settings_rows = []
-                    self._settings_sub_conditions = []
                     self._settings_active_category = "clipper"
                     self._watch_busy = False
                     self._watch_busy_label = ""
@@ -722,35 +720,51 @@ class TestClipperSettingsUiAndTray(unittest.TestCase):
             layout = QVBoxLayout(container)
             try:
                 with patch("ui.controllers.lan_server_controller.LanDeliveryServer", _FakeRunningLanServer):
-                    _build_clipper_section(host, layout)
+                    registry = SettingsBuildRegistry()
+                    clip_refs = _build_clipper_section(host, layout, registry)
+                    from dataclasses import fields as dc_fields
+
+                    srefs = SimpleNamespace(
+                        **{f.name: getattr(clip_refs, f.name) for f in dc_fields(clip_refs)},
+                        settings_cards=registry.cards,
+                        settings_rows=registry.rows,
+                        settings_sub_conditions=registry.sub_conditions,
+                        settings_search_edit=None,
+                        settings_cat_buttons={},
+                        lbl_settings_search_empty=None,
+                        btn_settings_switch_studio=None,
+                        settings_scroll=None,
+                        active_category="clipper",
+                    )
+                    host.views = SimpleNamespace(settings=srefs)
                     apply_settings_filter_and_visibility(host, reset_scroll=False)
 
                     # Карточка находится в отдельной вкладке «clipper», доступна в Basic и Studio
-                    self.assertEqual(len(host._settings_cards), 1)
-                    self.assertEqual(host._settings_cards[0]["category"], "clipper")
-                    self.assertFalse(host._settings_cards[0].get("studio_only", False))
-                    self.assertFalse(host._settings_cards[0]["card"].isHidden())
-                    self.assertEqual(host.clipper_token_edit.echoMode(), QLineEdit.EchoMode.Password)
+                    self.assertEqual(len(srefs.settings_cards), 1)
+                    self.assertEqual(srefs.settings_cards[0]["category"], "clipper")
+                    self.assertFalse(srefs.settings_cards[0].get("studio_only", False))
+                    self.assertFalse(srefs.settings_cards[0]["card"].isHidden())
+                    self.assertEqual(srefs.clipper_token_edit.echoMode(), QLineEdit.EchoMode.Password)
 
                     # Во вкладке «delivery» карточка клиппера скрыта
                     host._settings_active_category = "delivery"
                     apply_settings_filter_and_visibility(host, reset_scroll=False)
-                    self.assertTrue(host._settings_cards[0]["card"].isHidden())
+                    self.assertTrue(srefs.settings_cards[0]["card"].isHidden())
                     host._settings_active_category = "clipper"
                     apply_settings_filter_and_visibility(host, reset_scroll=False)
-                    self.assertFalse(host._settings_cards[0]["card"].isHidden())
+                    self.assertFalse(srefs.settings_cards[0]["card"].isHidden())
 
                     # При clipper_enabled=false зависимые строки скрыты
-                    self.assertTrue(host._settings_rows[1]["widget"].isHidden())
-                    self.assertTrue(host._settings_rows[3]["widget"].isHidden())
+                    self.assertTrue(srefs.settings_rows[1]["widget"].isHidden())
+                    self.assertTrue(srefs.settings_rows[3]["widget"].isHidden())
 
                     # Включаем клиппер: стартует loopback_only, строки раскрываются, токен генерируется
                     host.on_lan_server_setting_changed("clipper_enabled", "true")
                     self.assertTrue(host.is_clipper_server_running())
-                    self.assertFalse(host._settings_rows[1]["widget"].isHidden())
-                    self.assertFalse(host._settings_rows[3]["widget"].isHidden())
-                    self.assertIn("8787", host.lbl_clipper_settings_status.text())
-                    tok1 = host.clipper_token_edit.text()
+                    self.assertFalse(srefs.settings_rows[1]["widget"].isHidden())
+                    self.assertFalse(srefs.settings_rows[3]["widget"].isHidden())
+                    self.assertIn("8787", srefs.lbl_clipper_settings_status.text())
+                    tok1 = srefs.clipper_token_edit.text()
                     self.assertTrue(len(tok1) >= 20)
 
                     # Копирование токена в буфер обмена
@@ -762,7 +776,7 @@ class TestClipperSettingsUiAndTray(unittest.TestCase):
 
                     # Перегенерация токена обновляет поле и работающий сервер
                     host.regenerate_clipper_token_clicked()
-                    tok2 = host.clipper_token_edit.text()
+                    tok2 = srefs.clipper_token_edit.text()
                     self.assertNotEqual(tok2, tok1)
                     self.assertEqual(host._lan_server.clipper_token, tok2)
 

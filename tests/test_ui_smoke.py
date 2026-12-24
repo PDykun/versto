@@ -532,25 +532,25 @@ class TestUiDialogsSmoke(unittest.TestCase):
             try:
                 # 1. Все 7 категорий представлены в боковом меню
                 expected_cats = [k for k, _ in SETTINGS_CATEGORIES]
-                self.assertEqual(list(win.settings_cat_buttons.keys()), expected_cats)
+                self.assertEqual(list(win.views.settings.settings_cat_buttons.keys()), expected_cats)
                 self.assertEqual(win._settings_active_category, "general")
 
                 # В категории «Основные» видны только её карточки
-                for c in win._settings_cards:
+                for c in win.views.settings.settings_cards:
                     self.assertEqual(not c["card"].isHidden(), c["category"] == "general")
 
                 # Меню дополнительных действий пресетов «⋯»
-                menu_actions = set(win.preset_more_menu.actions())
+                menu_actions = set(win.views.settings.preset_more_menu.actions())
                 for act in (
-                    win.btn_preset_delete,
-                    win.btn_preset_restore,
-                    win.btn_preset_export,
-                    win.btn_preset_import,
+                    win.views.settings.btn_preset_delete,
+                    win.views.settings.btn_preset_restore,
+                    win.views.settings.btn_preset_export,
+                    win.views.settings.btn_preset_import,
                 ):
                     self.assertIn(act, menu_actions)
 
                 # Контекстное скрытие пути сохранения при save_mode == source/custom
-                custom_dir_row = win.lbl_custom_dir.parentWidget().parentWidget()
+                custom_dir_row = win.views.settings.lbl_custom_dir.parentWidget().parentWidget()
                 win.on_save_mode_changed("source")
                 self.assertTrue(custom_dir_row.isHidden())
                 win.on_save_mode_changed("custom")
@@ -558,10 +558,10 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
                 # 2. Категория «Профиль и формат» и видимость опций по формату
                 win.select_settings_category("format")
-                azw3_row = win.azw3_comp_selector.parentWidget()
-                apnx_row = win.azw3_apnx_selector.parentWidget()
-                kfx_row = win.kfx_comp_selector.parentWidget()
-                md_row = win.md_images_selector.parentWidget()
+                azw3_row = win.views.settings.azw3_comp_selector.parentWidget()
+                apnx_row = win.views.settings.azw3_apnx_selector.parentWidget()
+                kfx_row = win.views.settings.kfx_comp_selector.parentWidget()
+                md_row = win.views.settings.md_images_selector.parentWidget()
 
                 win.on_format_changed("epub3")
                 self.assertTrue(azw3_row.isHidden())
@@ -586,37 +586,37 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
                 # 3. Категория «Текст и структура»: аннотация и карта страниц
                 win.select_settings_category("text")
-                anno_toc_row = win.annotation_in_toc_selector.parentWidget()
+                anno_toc_row = win.views.settings.annotation_in_toc_selector.parentWidget()
                 win.on_fbc_bool_setting_changed("annotation_enable", "false")
                 self.assertTrue(anno_toc_row.isHidden())
                 win.on_fbc_bool_setting_changed("annotation_enable", "true")
                 self.assertFalse(anno_toc_row.isHidden())
 
                 win.on_fbc_bool_setting_changed("page_map_enable", "false")
-                self.assertTrue(win.page_map_size_edit.isHidden())
-                self.assertTrue(win.page_map_adobe_selector.isHidden())
+                self.assertTrue(win.views.settings.page_map_size_edit.isHidden())
+                self.assertTrue(win.views.settings.page_map_adobe_selector.isHidden())
                 win.on_fbc_bool_setting_changed("page_map_enable", "true")
-                self.assertFalse(win.page_map_size_edit.isHidden())
-                self.assertFalse(win.page_map_adobe_selector.isHidden())
+                self.assertFalse(win.views.settings.page_map_size_edit.isHidden())
+                self.assertFalse(win.views.settings.page_map_adobe_selector.isHidden())
 
                 # 4. Категория «Изображения»: качество JPEG
                 win.select_settings_category("images")
                 win.on_optimize_images_changed("false")
-                self.assertTrue(win.jpeg_qual_cb.isHidden())
+                self.assertTrue(win.views.settings.jpeg_qual_cb.isHidden())
                 win.on_optimize_images_changed("true")
-                self.assertFalse(win.jpeg_qual_cb.isHidden())
+                self.assertFalse(win.views.settings.jpeg_qual_cb.isHidden())
 
                 # 5. Категория «Автоконвертация и поиск»: трей и провайдеры
                 win.select_settings_category("automation")
-                tray_min_row = win.tray_minimize_selector.parentWidget()
+                tray_min_row = win.views.settings.tray_minimize_selector.parentWidget()
                 with patch.object(win, "_sync_tray_icon_state"):
                     win.on_tray_enabled_changed("false")
                     self.assertTrue(tray_min_row.isHidden())
                     win.on_tray_enabled_changed("true")
                     self.assertFalse(tray_min_row.isHidden())
 
-                gb_row = win.google_books_key_edit.parentWidget()
-                opds_url_row = win.opds_url_edit.parentWidget()
+                gb_row = win.views.settings.google_books_key_edit.parentWidget()
+                opds_url_row = win.views.settings.opds_url_edit.parentWidget()
                 win.on_metadata_provider_toggled("googlebooks", False)
                 self.assertTrue(gb_row.isHidden())
                 win.on_metadata_provider_toggled("googlebooks", True)
@@ -629,25 +629,25 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
                 # 6. Категория «Библиотека»: скрытие опций при выключенной библиотеке
                 win.select_settings_category("library")
-                lib_shelves_row = win.btn_manage_shelves.parentWidget()
+                lib_shelves_row = win.views.settings.btn_manage_shelves.parentWidget()
                 win.on_library_enabled_changed("false")
                 self.assertTrue(lib_shelves_row.isHidden())
                 win.on_library_enabled_changed("true")
                 self.assertFalse(lib_shelves_row.isHidden())
 
                 # 7. Живой поиск по всем категориям + пустое состояние + сброс
-                win.settings_search_edit.setText("STARTTLS")
-                visible_cats = {c["category"] for c in win._settings_cards if not c["card"].isHidden()}
+                win.views.settings.settings_search_edit.setText("STARTTLS")
+                visible_cats = {c["category"] for c in win.views.settings.settings_cards if not c["card"].isHidden()}
                 self.assertEqual(visible_cats, {"delivery"})
-                self.assertTrue(win.lbl_settings_search_empty.isHidden())
+                self.assertTrue(win.views.settings.lbl_settings_search_empty.isHidden())
 
-                win.settings_search_edit.setText("zzz_nonexistent_setting_xyz")
-                self.assertFalse(any(not c["card"].isHidden() for c in win._settings_cards))
-                self.assertFalse(win.lbl_settings_search_empty.isHidden())
+                win.views.settings.settings_search_edit.setText("zzz_nonexistent_setting_xyz")
+                self.assertFalse(any(not c["card"].isHidden() for c in win.views.settings.settings_cards))
+                self.assertFalse(win.views.settings.lbl_settings_search_empty.isHidden())
 
-                win.settings_search_edit.clear()
-                self.assertTrue(win.lbl_settings_search_empty.isHidden())
-                visible_after_clear = {c["category"] for c in win._settings_cards if not c["card"].isHidden()}
+                win.views.settings.settings_search_edit.clear()
+                self.assertTrue(win.views.settings.lbl_settings_search_empty.isHidden())
+                visible_after_clear = {c["category"] for c in win.views.settings.settings_cards if not c["card"].isHidden()}
                 self.assertEqual(visible_after_clear, {"library"})
             finally:
                 win._force_quit = True
@@ -769,11 +769,11 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
                 win.switch_page(PAGE_SETTINGS_INDEX)
                 win.focus_active_search()
-                self.assertTrue(win.settings_search_edit.hasFocus())
-                win.settings_search_edit.setText("SMTP")
+                self.assertTrue(win.views.settings.settings_search_edit.hasFocus())
+                win.views.settings.settings_search_edit.setText("SMTP")
                 esc_ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
-                self.assertTrue(win.eventFilter(win.settings_search_edit, esc_ev))
-                self.assertEqual(win.settings_search_edit.text(), "")
+                self.assertTrue(win.eventFilter(win.views.settings.settings_search_edit, esc_ev))
+                self.assertEqual(win.views.settings.settings_search_edit.text(), "")
 
                 win.switch_page(PAGE_READER_INDEX)
                 win.focus_active_search()
@@ -1100,18 +1100,18 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self.assertTrue(css_v.preview_book_combo.isHidden())
 
                 # 3. Вкладка «Настройки»: бейджи числа совпадений на категориях бокового меню при поиске
-                for btn in win.settings_cat_buttons.values():
+                for btn in win.views.settings.settings_cat_buttons.values():
                     self.assertIsInstance(btn, NavTabButton)
                     self.assertEqual(btn.badge_count, 0)
 
-                win.settings_search_edit.setText("STARTTLS")
+                win.views.settings.settings_search_edit.setText("STARTTLS")
                 self._app.processEvents()
-                self.assertGreater(win.settings_cat_buttons["delivery"].badge_count, 0)
-                self.assertEqual(win.settings_cat_buttons["general"].badge_count, 0)
+                self.assertGreater(win.views.settings.settings_cat_buttons["delivery"].badge_count, 0)
+                self.assertEqual(win.views.settings.settings_cat_buttons["general"].badge_count, 0)
 
-                win.settings_search_edit.clear()
+                win.views.settings.settings_search_edit.clear()
                 self._app.processEvents()
-                for btn in win.settings_cat_buttons.values():
+                for btn in win.views.settings.settings_cat_buttons.values():
                     self.assertEqual(btn.badge_count, 0)
             finally:
                 win._force_quit = True
@@ -1667,7 +1667,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 win.views.converter.search_edit.setText("дюна")
                 win.views.css.btn_toggle_css_code.setChecked(True)
                 win.select_settings_category("delivery")
-                win.settings_search_edit.setText("STARTTLS")
+                win.views.settings.settings_search_edit.setText("STARTTLS")
                 win._populate_library_book_tree([
                     {"id": 42, "author": "Автор", "series": "", "title": "Книга", "file": "42", "ext": "fb2"},
                 ])
@@ -1683,7 +1683,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
 
                 self.assertEqual(win.pages.currentIndex(), PAGE_SETTINGS_INDEX)
                 self.assertEqual(win._settings_active_category, "delivery")
-                self.assertEqual(win.settings_search_edit.text(), "STARTTLS")
+                self.assertEqual(win.views.settings.settings_search_edit.text(), "STARTTLS")
                 self.assertTrue(win.views.css.btn_toggle_css_code.isChecked())
                 self.assertEqual(win.views.converter.search_edit.text(), "дюна")
                 self.assertEqual([b["id"] for b in win._collect_checked_books()], [42])

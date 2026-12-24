@@ -325,6 +325,15 @@ class _DummyQueueHost(QueueTableMenusMixin, QueueInspectorCleanerMixin):
             converter=self,
             preview=SimpleNamespace(btn_preview_simulate_eink=btn_sim),
             css=SimpleNamespace(image_color_profile_cb=img_color_cb),
+            settings=SimpleNamespace(
+                comic_manga_rtl_selector=self.comic_manga_rtl_selector,
+                comic_webtoon_mode_selector=self.comic_webtoon_mode_selector,
+                comic_crop_margins_selector=self.comic_crop_margins_selector,
+                comic_fit_screen_selector=self.comic_fit_screen_selector,
+                comic_kaleido_anti_moire_selector=self.comic_kaleido_anti_moire_selector,
+                comic_spread_mode_cb=self.comic_spread_mode_cb,
+                jpeg_qual_cb=self.jpeg_qual_cb,
+            ),
         )
 
         self.save_app_settings = MagicMock()

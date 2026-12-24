@@ -79,8 +79,10 @@ class TrayWatchController(ContextAwareController):
         if is_autostart_supported():
             actual_auto = is_autostart_enabled()
             self.app_settings["autostart_enabled"] = "true" if actual_auto else "false"
-            if hasattr(self, "autostart_selector"):
-                self.autostart_selector.set(self.app_settings["autostart_enabled"])
+            srefs = getattr(getattr(self, "views", None), "settings", None)
+            auto_sel = getattr(srefs, "autostart_selector", None) if srefs is not None else None
+            if auto_sel is not None:
+                auto_sel.set(self.app_settings["autostart_enabled"])
 
         self.watch_manager = WatchFolderManager(
             base_dir=self.base_dir,
@@ -445,8 +447,10 @@ class TrayWatchController(ContextAwareController):
         if not ok:
             prev = "true" if is_autostart_enabled() else "false"
             self.app_settings["autostart_enabled"] = prev
-            if hasattr(self, "autostart_selector"):
-                self.autostart_selector.set(prev)
+            srefs = getattr(getattr(self, "views", None), "settings", None)
+            auto_sel = getattr(srefs, "autostart_selector", None) if srefs is not None else None
+            if auto_sel is not None:
+                auto_sel.set(prev)
             self._notify_message(tr("common.error"), tr("watch.err_autostart", e=err), "error")
             return
         self.app_settings["autostart_enabled"] = "true" if want else "false"
@@ -482,8 +486,12 @@ class TrayWatchController(ContextAwareController):
         finally:
             dlg.deleteLater()
 
+    def _watch_table(self):
+        srefs = getattr(getattr(self, "views", None), "settings", None)
+        return getattr(srefs, "watch_table", None) if srefs is not None else None
+
     def _selected_watch_row(self):
-        table = getattr(self, "watch_table", None)
+        table = self._watch_table()
         if table is None:
             return -1
         row = table.currentRow()
@@ -497,7 +505,7 @@ class TrayWatchController(ContextAwareController):
         return -1
 
     def on_watch_table_context_menu(self, pos):
-        table = getattr(self, "watch_table", None)
+        table = self._watch_table()
         if table is None:
             return
         index = table.indexAt(pos)
@@ -568,7 +576,7 @@ class TrayWatchController(ContextAwareController):
             self._apply_updated_watch_rules(rules)
 
     def refresh_watch_folders_table(self):
-        table = getattr(self, "watch_table", None)
+        table = self._watch_table()
         if table is None:
             return
         prev_selected_id = None

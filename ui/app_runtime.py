@@ -252,7 +252,7 @@ class ContextAwareController:
         object.__setattr__(self, name, value)
 
 
-_DISPATCH_SKIP_NAMES: frozenset[str] = frozenset({"_notify_message"})
+_DISPATCH_SKIP_NAMES: frozenset[str] = frozenset({"_notify_message", "_setv"})
 
 
 def build_controller_dispatch_map(

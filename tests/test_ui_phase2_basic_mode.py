@@ -200,23 +200,23 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
     def test_settings_basic_mode_5_categories_and_studio_button(self):
         self.win.apply_ui_mode(UI_MODE_BASIC, save=False)
 
-        visible_cats = {k for k, btn in self.win.settings_cat_buttons.items() if not btn.isHidden()}
+        visible_cats = {k for k, btn in self.win.views.settings.settings_cat_buttons.items() if not btn.isHidden()}
         self.assertEqual(visible_cats, {"general", "format", "delivery", "clipper", "library"})
-        self.assertFalse(self.win.btn_settings_switch_studio.isHidden())
+        self.assertFalse(self.win.views.settings.btn_settings_switch_studio.isHidden())
 
         # В категории format карточка расширенных параметров скрыта в Базовом
         self.win.select_settings_category("format")
-        format_cards = [c for c in self.win._settings_cards if c["category"] == "format"]
+        format_cards = [c for c in self.win.views.settings.settings_cards if c["category"] == "format"]
         adv_cards = [c for c in format_cards if c.get("studio_only")]
         self.assertEqual(len(adv_cards), 1)
         self.assertTrue(adv_cards[0]["card"].isHidden())
 
         # Клик по кнопке внизу сайдбара переключает в Студию и показывает все 9 категорий + adv_card
         with patch.object(self.win.settings_controller, "save_app_settings"):
-            self.win.btn_settings_switch_studio.click()
+            self.win.views.settings.btn_settings_switch_studio.click()
         self.assertEqual(self.win.app_settings["ui_mode"], UI_MODE_STUDIO)
-        self.assertTrue(self.win.btn_settings_switch_studio.isHidden())
-        visible_cats_studio = {k for k, btn in self.win.settings_cat_buttons.items() if not btn.isHidden()}
+        self.assertTrue(self.win.views.settings.btn_settings_switch_studio.isHidden())
+        visible_cats_studio = {k for k, btn in self.win.views.settings.settings_cat_buttons.items() if not btn.isHidden()}
         self.assertEqual(len(visible_cats_studio), 9)
         self.assertFalse(adv_cards[0]["card"].isHidden())
 

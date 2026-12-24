@@ -1,11 +1,22 @@
 """Категория «AI и плагины»: LLM, генерация обложек и озвучка TTS -> M4B."""
 
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QIntValidator
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from core.i18n import tr
-from ui.pages.settings.common import _is_true, _register_card, _register_row
+from ui.pages.settings.common import (
+    SettingsBuildRegistry,
+    _get_settings_refs,
+    _is_true,
+    _register_card,
+    _register_row,
+)
 from ui.theme import FormatComboBox, PillSelector, create_section_card
 
 AI_LLM_PROVIDER_OPTIONS: tuple[tuple[str, str], ...] = (
@@ -17,7 +28,57 @@ AI_LLM_PROVIDER_OPTIONS: tuple[tuple[str, str], ...] = (
 )
 
 
-def populate_ai_provider_combos(win) -> None:
+@dataclass(slots=True)
+class _AiRefs:
+    ai_enabled_selector: PillSelector
+    ai_allow_local_selector: PillSelector
+    lbl_ai_cache_stats: QLabel
+    btn_ai_clear_cache: QPushButton
+    ai_llm_enabled_selector: PillSelector
+    lbl_ai_llm_status: QLabel
+    ai_llm_provider_combo: FormatComboBox
+    ai_llm_url_edit: QLineEdit
+    ai_llm_model_edit: QLineEdit
+    btn_ai_llm_fetch_models: QPushButton
+    btn_ai_llm_pull_model: QPushButton
+    ai_llm_num_ctx_selector: PillSelector
+    ai_llm_key_edit: QLineEdit
+    btn_ai_test_llm: QPushButton
+    ai_image_enabled_selector: PillSelector
+    lbl_ai_image_status: QLabel
+    ai_image_provider_combo: FormatComboBox
+    ai_image_url_edit: QLineEdit
+    ai_image_model_edit: QLineEdit
+    btn_ai_image_fetch_models: QPushButton
+    ai_image_timeout_edit: QLineEdit
+    ai_image_key_edit: QLineEdit
+    btn_ai_test_image: QPushButton
+    ai_tts_enabled_selector: PillSelector
+    lbl_ai_tts_status: QLabel
+    ai_tts_engine_combo: FormatComboBox
+    lbl_ai_tts_ollama_note: QLabel
+    ai_tts_url_edit: QLineEdit
+    ai_tts_voice_edit: QLineEdit
+    btn_ai_tts_fetch_voices: QPushButton
+    lbl_ai_tts_voice_profile: QLabel
+    btn_ai_tts_voice_profiles: QPushButton
+    ai_tts_instruct_edit: QLineEdit
+    ai_tts_exag_edit: QLineEdit
+    ai_tts_cfg_edit: QLineEdit
+    ai_tts_model_edit: QLineEdit
+    btn_ai_tts_fetch_models: QPushButton
+    btn_ai_tts_pull_model: QPushButton
+    ai_tts_bitrate_selector: PillSelector
+    ai_tts_mode_selector: PillSelector
+    ai_tts_norm_ru_selector: PillSelector
+    ai_tts_ruaccent_selector: PillSelector
+    ai_tts_loudnorm_selector: PillSelector
+    ai_tts_resume_selector: PillSelector
+    btn_ai_tts_setup: QPushButton
+    btn_ai_test_tts: QPushButton
+
+
+def populate_ai_provider_combos(win: Any, *, refs: Any = None) -> None:
     """Пересобирает выпадающие списки LLM/Image/TTS-провайдеров с учётом ai_allow_local_endpoints."""
     from core.ai import (
         DEFAULT_IMAGE_URLS,
@@ -30,9 +91,13 @@ def populate_ai_provider_combos(win) -> None:
     from core.ai.http import allow_local_endpoints
     from core.cover_ai import IMAGE_PROVIDER_SPECS
 
+    srefs = refs if refs is not None else _get_settings_refs(win)
+    if srefs is None:
+        return
+
     allow_local = allow_local_endpoints(win.app_settings)
 
-    llm_combo = getattr(win, "ai_llm_provider_combo", None)
+    llm_combo = getattr(srefs, "ai_llm_provider_combo", None)
     if llm_combo is not None:
         cur_llm = str(win.app_settings.get("ai_llm_provider", "ollama") or "ollama").strip().lower()
         llm_combo.blockSignals(True)
@@ -52,16 +117,16 @@ def populate_ai_provider_combos(win) -> None:
         if llm_idx >= 0:
             llm_combo.setCurrentIndex(llm_idx)
         llm_combo.blockSignals(False)
-        ed_llm = getattr(win, "ai_llm_url_edit", None)
+        ed_llm = getattr(srefs, "ai_llm_url_edit", None)
         if ed_llm is not None:
             eff_llm = str(win.app_settings.get("ai_llm_provider", "ollama") or "ollama").strip().lower()
-            eff_url = str(win.app_settings.get("ai_llm_base_url") or DEFAULT_LLM_URLS.get(eff_llm, "")) 
+            eff_url = str(win.app_settings.get("ai_llm_base_url") or DEFAULT_LLM_URLS.get(eff_llm, ""))
             ed_llm.blockSignals(True)
             ed_llm.setText(eff_url)
             ed_llm.setPlaceholderText(DEFAULT_LLM_URLS.get(eff_llm, "") or "https://...")
             ed_llm.blockSignals(False)
 
-    img_combo = getattr(win, "ai_image_provider_combo", None)
+    img_combo = getattr(srefs, "ai_image_provider_combo", None)
     if img_combo is not None:
         cur_img = str(win.app_settings.get("ai_image_provider", "comfyui") or "comfyui").strip().lower()
         img_combo.blockSignals(True)
@@ -81,16 +146,16 @@ def populate_ai_provider_combos(win) -> None:
         if img_idx >= 0:
             img_combo.setCurrentIndex(img_idx)
         img_combo.blockSignals(False)
-        ed_img = getattr(win, "ai_image_url_edit", None)
+        ed_img = getattr(srefs, "ai_image_url_edit", None)
         if ed_img is not None:
             eff_img = str(win.app_settings.get("ai_image_provider", "comfyui") or "comfyui").strip().lower()
-            eff_url = str(win.app_settings.get("ai_image_base_url") or DEFAULT_IMAGE_URLS.get(eff_img, "")) 
+            eff_url = str(win.app_settings.get("ai_image_base_url") or DEFAULT_IMAGE_URLS.get(eff_img, ""))
             ed_img.blockSignals(True)
             ed_img.setText(eff_url)
             ed_img.setPlaceholderText(DEFAULT_IMAGE_URLS.get(eff_img, "") or "https://...")
             ed_img.blockSignals(False)
 
-    tts_combo = getattr(win, "ai_tts_engine_combo", None)
+    tts_combo = getattr(srefs, "ai_tts_engine_combo", None)
     if tts_combo is not None:
         cur_tts = str(win.app_settings.get("ai_tts_engine", "kokoro") or "kokoro").strip().lower()
         tts_combo.blockSignals(True)
@@ -112,18 +177,18 @@ def populate_ai_provider_combos(win) -> None:
             tts_combo.setCurrentIndex(tts_idx)
         tts_combo.blockSignals(False)
         eff_tts = str(win.app_settings.get("ai_tts_engine", "kokoro") or "kokoro").strip().lower()
-        ed_tts_url = getattr(win, "ai_tts_url_edit", None)
+        ed_tts_url = getattr(srefs, "ai_tts_url_edit", None)
         if ed_tts_url is not None:
             ed_tts_url.blockSignals(True)
             ed_tts_url.setText(str(win.app_settings.get("ai_tts_base_url") or DEFAULT_TTS_URLS.get(eff_tts, "")))
             ed_tts_url.setPlaceholderText(DEFAULT_TTS_URLS.get(eff_tts, DEFAULT_TTS_URLS["kokoro"]))
             ed_tts_url.blockSignals(False)
-        ed_tts_model = getattr(win, "ai_tts_model_edit", None)
+        ed_tts_model = getattr(srefs, "ai_tts_model_edit", None)
         if ed_tts_model is not None:
             ed_tts_model.setPlaceholderText(DEFAULT_TTS_MODELS.get(eff_tts, "") or tr("settings.ph_ai_tts_model"))
 
 
-def _make_service_toggle_widget(selector, status_label):
+def _make_service_toggle_widget(selector: PillSelector, status_label: QLabel) -> QWidget:
     wrap = QWidget()
     lay = QHBoxLayout(wrap)
     lay.setContentsMargins(0, 0, 0, 0)
@@ -134,7 +199,11 @@ def _make_service_toggle_widget(selector, status_label):
     return wrap
 
 
-def _build_ai_section(win, s_layout):
+def _build_ai_section(
+    win: Any,
+    s_layout: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+) -> _AiRefs:
     from core.ai import DEFAULT_IMAGE_URLS, DEFAULT_LLM_URLS
 
     ai_on = lambda: _is_true(win, "ai_enabled", "false")  # noqa: E731
@@ -147,30 +216,30 @@ def _build_ai_section(win, s_layout):
     # 1. Общие настройки AI
     title_gen = tr("settings.sec_ai_general")
     card_gen, l_gen = create_section_card(title_gen)
-    _register_card(win, card_gen, "ai", title_gen)
+    _register_card(registry, card_gen, "ai", title_gen)
 
-    win.ai_enabled_selector = PillSelector(
+    ai_enabled_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("ai_enabled", "false")),
         callback=lambda v: win.on_ai_setting_changed("ai_enabled", v),
     )
     _register_row(
-        win, card_gen, "ai", l_gen,
+        registry, card_gen, "ai", l_gen,
         tr("settings.lbl_ai_enabled"),
         tr("settings.desc_ai_enabled"),
-        win.ai_enabled_selector,
+        ai_enabled_selector,
     )
 
-    win.ai_allow_local_selector = PillSelector(
+    ai_allow_local_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("ai_allow_local_endpoints", "true")),
         callback=lambda v: win.on_ai_setting_changed("ai_allow_local_endpoints", v),
     )
     _register_row(
-        win, card_gen, "ai", l_gen,
+        registry, card_gen, "ai", l_gen,
         tr("settings.lbl_ai_allow_local"),
         tr("settings.desc_ai_allow_local"),
-        win.ai_allow_local_selector,
+        ai_allow_local_selector,
         cond=ai_on,
     )
 
@@ -178,15 +247,15 @@ def _build_ai_section(win, s_layout):
     cache_lay = QHBoxLayout(cache_widget)
     cache_lay.setContentsMargins(0, 0, 0, 0)
     cache_lay.setSpacing(8)
-    win.lbl_ai_cache_stats = QLabel(tr("settings.ai_cache_stats", count=0, size="0 B"))
-    win.lbl_ai_cache_stats.setObjectName("RowDesc")
-    cache_lay.addWidget(win.lbl_ai_cache_stats)
-    win.btn_ai_clear_cache = QPushButton(tr("settings.btn_ai_clear_cache"))
-    win.btn_ai_clear_cache.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_ai_clear_cache.clicked.connect(win.clear_ai_cache_clicked)
-    cache_lay.addWidget(win.btn_ai_clear_cache)
+    lbl_ai_cache_stats = QLabel(tr("settings.ai_cache_stats", count=0, size="0 B"))
+    lbl_ai_cache_stats.setObjectName("RowDesc")
+    cache_lay.addWidget(lbl_ai_cache_stats)
+    btn_ai_clear_cache = QPushButton(tr("settings.btn_ai_clear_cache"))
+    btn_ai_clear_cache.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_ai_clear_cache.clicked.connect(win.clear_ai_cache_clicked)
+    cache_lay.addWidget(btn_ai_clear_cache)
     _register_row(
-        win, card_gen, "ai", l_gen,
+        registry, card_gen, "ai", l_gen,
         tr("settings.lbl_ai_cache"),
         tr("settings.desc_ai_cache"),
         cache_widget,
@@ -197,46 +266,46 @@ def _build_ai_section(win, s_layout):
     # 2. Языковая модель (LLM)
     title_llm = tr("settings.sec_ai_llm")
     card_llm, l_llm = create_section_card(title_llm)
-    _register_card(win, card_llm, "ai", title_llm)
+    _register_card(registry, card_llm, "ai", title_llm)
 
-    win.ai_llm_enabled_selector = PillSelector(
+    ai_llm_enabled_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("ai_llm_enabled", "false")),
         callback=lambda v: win.on_ai_setting_changed("ai_llm_enabled", v),
     )
-    win.lbl_ai_llm_status = QLabel("")
+    lbl_ai_llm_status = QLabel("")
     _register_row(
-        win, card_llm, "ai", l_llm,
+        registry, card_llm, "ai", l_llm,
         tr("settings.lbl_ai_llm_enabled"),
         tr("settings.desc_ai_llm_enabled"),
-        _make_service_toggle_widget(win.ai_llm_enabled_selector, win.lbl_ai_llm_status),
+        _make_service_toggle_widget(ai_llm_enabled_selector, lbl_ai_llm_status),
         cond=ai_on,
     )
 
-    win.ai_llm_provider_combo = FormatComboBox()
-    win.ai_llm_provider_combo.setMinimumWidth(240)
-    win.ai_llm_provider_combo.currentIndexChanged.connect(
-        lambda idx: win.on_ai_setting_changed("ai_llm_provider", win.ai_llm_provider_combo.itemData(idx))
-        if idx >= 0 and win.ai_llm_provider_combo.itemData(idx)
+    ai_llm_provider_combo = FormatComboBox()
+    ai_llm_provider_combo.setMinimumWidth(240)
+    ai_llm_provider_combo.currentIndexChanged.connect(
+        lambda idx: win.on_ai_setting_changed("ai_llm_provider", ai_llm_provider_combo.itemData(idx))
+        if idx >= 0 and ai_llm_provider_combo.itemData(idx)
         else None
     )
     _register_row(
-        win, card_llm, "ai", l_llm,
+        registry, card_llm, "ai", l_llm,
         tr("settings.lbl_ai_llm_provider"),
         tr("settings.desc_ai_llm_provider"),
-        win.ai_llm_provider_combo,
+        ai_llm_provider_combo,
         cond=llm_on,
     )
 
-    win.ai_llm_url_edit = QLineEdit(str(win.app_settings.get("ai_llm_base_url", DEFAULT_LLM_URLS["ollama"])))
-    win.ai_llm_url_edit.setPlaceholderText(DEFAULT_LLM_URLS["ollama"])
-    win.ai_llm_url_edit.setMinimumWidth(260)
-    win.ai_llm_url_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_llm_base_url", v))
+    ai_llm_url_edit = QLineEdit(str(win.app_settings.get("ai_llm_base_url", DEFAULT_LLM_URLS["ollama"])))
+    ai_llm_url_edit.setPlaceholderText(DEFAULT_LLM_URLS["ollama"])
+    ai_llm_url_edit.setMinimumWidth(260)
+    ai_llm_url_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_llm_base_url", v))
     _register_row(
-        win, card_llm, "ai", l_llm,
+        registry, card_llm, "ai", l_llm,
         tr("settings.lbl_ai_llm_url"),
         tr("settings.desc_ai_llm_url"),
-        win.ai_llm_url_edit,
+        ai_llm_url_edit,
         cond=llm_on,
     )
 
@@ -244,34 +313,34 @@ def _build_ai_section(win, s_layout):
     llm_model_lay = QHBoxLayout(llm_model_widget)
     llm_model_lay.setContentsMargins(0, 0, 0, 0)
     llm_model_lay.setSpacing(8)
-    win.ai_llm_model_edit = QLineEdit(str(win.app_settings.get("ai_llm_model", "")))
-    win.ai_llm_model_edit.setPlaceholderText(tr("settings.ph_ai_llm_model"))
-    win.ai_llm_model_edit.setMinimumWidth(190)
-    win.ai_llm_model_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_llm_model", v))
-    llm_model_lay.addWidget(win.ai_llm_model_edit, 1)
-    win.btn_ai_llm_fetch_models = QPushButton(tr("settings.btn_ollama_models"))
-    win.btn_ai_llm_fetch_models.setObjectName("SecondaryButton")
-    win.btn_ai_llm_fetch_models.setProperty("variant", "secondary")
-    win.btn_ai_llm_fetch_models.setToolTip(tr("settings.tip_ollama_models_llm"))
-    win.btn_ai_llm_fetch_models.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_ai_llm_fetch_models.clicked.connect(win.fetch_ai_llm_ollama_models_clicked)
-    llm_model_lay.addWidget(win.btn_ai_llm_fetch_models)
-    win.btn_ai_llm_pull_model = QPushButton(tr("settings.btn_ollama_pull"))
-    win.btn_ai_llm_pull_model.setObjectName("SecondaryButton")
-    win.btn_ai_llm_pull_model.setProperty("variant", "secondary")
-    win.btn_ai_llm_pull_model.setToolTip(tr("settings.tip_ollama_pull_llm"))
-    win.btn_ai_llm_pull_model.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_ai_llm_pull_model.clicked.connect(win.pull_ai_llm_ollama_model_clicked)
-    llm_model_lay.addWidget(win.btn_ai_llm_pull_model)
+    ai_llm_model_edit = QLineEdit(str(win.app_settings.get("ai_llm_model", "")))
+    ai_llm_model_edit.setPlaceholderText(tr("settings.ph_ai_llm_model"))
+    ai_llm_model_edit.setMinimumWidth(190)
+    ai_llm_model_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_llm_model", v))
+    llm_model_lay.addWidget(ai_llm_model_edit, 1)
+    btn_ai_llm_fetch_models = QPushButton(tr("settings.btn_ollama_models"))
+    btn_ai_llm_fetch_models.setObjectName("SecondaryButton")
+    btn_ai_llm_fetch_models.setProperty("variant", "secondary")
+    btn_ai_llm_fetch_models.setToolTip(tr("settings.tip_ollama_models_llm"))
+    btn_ai_llm_fetch_models.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_ai_llm_fetch_models.clicked.connect(win.fetch_ai_llm_ollama_models_clicked)
+    llm_model_lay.addWidget(btn_ai_llm_fetch_models)
+    btn_ai_llm_pull_model = QPushButton(tr("settings.btn_ollama_pull"))
+    btn_ai_llm_pull_model.setObjectName("SecondaryButton")
+    btn_ai_llm_pull_model.setProperty("variant", "secondary")
+    btn_ai_llm_pull_model.setToolTip(tr("settings.tip_ollama_pull_llm"))
+    btn_ai_llm_pull_model.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_ai_llm_pull_model.clicked.connect(win.pull_ai_llm_ollama_model_clicked)
+    llm_model_lay.addWidget(btn_ai_llm_pull_model)
     _register_row(
-        win, card_llm, "ai", l_llm,
+        registry, card_llm, "ai", l_llm,
         tr("settings.lbl_ai_llm_model"),
         tr("settings.desc_ai_llm_model"),
         llm_model_widget,
         cond=llm_on,
     )
 
-    win.ai_llm_num_ctx_selector = PillSelector(
+    ai_llm_num_ctx_selector = PillSelector(
         [
             (tr("settings.opt_auto"), "auto"),
             ("2048", "2048"),
@@ -282,36 +351,36 @@ def _build_ai_section(win, s_layout):
         callback=lambda v: win.on_ai_setting_changed("ai_llm_num_ctx", v),
     )
     _register_row(
-        win, card_llm, "ai", l_llm,
+        registry, card_llm, "ai", l_llm,
         tr("settings.lbl_ai_llm_num_ctx"),
         tr("settings.desc_ai_llm_num_ctx"),
-        win.ai_llm_num_ctx_selector,
+        ai_llm_num_ctx_selector,
         cond=lambda: llm_on() and cur_llm_prov() == "ollama",
     )
 
-    win.ai_llm_key_edit = QLineEdit(str(win.app_settings.get("ai_llm_api_key", "")))
-    win.ai_llm_key_edit.setPlaceholderText(tr("settings.ph_ai_api_key"))
-    win.ai_llm_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-    win.ai_llm_key_edit.setMinimumWidth(240)
-    win.ai_llm_key_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_llm_api_key", v))
+    ai_llm_key_edit = QLineEdit(str(win.app_settings.get("ai_llm_api_key", "")))
+    ai_llm_key_edit.setPlaceholderText(tr("settings.ph_ai_api_key"))
+    ai_llm_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+    ai_llm_key_edit.setMinimumWidth(240)
+    ai_llm_key_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_llm_api_key", v))
     _register_row(
-        win, card_llm, "ai", l_llm,
+        registry, card_llm, "ai", l_llm,
         tr("settings.lbl_ai_llm_key"),
         tr("settings.desc_ai_llm_key"),
-        win.ai_llm_key_edit,
+        ai_llm_key_edit,
         cond=lambda: llm_on() and cur_llm_prov() != "ollama",
     )
 
-    win.btn_ai_test_llm = QPushButton(tr("settings.btn_ai_test"))
-    win.btn_ai_test_llm.setObjectName("SecondaryButton")
-    win.btn_ai_test_llm.setProperty("variant", "secondary")
-    win.btn_ai_test_llm.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_ai_test_llm.clicked.connect(win.test_ai_llm_connection_clicked)
+    btn_ai_test_llm = QPushButton(tr("settings.btn_ai_test"))
+    btn_ai_test_llm.setObjectName("SecondaryButton")
+    btn_ai_test_llm.setProperty("variant", "secondary")
+    btn_ai_test_llm.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_ai_test_llm.clicked.connect(win.test_ai_llm_connection_clicked)
     _register_row(
-        win, card_llm, "ai", l_llm,
+        registry, card_llm, "ai", l_llm,
         tr("settings.lbl_ai_llm_test"),
         tr("settings.desc_ai_llm_test"),
-        win.btn_ai_test_llm,
+        btn_ai_test_llm,
         cond=llm_on,
     )
     s_layout.addWidget(card_llm)
@@ -319,48 +388,48 @@ def _build_ai_section(win, s_layout):
     # 3. Генерация изображений (Cover Studio AI)
     title_img = tr("settings.sec_ai_image")
     card_img_ai, l_img_ai = create_section_card(title_img)
-    _register_card(win, card_img_ai, "ai", title_img)
+    _register_card(registry, card_img_ai, "ai", title_img)
 
-    win.ai_image_enabled_selector = PillSelector(
+    ai_image_enabled_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("ai_image_enabled", "false")),
         callback=lambda v: win.on_ai_setting_changed("ai_image_enabled", v),
     )
-    win.lbl_ai_image_status = QLabel("")
+    lbl_ai_image_status = QLabel("")
     _register_row(
-        win, card_img_ai, "ai", l_img_ai,
+        registry, card_img_ai, "ai", l_img_ai,
         tr("settings.lbl_ai_image_enabled"),
         tr("settings.desc_ai_image_enabled"),
-        _make_service_toggle_widget(win.ai_image_enabled_selector, win.lbl_ai_image_status),
+        _make_service_toggle_widget(ai_image_enabled_selector, lbl_ai_image_status),
         cond=ai_on,
     )
 
     from core.cover_ai import get_image_provider_spec
 
-    win.ai_image_provider_combo = FormatComboBox()
-    win.ai_image_provider_combo.setMinimumWidth(240)
-    win.ai_image_provider_combo.currentIndexChanged.connect(
-        lambda idx: win.on_ai_setting_changed("ai_image_provider", win.ai_image_provider_combo.itemData(idx))
-        if idx >= 0 and win.ai_image_provider_combo.itemData(idx)
+    ai_image_provider_combo = FormatComboBox()
+    ai_image_provider_combo.setMinimumWidth(240)
+    ai_image_provider_combo.currentIndexChanged.connect(
+        lambda idx: win.on_ai_setting_changed("ai_image_provider", ai_image_provider_combo.itemData(idx))
+        if idx >= 0 and ai_image_provider_combo.itemData(idx)
         else None
     )
     _register_row(
-        win, card_img_ai, "ai", l_img_ai,
+        registry, card_img_ai, "ai", l_img_ai,
         tr("settings.lbl_ai_image_provider"),
         tr("settings.desc_ai_image_provider"),
-        win.ai_image_provider_combo,
+        ai_image_provider_combo,
         cond=img_on,
     )
 
-    win.ai_image_url_edit = QLineEdit(str(win.app_settings.get("ai_image_base_url", DEFAULT_IMAGE_URLS["comfyui"])))
-    win.ai_image_url_edit.setPlaceholderText(DEFAULT_IMAGE_URLS["comfyui"])
-    win.ai_image_url_edit.setMinimumWidth(260)
-    win.ai_image_url_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_image_base_url", v))
+    ai_image_url_edit = QLineEdit(str(win.app_settings.get("ai_image_base_url", DEFAULT_IMAGE_URLS["comfyui"])))
+    ai_image_url_edit.setPlaceholderText(DEFAULT_IMAGE_URLS["comfyui"])
+    ai_image_url_edit.setMinimumWidth(260)
+    ai_image_url_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_image_base_url", v))
     _register_row(
-        win, card_img_ai, "ai", l_img_ai,
+        registry, card_img_ai, "ai", l_img_ai,
         tr("settings.lbl_ai_image_url"),
         tr("settings.desc_ai_image_url"),
-        win.ai_image_url_edit,
+        ai_image_url_edit,
         cond=img_on,
     )
 
@@ -368,63 +437,63 @@ def _build_ai_section(win, s_layout):
     img_model_lay = QHBoxLayout(img_model_widget)
     img_model_lay.setContentsMargins(0, 0, 0, 0)
     img_model_lay.setSpacing(8)
-    win.ai_image_model_edit = QLineEdit(str(win.app_settings.get("ai_image_model", "")))
-    win.ai_image_model_edit.setPlaceholderText(tr("settings.ph_ai_image_model"))
-    win.ai_image_model_edit.setMinimumWidth(190)
-    win.ai_image_model_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_image_model", v))
-    img_model_lay.addWidget(win.ai_image_model_edit, 1)
-    win.btn_ai_image_fetch_models = QPushButton(tr("settings.btn_ai_image_models"))
-    win.btn_ai_image_fetch_models.setObjectName("SecondaryButton")
-    win.btn_ai_image_fetch_models.setProperty("variant", "secondary")
-    win.btn_ai_image_fetch_models.setToolTip(tr("settings.tip_ai_image_models"))
-    win.btn_ai_image_fetch_models.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_ai_image_fetch_models.clicked.connect(win.fetch_ai_image_models_clicked)
-    img_model_lay.addWidget(win.btn_ai_image_fetch_models)
+    ai_image_model_edit = QLineEdit(str(win.app_settings.get("ai_image_model", "")))
+    ai_image_model_edit.setPlaceholderText(tr("settings.ph_ai_image_model"))
+    ai_image_model_edit.setMinimumWidth(190)
+    ai_image_model_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_image_model", v))
+    img_model_lay.addWidget(ai_image_model_edit, 1)
+    btn_ai_image_fetch_models = QPushButton(tr("settings.btn_ai_image_models"))
+    btn_ai_image_fetch_models.setObjectName("SecondaryButton")
+    btn_ai_image_fetch_models.setProperty("variant", "secondary")
+    btn_ai_image_fetch_models.setToolTip(tr("settings.tip_ai_image_models"))
+    btn_ai_image_fetch_models.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_ai_image_fetch_models.clicked.connect(win.fetch_ai_image_models_clicked)
+    img_model_lay.addWidget(btn_ai_image_fetch_models)
     _register_row(
-        win, card_img_ai, "ai", l_img_ai,
+        registry, card_img_ai, "ai", l_img_ai,
         tr("settings.lbl_ai_image_model"),
         tr("settings.desc_ai_image_model"),
         img_model_widget,
         cond=img_on,
     )
 
-    win.ai_image_timeout_edit = QLineEdit(str(win.app_settings.get("ai_image_timeout_sec", "600")))
-    win.ai_image_timeout_edit.setPlaceholderText("600")
-    win.ai_image_timeout_edit.setValidator(QIntValidator(0, 86400, win.ai_image_timeout_edit))
-    win.ai_image_timeout_edit.setFixedWidth(96)
-    win.ai_image_timeout_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    win.ai_image_timeout_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_image_timeout_sec", v))
+    ai_image_timeout_edit = QLineEdit(str(win.app_settings.get("ai_image_timeout_sec", "600")))
+    ai_image_timeout_edit.setPlaceholderText("600")
+    ai_image_timeout_edit.setValidator(QIntValidator(0, 86400, ai_image_timeout_edit))
+    ai_image_timeout_edit.setFixedWidth(96)
+    ai_image_timeout_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    ai_image_timeout_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_image_timeout_sec", v))
     _register_row(
-        win, card_img_ai, "ai", l_img_ai,
+        registry, card_img_ai, "ai", l_img_ai,
         tr("settings.lbl_ai_image_timeout"),
         tr("settings.desc_ai_image_timeout"),
-        win.ai_image_timeout_edit,
+        ai_image_timeout_edit,
         cond=img_on,
     )
 
-    win.ai_image_key_edit = QLineEdit(str(win.app_settings.get("ai_image_api_key", "")))
-    win.ai_image_key_edit.setPlaceholderText(tr("settings.ph_ai_api_key"))
-    win.ai_image_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-    win.ai_image_key_edit.setMinimumWidth(240)
-    win.ai_image_key_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_image_api_key", v))
+    ai_image_key_edit = QLineEdit(str(win.app_settings.get("ai_image_api_key", "")))
+    ai_image_key_edit.setPlaceholderText(tr("settings.ph_ai_api_key"))
+    ai_image_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+    ai_image_key_edit.setMinimumWidth(240)
+    ai_image_key_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_image_api_key", v))
     _register_row(
-        win, card_img_ai, "ai", l_img_ai,
+        registry, card_img_ai, "ai", l_img_ai,
         tr("settings.lbl_ai_image_key"),
         tr("settings.desc_ai_image_key"),
-        win.ai_image_key_edit,
+        ai_image_key_edit,
         cond=lambda: img_on() and bool((sp := get_image_provider_spec(cur_img_prov())) and sp.requires_api_key),
     )
 
-    win.btn_ai_test_image = QPushButton(tr("settings.btn_ai_test"))
-    win.btn_ai_test_image.setObjectName("SecondaryButton")
-    win.btn_ai_test_image.setProperty("variant", "secondary")
-    win.btn_ai_test_image.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_ai_test_image.clicked.connect(win.test_ai_image_connection_clicked)
+    btn_ai_test_image = QPushButton(tr("settings.btn_ai_test"))
+    btn_ai_test_image.setObjectName("SecondaryButton")
+    btn_ai_test_image.setProperty("variant", "secondary")
+    btn_ai_test_image.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_ai_test_image.clicked.connect(win.test_ai_image_connection_clicked)
     _register_row(
-        win, card_img_ai, "ai", l_img_ai,
+        registry, card_img_ai, "ai", l_img_ai,
         tr("settings.lbl_ai_image_test"),
         tr("settings.desc_ai_image_test"),
-        win.btn_ai_test_image,
+        btn_ai_test_image,
         cond=img_on,
     )
     s_layout.addWidget(card_img_ai)
@@ -436,57 +505,57 @@ def _build_ai_section(win, s_layout):
     cur_tts_spec = lambda: get_tts_engine_spec(cur_tts_eng())  # noqa: E731
     title_tts = tr("settings.sec_ai_tts")
     card_tts, l_tts = create_section_card(title_tts)
-    _register_card(win, card_tts, "ai", title_tts)
+    _register_card(registry, card_tts, "ai", title_tts)
 
-    win.ai_tts_enabled_selector = PillSelector(
+    ai_tts_enabled_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("ai_tts_enabled", "false")),
         callback=lambda v: win.on_ai_setting_changed("ai_tts_enabled", v),
     )
-    win.lbl_ai_tts_status = QLabel("")
+    lbl_ai_tts_status = QLabel("")
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_enabled"),
         tr("settings.desc_ai_tts_enabled"),
-        _make_service_toggle_widget(win.ai_tts_enabled_selector, win.lbl_ai_tts_status),
+        _make_service_toggle_widget(ai_tts_enabled_selector, lbl_ai_tts_status),
         cond=ai_on,
     )
 
-    win.ai_tts_engine_combo = FormatComboBox()
-    win.ai_tts_engine_combo.setMinimumWidth(260)
-    win.ai_tts_engine_combo.currentIndexChanged.connect(
-        lambda idx: win.on_ai_setting_changed("ai_tts_engine", win.ai_tts_engine_combo.itemData(idx))
-        if idx >= 0 and win.ai_tts_engine_combo.itemData(idx)
+    ai_tts_engine_combo = FormatComboBox()
+    ai_tts_engine_combo.setMinimumWidth(260)
+    ai_tts_engine_combo.currentIndexChanged.connect(
+        lambda idx: win.on_ai_setting_changed("ai_tts_engine", ai_tts_engine_combo.itemData(idx))
+        if idx >= 0 and ai_tts_engine_combo.itemData(idx)
         else None
     )
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_engine"),
         tr("settings.desc_ai_tts_engine"),
-        win.ai_tts_engine_combo,
+        ai_tts_engine_combo,
         cond=tts_on,
     )
 
-    win.lbl_ai_tts_ollama_note = QLabel(tr("settings.ai_tts_ollama_lang_badge"))
-    win.lbl_ai_tts_ollama_note.setObjectName("RowDesc")
-    win.lbl_ai_tts_ollama_note.setToolTip(tr("settings.desc_ai_tts_ollama_note"))
+    lbl_ai_tts_ollama_note = QLabel(tr("settings.ai_tts_ollama_lang_badge"))
+    lbl_ai_tts_ollama_note.setObjectName("RowDesc")
+    lbl_ai_tts_ollama_note.setToolTip(tr("settings.desc_ai_tts_ollama_note"))
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_ollama_note"),
         tr("settings.desc_ai_tts_ollama_note"),
-        win.lbl_ai_tts_ollama_note,
+        lbl_ai_tts_ollama_note,
         cond=lambda: tts_on() and cur_tts_spec().show_ollama_lang_note,
     )
 
-    win.ai_tts_url_edit = QLineEdit(str(win.app_settings.get("ai_tts_base_url", DEFAULT_TTS_URLS["kokoro"])))
-    win.ai_tts_url_edit.setPlaceholderText(DEFAULT_TTS_URLS.get(cur_tts_eng(), DEFAULT_TTS_URLS["kokoro"]))
-    win.ai_tts_url_edit.setMinimumWidth(260)
-    win.ai_tts_url_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_tts_base_url", v))
+    ai_tts_url_edit = QLineEdit(str(win.app_settings.get("ai_tts_base_url", DEFAULT_TTS_URLS["kokoro"])))
+    ai_tts_url_edit.setPlaceholderText(DEFAULT_TTS_URLS.get(cur_tts_eng(), DEFAULT_TTS_URLS["kokoro"]))
+    ai_tts_url_edit.setMinimumWidth(260)
+    ai_tts_url_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_tts_base_url", v))
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_url"),
         tr("settings.desc_ai_tts_url"),
-        win.ai_tts_url_edit,
+        ai_tts_url_edit,
         cond=lambda: tts_on() and cur_tts_spec().has_base_url,
     )
 
@@ -494,19 +563,19 @@ def _build_ai_section(win, s_layout):
     tts_voice_lay = QHBoxLayout(tts_voice_widget)
     tts_voice_lay.setContentsMargins(0, 0, 0, 0)
     tts_voice_lay.setSpacing(8)
-    win.ai_tts_voice_edit = QLineEdit(str(win.app_settings.get("ai_tts_voice", "")))
-    win.ai_tts_voice_edit.setPlaceholderText(tr("settings.ph_ai_tts_voice"))
-    win.ai_tts_voice_edit.setMinimumWidth(190)
-    win.ai_tts_voice_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_tts_voice", v))
-    tts_voice_lay.addWidget(win.ai_tts_voice_edit, 1)
-    win.btn_ai_tts_fetch_voices = QPushButton(tr("settings.btn_ai_tts_fetch_voices"))
-    win.btn_ai_tts_fetch_voices.setObjectName("SecondaryButton")
-    win.btn_ai_tts_fetch_voices.setProperty("variant", "secondary")
-    win.btn_ai_tts_fetch_voices.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_ai_tts_fetch_voices.clicked.connect(win.fetch_ai_tts_voices_clicked)
-    tts_voice_lay.addWidget(win.btn_ai_tts_fetch_voices)
+    ai_tts_voice_edit = QLineEdit(str(win.app_settings.get("ai_tts_voice", "")))
+    ai_tts_voice_edit.setPlaceholderText(tr("settings.ph_ai_tts_voice"))
+    ai_tts_voice_edit.setMinimumWidth(190)
+    ai_tts_voice_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_tts_voice", v))
+    tts_voice_lay.addWidget(ai_tts_voice_edit, 1)
+    btn_ai_tts_fetch_voices = QPushButton(tr("settings.btn_ai_tts_fetch_voices"))
+    btn_ai_tts_fetch_voices.setObjectName("SecondaryButton")
+    btn_ai_tts_fetch_voices.setProperty("variant", "secondary")
+    btn_ai_tts_fetch_voices.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_ai_tts_fetch_voices.clicked.connect(win.fetch_ai_tts_voices_clicked)
+    tts_voice_lay.addWidget(btn_ai_tts_fetch_voices)
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_voice"),
         tr("settings.desc_ai_tts_voice"),
         tts_voice_widget,
@@ -518,34 +587,34 @@ def _build_ai_section(win, s_layout):
     tts_clone_lay.setContentsMargins(0, 0, 0, 0)
     tts_clone_lay.setSpacing(8)
     cur_prof = str(win.app_settings.get("ai_tts_voice_profile") or "").strip()
-    win.lbl_ai_tts_voice_profile = QLabel(
+    lbl_ai_tts_voice_profile = QLabel(
         tr("settings.ai_tts_profile_active", slug=cur_prof) if cur_prof else tr("settings.ai_tts_profile_none")
     )
-    win.lbl_ai_tts_voice_profile.setObjectName("RowDesc")
-    tts_clone_lay.addWidget(win.lbl_ai_tts_voice_profile, 1)
-    win.btn_ai_tts_voice_profiles = QPushButton(tr("settings.btn_ai_tts_voice_profiles"))
-    win.btn_ai_tts_voice_profiles.setObjectName("SecondaryButton")
-    win.btn_ai_tts_voice_profiles.setProperty("variant", "secondary")
-    win.btn_ai_tts_voice_profiles.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_ai_tts_voice_profiles.clicked.connect(win.manage_ai_tts_voice_profiles_clicked)
-    tts_clone_lay.addWidget(win.btn_ai_tts_voice_profiles)
+    lbl_ai_tts_voice_profile.setObjectName("RowDesc")
+    tts_clone_lay.addWidget(lbl_ai_tts_voice_profile, 1)
+    btn_ai_tts_voice_profiles = QPushButton(tr("settings.btn_ai_tts_voice_profiles"))
+    btn_ai_tts_voice_profiles.setObjectName("SecondaryButton")
+    btn_ai_tts_voice_profiles.setProperty("variant", "secondary")
+    btn_ai_tts_voice_profiles.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_ai_tts_voice_profiles.clicked.connect(win.manage_ai_tts_voice_profiles_clicked)
+    tts_clone_lay.addWidget(btn_ai_tts_voice_profiles)
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_voice_profile"),
         tr("settings.desc_ai_tts_voice_profile"),
         tts_clone_widget,
         cond=lambda: tts_on() and cur_tts_spec().supports_voice_clone,
     )
 
-    win.ai_tts_instruct_edit = QLineEdit(str(win.app_settings.get("ai_tts_instruct", "")))
-    win.ai_tts_instruct_edit.setPlaceholderText(tr("settings.ph_ai_tts_instruct"))
-    win.ai_tts_instruct_edit.setMinimumWidth(260)
-    win.ai_tts_instruct_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_tts_instruct", v))
+    ai_tts_instruct_edit = QLineEdit(str(win.app_settings.get("ai_tts_instruct", "")))
+    ai_tts_instruct_edit.setPlaceholderText(tr("settings.ph_ai_tts_instruct"))
+    ai_tts_instruct_edit.setMinimumWidth(260)
+    ai_tts_instruct_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_tts_instruct", v))
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_instruct"),
         tr("settings.desc_ai_tts_instruct"),
-        win.ai_tts_instruct_edit,
+        ai_tts_instruct_edit,
         cond=lambda: tts_on() and cur_tts_spec().supports_instruct,
     )
 
@@ -554,19 +623,19 @@ def _build_ai_section(win, s_layout):
     cb_params_lay.setContentsMargins(0, 0, 0, 0)
     cb_params_lay.setSpacing(8)
     cb_params_lay.addWidget(QLabel(tr("settings.lbl_ai_tts_exaggeration")))
-    win.ai_tts_exag_edit = QLineEdit(str(win.app_settings.get("ai_tts_exaggeration", "0.5")))
-    win.ai_tts_exag_edit.setFixedWidth(64)
-    win.ai_tts_exag_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    win.ai_tts_exag_edit.textEdited.connect(lambda v: win.on_ai_setting_changed("ai_tts_exaggeration", v))
-    cb_params_lay.addWidget(win.ai_tts_exag_edit)
+    ai_tts_exag_edit = QLineEdit(str(win.app_settings.get("ai_tts_exaggeration", "0.5")))
+    ai_tts_exag_edit.setFixedWidth(64)
+    ai_tts_exag_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    ai_tts_exag_edit.textEdited.connect(lambda v: win.on_ai_setting_changed("ai_tts_exaggeration", v))
+    cb_params_lay.addWidget(ai_tts_exag_edit)
     cb_params_lay.addWidget(QLabel(tr("settings.lbl_ai_tts_cfg_weight")))
-    win.ai_tts_cfg_edit = QLineEdit(str(win.app_settings.get("ai_tts_cfg_weight", "0.5")))
-    win.ai_tts_cfg_edit.setFixedWidth(64)
-    win.ai_tts_cfg_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    win.ai_tts_cfg_edit.textEdited.connect(lambda v: win.on_ai_setting_changed("ai_tts_cfg_weight", v))
-    cb_params_lay.addWidget(win.ai_tts_cfg_edit)
+    ai_tts_cfg_edit = QLineEdit(str(win.app_settings.get("ai_tts_cfg_weight", "0.5")))
+    ai_tts_cfg_edit.setFixedWidth(64)
+    ai_tts_cfg_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    ai_tts_cfg_edit.textEdited.connect(lambda v: win.on_ai_setting_changed("ai_tts_cfg_weight", v))
+    cb_params_lay.addWidget(ai_tts_cfg_edit)
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_chatterbox_params"),
         tr("settings.desc_ai_tts_chatterbox_params"),
         cb_params_widget,
@@ -577,47 +646,47 @@ def _build_ai_section(win, s_layout):
     tts_model_lay = QHBoxLayout(tts_model_widget)
     tts_model_lay.setContentsMargins(0, 0, 0, 0)
     tts_model_lay.setSpacing(8)
-    win.ai_tts_model_edit = QLineEdit(str(win.app_settings.get("ai_tts_model", "")))
-    win.ai_tts_model_edit.setPlaceholderText(tr("settings.ph_ai_tts_model"))
-    win.ai_tts_model_edit.setMinimumWidth(190)
-    win.ai_tts_model_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_tts_model", v))
-    tts_model_lay.addWidget(win.ai_tts_model_edit, 1)
-    win.btn_ai_tts_fetch_models = QPushButton(tr("settings.btn_ollama_models"))
-    win.btn_ai_tts_fetch_models.setObjectName("SecondaryButton")
-    win.btn_ai_tts_fetch_models.setProperty("variant", "secondary")
-    win.btn_ai_tts_fetch_models.setToolTip(tr("settings.tip_ollama_models_tts"))
-    win.btn_ai_tts_fetch_models.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_ai_tts_fetch_models.clicked.connect(win.fetch_ai_tts_ollama_models_clicked)
-    tts_model_lay.addWidget(win.btn_ai_tts_fetch_models)
-    win.btn_ai_tts_pull_model = QPushButton(tr("settings.btn_ollama_pull"))
-    win.btn_ai_tts_pull_model.setObjectName("SecondaryButton")
-    win.btn_ai_tts_pull_model.setProperty("variant", "secondary")
-    win.btn_ai_tts_pull_model.setToolTip(tr("settings.tip_ollama_pull_tts"))
-    win.btn_ai_tts_pull_model.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_ai_tts_pull_model.clicked.connect(win.pull_ai_tts_ollama_model_clicked)
-    tts_model_lay.addWidget(win.btn_ai_tts_pull_model)
+    ai_tts_model_edit = QLineEdit(str(win.app_settings.get("ai_tts_model", "")))
+    ai_tts_model_edit.setPlaceholderText(tr("settings.ph_ai_tts_model"))
+    ai_tts_model_edit.setMinimumWidth(190)
+    ai_tts_model_edit.textChanged.connect(lambda v: win.on_ai_setting_changed("ai_tts_model", v))
+    tts_model_lay.addWidget(ai_tts_model_edit, 1)
+    btn_ai_tts_fetch_models = QPushButton(tr("settings.btn_ollama_models"))
+    btn_ai_tts_fetch_models.setObjectName("SecondaryButton")
+    btn_ai_tts_fetch_models.setProperty("variant", "secondary")
+    btn_ai_tts_fetch_models.setToolTip(tr("settings.tip_ollama_models_tts"))
+    btn_ai_tts_fetch_models.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_ai_tts_fetch_models.clicked.connect(win.fetch_ai_tts_ollama_models_clicked)
+    tts_model_lay.addWidget(btn_ai_tts_fetch_models)
+    btn_ai_tts_pull_model = QPushButton(tr("settings.btn_ollama_pull"))
+    btn_ai_tts_pull_model.setObjectName("SecondaryButton")
+    btn_ai_tts_pull_model.setProperty("variant", "secondary")
+    btn_ai_tts_pull_model.setToolTip(tr("settings.tip_ollama_pull_tts"))
+    btn_ai_tts_pull_model.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_ai_tts_pull_model.clicked.connect(win.pull_ai_tts_ollama_model_clicked)
+    tts_model_lay.addWidget(btn_ai_tts_pull_model)
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_model"),
         tr("settings.desc_ai_tts_model"),
         tts_model_widget,
         cond=lambda: tts_on() and cur_tts_spec().has_model_field,
     )
 
-    win.ai_tts_bitrate_selector = PillSelector(
+    ai_tts_bitrate_selector = PillSelector(
         [(b, b) for b in TTS_BITRATES],
         default=str(win.app_settings.get("ai_tts_bitrate", "64k")),
         callback=lambda v: win.on_ai_setting_changed("ai_tts_bitrate", v),
     )
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_bitrate"),
         tr("settings.desc_ai_tts_bitrate"),
-        win.ai_tts_bitrate_selector,
+        ai_tts_bitrate_selector,
         cond=tts_on,
     )
 
-    win.ai_tts_mode_selector = PillSelector(
+    ai_tts_mode_selector = PillSelector(
         [
             (tr("settings.opt_ai_tts_mode_standard"), "standard"),
             (tr("settings.opt_ai_tts_mode_pro"), "professional"),
@@ -626,96 +695,139 @@ def _build_ai_section(win, s_layout):
         callback=lambda v: win.on_ai_setting_changed("ai_tts_mode", v),
     )
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_mode"),
         tr("settings.desc_ai_tts_mode"),
-        win.ai_tts_mode_selector,
+        ai_tts_mode_selector,
         cond=tts_on,
     )
 
-    win.ai_tts_norm_ru_selector = PillSelector(
+    ai_tts_norm_ru_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("ai_tts_normalize_ru", "true")),
         callback=lambda v: win.on_ai_setting_changed("ai_tts_normalize_ru", v),
     )
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_normalize_ru"),
         tr("settings.desc_ai_tts_normalize_ru"),
-        win.ai_tts_norm_ru_selector,
+        ai_tts_norm_ru_selector,
         cond=tts_on,
     )
 
-    win.ai_tts_ruaccent_selector = PillSelector(
+    ai_tts_ruaccent_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("ai_tts_ruaccent", "false")),
         callback=lambda v: win.on_ai_setting_changed("ai_tts_ruaccent", v),
     )
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_ruaccent"),
         tr("settings.desc_ai_tts_ruaccent"),
-        win.ai_tts_ruaccent_selector,
+        ai_tts_ruaccent_selector,
         cond=lambda: tts_on() and _is_true(win, "ai_tts_normalize_ru", "true"),
     )
 
-    win.ai_tts_loudnorm_selector = PillSelector(
+    ai_tts_loudnorm_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("ai_tts_loudnorm", "true")),
         callback=lambda v: win.on_ai_setting_changed("ai_tts_loudnorm", v),
     )
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_loudnorm"),
         tr("settings.desc_ai_tts_loudnorm"),
-        win.ai_tts_loudnorm_selector,
+        ai_tts_loudnorm_selector,
         cond=tts_on,
     )
 
-    win.ai_tts_resume_selector = PillSelector(
+    ai_tts_resume_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
         default=str(win.app_settings.get("ai_tts_resume_enabled", "true")),
         callback=lambda v: win.on_ai_setting_changed("ai_tts_resume_enabled", v),
     )
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_resume"),
         tr("settings.desc_ai_tts_resume"),
-        win.ai_tts_resume_selector,
+        ai_tts_resume_selector,
         cond=tts_on,
     )
 
-    win.btn_ai_tts_setup = QPushButton(tr("settings.btn_ai_tts_setup"))
-    win.btn_ai_tts_setup.setObjectName("SecondaryButton")
-    win.btn_ai_tts_setup.setProperty("variant", "secondary")
-    win.btn_ai_tts_setup.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_ai_tts_setup.clicked.connect(win.open_ai_tts_setup_clicked)
+    btn_ai_tts_setup = QPushButton(tr("settings.btn_ai_tts_setup"))
+    btn_ai_tts_setup.setObjectName("SecondaryButton")
+    btn_ai_tts_setup.setProperty("variant", "secondary")
+    btn_ai_tts_setup.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_ai_tts_setup.clicked.connect(win.open_ai_tts_setup_clicked)
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_setup"),
         tr("settings.desc_ai_tts_setup"),
-        win.btn_ai_tts_setup,
+        btn_ai_tts_setup,
         cond=tts_on,
     )
 
-    win.btn_ai_test_tts = QPushButton(tr("settings.btn_ai_test"))
-    win.btn_ai_test_tts.setObjectName("SecondaryButton")
-    win.btn_ai_test_tts.setProperty("variant", "secondary")
-    win.btn_ai_test_tts.setCursor(Qt.CursorShape.PointingHandCursor)
-    win.btn_ai_test_tts.clicked.connect(win.test_ai_tts_connection_clicked)
+    btn_ai_test_tts = QPushButton(tr("settings.btn_ai_test"))
+    btn_ai_test_tts.setObjectName("SecondaryButton")
+    btn_ai_test_tts.setProperty("variant", "secondary")
+    btn_ai_test_tts.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_ai_test_tts.clicked.connect(win.test_ai_tts_connection_clicked)
     _register_row(
-        win, card_tts, "ai", l_tts,
+        registry, card_tts, "ai", l_tts,
         tr("settings.lbl_ai_tts_test"),
         tr("settings.desc_ai_tts_test"),
-        win.btn_ai_test_tts,
+        btn_ai_test_tts,
         cond=tts_on,
     )
     s_layout.addWidget(card_tts)
 
-    populate_ai_provider_combos(win)
-    if hasattr(win, "refresh_ai_cache_stats_label"):
-        win.refresh_ai_cache_stats_label()
-    if hasattr(win, "refresh_ai_status_badges"):
-        win.refresh_ai_status_badges()
-    if hasattr(win, "refresh_ai_ollama_controls"):
-        win.refresh_ai_ollama_controls()
+    ai_refs = _AiRefs(
+        ai_enabled_selector=ai_enabled_selector,
+        ai_allow_local_selector=ai_allow_local_selector,
+        lbl_ai_cache_stats=lbl_ai_cache_stats,
+        btn_ai_clear_cache=btn_ai_clear_cache,
+        ai_llm_enabled_selector=ai_llm_enabled_selector,
+        lbl_ai_llm_status=lbl_ai_llm_status,
+        ai_llm_provider_combo=ai_llm_provider_combo,
+        ai_llm_url_edit=ai_llm_url_edit,
+        ai_llm_model_edit=ai_llm_model_edit,
+        btn_ai_llm_fetch_models=btn_ai_llm_fetch_models,
+        btn_ai_llm_pull_model=btn_ai_llm_pull_model,
+        ai_llm_num_ctx_selector=ai_llm_num_ctx_selector,
+        ai_llm_key_edit=ai_llm_key_edit,
+        btn_ai_test_llm=btn_ai_test_llm,
+        ai_image_enabled_selector=ai_image_enabled_selector,
+        lbl_ai_image_status=lbl_ai_image_status,
+        ai_image_provider_combo=ai_image_provider_combo,
+        ai_image_url_edit=ai_image_url_edit,
+        ai_image_model_edit=ai_image_model_edit,
+        btn_ai_image_fetch_models=btn_ai_image_fetch_models,
+        ai_image_timeout_edit=ai_image_timeout_edit,
+        ai_image_key_edit=ai_image_key_edit,
+        btn_ai_test_image=btn_ai_test_image,
+        ai_tts_enabled_selector=ai_tts_enabled_selector,
+        lbl_ai_tts_status=lbl_ai_tts_status,
+        ai_tts_engine_combo=ai_tts_engine_combo,
+        lbl_ai_tts_ollama_note=lbl_ai_tts_ollama_note,
+        ai_tts_url_edit=ai_tts_url_edit,
+        ai_tts_voice_edit=ai_tts_voice_edit,
+        btn_ai_tts_fetch_voices=btn_ai_tts_fetch_voices,
+        lbl_ai_tts_voice_profile=lbl_ai_tts_voice_profile,
+        btn_ai_tts_voice_profiles=btn_ai_tts_voice_profiles,
+        ai_tts_instruct_edit=ai_tts_instruct_edit,
+        ai_tts_exag_edit=ai_tts_exag_edit,
+        ai_tts_cfg_edit=ai_tts_cfg_edit,
+        ai_tts_model_edit=ai_tts_model_edit,
+        btn_ai_tts_fetch_models=btn_ai_tts_fetch_models,
+        btn_ai_tts_pull_model=btn_ai_tts_pull_model,
+        ai_tts_bitrate_selector=ai_tts_bitrate_selector,
+        ai_tts_mode_selector=ai_tts_mode_selector,
+        ai_tts_norm_ru_selector=ai_tts_norm_ru_selector,
+        ai_tts_ruaccent_selector=ai_tts_ruaccent_selector,
+        ai_tts_loudnorm_selector=ai_tts_loudnorm_selector,
+        ai_tts_resume_selector=ai_tts_resume_selector,
+        btn_ai_tts_setup=btn_ai_tts_setup,
+        btn_ai_test_tts=btn_ai_test_tts,
+    )
+    populate_ai_provider_combos(win, refs=ai_refs)
+    return ai_refs

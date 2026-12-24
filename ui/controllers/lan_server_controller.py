@@ -640,7 +640,8 @@ class LanServerController(ContextAwareController):
                 except RuntimeError:
                     pass
 
-        lbl_st = getattr(self, "lbl_lan_settings_status", None)
+        settings_view = getattr(views, "settings", None) if views is not None else None
+        lbl_st = getattr(settings_view, "lbl_lan_settings_status", None) if settings_view is not None else None
         if lbl_st is not None:
             try:
                 if running:
@@ -654,7 +655,7 @@ class LanServerController(ContextAwareController):
             except RuntimeError:
                 pass
 
-        btn_tgl = getattr(self, "btn_lan_settings_toggle", None)
+        btn_tgl = getattr(settings_view, "btn_lan_settings_toggle", None) if settings_view is not None else None
         if btn_tgl is not None:
             try:
                 btn_tgl.setText(tr("settings.btn_lan_stop") if running else tr("settings.btn_lan_start"))
@@ -676,7 +677,8 @@ class LanServerController(ContextAwareController):
     def refresh_clipper_ui_state(self) -> None:
         """Обновляет индикатор статуса и поле токена в карточке веб-клиппера во вкладке «Настройки»."""
         st = self.get_clipper_status()
-        lbl = getattr(self, "lbl_clipper_settings_status", None)
+        settings_view = getattr(getattr(self, "views", None), "settings", None)
+        lbl = getattr(settings_view, "lbl_clipper_settings_status", None) if settings_view is not None else None
         if lbl is not None:
             try:
                 if st["running"]:
@@ -686,7 +688,7 @@ class LanServerController(ContextAwareController):
             except RuntimeError:
                 pass
 
-        tok_edit = getattr(self, "clipper_token_edit", None)
+        tok_edit = getattr(settings_view, "clipper_token_edit", None) if settings_view is not None else None
         if tok_edit is not None:
             try:
                 tok = self.ensure_clipper_token() if st["enabled"] else str(self.app_settings.get("clipper_token", "") or "")
@@ -931,9 +933,11 @@ class LanServerController(ContextAwareController):
         def _on_bg_changed(keep_bg: bool) -> None:
             val = "true" if keep_bg else "false"
             self.app_settings["lan_server_background_mode"] = val
-            if hasattr(self, "lan_bg_mode_selector"):
+            srefs = getattr(getattr(self, "views", None), "settings", None)
+            bg_sel = getattr(srefs, "lan_bg_mode_selector", None) if srefs is not None else None
+            if bg_sel is not None:
                 try:
-                    self.lan_bg_mode_selector.set(val)
+                    bg_sel.set(val)
                 except RuntimeError:
                     pass
             if hasattr(self, "save_app_settings"):
