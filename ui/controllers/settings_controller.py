@@ -47,10 +47,30 @@ class SettingsController(
 ):
     """Тонкий фасад настроек приложения, профилей устройств, доставки (SMTP/ридеры/OPDS), ИИ и плагинов."""
 
+    _HOST_SYNC_ATTRS: frozenset[str] = frozenset(
+        {
+            "_ai_image_models_worker",
+            "_ai_ollama_models_worker",
+            "_ai_test_worker",
+            "_ai_voices_worker",
+            "_applying_device_profile",
+            "_device_sync_cancelled",
+            "_device_sync_dlg",
+            "_device_sync_worker",
+            "_pending_fbc_config_save",
+            "_pending_settings_save",
+            "_reader_loaded_signature",
+            "_settings_active_category",
+            "_sync_test_worker",
+            "_test_email_worker",
+            "_warned_plaintext_secrets",
+        }
+    )
+
     def refresh_settings_visibility(self):
         from ui.pages.settings import apply_settings_filter_and_visibility
 
-        apply_settings_filter_and_visibility(self, reset_scroll=False)
+        apply_settings_filter_and_visibility(self._host_or_self(), reset_scroll=False)
 
     def select_settings_category(self, category_key):
         from ui.pages.settings import apply_settings_filter_and_visibility
@@ -61,12 +81,12 @@ class SettingsController(
             search_edit.blockSignals(True)
             search_edit.clear()
             search_edit.blockSignals(False)
-        apply_settings_filter_and_visibility(self, reset_scroll=True)
+        apply_settings_filter_and_visibility(self._host_or_self(), reset_scroll=True)
 
     def on_settings_search_changed(self, _text=None):
         from ui.pages.settings import apply_settings_filter_and_visibility
 
-        apply_settings_filter_and_visibility(self, reset_scroll=True)
+        apply_settings_filter_and_visibility(self._host_or_self(), reset_scroll=True)
 
     def _set_setting(self, key, value, *, update_fbc=True, refresh_preview=False, debounce=False):
         """Унифицированное обновление параметра настроек с сохранением и синхронизацией config.yaml."""
@@ -257,7 +277,7 @@ class SettingsController(
             and self.isVisible()
         ):
             self._warned_plaintext_secrets = True
-            show_themed_message(self, tr("common.warning"), tr("settings.email_keyring_warning"), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("settings.email_keyring_warning"), "warning")
 
     def sync_settings_from_fbc_config(self):
         sync_fbc_config(self.fbc_config_path, self.app_settings)
@@ -446,7 +466,7 @@ class SettingsController(
 
     def choose_custom_output_dir(self):
         folder = QFileDialog.getExistingDirectory(
-            self,
+            self._qt_parent(),
             tr("settings.dlg_choose_dir"),
             self.app_settings.get("custom_output_dir", os.path.expanduser("~")),
         )
@@ -459,7 +479,7 @@ class SettingsController(
         cur = str(self.app_settings.get("library_output_dir") or "").strip()
         start_dir = cur if (cur and os.path.isdir(cur)) else get_default_library_output_dir()
         folder = QFileDialog.getExistingDirectory(
-            self,
+            self._qt_parent(),
             tr("library.dlg_choose_output_dir"),
             start_dir,
         )
@@ -495,4 +515,4 @@ class SettingsController(
         if log_path and os.path.isfile(log_path):
             QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath(log_path)))
         else:
-            show_themed_message(self, tr("common.info"), tr("about.err_no_log", path=log_path), "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), tr("about.err_no_log", path=log_path), "info")

@@ -170,7 +170,6 @@ class MainWindow(
     FramelessWindowMixin,
     MainWindowShellMixin,
     MainWindowLifecycleMixin,
-    SettingsController,
     QueueController,
     LibraryController,
     QMainWindow,
@@ -189,6 +188,7 @@ class MainWindow(
         ("presets_controller", PresetsController),
         ("preview_controller", PreviewController),
         ("reader_controller", ReaderController),
+        ("settings_controller", SettingsController),
     )
     _CONTROLLER_DISPATCH: dict[str, str] = build_controller_dispatch_map(_CONTROLLER_SPECS)
 
@@ -252,7 +252,6 @@ class MainWindow(
         self._settings_save_timer = QTimer(self)
         self._settings_save_timer.setSingleShot(True)
         self._settings_save_timer.setInterval(400)
-        self._settings_save_timer.timeout.connect(self._flush_pending_settings)
         self._fbc_setup_dlg = None
         self._device_sync_dlg = None
         self._fbc_ready_callback = None
@@ -289,6 +288,7 @@ class MainWindow(
         self.presets_controller = PresetsController(self.app_context)
         self.preview_controller = PreviewController(self.app_context)
         self.reader_controller = ReaderController(self.app_context)
+        self.settings_controller = SettingsController(self.app_context)
         self.app_context.controllers.update(
             {
                 "updates": self.updates_controller,
@@ -298,8 +298,10 @@ class MainWindow(
                 "presets": self.presets_controller,
                 "preview": self.preview_controller,
                 "reader": self.reader_controller,
+                "settings": self.settings_controller,
             }
         )
+        self._settings_save_timer.timeout.connect(self._flush_pending_settings)
 
         self.load_app_settings()
         LOCALE.set_language(self.app_settings.get("language", ""))

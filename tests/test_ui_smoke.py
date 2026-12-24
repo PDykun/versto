@@ -525,8 +525,8 @@ class TestUiDialogsSmoke(unittest.TestCase):
             versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
-        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
-            versto.MainWindow, "update_fbc_config_file"
+        ), patch.object(versto.SettingsController, "save_app_settings"), patch.object(
+            versto.SettingsController, "update_fbc_config_file"
         ):
             win = versto.MainWindow()
             try:
@@ -751,8 +751,8 @@ class TestUiDialogsSmoke(unittest.TestCase):
             versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
-        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
-            versto.MainWindow, "update_fbc_config_file"
+        ), patch.object(versto.SettingsController, "save_app_settings"), patch.object(
+            versto.SettingsController, "update_fbc_config_file"
         ):
             win = versto.MainWindow()
             try:
@@ -845,8 +845,8 @@ class TestUiDialogsSmoke(unittest.TestCase):
             versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
-        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
-            versto.MainWindow, "update_fbc_config_file"
+        ), patch.object(versto.SettingsController, "save_app_settings"), patch.object(
+            versto.SettingsController, "update_fbc_config_file"
         ):
             win = versto.MainWindow()
             try:
@@ -1013,8 +1013,8 @@ class TestUiDialogsSmoke(unittest.TestCase):
             versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
-        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
-            versto.MainWindow, "update_fbc_config_file"
+        ), patch.object(versto.SettingsController, "save_app_settings"), patch.object(
+            versto.SettingsController, "update_fbc_config_file"
         ):
             win = versto.MainWindow()
             try:
@@ -1178,8 +1178,8 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 versto.ReaderController, "init_reader_monitor"
             ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
                 versto.UpdatesController, "_schedule_startup_update_check"
-            ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
-                versto.MainWindow, "update_fbc_config_file"
+            ), patch.object(versto.SettingsController, "save_app_settings"), patch.object(
+                versto.SettingsController, "update_fbc_config_file"
             ):
                 win = versto.MainWindow()
                 try:
@@ -1275,8 +1275,8 @@ class TestUiDialogsSmoke(unittest.TestCase):
             versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
-        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
-            versto.MainWindow, "update_fbc_config_file"
+        ), patch.object(versto.SettingsController, "save_app_settings"), patch.object(
+            versto.SettingsController, "update_fbc_config_file"
         ):
             win = versto.MainWindow()
             try:
@@ -1438,8 +1438,8 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 versto.ReaderController, "init_reader_monitor"
             ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
                 versto.UpdatesController, "_schedule_startup_update_check"
-            ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
-                versto.MainWindow, "update_fbc_config_file"
+            ), patch.object(versto.SettingsController, "save_app_settings"), patch.object(
+                versto.SettingsController, "update_fbc_config_file"
             ):
                 win = versto.MainWindow()
                 try:
@@ -1589,8 +1589,8 @@ class TestUiDialogsSmoke(unittest.TestCase):
             versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
-        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
-            versto.MainWindow, "update_fbc_config_file"
+        ), patch.object(versto.SettingsController, "save_app_settings"), patch.object(
+            versto.SettingsController, "update_fbc_config_file"
         ):
             win = versto.MainWindow()
             try:
@@ -1631,8 +1631,8 @@ class TestUiDialogsSmoke(unittest.TestCase):
             versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
-        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
-            versto.MainWindow, "update_fbc_config_file"
+        ), patch.object(versto.SettingsController, "save_app_settings"), patch.object(
+            versto.SettingsController, "update_fbc_config_file"
         ):
             win = versto.MainWindow()
             try:
@@ -1708,8 +1708,8 @@ class TestUiDialogsSmoke(unittest.TestCase):
             versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
-        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
-            versto.MainWindow, "update_fbc_config_file"
+        ), patch.object(versto.SettingsController, "save_app_settings"), patch.object(
+            versto.SettingsController, "update_fbc_config_file"
         ):
             win = versto.MainWindow()
             try:
@@ -1869,8 +1869,8 @@ class TestUiDialogsSmoke(unittest.TestCase):
             versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
-        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
-            versto.MainWindow, "update_fbc_config_file"
+        ), patch.object(versto.SettingsController, "save_app_settings"), patch.object(
+            versto.SettingsController, "update_fbc_config_file"
         ):
             win = versto.MainWindow()
             try:
@@ -2008,8 +2008,8 @@ class TestUiDialogsSmoke(unittest.TestCase):
             patch.object(versto.ReaderController, "init_reader_monitor"),
             patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"),
             patch.object(versto.UpdatesController, "_schedule_startup_update_check"),
-            patch.object(versto.MainWindow, "update_fbc_config_file", lambda self: None),
-            patch.object(versto.MainWindow, "save_app_settings", lambda self: None),
+            patch.object(versto.SettingsController, "update_fbc_config_file", lambda self: None),
+            patch.object(versto.SettingsController, "save_app_settings", lambda self: None),
         ):
             win = versto.MainWindow()
             win.css_path = os.path.join(td, "ebook_styles.css")

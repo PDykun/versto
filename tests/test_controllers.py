@@ -91,7 +91,6 @@ class TestControllers(unittest.TestCase):
         from core import fb2_processor
 
         for ctrl in (
-            SettingsController,
             QueueController,
         ):
             self.assertTrue(issubclass(versto.MainWindow, ctrl))
@@ -101,6 +100,7 @@ class TestControllers(unittest.TestCase):
             ConversionController,
             PreviewController,
             ReaderController,
+            SettingsController,
         ):
             self.assertFalse(issubclass(versto.MainWindow, composed_ctrl))
 
@@ -121,6 +121,12 @@ class TestControllers(unittest.TestCase):
             "init_reader_monitor",
             "refresh_reader_books",
             "pull_reader_reading_state",
+            "load_app_settings",
+            "save_app_settings",
+            "update_fbc_config_file",
+            "send_to_reader_clicked",
+            "on_ai_setting_changed",
+            "refresh_plugins_table",
         ):
             self.assertIn(delegated_sym, versto.MainWindow._CONTROLLER_DISPATCH)
             self.assertNotIn(delegated_sym, versto.MainWindow.__dict__)
@@ -159,7 +165,7 @@ class TestControllers(unittest.TestCase):
 
         app = QApplication.instance() or QApplication([])
         with (
-            patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
+            patch.object(versto.SettingsController, "load_app_settings", lambda self: None),
             patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
             patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
         ):
@@ -385,8 +391,8 @@ class TestControllers(unittest.TestCase):
                 win.switch_page(PAGE_SETTINGS_INDEX)
 
                 with (
-                    patch.object(win, "save_app_settings", lambda: None),
-                    patch.object(win, "update_fbc_config_file", lambda: None),
+                    patch.object(win.settings_controller, "save_app_settings", lambda: None),
+                    patch.object(win.settings_controller, "update_fbc_config_file", lambda: None),
                     patch.object(win, "save_visual_css", lambda show_alert=False: True),
                 ):
                     ok = win._apply_preset_payload(
@@ -1150,7 +1156,7 @@ class TestControllers(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         app = QApplication.instance() or QApplication([])
 
-        with patch.object(versto.MainWindow, "load_app_settings", lambda self: None):
+        with patch.object(versto.SettingsController, "load_app_settings", lambda self: None):
             win = versto.MainWindow()
             win.app_settings["last_update_check"] = 0
             self.assertTrue(win._startup_fbc_timer.isActive())
@@ -1655,7 +1661,7 @@ class TestControllers(unittest.TestCase):
 
         app = QApplication.instance() or QApplication([])
         with (
-            patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
+            patch.object(versto.SettingsController, "load_app_settings", lambda self: None),
             patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
             patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
         ):
@@ -1983,7 +1989,7 @@ class TestControllers(unittest.TestCase):
 
             # 5. MainWindow._has_blocking_workers включает _reader_scan_worker и _reader_op_worker и блокирует apply_language
             with (
-                patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
+                patch.object(versto.SettingsController, "load_app_settings", lambda self: None),
                 patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
                 patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
             ):

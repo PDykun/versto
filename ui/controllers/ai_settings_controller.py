@@ -6,20 +6,20 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from PyQt6.QtCore import QObject
-from PyQt6.QtWidgets import QDialog, QWidget
+from PyQt6.QtWidgets import QDialog
 
 from core.error_messages import format_user_error
 from core.i18n import tr
 from core.logger import get_logger
 from core.settings_services import apply_ai_setting_change
 from core.workers import BackgroundTaskWorker
+from ui.app_runtime import ContextAwareController
 from ui.dialogs import ask_themed_item, show_themed_message
 
 logger = get_logger("app")
 
 
-class AiSettingsControllerMixin:
+class AiSettingsControllerMixin(ContextAwareController):
     """Управление настройками LLM/Image/TTS, Ollama-моделями, голосами, проверками соединений и AiCache."""
 
     def _get_ai_cache_path(self) -> str:
@@ -122,7 +122,7 @@ class AiSettingsControllerMixin:
     def refresh_ai_provider_combos(self) -> None:
         from ui.pages.settings.ai import populate_ai_provider_combos
 
-        populate_ai_provider_combos(self)
+        populate_ai_provider_combos(self._host_or_self())
 
     def open_ai_tts_setup_clicked(self) -> None:
         from core.ai.tts_installer import get_piper_voices_dir
@@ -131,7 +131,7 @@ class AiSettingsControllerMixin:
         piper_dir = get_piper_voices_dir(getattr(self, "base_dir", "."))
         cur_eng = str(self.app_settings.get("ai_tts_engine") or "kokoro").strip().lower()
         initial_tab = 0 if cur_eng == "piper" else 1
-        parent = self if isinstance(self, QWidget) else None
+        parent = self._qt_parent()
         dlg = TtsSetupDialog(parent, piper_dir, initial_tab=initial_tab)
         try:
             if dlg.exec() == QDialog.DialogCode.Accepted:
@@ -169,7 +169,7 @@ class AiSettingsControllerMixin:
 
         voices_dir = get_voice_profiles_dir(getattr(self, "base_dir", "."))
         cur_slug = str(self.app_settings.get("ai_tts_voice_profile") or "").strip()
-        parent = self if isinstance(self, QWidget) else None
+        parent = self._qt_parent()
         dlg = VoiceProfilesDialog(
             parent,
             voices_dir,
@@ -210,7 +210,7 @@ class AiSettingsControllerMixin:
             btn.setEnabled(False)
             btn.setText(busy_text)
 
-        parent = self if isinstance(self, QObject) else None
+        parent = self._qt_parent()
         worker = BackgroundTaskWorker(task_fn, parent=parent)
         setattr(self, worker_attr, worker)
 
@@ -238,7 +238,7 @@ class AiSettingsControllerMixin:
         cfg_snapshot = dict(self.app_settings)
 
         def _on_result(res: Any, err: Any) -> None:
-            parent = self if isinstance(self, QWidget) else None
+            parent = self._qt_parent()
             if err is not None:
                 show_themed_message(
                     parent,
@@ -287,7 +287,7 @@ class AiSettingsControllerMixin:
         cfg_snapshot = dict(self.app_settings)
 
         def _on_result(res: Any, err: Any) -> None:
-            parent = self if isinstance(self, QWidget) else None
+            parent = self._qt_parent()
             if err is not None:
                 show_themed_message(parent, tr("settings.ai_test_title"), tr("settings.msg_ai_test_err", e=format_user_error(err)), "error")
                 return
@@ -367,7 +367,7 @@ class AiSettingsControllerMixin:
         setting_key = "ai_tts_model" if is_tts else "ai_llm_model"
 
         def _on_result(res: Any, err: Any) -> None:
-            parent = self if isinstance(self, QWidget) else None
+            parent = self._qt_parent()
             if err is not None:
                 show_themed_message(
                     parent,
@@ -428,7 +428,7 @@ class AiSettingsControllerMixin:
         setting_key = "ai_tts_model" if is_tts else "ai_llm_model"
         edit_attr = "ai_tts_model_edit" if is_tts else "ai_llm_model_edit"
         initial_model = str(self.app_settings.get(setting_key) or "").strip()
-        parent = self if isinstance(self, QWidget) else None
+        parent = self._qt_parent()
         dlg = OllamaPullDialog(
             parent,
             self.app_settings,
@@ -457,7 +457,7 @@ class AiSettingsControllerMixin:
         cfg_snapshot = dict(self.app_settings)
 
         def _on_result(res: Any, err: Any) -> None:
-            parent = self if isinstance(self, QWidget) else None
+            parent = self._qt_parent()
             if err is not None:
                 show_themed_message(
                     parent,
@@ -528,5 +528,5 @@ class AiSettingsControllerMixin:
             except Exception as e:
                 logger.warning("Ошибка очистки AI-кэша: %s", e)
         self.refresh_ai_cache_stats_label()
-        parent = self if isinstance(self, QWidget) else None
+        parent = self._qt_parent()
         show_themed_message(parent, tr("common.info"), tr("settings.msg_ai_cache_cleared", count=removed), "info")

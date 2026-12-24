@@ -20,6 +20,7 @@ from ui.controllers import (
     PresetsController,
     PreviewController,
     ReaderController,
+    SettingsController,
     TrayWatchController,
     UpdatesController,
 )
@@ -90,8 +91,9 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
             self.assertFalse(issubclass(versto.MainWindow, PresetsController))
             self.assertFalse(issubclass(versto.MainWindow, PreviewController))
             self.assertFalse(issubclass(versto.MainWindow, ReaderController))
+            self.assertFalse(issubclass(versto.MainWindow, SettingsController))
             with (
-                patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
+                patch.object(versto.SettingsController, "load_app_settings", lambda self: None),
                 patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
                 patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
                 patch.object(versto.TrayWatchController, "init_tray_and_watch", lambda self: None),
@@ -110,10 +112,12 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
                     self.assertIsInstance(win.presets_controller, PresetsController)
                     self.assertIsInstance(win.preview_controller, PreviewController)
                     self.assertIsInstance(win.reader_controller, ReaderController)
+                    self.assertIsInstance(win.settings_controller, SettingsController)
                     self.assertIs(win.app_context.controllers["conversion"], win.conversion_controller)
                     self.assertIs(win.app_context.controllers["presets"], win.presets_controller)
                     self.assertIs(win.app_context.controllers["preview"], win.preview_controller)
                     self.assertIs(win.app_context.controllers["reader"], win.reader_controller)
+                    self.assertIs(win.app_context.controllers["settings"], win.settings_controller)
                     self.assertFalse(win.is_lan_server_running())
                 finally:
                     from PyQt6.QtCore import QEvent
@@ -342,7 +346,7 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
                 self.assertIn(removed_proxy, versto.MainWindow._CONTROLLER_DISPATCH)
 
             with (
-                patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
+                patch.object(versto.SettingsController, "load_app_settings", lambda self: None),
                 patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
                 patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
                 patch.object(versto.TrayWatchController, "init_tray_and_watch", lambda self: None),
@@ -430,6 +434,12 @@ class TestBlk309CompositionAndTestHygiene(unittest.TestCase):
             self.assertEqual(host._connected_readers, [])
             self.assertIsNotNone(host._reader_monitor)
             reader.stop_reader_monitor()
+
+            settings_ctrl = SettingsController(ctx)
+            self.assertFalse(settings_ctrl.is_debug_logging_enabled())
+            settings_ctrl._settings_active_category = "ai"
+            self.assertEqual(host._settings_active_category, "ai")
+            self.assertFalse(settings_ctrl.is_email_auto_send_ready())
 
 
 if __name__ == "__main__":

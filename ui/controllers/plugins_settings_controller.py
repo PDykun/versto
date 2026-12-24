@@ -24,12 +24,13 @@ from core.plugins.manager import (
     PLUGIN_STATUS_LOADED,
     get_plugin_manager,
 )
+from ui.app_runtime import ContextAwareController
 from ui.dialogs import show_themed_confirm, show_themed_message
 
 logger = get_logger("plugins.ui")
 
 
-class PluginsSettingsControllerMixin:
+class PluginsSettingsControllerMixin(ContextAwareController):
     """Обработчики секции «Внешние плагины» в Настройках."""
 
     def _get_plugin_manager_for_ui(self):
@@ -106,7 +107,7 @@ class PluginsSettingsControllerMixin:
         try:
             from ui.pages.settings.automation import refresh_metadata_provider_checks
 
-            refresh_metadata_provider_checks(self)
+            refresh_metadata_provider_checks(self._host_or_self())
         except Exception as exc:
             logger.warning("Не удалось обновить список провайдеров метаданных: %s", exc)
 
@@ -230,11 +231,11 @@ class PluginsSettingsControllerMixin:
     def install_plugin_zip_clicked(self) -> None:
         mgr = self._get_plugin_manager_for_ui()
         if mgr is None:
-            show_themed_message(self, tr("common.warning"), tr("plugins.err_manager_unavailable"), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("plugins.err_manager_unavailable"), "warning")
             return
 
         zip_path, _ = QFileDialog.getOpenFileName(
-            self,
+            self._qt_parent(),
             tr("plugins.dlg_install_title"),
             "",
             tr("plugins.filter_zip"),
@@ -246,7 +247,7 @@ class PluginsSettingsControllerMixin:
             manifest = mgr.install_from_zip(zip_path, overwrite=False)
         except FileExistsError:
             if not show_themed_confirm(
-                self,
+                self._qt_parent(),
                 tr("plugins.confirm_overwrite_title"),
                 tr("plugins.confirm_overwrite_msg"),
                 tr("common.yes"),
@@ -255,10 +256,10 @@ class PluginsSettingsControllerMixin:
             try:
                 manifest = mgr.install_from_zip(zip_path, overwrite=True)
             except Exception as exc:
-                show_themed_message(self, tr("common.error"), tr("plugins.err_install", e=exc), "error")
+                show_themed_message(self._qt_parent(), tr("common.error"), tr("plugins.err_install", e=exc), "error")
                 return
         except Exception as exc:
-            show_themed_message(self, tr("common.error"), tr("plugins.err_install", e=exc), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("plugins.err_install", e=exc), "error")
             return
 
         self._sync_plugins_disabled_setting(manifest.plugin_id, True, approve=True)
@@ -269,13 +270,15 @@ class PluginsSettingsControllerMixin:
         display_name = manifest.name or manifest.plugin_id
         if rec is not None and rec.status in (PLUGIN_STATUS_ERROR, PLUGIN_STATUS_INCOMPATIBLE) and rec.error:
             show_themed_message(
-                self,
+                self._qt_parent(),
                 tr("common.warning"),
                 tr("plugins.msg_install_error_status", name=display_name, error=rec.error),
                 "warning",
             )
         else:
-            show_themed_message(self, tr("common.success"), tr("plugins.msg_install_ok", name=display_name), "info")
+            show_themed_message(
+                self._qt_parent(), tr("common.success"), tr("plugins.msg_install_ok", name=display_name), "info"
+            )
 
     def remove_plugin_clicked(self) -> None:
         mgr = self._get_plugin_manager_for_ui()
@@ -286,7 +289,7 @@ class PluginsSettingsControllerMixin:
         rec = mgr.get_plugin(plugin_id)
         display_name = rec.manifest.name if (rec is not None and rec.manifest is not None) else plugin_id
         if not show_themed_confirm(
-            self,
+            self._qt_parent(),
             tr("plugins.confirm_remove_title"),
             tr("plugins.confirm_remove_msg", name=display_name),
             tr("plugins.btn_remove"),
@@ -296,18 +299,18 @@ class PluginsSettingsControllerMixin:
         try:
             mgr.remove_plugin(plugin_id)
         except Exception as exc:
-            show_themed_message(self, tr("common.error"), tr("plugins.err_remove", e=exc), "error")
+            show_themed_message(self._qt_parent(), tr("common.error"), tr("plugins.err_remove", e=exc), "error")
             return
 
         self._sync_plugins_disabled_setting(plugin_id, True, approve=False)
         self.refresh_plugins_table()
         self._notify_plugin_providers_changed()
-        show_themed_message(self, tr("common.info"), tr("plugins.msg_remove_ok", name=display_name), "info")
+        show_themed_message(self._qt_parent(), tr("common.info"), tr("plugins.msg_remove_ok", name=display_name), "info")
 
     def reload_plugins_clicked(self) -> None:
         mgr = self._get_plugin_manager_for_ui()
         if mgr is None:
-            show_themed_message(self, tr("common.warning"), tr("plugins.err_manager_unavailable"), "warning")
+            show_themed_message(self._qt_parent(), tr("common.warning"), tr("plugins.err_manager_unavailable"), "warning")
             return
 
         records = mgr.discover_and_load()
@@ -318,7 +321,7 @@ class PluginsSettingsControllerMixin:
         if hasattr(self, "show_toast"):
             self.show_toast(msg)
         else:
-            show_themed_message(self, tr("common.info"), msg, "info")
+            show_themed_message(self._qt_parent(), tr("common.info"), msg, "info")
 
     def open_plugins_folder_clicked(self) -> None:
         mgr = self._get_plugin_manager_for_ui()

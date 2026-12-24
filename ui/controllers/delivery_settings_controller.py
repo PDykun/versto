@@ -36,6 +36,7 @@ from core.settings_services import (
     resolve_device_sync_source_dir,
 )
 from core.workers import BackgroundTaskWorker, DeviceSyncWorker, TestEmailWorker
+from ui.app_runtime import ContextAwareController
 from ui.dialogs import (
     ConversionProgressDialog,
     ask_themed_item,
@@ -76,14 +77,14 @@ def _resolve_symbol(name: str) -> Any:
     return local_val
 
 
-class DeliverySettingsControllerMixin:
+class DeliverySettingsControllerMixin(ContextAwareController):
     """Управление SMTP-доставкой, режимами синхронизации ридеров, сетевой доставкой, метаданными и OPDS."""
 
     def _widget_parent(self) -> QWidget | None:
-        return self if isinstance(self, QWidget) else None
+        return self._qt_parent()
 
     def _qobject_parent(self) -> QObject | None:
-        return self if isinstance(self, QObject) else None
+        return self._qt_parent()
 
     # --- Email / SMTP ---
 

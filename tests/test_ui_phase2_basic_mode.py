@@ -48,8 +48,8 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
             patch.object(versto.ReaderController, "init_reader_monitor"),
             patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"),
             patch.object(versto.UpdatesController, "_schedule_startup_update_check"),
-            patch.object(versto.MainWindow, "save_app_settings"),
-            patch.object(versto.MainWindow, "update_fbc_config_file"),
+            patch.object(versto.SettingsController, "save_app_settings"),
+            patch.object(versto.SettingsController, "update_fbc_config_file"),
         ):
             win = versto.MainWindow()
             win.resize(1380, 880)
@@ -180,7 +180,7 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
         self.assertEqual(self.win.styles_center_stack.currentIndex(), 0)
 
         # Клик по кнопке перехода в Студию открывает все 7 карточек и возвращает вкладку CSS
-        with patch.object(self.win, "save_app_settings"):
+        with patch.object(self.win.settings_controller, "save_app_settings"):
             self.win.btn_css_switch_studio.click()
         self.assertEqual(self.win.app_settings["ui_mode"], UI_MODE_STUDIO)
         self.assertFalse(self.win.styles_center_tabs._buttons["css"].isHidden())
@@ -211,7 +211,7 @@ class TestPhase2BasicModeSimplification(unittest.TestCase):
         self.assertTrue(adv_cards[0]["card"].isHidden())
 
         # Клик по кнопке внизу сайдбара переключает в Студию и показывает все 9 категорий + adv_card
-        with patch.object(self.win, "save_app_settings"):
+        with patch.object(self.win.settings_controller, "save_app_settings"):
             self.win.btn_settings_switch_studio.click()
         self.assertEqual(self.win.app_settings["ui_mode"], UI_MODE_STUDIO)
         self.assertTrue(self.win.btn_settings_switch_studio.isHidden())

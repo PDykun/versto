@@ -455,7 +455,7 @@ class TestThemeRegistry(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication, QFrame
 
         from ui.theme import build_theme_qss
-        from versto import MainWindow, ReaderController, TrayWatchController, UpdatesController
+        from versto import MainWindow, ReaderController, SettingsController, TrayWatchController, UpdatesController
 
         for family in ("Modern", "Golden"):
             qss = build_theme_qss(family, family, "light")
@@ -467,8 +467,8 @@ class TestThemeRegistry(unittest.TestCase):
             patch.object(ReaderController, "init_reader_monitor"),
             patch.object(UpdatesController, "_ensure_fbc_on_startup"),
             patch.object(UpdatesController, "_schedule_startup_update_check"),
-            patch.object(MainWindow, "save_app_settings"),
-            patch.object(MainWindow, "update_fbc_config_file"),
+            patch.object(SettingsController, "save_app_settings"),
+            patch.object(SettingsController, "update_fbc_config_file"),
         ):
             win = MainWindow()
             try:
@@ -533,8 +533,8 @@ class TestThemeRegistry(unittest.TestCase):
             versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
-        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
-            versto.MainWindow, "update_fbc_config_file"
+        ), patch.object(versto.SettingsController, "save_app_settings"), patch.object(
+            versto.SettingsController, "update_fbc_config_file"
         ), patch("ui.theme.detect_system_dark_mode", return_value=False):
             win = versto.MainWindow()
             try:
@@ -584,8 +584,8 @@ class TestThemeRegistry(unittest.TestCase):
             versto.ReaderController, "init_reader_monitor"
         ), patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"), patch.object(
             versto.UpdatesController, "_schedule_startup_update_check"
-        ), patch.object(versto.MainWindow, "save_app_settings"), patch.object(
-            versto.MainWindow, "update_fbc_config_file"
+        ), patch.object(versto.SettingsController, "save_app_settings"), patch.object(
+            versto.SettingsController, "update_fbc_config_file"
         ):
             win = versto.MainWindow()
             try:

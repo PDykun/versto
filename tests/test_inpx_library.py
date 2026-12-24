@@ -287,13 +287,13 @@ class TestInpxLibrary(unittest.TestCase):
             self.assertEqual(items[0]["meta"]["last"], "Петров")
 
         with (
-            patch.object(versto.MainWindow, "load_app_settings", lambda self: None),
+            patch.object(versto.SettingsController, "load_app_settings", lambda self: None),
             patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
             patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
         ):
             win = versto.MainWindow()
             try:
-                with patch.object(win, "save_app_settings", lambda: None):
+                with patch.object(win.settings_controller, "save_app_settings", lambda: None):
                     # По умолчанию вкладка скрыта
                     self.assertFalse(win.is_library_enabled())
                     self.assertTrue(win.nav_buttons[PAGE_LIBRARY_INDEX].isHidden())
