@@ -374,25 +374,104 @@ class MainWindowShellMixin:
         if is_safe_http_url(url, allow_relative=False, require_https=True):
             webbrowser.open(url)
 
-    def apply_language(self, lang_code, save=True):
-        if getattr(self, "_applying_language", False):
+    @staticmethod
+    def _resolve_target_language_code(lang_code: str) -> str:
+        """Нормализует код языка аналогично LOCALE.set_language() без переключения локали."""
+        available = {code for _, code in LOCALE.discover_locales()}
+        if lang_code in available:
+            return lang_code
+        return LOCALE.detect_system_language()
+
+    def _ensure_pending_language_timer(self) -> QTimer:
+        timer = getattr(self, "_pending_language_timer", None)
+        if timer is None:
+            timer = QTimer(self)  # type: ignore[arg-type]
+            timer.setInterval(500)
+            timer.timeout.connect(self._try_apply_pending_language)
+            self._pending_language_timer = timer
+        return timer
+
+    def _stop_pending_language_timer(self) -> None:
+        timer = getattr(self, "_pending_language_timer", None)
+        if timer is not None:
+            try:
+                timer.stop()
+            except RuntimeError:
+                pass
+
+    def cancel_pending_language(self, notify: bool = True) -> None:
+        """Отменяет отложенную смену языка и возвращает выбор в настройках к активной локали."""
+        pending = getattr(self, "_pending_language", None)
+        should_save = bool(getattr(self, "_pending_language_save", True))
+        self._pending_language = None
+        self._pending_language_save = False
+        self._stop_pending_language_timer()
+        if not pending:
+            return
+        if isinstance(getattr(self, "app_settings", None), dict):
+            self.app_settings["language"] = LOCALE.lang_code
+            if should_save and hasattr(self, "save_app_settings"):
+                self.save_app_settings()
+        settings_view = getattr(getattr(self, "views", None), "settings", None)
+        lang_sel = getattr(settings_view, "lang_selector", None) if settings_view is not None else None
+        if lang_sel is not None:
+            try:
+                if lang_sel.get() != LOCALE.lang_code:
+                    lang_sel.set(LOCALE.lang_code)
+            except RuntimeError:
+                pass
+        if notify and not getattr(self, "_closing", False):
+            self.show_toast(tr("settings.toast_language_deferred_cancelled"), kind="info", timeout_ms=4000)
+
+    def _try_apply_pending_language(self) -> None:
+        """Применяет отложенный язык, как только завершатся фоновые задачи и закроются модальные окна."""
+        if getattr(self, "_closing", False) or getattr(self, "_applying_language", False):
+            return
+        target = getattr(self, "_pending_language", None)
+        if not target:
+            self._stop_pending_language_timer()
             return
         if self._has_blocking_workers():
-            logger.warning("Смена языка отклонена: активны фоновые задачи")
-            settings_view = getattr(getattr(self, "views", None), "settings", None)
-            lang_sel = getattr(settings_view, "lang_selector", None) if settings_view is not None else None
-            if lang_sel is not None:
-                try:
-                    lang_sel.set(LOCALE.lang_code)
-                except RuntimeError:
-                    pass
-            _resolve_show_themed_message()(
-                self, tr("common.warning"), tr("common.busy_workers_warning"), "warning"
+            return
+        if QApplication.activeModalWidget() is not None:
+            return
+        self._pending_language = None
+        self._pending_language_save = False
+        self._stop_pending_language_timer()
+        if target == LOCALE.lang_code:
+            return
+        self.apply_language(target, save=False, _from_deferred=True)
+
+    def apply_language(self, lang_code, save=True, _from_deferred=False):
+        if getattr(self, "_closing", False) or getattr(self, "_applying_language", False):
+            return
+        target_lang = self._resolve_target_language_code(lang_code)
+        if self._has_blocking_workers():
+            if target_lang == LOCALE.lang_code:
+                if getattr(self, "_pending_language", None):
+                    self.cancel_pending_language(notify=True)
+                return
+            self._pending_language = target_lang
+            self._pending_language_save = bool(save)
+            self.app_settings["language"] = target_lang
+            if save and hasattr(self, "save_app_settings"):
+                self.save_app_settings()
+            self._ensure_pending_language_timer().start()
+            logger.info("Смена языка на '%s' отложена до завершения фоновых задач", target_lang)
+            self.show_toast(
+                tr("settings.toast_language_deferred"),
+                kind="info",
+                timeout_ms=6500,
+                action_text=tr("common.toast_undo"),
+                action_callback=self.cancel_pending_language,
             )
             return
+        self._pending_language = None
+        self._pending_language_save = False
+        self._stop_pending_language_timer()
         self._applying_language = True
         try:
-            LOCALE.set_language(lang_code)
+            LOCALE.set_language(target_lang)
             self.app_settings["language"] = LOCALE.lang_code
             if save:
                 self.save_app_settings()
@@ -415,6 +494,8 @@ class MainWindowShellMixin:
             self.refresh_preview()
             if hasattr(self, "refresh_tray_menu"):
                 self.refresh_tray_menu()
+            if _from_deferred:
+                self.show_toast(tr("settings.toast_language_applied"), kind="success", timeout_ms=4500)
         finally:
             self._applying_language = False
 
@@ -901,6 +982,8 @@ class MainWindowShellMixin:
                     pop.refresh()
             except RuntimeError:
                 self._bg_tasks_popover = None
+        if count == 0 and getattr(self, "_pending_language", None):
+            self._try_apply_pending_language()
 
     def begin_bg_task(
         self,

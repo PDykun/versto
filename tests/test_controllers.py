@@ -2018,19 +2018,27 @@ class TestControllers(unittest.TestCase):
             self.assertIsNotNone(dev_info)
             self.assertGreater(dev_info.total_capacity, 0)
 
-            # 5. MainWindow._has_blocking_workers включает _reader_scan_worker и _reader_op_worker и блокирует apply_language
+            # 5. MainWindow._has_blocking_workers включает _reader_scan_worker и _reader_op_worker и откладывает apply_language
             with (
                 patch.object(versto.SettingsController, "load_app_settings", lambda self: None),
                 patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
                 patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
             ):
+                from core.i18n import LOCALE
+
+                orig_lang = LOCALE.lang_code
+                alt_lang = "en" if orig_lang != "en" else "ru"
                 win = versto.MainWindow()
                 try:
                     win._reader_scan_worker = _RunningStub()
                     self.assertTrue(win._has_blocking_workers())
                     with patch("versto.show_themed_message") as mock_warn:
-                        win.apply_language("en", save=False)
-                        mock_warn.assert_called_once()
+                        win.apply_language(alt_lang, save=False)
+                        mock_warn.assert_not_called()
+                    self.assertEqual(win._pending_language, alt_lang)
+                    self.assertTrue(win._pending_language_timer.isActive())
+                    win.cancel_pending_language(notify=False)
+                    self.assertIsNone(win._pending_language)
                     win._reader_scan_worker = None
 
                     win._reader_op_worker = _RunningStub()
@@ -2040,11 +2048,105 @@ class TestControllers(unittest.TestCase):
                 finally:
                     from PyQt6.QtCore import QEvent
 
+                    win._reader_scan_worker = None
+                    win._reader_op_worker = None
+                    if LOCALE.lang_code != orig_lang:
+                        LOCALE.set_language(orig_lang)
                     win._force_quit = True
                     win.close()
                     win.deleteLater()
                     app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
                     app.processEvents()
+
+    def test_deferred_language_switch_toast_modal_safety_and_cancel(self):
+        import os
+        from unittest.mock import patch
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtCore import QEvent
+        from PyQt6.QtWidgets import QApplication, QDialog
+
+        import versto
+        from core.i18n import LOCALE, tr
+
+        app = QApplication.instance() or QApplication([])
+        orig_lang = LOCALE.lang_code
+        alt_lang = "en" if orig_lang != "en" else "ru"
+
+        class _RunningStub:
+            def isRunning(self):
+                return True
+
+        with (
+            patch.object(versto.SettingsController, "load_app_settings", lambda self: None),
+            patch.object(versto.UpdatesController, "_ensure_fbc_on_startup", lambda self, *a, **kw: None),
+            patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
+        ):
+            win = versto.MainWindow()
+            try:
+                saved_calls = []
+                toasts = []
+                win.save_app_settings = lambda: saved_calls.append(win.app_settings.get("language"))
+                win.show_toast = lambda text, **kw: toasts.append((text, kw))
+
+                # 1. При активном воркере смена языка откладывается без модального окна, но сохраняется в настройках
+                win._reader_scan_worker = _RunningStub()
+                with patch("versto.show_themed_message") as mock_modal:
+                    win.apply_language(alt_lang, save=True)
+                    mock_modal.assert_not_called()
+                self.assertEqual(LOCALE.lang_code, orig_lang)
+                self.assertEqual(win._pending_language, alt_lang)
+                self.assertEqual(win.app_settings["language"], alt_lang)
+                self.assertEqual(saved_calls, [alt_lang])
+                self.assertTrue(win._pending_language_timer.isActive())
+                self.assertEqual(len(toasts), 1)
+                self.assertEqual(toasts[0][1].get("kind"), "info")
+                self.assertEqual(toasts[0][1].get("action_callback"), win.cancel_pending_language)
+
+                # 2. Отмена через Undo (cancel_pending_language) сбрасывает отложенный язык и возвращает настройку
+                win.cancel_pending_language(notify=True)
+                self.assertIsNone(win._pending_language)
+                self.assertFalse(win._pending_language_timer.isActive())
+                self.assertEqual(win.app_settings["language"], orig_lang)
+                self.assertEqual(saved_calls[-1], orig_lang)
+                self.assertEqual(toasts[-1][0], tr("settings.toast_language_deferred_cancelled"))
+
+                # 3. Повторно откладываем, затем возврат на текущий активный язык отменяет отложенную смену
+                win.apply_language(alt_lang, save=True)
+                self.assertEqual(win._pending_language, alt_lang)
+                win.apply_language(orig_lang, save=True)
+                self.assertIsNone(win._pending_language)
+                self.assertFalse(win._pending_language_timer.isActive())
+
+                # 4. Защита от пересборки под открытым модальным диалогом и автоприменение после закрытия
+                win.apply_language(alt_lang, save=False)
+                self.assertEqual(win._pending_language, alt_lang)
+                win._reader_scan_worker = None
+                fake_modal = QDialog()
+                try:
+                    with patch.object(QApplication, "activeModalWidget", return_value=fake_modal):
+                        win._try_apply_pending_language()
+                    self.assertEqual(win._pending_language, alt_lang)
+                    self.assertEqual(LOCALE.lang_code, orig_lang)
+                finally:
+                    fake_modal.deleteLater()
+
+                # После закрытия модального окна и завершения задач язык применяется автоматически
+                toasts.clear()
+                win._sync_bg_tasks_ui()
+                self.assertEqual(LOCALE.lang_code, alt_lang)
+                self.assertIsNone(win._pending_language)
+                self.assertFalse(win._pending_language_timer.isActive())
+                self.assertTrue(any(kw.get("kind") == "success" for _, kw in toasts))
+            finally:
+                win._reader_scan_worker = None
+                if LOCALE.lang_code != orig_lang:
+                    LOCALE.set_language(orig_lang)
+                win._force_quit = True
+                win.close()
+                win.deleteLater()
+                app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                app.processEvents()
 
 
     def test_converter_table_header_context_menu_and_persisted_columns(self):

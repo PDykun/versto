@@ -1201,7 +1201,10 @@
     "desc_setup_wizard": "Re-select your e-reader, starter preset, and verify the conversion engine.",
     "btn_run_wizard": "Run setup wizard…",
     "toast_basic_watch_active": "Basic mode enabled. Active Watch Folders continue running in the background.",
-    "btn_show_all_studio": "All settings (Studio)"
+    "btn_show_all_studio": "All settings (Studio)",
+    "toast_language_deferred": "Language will be applied automatically once background tasks finish.",
+    "toast_language_applied": "Interface language updated.",
+    "toast_language_deferred_cancelled": "Deferred language switch cancelled."
   },
   "lookup": {
     "title": "Online Cover & Metadata Lookup",

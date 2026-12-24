@@ -315,6 +315,7 @@ class MainWindowLifecycleMixin:
             "_online_search_debounce_timer",
             "_lib_preview_timer",
             "_lib_note_timer",
+            "_pending_language_timer",
         ):
             timer = getattr(self, timer_attr, None)
             if timer is not None:
