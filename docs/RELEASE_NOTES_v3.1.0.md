@@ -1,4 +1,4 @@
-# Versto v3.1.0 (build 521)
+# Versto v3.1.0 (build 522)
 
 ## Русская версия
 
@@ -11,6 +11,7 @@
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
 ### _Исправления ошибок и безопасность_
+- _Интерфейс на Windows: устранён двойной заголовок окна — при использовании системной рамки Windows дублирующиеся логотип и название приложения скрываются, а верхняя полоса превращается в компактную панель инструментов (36 px) с палитрой команд, переключателями панелей и темы._
 - _OPDS, валидация EPUB и перебор форматов при on-demand скачивании: добавлена автоматическая перепаковка вложенных EPUB-архивов Литрес (`ios.epub`) и определение перепутанных форматов (`fb3`/`fb2.zip` под видом `epub`); добавлена проверка валидности EPUB (`META-INF/container.xml`) перед отдачей по OPDS и после конвертации на лету с автоматическим переключением на конвертацию при повреждённом локальном EPUB; реализован многоформатный fallback при on-demand скачивании облачных книг, если первый формат отклонён сервером (например, HTTP 403/404), с безопасным логированием причины сбоя._
 - _OPDS, обложки FB3 и on-demand скачивание: исправлено извлечение обложек из FB3-архивов Литрес (по связям body.xml.rels, /cover-image и файлу cover.*), добавлен fallback на удалённую обложку и кэширование обложек по сигнатуре файлов; исправлена отдача FB2.ZIP/FB3 и автоматическая ссылка EPUB3 на лету для читалок вроде Thorium; устранена ошибка 502 Bad Gateway при on-demand скачивании облачных книг (исправлен импорт автоочистки FB2, переиспользование общей сессии учётных данных и fallback формата), а также добавлено автообновление таблицы онлайн-библиотеки после скачивания по OPDS._
 - _Настройки AI и аудиокниги: при отключении опции «Локальные серверы AI» локальные провайдеры и движки (Ollama, LM Studio, ComfyUI, локальные TTS и др.) теперь скрываются из выпадающих списков выбора, оставляя только облачные сервисы, а активный локальный выбор автоматически переключается на облачный вариант._
@@ -28,6 +29,7 @@
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 
 ### _Bug Fixes & Security_
+- _Windows UI: removed the duplicate window header — when the native Windows titlebar is used, the redundant app logo and title are hidden and the top bar collapses into a compact 36 px toolbar with the Command Palette, panel toggles, and theme switcher._
 - _OPDS EPUB validation & multi-format on-demand fallback: added automatic repacking of nested LitRes EPUB archives (`ios.epub`) and detection of mislabeled `fb3`/`fb2.zip` payloads returned as `epub`; added `META-INF/container.xml` validation before streaming EPUBs over OPDS and after on-the-fly conversion (falling back to conversion if a local EPUB is malformed); added multi-format fallback queue during on-demand cloud downloads when the first format is rejected (e.g. HTTP 403/404), with sanitized failure logging._
 - _OPDS, FB3 covers & on-demand downloads: fixed cover extraction from LitRes FB3 archives (via body.xml.rels, /cover-image, and cover.* fallback), added remote cover fallback and file-signature cover cache invalidation; fixed FB2.ZIP/FB3 MIME types and automatic on-the-fly EPUB3 acquisition links for EPUB-only readers such as Thorium; fixed 502 Bad Gateway on on-demand cloud downloads (corrected FB2 auto-clean import, shared credentials session reuse, and format fallback) and added automatic UI catalog refresh after OPDS downloads._
 - _AI Settings & Audiobooks: turning off “Local AI endpoints” now hides local providers and engines (Ollama, LM Studio, ComfyUI, local TTS backends, etc.) from selection dropdowns so only cloud services remain, automatically switching any active local selection to a cloud default._

@@ -34,7 +34,7 @@ from ui.shell import (
     is_offscreen_platform,
 )
 from ui.shell.activity_rail import ACTIVITY_RAIL_WIDTH
-from ui.shell.unified_titlebar import TITLEBAR_HEIGHT
+from ui.shell.unified_titlebar import TITLEBAR_COMPACT_HEIGHT, TITLEBAR_HEIGHT
 from ui.theme import build_theme_qss, init_themes
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -142,12 +142,14 @@ class TestAppShellWidgets(unittest.TestCase):
 
     def test_unified_titlebar_dimensions_and_controls(self):
         tb = UnifiedTitlebar(app_name="Versto", show_window_controls=False)
-        tb.resize(1200, TITLEBAR_HEIGHT)
+        expected_h = TITLEBAR_COMPACT_HEIGHT if sys.platform == "win32" else TITLEBAR_HEIGHT
+        tb.resize(1200, expected_h)
         tb.show()
         self.app.processEvents()
 
-        self.assertEqual(tb.height(), TITLEBAR_HEIGHT)
+        self.assertEqual(tb.height(), expected_h)
         self.assertEqual(TITLEBAR_HEIGHT, 40)
+        self.assertTrue(34 <= TITLEBAR_COMPACT_HEIGHT <= 36)
         self.assertIsNone(tb.btn_win_min)
         self.assertIsNone(tb.btn_win_max)
         self.assertIsNone(tb.btn_win_close)
@@ -168,18 +170,85 @@ class TestAppShellWidgets(unittest.TestCase):
         # Проверка hit-test: интерактивные кнопки не перетаскивают окно
         pill_center = tb.btn_command_palette.geometry().center()
         self.assertFalse(tb.is_draggable_at(pill_center))
-        # Пустая зона справа от заголовка — draggable
-        empty_pt = QPoint(tb.lbl_app_title.geometry().right() + 30, TITLEBAR_HEIGHT // 2)
-        if not tb.btn_command_palette.geometry().contains(empty_pt):
-            self.assertTrue(tb.is_draggable_at(empty_pt))
+        if not tb.is_compact_toolbar:
+            # Пустая зона справа от заголовка — draggable
+            empty_pt = QPoint(tb.lbl_app_title.geometry().right() + 30, expected_h // 2)
+            if not tb.btn_command_palette.geometry().contains(empty_pt):
+                self.assertTrue(tb.is_draggable_at(empty_pt))
 
         tb.close()
+
+    def test_unified_titlebar_windows_compact_toolbar_mode(self):
+        # 1. На Windows с отключённым supports_windows_custom_frame() включается компактная панель инструментов:
+        # дублирующий логотип и название скрыты, высота 34–36 px, Command Palette + тогглы + тема работают.
+        with patch("ui.shell.unified_titlebar.sys.platform", "win32"):
+            tb = UnifiedTitlebar(
+                app_name="Versto",
+                icons_dir=os.path.join(_ROOT, "icons"),
+                show_window_controls=None,
+            )
+            tb.resize(1200, TITLEBAR_COMPACT_HEIGHT)
+            tb.show()
+            self.app.processEvents()
+
+            self.assertTrue(tb.is_compact_toolbar)
+            self.assertTrue(tb.property("compact"))
+            self.assertEqual(tb.height(), TITLEBAR_COMPACT_HEIGHT)
+            self.assertTrue(34 <= tb.height() <= 36)
+            self.assertTrue(tb.lbl_app_logo.isHidden())
+            self.assertTrue(tb.lbl_app_title.isHidden())
+            self.assertIsNone(tb.btn_win_min)
+            self.assertIsNone(tb.btn_win_max)
+            self.assertIsNone(tb.btn_win_close)
+
+            self.assertFalse(tb.btn_command_palette.isHidden())
+            self.assertFalse(tb.btn_toggle_left_panel.isHidden())
+            self.assertFalse(tb.btn_toggle_right_panel.isHidden())
+            self.assertFalse(tb.theme_toggle.isHidden())
+            self.assertEqual(tb.btn_command_palette.height(), 26)
+            self.assertEqual(tb.btn_toggle_left_panel.height(), 26)
+            self.assertEqual(tb.btn_toggle_right_panel.height(), 26)
+            self.assertLessEqual(tb.theme_toggle.sizeHint().height(), tb.height())
+
+            # В компактном тулбаре пустая зона не перетаскивает окно и не разворачивает по двойному клику
+            self.assertFalse(tb.is_draggable_at(QPoint(20, tb.height() // 2)))
+            tb.close()
+
+            # 2. Если кастомный фрейм Windows включён (show_window_controls=True), возвращается полный 40 px titlebar
+            tb_custom = UnifiedTitlebar(
+                app_name="Versto",
+                icons_dir=os.path.join(_ROOT, "icons"),
+                show_window_controls=True,
+            )
+            tb_custom.resize(1200, TITLEBAR_HEIGHT)
+            tb_custom.show()
+            self.app.processEvents()
+
+            self.assertFalse(tb_custom.is_compact_toolbar)
+            self.assertFalse(tb_custom.property("compact"))
+            self.assertEqual(tb_custom.height(), TITLEBAR_HEIGHT)
+            self.assertFalse(tb_custom.lbl_app_title.isHidden())
+            self.assertIsNotNone(tb_custom.btn_win_max)
+            tb_custom.close()
+
+        # 3. На macOS и Linux компактный режим не активируется
+        for plat in ("darwin", "linux"):
+            with patch("ui.shell.unified_titlebar.sys.platform", plat):
+                tb_other = UnifiedTitlebar(app_name="Versto", show_window_controls=False)
+                tb_other.resize(1200, TITLEBAR_HEIGHT)
+                tb_other.show()
+                self.app.processEvents()
+                self.assertFalse(tb_other.is_compact_toolbar)
+                self.assertEqual(tb_other.height(), TITLEBAR_HEIGHT)
+                self.assertFalse(tb_other.lbl_app_title.isHidden())
+                tb_other.close()
 
     def test_unified_titlebar_drag_moves_window_and_clears_state(self):
         host = QWidget()
         lay = QVBoxLayout(host)
         lay.setContentsMargins(0, 0, 0, 0)
-        tb = UnifiedTitlebar(app_name="Versto", show_window_controls=False, parent=host)
+        with patch("ui.shell.unified_titlebar.sys.platform", "darwin"):
+            tb = UnifiedTitlebar(app_name="Versto", show_window_controls=False, parent=host)
         lay.addWidget(tb)
         host.setGeometry(100, 120, 1000, 600)
         host.show()
@@ -243,8 +312,8 @@ class TestAppShellWidgets(unittest.TestCase):
             tb.mouseReleaseEvent(_make_release())
             self.assertFalse(tb._drag_active)
 
-        # На Windows/Linux при успешном startSystemMove() ручной drag не активируется
-        with patch("ui.shell.unified_titlebar.sys.platform", "win32"):
+        # На Linux/кастомном Windows при успешном startSystemMove() ручной drag не активируется
+        with patch("ui.shell.unified_titlebar.sys.platform", "linux"):
             if wh is not None:
                 with patch.object(wh, "startSystemMove", return_value=True) as mock_sys_move:
                     tb.mousePressEvent(_make_press())
@@ -597,7 +666,8 @@ class TestAppShellMainWindowIntegration(unittest.TestCase):
         self.assertFalse(self.win.windowIcon().isNull())
         self.assertEqual(self.win.minimumWidth(), 1120)
         self.assertEqual(self.win.minimumHeight(), 700)
-        self.assertEqual(self.win.unified_titlebar.height(), TITLEBAR_HEIGHT)
+        expected_tb_h = TITLEBAR_COMPACT_HEIGHT if self.win.unified_titlebar.is_compact_toolbar else TITLEBAR_HEIGHT
+        self.assertEqual(self.win.unified_titlebar.height(), expected_tb_h)
         self.assertEqual(self.win.activity_rail.width(), ACTIVITY_RAIL_WIDTH)
 
     def test_reader_rail_icon_appears_only_when_connected(self):

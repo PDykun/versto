@@ -22,17 +22,18 @@ from ui.svg_icons import SvgIconButton, render_svg_pixmap
 from ui.theme import ThemeToggleWidget
 
 TITLEBAR_HEIGHT = 40
+TITLEBAR_COMPACT_HEIGHT = 36
 MACOS_TRAFFIC_LIGHTS_WIDTH = 76
 
 
 class CommandPalettePillButton(QPushButton):
     """Компактная кнопка-пилюля в центре Unified Titlebar для вызова Command Palette (⌘K / Ctrl+K)."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, compact: bool = False):
         super().__init__("", parent)
         self.setObjectName("CommandPalettePill")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(28)
+        self.setFixedHeight(26 if compact else 28)
         self.setMinimumWidth(220)
         self.setMaximumWidth(360)
         self._placeholder = tr("shell.cmd_palette_placeholder")
@@ -129,7 +130,6 @@ class UnifiedTitlebar(QFrame):
     ):
         super().__init__(parent)
         self.setObjectName("UnifiedTitlebar")
-        self.setFixedHeight(TITLEBAR_HEIGHT)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self._drag_active: bool = False
         self._drag_press_global: QPoint | None = None
@@ -138,6 +138,10 @@ class UnifiedTitlebar(QFrame):
         if show_window_controls is None:
             show_window_controls = supports_windows_custom_frame()
         self._show_window_controls = bool(show_window_controls)
+        self._is_compact_toolbar = bool(sys.platform == "win32" and not self._show_window_controls)
+        bar_height = TITLEBAR_COMPACT_HEIGHT if self._is_compact_toolbar else TITLEBAR_HEIGHT
+        self.setProperty("compact", self._is_compact_toolbar)
+        self.setFixedHeight(bar_height)
 
         layout = QHBoxLayout(self)
         left_pad = 0 if sys.platform == "darwin" else 12
@@ -156,47 +160,54 @@ class UnifiedTitlebar(QFrame):
             self._macos_traffic_spacer.hide()
 
         # Бренд: компактный логотип + название приложения
+        # На Windows с нативным заголовком ОС скрываем дублирующийся бренд, превращая полосу в тулбар
         self.lbl_app_logo = QLabel(self)
         self.lbl_app_logo.setObjectName("AppLogo")
         self.lbl_app_logo.setFixedSize(20, 20)
         self.lbl_app_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_app_logo.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        logo_path = os.path.join(icons_dir or "", "app_logo.png")
-        if logo_path and os.path.isfile(logo_path):
-            pm = QPixmap(logo_path)
-            if not pm.isNull():
-                pm = pm.scaled(
-                    40,
-                    40,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-                pm.setDevicePixelRatio(2.0)
-                self.lbl_app_logo.setPixmap(pm)
-                layout.addWidget(self.lbl_app_logo, 0, Qt.AlignmentFlag.AlignVCenter)
-            else:
-                self.lbl_app_logo.hide()
-        else:
-            self.lbl_app_logo.hide()
 
         self.lbl_app_title = QLabel(app_name, self)
         self.lbl_app_title.setObjectName("TitlebarAppTitle")
         self.lbl_app_title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        layout.addWidget(self.lbl_app_title, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        if self._is_compact_toolbar:
+            self.lbl_app_logo.hide()
+            self.lbl_app_title.hide()
+        else:
+            logo_path = os.path.join(icons_dir or "", "app_logo.png")
+            if logo_path and os.path.isfile(logo_path):
+                pm = QPixmap(logo_path)
+                if not pm.isNull():
+                    pm = pm.scaled(
+                        40,
+                        40,
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+                    pm.setDevicePixelRatio(2.0)
+                    self.lbl_app_logo.setPixmap(pm)
+                    layout.addWidget(self.lbl_app_logo, 0, Qt.AlignmentFlag.AlignVCenter)
+                else:
+                    self.lbl_app_logo.hide()
+            else:
+                self.lbl_app_logo.hide()
+            layout.addWidget(self.lbl_app_title, 0, Qt.AlignmentFlag.AlignVCenter)
 
         layout.addStretch(1)
 
         # Центр: Command Palette Trigger Pill
-        self.btn_command_palette = CommandPalettePillButton(self)
+        self.btn_command_palette = CommandPalettePillButton(self, compact=self._is_compact_toolbar)
         self.btn_command_palette.clicked.connect(self.command_palette_requested.emit)
         layout.addWidget(self.btn_command_palette, 0, Qt.AlignmentFlag.AlignVCenter)
 
         layout.addStretch(1)
 
         # Правая зона: переключатели боковых панелей + переключатель темы
+        toggle_sz = 26 if self._is_compact_toolbar else 28
         self.btn_toggle_left_panel = SvgIconButton("panel_left", icon_size=15, parent=self)
         self.btn_toggle_left_panel.setObjectName("TitlebarToggleBtn")
-        self.btn_toggle_left_panel.setFixedSize(28, 28)
+        self.btn_toggle_left_panel.setFixedSize(toggle_sz, toggle_sz)
         self.btn_toggle_left_panel.setCheckable(True)
         self.btn_toggle_left_panel.setChecked(True)
         self.btn_toggle_left_panel.setToolTip(tr("shell.toggle_left_panel"))
@@ -206,7 +217,7 @@ class UnifiedTitlebar(QFrame):
 
         self.btn_toggle_right_panel = SvgIconButton("panel_right", icon_size=15, parent=self)
         self.btn_toggle_right_panel.setObjectName("TitlebarToggleBtn")
-        self.btn_toggle_right_panel.setFixedSize(28, 28)
+        self.btn_toggle_right_panel.setFixedSize(toggle_sz, toggle_sz)
         self.btn_toggle_right_panel.setCheckable(True)
         self.btn_toggle_right_panel.setChecked(True)
         self.btn_toggle_right_panel.setToolTip(tr("shell.toggle_right_panel"))
@@ -249,6 +260,11 @@ class UnifiedTitlebar(QFrame):
 
             layout.addLayout(win_box)
 
+    @property
+    def is_compact_toolbar(self) -> bool:
+        """Возвращает True в режиме компактной панели инструментов (Windows с нативным заголовком ОС)."""
+        return self._is_compact_toolbar
+
     def _interactive_children(self) -> tuple[QWidget, ...]:
         items = [
             self.btn_command_palette,
@@ -263,6 +279,8 @@ class UnifiedTitlebar(QFrame):
 
     def is_draggable_at(self, pos: QPoint) -> bool:
         """Возвращает True, если точка находится на пустой области titlebar (можно тащить окно)."""
+        if self._is_compact_toolbar:
+            return False
         if not self.rect().contains(pos):
             return False
         if sys.platform == "darwin" and pos.x() < MACOS_TRAFFIC_LIGHTS_WIDTH:

@@ -1972,6 +1972,19 @@ QPushButton#TitlebarToggleBtn:disabled {
     color: {{text_disabled}};
 }
 
+QFrame#UnifiedTitlebar[compact="true"] QPushButton#CommandPalettePill {
+    min-height: 24px;
+    max-height: 24px;
+    border-radius: 7px;
+}
+
+QFrame#UnifiedTitlebar[compact="true"] QPushButton#TitlebarToggleBtn {
+    min-width: 24px;
+    max-width: 24px;
+    min-height: 24px;
+    max-height: 24px;
+}
+
 QPushButton#WinCaptionBtn {
     background-color: transparent;
     color: {{text_secondary}};
