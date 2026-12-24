@@ -158,8 +158,18 @@ def _default_mono_font_family() -> str:
     return "monospace"
 
 
+QSS_MODULE_ORDER: tuple[str, ...] = (
+    "shell.qss",
+    "converter.qss",
+    "styles_studio.qss",
+    "library.qss",
+    "settings.qss",
+    "dialogs.qss",
+)
+
+
 def render_qss_template(template_text: str, tokens: dict) -> str:
-    """Подставляет цветовые токены {{key}} в единый шаблон base.qss за один проход."""
+    """Подставляет цветовые токены {{key}} в собранный базовый QSS-шаблон за один проход."""
     if not template_text or not isinstance(tokens, dict):
         return template_text or ""
     merged = dict(tokens)
@@ -172,7 +182,7 @@ def render_qss_template(template_text: str, tokens: dict) -> str:
 
 
 class ExternalThemeRegistry:
-    """Управляет загрузкой тем из themes/base.qss + <family>_<mode>.json (с поддержкой кастомных .qss)."""
+    """Управляет загрузкой тем из themes/qss/*.qss (или fallback base.qss) + <family>_<mode>.json."""
 
     def __init__(self, themes_dir="", bundled_dir=""):
         self.themes_dir = themes_dir
@@ -194,6 +204,8 @@ class ExternalThemeRegistry:
         for d in self._search_dirs():
             try:
                 for fname in sorted(os.listdir(d)):
+                    if not os.path.isfile(os.path.join(d, fname)):
+                        continue
                     low = fname.lower()
                     if low == "base.qss" or not (low.endswith(".json") or low.endswith(".qss")):
                         continue
@@ -220,11 +232,33 @@ class ExternalThemeRegistry:
             ordered.append(found[k])
         return ordered
 
-    def _resolve_base_qss_path(self):
+    def _load_base_template_from_dir(self, d: str) -> tuple[str, str]:
+        """Собирает базовый QSS-шаблон из ``d/qss/*.qss`` (приоритет) или fallback ``d/base.qss``."""
+        qss_dir = os.path.join(d, "qss")
+        if os.path.isdir(qss_dir):
+            module_paths = [os.path.join(qss_dir, name) for name in QSS_MODULE_ORDER]
+            if all(os.path.isfile(p) for p in module_paths):
+                parts: list[str] = []
+                for p in module_paths:
+                    with open(p, encoding="utf-8") as f_mod:
+                        parts.append(f_mod.read().strip("\n"))
+                return "\n\n".join(parts) + "\n", qss_dir
+
+        base_path = os.path.join(d, "base.qss")
+        if os.path.isfile(base_path):
+            with open(base_path, encoding="utf-8") as f_base:
+                return f_base.read(), base_path
+        return "", ""
+
+    def load_base_template(self) -> str:
+        """Возвращает собранный базовый QSS-шаблон из первого доступного каталога тем."""
         for d in self._search_dirs():
-            p = os.path.join(d, "base.qss")
-            if os.path.isfile(p):
-                return p
+            try:
+                template, _src = self._load_base_template_from_dir(d)
+                if template:
+                    return template
+            except OSError as e:
+                get_logger("theme").warning("Ошибка чтения базового шаблона темы в %s: %s", d, e)
         return ""
 
     def resolve_token_json_path(self, family, mode):
@@ -247,24 +281,27 @@ class ExternalThemeRegistry:
         if fam_slug == "modern":
             qss_candidates.append(f"{mode_slug}.qss")
 
-        # В каждом каталоге приоритет у шаблона base.qss + <family>_<mode>.json,
+        # В каждом каталоге приоритет у шаблона qss/*.qss (или base.qss) + <family>_<mode>.json,
         # чтобы оставшиеся от старых версий modern_light.qss и т.п. не перекрывали обновлённые темы.
         # Пользовательские кастомные .qss (без соответствующего .json) продолжают работать.
         for d in self._search_dirs():
-            base_path = os.path.join(d, "base.qss")
-            if os.path.isfile(base_path):
-                for cand in json_candidates:
-                    json_path = os.path.join(d, cand)
-                    if os.path.isfile(json_path):
+            for cand in json_candidates:
+                json_path = os.path.join(d, cand)
+                if os.path.isfile(json_path):
+                    try:
+                        template, src_label = self._load_base_template_from_dir(d)
+                    except Exception as e:
+                        get_logger("theme").warning("Ошибка чтения шаблона темы в %s: %s", d, e)
+                        return ""
+                    if template:
                         try:
                             with open(json_path, encoding="utf-8") as f_tok:
                                 tokens = json.load(f_tok)
-                            with open(base_path, encoding="utf-8") as f_base:
-                                template = f_base.read()
                             return render_qss_template(template, tokens)
                         except Exception as e:
-                            get_logger("theme").warning("Ошибка сборки темы %s (%s): %s", json_path, base_path, e)
+                            get_logger("theme").warning("Ошибка сборки темы %s (%s): %s", json_path, src_label, e)
                             return ""
+                    break
 
             for cand in qss_candidates:
                 qss_path = os.path.join(d, cand)
@@ -276,18 +313,16 @@ class ExternalThemeRegistry:
                         get_logger("theme").warning("Ошибка чтения файла темы %s: %s", qss_path, e)
                         return ""
 
-        # Резервный вариант: .json в одном каталоге (например, пользовательском), base.qss — в другом (bundled)
+        # Резервный вариант: .json в одном каталоге (например, пользовательском), шаблон — в другом (bundled)
         json_path = self.resolve_token_json_path(family, mode)
-        base_path = self._resolve_base_qss_path()
-        if json_path and base_path:
+        template = self.load_base_template()
+        if json_path and template:
             try:
                 with open(json_path, encoding="utf-8") as f_tok:
                     tokens = json.load(f_tok)
-                with open(base_path, encoding="utf-8") as f_base:
-                    template = f_base.read()
                 return render_qss_template(template, tokens)
             except Exception as e:
-                get_logger("theme").warning("Ошибка сборки темы %s (%s): %s", json_path, base_path, e)
+                get_logger("theme").warning("Ошибка сборки темы %s: %s", json_path, e)
         return ""
 
 

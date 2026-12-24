@@ -368,414 +368,50 @@ class InpxLibraryIndex(_InpxQueryMixin):
                     info for info in infos
                     if not info.is_dir() and info.filename.lower().endswith(".inp")
                 ]
-                total_inps = len(inp_entries)
 
                 conn = sqlite3.connect(tmp_db, timeout=10.0)
                 try:
-                    conn.execute("PRAGMA synchronous = OFF")
-                    conn.execute("PRAGMA journal_mode = OFF")
-                    conn.execute("PRAGMA temp_store = MEMORY")
-                    conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
-                    conn.execute(
-                        """
-                        CREATE TABLE books (
-                            id INTEGER PRIMARY KEY,
-                            author TEXT NOT NULL,
-                            author_low TEXT NOT NULL,
-                            title TEXT NOT NULL,
-                            title_low TEXT NOT NULL,
-                            series TEXT NOT NULL,
-                            series_low TEXT NOT NULL,
-                            serno TEXT NOT NULL,
-                            serno_num INTEGER NOT NULL,
-                            genres TEXT NOT NULL,
-                            lang TEXT NOT NULL,
-                            size INTEGER NOT NULL,
-                            librate INTEGER NOT NULL,
-                            file TEXT NOT NULL,
-                            ext TEXT NOT NULL,
-                            folder TEXT NOT NULL,
-                            inp_name TEXT NOT NULL,
-                            deleted INTEGER NOT NULL,
-                            date TEXT NOT NULL,
-                            libid TEXT NOT NULL DEFAULT ''
-                        )
-                        """
+                    _init_inpx_temp_schema(conn)
+                    (
+                        total_books,
+                        author_map,
+                        series_map,
+                        genre_map,
+                        lang_map,
+                        book_lookup,
+                        book_titles,
+                    ) = _parse_and_insert_inp_entries(
+                        zf,
+                        conn,
+                        inp_entries,
+                        field_idx,
+                        budget=budget,
+                        collect_lookup=bool(abs_comp),
+                        progress_callback=progress_callback,
+                        cancel_event=cancel_event,
                     )
-                    conn.execute(
-                        """
-                        CREATE TABLE authors (
-                            id INTEGER PRIMARY KEY,
-                            name TEXT NOT NULL,
-                            name_low TEXT NOT NULL UNIQUE,
-                            count_active INTEGER NOT NULL,
-                            count_all INTEGER NOT NULL
-                        )
-                        """
-                    )
-                    conn.execute(
-                        """
-                        CREATE TABLE series_summary (
-                            series_low TEXT PRIMARY KEY,
-                            name TEXT NOT NULL,
-                            count_active INTEGER NOT NULL,
-                            count_all INTEGER NOT NULL
-                        )
-                        """
-                    )
-                    conn.execute(
-                        """
-                        CREATE TABLE genre_summary (
-                            genre TEXT PRIMARY KEY,
-                            count_active INTEGER NOT NULL,
-                            count_all INTEGER NOT NULL
-                        )
-                        """
-                    )
-                    conn.execute(
-                        """
-                        CREATE TABLE lang_summary (
-                            lang TEXT PRIMARY KEY,
-                            count_active INTEGER NOT NULL,
-                            count_all INTEGER NOT NULL
-                        )
-                        """
-                    )
-                    conn.execute(
-                        """
-                        CREATE TABLE book_authors (
-                            book_id INTEGER NOT NULL,
-                            author_id INTEGER NOT NULL
-                        )
-                        """
-                    )
-                    conn.execute(
-                        """
-                        CREATE TABLE book_genres (
-                            book_id INTEGER NOT NULL,
-                            genre TEXT NOT NULL
-                        )
-                        """
-                    )
-                    conn.execute(
-                        """
-                        CREATE TABLE compilations (
-                            id INTEGER PRIMARY KEY,
-                            book_id INTEGER NOT NULL,
-                            title TEXT NOT NULL,
-                            title_low TEXT NOT NULL,
-                            covered INTEGER NOT NULL DEFAULT 0,
-                            parts_count INTEGER NOT NULL DEFAULT 0
-                        )
-                        """
-                    )
-                    conn.execute(
-                        """
-                        CREATE TABLE compilation_parts (
-                            compilation_id INTEGER NOT NULL,
-                            part_no INTEGER NOT NULL,
-                            book_id INTEGER NOT NULL
-                        )
-                        """
-                    )
-
-                    idx_author = field_idx.get("AUTHOR")
-                    idx_genre = field_idx.get("GENRE")
-                    idx_title = field_idx.get("TITLE")
-                    idx_series = field_idx.get("SERIES")
-                    idx_serno = field_idx.get("SERNO")
-                    idx_file = field_idx.get("FILE")
-                    idx_size = field_idx.get("SIZE")
-                    idx_del = field_idx.get("DEL")
-                    idx_ext = field_idx.get("EXT")
-                    idx_date = field_idx.get("DATE")
-                    idx_folder = field_idx.get("FOLDER")
-                    idx_lang = field_idx.get("LANG")
-                    idx_librate = field_idx.get("LIBRATE")
-                    idx_libid = field_idx.get("LIBID")
-
-                    def _get_col(parts, col_idx):
-                        if col_idx is None or col_idx >= len(parts):
-                            return ""
-                        return parts[col_idx]
-
-                    insert_book_sql = (
-                        "INSERT INTO books (id, author, author_low, title, title_low, series, series_low, "
-                        "serno, serno_num, genres, lang, size, librate, file, ext, folder, inp_name, deleted, date, libid) "
-                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-                    )
-                    insert_ba_sql = "INSERT INTO book_authors (book_id, author_id) VALUES (?, ?)"
-                    insert_bg_sql = "INSERT INTO book_genres (book_id, genre) VALUES (?, ?)"
-
-                    # Предвычисляемые счётчики в памяти (для мгновенного отклика левой панели без тяжёлых JOIN)
-                    author_map = {}  # name_low -> [author_id, display_name, count_active, count_all]
-                    series_map = {}  # series_low -> [display_name, count_active, count_all]
-                    genre_map = {}   # genre_code -> [count_active, count_all]
-                    lang_map = {}    # lang_code -> [count_active, count_all]
-                    next_author_id = 1
-                    book_lookup = {}
-                    book_titles = {}
-                    book_batch = []
-                    ba_batch = []
-                    bg_batch = []
-
-                    def _flush_batches():
-                        if book_batch:
-                            conn.executemany(insert_book_sql, book_batch)
-                            book_batch.clear()
-                        if ba_batch:
-                            conn.executemany(insert_ba_sql, ba_batch)
-                            ba_batch.clear()
-                        if bg_batch:
-                            conn.executemany(insert_bg_sql, bg_batch)
-                            bg_batch.clear()
-
-                    for inp_pos, info in enumerate(inp_entries, start=1):
-                        if cancel_event is not None and cancel_event.is_set():
-                            raise InterruptedError("INPX indexing cancelled")
-                        inp_stem = os.path.splitext(os.path.basename(info.filename.replace("\\", "/")))[0]
-                        if progress_callback:
-                            progress_callback(inp_pos, max(1, total_inps), info.filename)
-
-                        for line_no, raw_line in enumerate(_iter_zip_entry_lines(zf, info, budget=budget), start=1):
-                            if cancel_event is not None and (line_no & 2047) == 0 and cancel_event.is_set():
-                                raise InterruptedError("INPX indexing cancelled")
-                            if not raw_line:
-                                continue
-                            parts = raw_line.split("\x04")
-                            ext = (_get_col(parts, idx_ext) or "fb2").strip().lower().lstrip(".")
-                            if ext not in INPX_SUPPORTED_EXTS:
-                                continue
-                            file_stem = _get_col(parts, idx_file).strip()
-                            if not file_stem:
-                                continue
-
-                            total_books += 1
-                            book_id = total_books
-
-                            authors_list = _split_inpx_authors(_get_col(parts, idx_author))
-                            author_str = ", ".join(authors_list)
-                            title = _get_col(parts, idx_title).strip()
-                            series = _get_col(parts, idx_series).strip()
-                            series_low = series.lower()
-                            serno = _get_col(parts, idx_serno).strip()
-                            serno_num = _parse_serno_int(serno)
-                            genres_list = _split_inpx_genres(_get_col(parts, idx_genre))
-                            genres_str = ", ".join(genres_list)
-                            raw_lang = _get_col(parts, idx_lang).strip().lower()
-                            lang = raw_lang if _LANG_CODE_RE.match(raw_lang) else ""
-                            size_b = _parse_size_int(_get_col(parts, idx_size))
-                            librate = _parse_int_clamped(_get_col(parts, idx_librate), min_val=0, max_val=5)
-                            folder = _get_col(parts, idx_folder).strip()
-                            deleted = 1 if _get_col(parts, idx_del).strip() == "1" else 0
-                            is_active = 0 if deleted else 1
-                            date_str = _get_col(parts, idx_date).strip()
-                            libid_str = _get_col(parts, idx_libid).strip()
-
-                            book_batch.append((
-                                book_id, author_str, author_str.lower(), title, title.lower(),
-                                series, series_low, serno, serno_num, genres_str, lang,
-                                size_b, librate, file_stem, ext, folder, inp_stem, deleted, date_str, libid_str,
-                            ))
-                            if abs_comp:
-                                book_titles[book_id] = title or file_stem
-                                raw_fld = (folder or f"{inp_stem}.zip").strip().replace("\\", "/").strip("/").lower()
-                                fld_stem = raw_fld
-                                for sfx in (".7z", ".zip"):
-                                    if fld_stem.endswith(sfx):
-                                        fld_stem = fld_stem[: -len(sfx)]
-                                        break
-                                f_full = f"{file_stem}.{ext}".lower()
-                                f_stem_low = file_stem.lower()
-                                book_lookup.setdefault((raw_fld, f_full), book_id)
-                                book_lookup.setdefault((fld_stem, f_full), book_id)
-                                book_lookup.setdefault((fld_stem, f_stem_low), book_id)
-
-                            for a_name in authors_list:
-                                a_low = a_name.lower()
-                                entry = author_map.get(a_low)
-                                if entry is None:
-                                    a_id = next_author_id
-                                    next_author_id += 1
-                                    author_map[a_low] = [a_id, a_name, is_active, 1]
-                                else:
-                                    a_id = entry[0]
-                                    entry[2] += is_active
-                                    entry[3] += 1
-                                ba_batch.append((book_id, a_id))
-
-                            if series_low:
-                                s_entry = series_map.get(series_low)
-                                if s_entry is None:
-                                    series_map[series_low] = [series, is_active, 1]
-                                else:
-                                    s_entry[1] += is_active
-                                    s_entry[2] += 1
-
-                            for g_code in genres_list:
-                                g_entry = genre_map.get(g_code)
-                                if g_entry is None:
-                                    genre_map[g_code] = [is_active, 1]
-                                else:
-                                    g_entry[0] += is_active
-                                    g_entry[1] += 1
-                                bg_batch.append((book_id, g_code))
-
-                            if lang:
-                                l_entry = lang_map.get(lang)
-                                if l_entry is None:
-                                    lang_map[lang] = [is_active, 1]
-                                else:
-                                    l_entry[0] += is_active
-                                    l_entry[1] += 1
-
-                            if len(book_batch) >= 5000:
-                                _flush_batches()
-
-                    _flush_batches()
-
-                    if author_map:
-                        conn.executemany(
-                            "INSERT INTO authors (id, name, name_low, count_active, count_all) VALUES (?, ?, ?, ?, ?)",
-                            [(v[0], v[1], k, v[2], v[3]) for k, v in author_map.items()],
-                        )
-                    if series_map:
-                        conn.executemany(
-                            "INSERT INTO series_summary (series_low, name, count_active, count_all) VALUES (?, ?, ?, ?)",
-                            [(k, v[0], v[1], v[2]) for k, v in series_map.items()],
-                        )
-                    if genre_map:
-                        conn.executemany(
-                            "INSERT INTO genre_summary (genre, count_active, count_all) VALUES (?, ?, ?)",
-                            [(k, v[0], v[1]) for k, v in genre_map.items()],
-                        )
-                    if lang_map:
-                        conn.executemany(
-                            "INSERT INTO lang_summary (lang, count_active, count_all) VALUES (?, ?, ?)",
-                            [(k, v[0], v[1]) for k, v in lang_map.items()],
-                        )
-
+                    _insert_inpx_summary_tables(conn, author_map, series_map, genre_map, lang_map)
                     if abs_comp:
-                        from core.flibrary_7z import read_flibrary_compilations
-
-                        raw_comps = read_flibrary_compilations(
+                        compilations_count = _import_inpx_compilations(
+                            conn,
                             abs_comp,
+                            book_lookup,
+                            book_titles,
                             seven_zip_path=seven_zip_path,
                             cancel_event=cancel_event,
                         )
-
-                        def _lookup_book_id(folder_raw, file_raw):
-                            f_norm = str(folder_raw or "").strip().replace("\\", "/").strip("/").lower()
-                            n_norm = str(file_raw or "").strip().replace("\\", "/").lstrip("/").lower()
-                            if not f_norm or not n_norm:
-                                return None
-                            bid = book_lookup.get((f_norm, n_norm))
-                            if bid is not None:
-                                return bid
-                            f_stem = f_norm
-                            for sfx in (".7z", ".zip"):
-                                if f_stem.endswith(sfx):
-                                    f_stem = f_stem[: -len(sfx)]
-                                    break
-                            bid = book_lookup.get((f_stem, n_norm))
-                            if bid is not None:
-                                return bid
-                            n_stem = os.path.splitext(n_norm)[0]
-                            return book_lookup.get((f_stem, n_stem))
-
-                        comp_rows = []
-                        cp_rows = []
-                        next_comp_id = 1
-                        for c_item in raw_comps:
-                            comp_bid = _lookup_book_id(c_item.get("folder"), c_item.get("file"))
-                            if comp_bid is None:
-                                continue
-                            part_pairs = []
-                            seen_parts = set()
-                            for p in c_item.get("parts") or ():
-                                p_bid = _lookup_book_id(p.get("folder"), p.get("file"))
-                                if p_bid is None or p_bid in seen_parts:
-                                    continue
-                                seen_parts.add(p_bid)
-                                part_pairs.append((int(p.get("part", 0)), p_bid))
-                            if not part_pairs:
-                                continue
-                            c_title = book_titles.get(comp_bid) or str(c_item.get("file") or "")
-                            cid = next_comp_id
-                            next_comp_id += 1
-                            comp_rows.append(
-                                (
-                                    cid,
-                                    comp_bid,
-                                    c_title,
-                                    c_title.lower(),
-                                    1 if c_item.get("covered") else 0,
-                                    len(part_pairs),
-                                )
-                            )
-                            for part_no, p_bid in part_pairs:
-                                cp_rows.append((cid, part_no, p_bid))
-                        if comp_rows:
-                            conn.executemany(
-                                "INSERT INTO compilations (id, book_id, title, title_low, covered, parts_count) "
-                                "VALUES (?, ?, ?, ?, ?, ?)",
-                                comp_rows,
-                            )
-                            conn.executemany(
-                                "INSERT INTO compilation_parts (compilation_id, part_no, book_id) VALUES (?, ?, ?)",
-                                cp_rows,
-                            )
-                            compilations_count = len(comp_rows)
-
-                    if cancel_event is not None and cancel_event.is_set():
-                        raise InterruptedError("INPX indexing cancelled")
-                    conn.execute("CREATE INDEX idx_books_series_low ON books(series_low)")
-                    conn.execute("CREATE INDEX idx_books_libid ON books(libid)")
-                    conn.execute("CREATE INDEX idx_books_lang_del ON books(deleted, lang)")
-                    conn.execute("CREATE INDEX idx_ba_author ON book_authors(author_id, book_id)")
-                    conn.execute("CREATE INDEX idx_ba_book ON book_authors(book_id, author_id)")
-                    conn.execute("CREATE INDEX idx_bg_genre ON book_genres(genre, book_id)")
-                    conn.execute("CREATE INDEX idx_bg_book ON book_genres(book_id, genre)")
-                    conn.execute("CREATE INDEX idx_comp_book ON compilations(book_id)")
-                    conn.execute("CREATE INDEX idx_comp_title ON compilations(title_low)")
-                    conn.execute("CREATE INDEX idx_cp_comp ON compilation_parts(compilation_id, part_no)")
-                    conn.execute("CREATE INDEX idx_cp_book ON compilation_parts(book_id, compilation_id)")
-
-                    if cancel_event is not None and cancel_event.is_set():
-                        raise InterruptedError("INPX indexing cancelled")
-                    use_fts5 = _has_fts5_support(conn)
-                    if use_fts5:
-                        conn.execute(
-                            """
-                            CREATE VIRTUAL TABLE books_fts USING fts5(
-                                author, title, series, genres,
-                                content='books', content_rowid='id',
-                                tokenize='unicode61 remove_diacritics 2'
-                            )
-                            """
-                        )
-                        conn.execute(
-                            "INSERT INTO books_fts(rowid, author, title, series, genres) "
-                            "SELECT id, author, title, series, genres FROM books"
-                        )
-
-                    meta_rows = [
-                        ("schema_version", INPX_CACHE_SCHEMA_VERSION),
-                        ("inpx_path", abs_inpx),
-                        ("inpx_mtime_ns", str(st.st_mtime_ns)),
-                        ("inpx_size", str(st.st_size)),
-                        ("collection_name", collection_name),
-                        ("version", version_str),
-                        ("total_books", str(total_books)),
-                        ("has_fts5", "1" if use_fts5 else "0"),
-                        ("compilations_path", abs_comp),
-                        ("compilations_mtime_ns", str(comp_st.st_mtime_ns) if comp_st is not None else ""),
-                        ("compilations_size", str(comp_st.st_size) if comp_st is not None else ""),
-                        ("compilations_count", str(compilations_count)),
-                    ]
-                    conn.executemany("INSERT INTO meta(key, value) VALUES (?, ?)", meta_rows)
-                    conn.execute("ANALYZE")
-                    conn.commit()
+                    use_fts5 = _finalize_inpx_indexes_and_meta(
+                        conn,
+                        abs_inpx=abs_inpx,
+                        st=st,
+                        collection_name=collection_name,
+                        version_str=version_str,
+                        total_books=total_books,
+                        abs_comp=abs_comp,
+                        comp_st=comp_st,
+                        compilations_count=compilations_count,
+                        cancel_event=cancel_event,
+                    )
                 finally:
                     conn.close()
 
@@ -801,3 +437,448 @@ class InpxLibraryIndex(_InpxQueryMixin):
                 except OSError:
                     pass
             raise
+
+
+def _init_inpx_temp_schema(conn):
+    """Инициализирует PRAGMA и таблицы временной SQLite-БД для построения индекса INPX."""
+    conn.execute("PRAGMA synchronous = OFF")
+    conn.execute("PRAGMA journal_mode = OFF")
+    conn.execute("PRAGMA temp_store = MEMORY")
+    conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+    conn.execute(
+        """
+        CREATE TABLE books (
+            id INTEGER PRIMARY KEY,
+            author TEXT NOT NULL,
+            author_low TEXT NOT NULL,
+            title TEXT NOT NULL,
+            title_low TEXT NOT NULL,
+            series TEXT NOT NULL,
+            series_low TEXT NOT NULL,
+            serno TEXT NOT NULL,
+            serno_num INTEGER NOT NULL,
+            genres TEXT NOT NULL,
+            lang TEXT NOT NULL,
+            size INTEGER NOT NULL,
+            librate INTEGER NOT NULL,
+            file TEXT NOT NULL,
+            ext TEXT NOT NULL,
+            folder TEXT NOT NULL,
+            inp_name TEXT NOT NULL,
+            deleted INTEGER NOT NULL,
+            date TEXT NOT NULL,
+            libid TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE authors (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            name_low TEXT NOT NULL UNIQUE,
+            count_active INTEGER NOT NULL,
+            count_all INTEGER NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE series_summary (
+            series_low TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            count_active INTEGER NOT NULL,
+            count_all INTEGER NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE genre_summary (
+            genre TEXT PRIMARY KEY,
+            count_active INTEGER NOT NULL,
+            count_all INTEGER NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE lang_summary (
+            lang TEXT PRIMARY KEY,
+            count_active INTEGER NOT NULL,
+            count_all INTEGER NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE book_authors (
+            book_id INTEGER NOT NULL,
+            author_id INTEGER NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE book_genres (
+            book_id INTEGER NOT NULL,
+            genre TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE compilations (
+            id INTEGER PRIMARY KEY,
+            book_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            title_low TEXT NOT NULL,
+            covered INTEGER NOT NULL DEFAULT 0,
+            parts_count INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE compilation_parts (
+            compilation_id INTEGER NOT NULL,
+            part_no INTEGER NOT NULL,
+            book_id INTEGER NOT NULL
+        )
+        """
+    )
+
+
+def _get_inp_col(parts, col_idx):
+    if col_idx is None or col_idx >= len(parts):
+        return ""
+    return parts[col_idx]
+
+
+def _parse_and_insert_inp_entries(
+    zf,
+    conn,
+    inp_entries,
+    field_idx,
+    *,
+    budget,
+    collect_lookup=False,
+    progress_callback=None,
+    cancel_event=None,
+):
+    """Потоково читает .inp-файлы из INPX, вставляет книги батчами и собирает сводные счётчики."""
+    idx_author = field_idx.get("AUTHOR")
+    idx_genre = field_idx.get("GENRE")
+    idx_title = field_idx.get("TITLE")
+    idx_series = field_idx.get("SERIES")
+    idx_serno = field_idx.get("SERNO")
+    idx_file = field_idx.get("FILE")
+    idx_size = field_idx.get("SIZE")
+    idx_del = field_idx.get("DEL")
+    idx_ext = field_idx.get("EXT")
+    idx_date = field_idx.get("DATE")
+    idx_folder = field_idx.get("FOLDER")
+    idx_lang = field_idx.get("LANG")
+    idx_librate = field_idx.get("LIBRATE")
+    idx_libid = field_idx.get("LIBID")
+
+    insert_book_sql = (
+        "INSERT INTO books (id, author, author_low, title, title_low, series, series_low, "
+        "serno, serno_num, genres, lang, size, librate, file, ext, folder, inp_name, deleted, date, libid) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    )
+    insert_ba_sql = "INSERT INTO book_authors (book_id, author_id) VALUES (?, ?)"
+    insert_bg_sql = "INSERT INTO book_genres (book_id, genre) VALUES (?, ?)"
+
+    author_map = {}  # name_low -> [author_id, display_name, count_active, count_all]
+    series_map = {}  # series_low -> [display_name, count_active, count_all]
+    genre_map = {}   # genre_code -> [count_active, count_all]
+    lang_map = {}    # lang_code -> [count_active, count_all]
+    next_author_id = 1
+    total_books = 0
+    total_inps = len(inp_entries)
+    book_lookup = {}
+    book_titles = {}
+    book_batch = []
+    ba_batch = []
+    bg_batch = []
+
+    def _flush_batches():
+        if book_batch:
+            conn.executemany(insert_book_sql, book_batch)
+            book_batch.clear()
+        if ba_batch:
+            conn.executemany(insert_ba_sql, ba_batch)
+            ba_batch.clear()
+        if bg_batch:
+            conn.executemany(insert_bg_sql, bg_batch)
+            bg_batch.clear()
+
+    for inp_pos, info in enumerate(inp_entries, start=1):
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("INPX indexing cancelled")
+        inp_stem = os.path.splitext(os.path.basename(info.filename.replace("\\", "/")))[0]
+        if progress_callback:
+            progress_callback(inp_pos, max(1, total_inps), info.filename)
+
+        for line_no, raw_line in enumerate(_iter_zip_entry_lines(zf, info, budget=budget), start=1):
+            if cancel_event is not None and (line_no & 2047) == 0 and cancel_event.is_set():
+                raise InterruptedError("INPX indexing cancelled")
+            if not raw_line:
+                continue
+            parts = raw_line.split("\x04")
+            ext = (_get_inp_col(parts, idx_ext) or "fb2").strip().lower().lstrip(".")
+            if ext not in INPX_SUPPORTED_EXTS:
+                continue
+            file_stem = _get_inp_col(parts, idx_file).strip()
+            if not file_stem:
+                continue
+
+            total_books += 1
+            book_id = total_books
+
+            authors_list = _split_inpx_authors(_get_inp_col(parts, idx_author))
+            author_str = ", ".join(authors_list)
+            title = _get_inp_col(parts, idx_title).strip()
+            series = _get_inp_col(parts, idx_series).strip()
+            series_low = series.lower()
+            serno = _get_inp_col(parts, idx_serno).strip()
+            serno_num = _parse_serno_int(serno)
+            genres_list = _split_inpx_genres(_get_inp_col(parts, idx_genre))
+            genres_str = ", ".join(genres_list)
+            raw_lang = _get_inp_col(parts, idx_lang).strip().lower()
+            lang = raw_lang if _LANG_CODE_RE.match(raw_lang) else ""
+            size_b = _parse_size_int(_get_inp_col(parts, idx_size))
+            librate = _parse_int_clamped(_get_inp_col(parts, idx_librate), min_val=0, max_val=5)
+            folder = _get_inp_col(parts, idx_folder).strip()
+            deleted = 1 if _get_inp_col(parts, idx_del).strip() == "1" else 0
+            is_active = 0 if deleted else 1
+            date_str = _get_inp_col(parts, idx_date).strip()
+            libid_str = _get_inp_col(parts, idx_libid).strip()
+
+            book_batch.append((
+                book_id, author_str, author_str.lower(), title, title.lower(),
+                series, series_low, serno, serno_num, genres_str, lang,
+                size_b, librate, file_stem, ext, folder, inp_stem, deleted, date_str, libid_str,
+            ))
+            if collect_lookup:
+                book_titles[book_id] = title or file_stem
+                raw_fld = (folder or f"{inp_stem}.zip").strip().replace("\\", "/").strip("/").lower()
+                fld_stem = raw_fld
+                for sfx in (".7z", ".zip"):
+                    if fld_stem.endswith(sfx):
+                        fld_stem = fld_stem[: -len(sfx)]
+                        break
+                f_full = f"{file_stem}.{ext}".lower()
+                f_stem_low = file_stem.lower()
+                book_lookup.setdefault((raw_fld, f_full), book_id)
+                book_lookup.setdefault((fld_stem, f_full), book_id)
+                book_lookup.setdefault((fld_stem, f_stem_low), book_id)
+
+            for a_name in authors_list:
+                a_low = a_name.lower()
+                entry = author_map.get(a_low)
+                if entry is None:
+                    a_id = next_author_id
+                    next_author_id += 1
+                    author_map[a_low] = [a_id, a_name, is_active, 1]
+                else:
+                    a_id = entry[0]
+                    entry[2] += is_active
+                    entry[3] += 1
+                ba_batch.append((book_id, a_id))
+
+            if series_low:
+                s_entry = series_map.get(series_low)
+                if s_entry is None:
+                    series_map[series_low] = [series, is_active, 1]
+                else:
+                    s_entry[1] += is_active
+                    s_entry[2] += 1
+
+            for g_code in genres_list:
+                g_entry = genre_map.get(g_code)
+                if g_entry is None:
+                    genre_map[g_code] = [is_active, 1]
+                else:
+                    g_entry[0] += is_active
+                    g_entry[1] += 1
+                bg_batch.append((book_id, g_code))
+
+            if lang:
+                l_entry = lang_map.get(lang)
+                if l_entry is None:
+                    lang_map[lang] = [is_active, 1]
+                else:
+                    l_entry[0] += is_active
+                    l_entry[1] += 1
+
+            if len(book_batch) >= 5000:
+                _flush_batches()
+
+    _flush_batches()
+    return total_books, author_map, series_map, genre_map, lang_map, book_lookup, book_titles
+
+
+def _insert_inpx_summary_tables(conn, author_map, series_map, genre_map, lang_map):
+    """Записывает предвычисленные сводные таблицы авторов, серий, жанров и языков."""
+    if author_map:
+        conn.executemany(
+            "INSERT INTO authors (id, name, name_low, count_active, count_all) VALUES (?, ?, ?, ?, ?)",
+            [(v[0], v[1], k, v[2], v[3]) for k, v in author_map.items()],
+        )
+    if series_map:
+        conn.executemany(
+            "INSERT INTO series_summary (series_low, name, count_active, count_all) VALUES (?, ?, ?, ?)",
+            [(k, v[0], v[1], v[2]) for k, v in series_map.items()],
+        )
+    if genre_map:
+        conn.executemany(
+            "INSERT INTO genre_summary (genre, count_active, count_all) VALUES (?, ?, ?)",
+            [(k, v[0], v[1]) for k, v in genre_map.items()],
+        )
+    if lang_map:
+        conn.executemany(
+            "INSERT INTO lang_summary (lang, count_active, count_all) VALUES (?, ?, ?)",
+            [(k, v[0], v[1]) for k, v in lang_map.items()],
+        )
+
+
+def _import_inpx_compilations(conn, abs_comp, book_lookup, book_titles, *, seven_zip_path="", cancel_event=None):
+    """Импортирует сборники FLibrary (compilations/compilation_parts) в индекс."""
+    from core.flibrary_7z import read_flibrary_compilations
+
+    raw_comps = read_flibrary_compilations(
+        abs_comp,
+        seven_zip_path=seven_zip_path,
+        cancel_event=cancel_event,
+    )
+
+    def _lookup_book_id(folder_raw, file_raw):
+        f_norm = str(folder_raw or "").strip().replace("\\", "/").strip("/").lower()
+        n_norm = str(file_raw or "").strip().replace("\\", "/").lstrip("/").lower()
+        if not f_norm or not n_norm:
+            return None
+        bid = book_lookup.get((f_norm, n_norm))
+        if bid is not None:
+            return bid
+        f_stem = f_norm
+        for sfx in (".7z", ".zip"):
+            if f_stem.endswith(sfx):
+                f_stem = f_stem[: -len(sfx)]
+                break
+        bid = book_lookup.get((f_stem, n_norm))
+        if bid is not None:
+            return bid
+        n_stem = os.path.splitext(n_norm)[0]
+        return book_lookup.get((f_stem, n_stem))
+
+    comp_rows = []
+    cp_rows = []
+    next_comp_id = 1
+    for c_item in raw_comps:
+        comp_bid = _lookup_book_id(c_item.get("folder"), c_item.get("file"))
+        if comp_bid is None:
+            continue
+        part_pairs = []
+        seen_parts = set()
+        for p in c_item.get("parts") or ():
+            p_bid = _lookup_book_id(p.get("folder"), p.get("file"))
+            if p_bid is None or p_bid in seen_parts:
+                continue
+            seen_parts.add(p_bid)
+            part_pairs.append((int(p.get("part", 0)), p_bid))
+        if not part_pairs:
+            continue
+        c_title = book_titles.get(comp_bid) or str(c_item.get("file") or "")
+        cid = next_comp_id
+        next_comp_id += 1
+        comp_rows.append(
+            (
+                cid,
+                comp_bid,
+                c_title,
+                c_title.lower(),
+                1 if c_item.get("covered") else 0,
+                len(part_pairs),
+            )
+        )
+        for part_no, p_bid in part_pairs:
+            cp_rows.append((cid, part_no, p_bid))
+
+    if comp_rows:
+        conn.executemany(
+            "INSERT INTO compilations (id, book_id, title, title_low, covered, parts_count) VALUES (?, ?, ?, ?, ?, ?)",
+            comp_rows,
+        )
+        conn.executemany(
+            "INSERT INTO compilation_parts (compilation_id, part_no, book_id) VALUES (?, ?, ?)",
+            cp_rows,
+        )
+    return len(comp_rows)
+
+
+def _finalize_inpx_indexes_and_meta(
+    conn,
+    *,
+    abs_inpx,
+    st,
+    collection_name,
+    version_str,
+    total_books,
+    abs_comp,
+    comp_st,
+    compilations_count,
+    cancel_event=None,
+):
+    """Создаёт индексы, опциональную FTS5-таблицу, записывает meta, выполняет ANALYZE и commit."""
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("INPX indexing cancelled")
+    conn.execute("CREATE INDEX idx_books_series_low ON books(series_low)")
+    conn.execute("CREATE INDEX idx_books_libid ON books(libid)")
+    conn.execute("CREATE INDEX idx_books_lang_del ON books(deleted, lang)")
+    conn.execute("CREATE INDEX idx_ba_author ON book_authors(author_id, book_id)")
+    conn.execute("CREATE INDEX idx_ba_book ON book_authors(book_id, author_id)")
+    conn.execute("CREATE INDEX idx_bg_genre ON book_genres(genre, book_id)")
+    conn.execute("CREATE INDEX idx_bg_book ON book_genres(book_id, genre)")
+    conn.execute("CREATE INDEX idx_comp_book ON compilations(book_id)")
+    conn.execute("CREATE INDEX idx_comp_title ON compilations(title_low)")
+    conn.execute("CREATE INDEX idx_cp_comp ON compilation_parts(compilation_id, part_no)")
+    conn.execute("CREATE INDEX idx_cp_book ON compilation_parts(book_id, compilation_id)")
+
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("INPX indexing cancelled")
+    use_fts5 = _has_fts5_support(conn)
+    if use_fts5:
+        conn.execute(
+            """
+            CREATE VIRTUAL TABLE books_fts USING fts5(
+                author, title, series, genres,
+                content='books', content_rowid='id',
+                tokenize='unicode61 remove_diacritics 2'
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO books_fts(rowid, author, title, series, genres) "
+            "SELECT id, author, title, series, genres FROM books"
+        )
+
+    meta_rows = [
+        ("schema_version", INPX_CACHE_SCHEMA_VERSION),
+        ("inpx_path", abs_inpx),
+        ("inpx_mtime_ns", str(st.st_mtime_ns)),
+        ("inpx_size", str(st.st_size)),
+        ("collection_name", collection_name),
+        ("version", version_str),
+        ("total_books", str(total_books)),
+        ("has_fts5", "1" if use_fts5 else "0"),
+        ("compilations_path", abs_comp),
+        ("compilations_mtime_ns", str(comp_st.st_mtime_ns) if comp_st is not None else ""),
+        ("compilations_size", str(comp_st.st_size) if comp_st is not None else ""),
+        ("compilations_count", str(compilations_count)),
+    ]
+    conn.executemany("INSERT INTO meta(key, value) VALUES (?, ?)", meta_rows)
+    conn.execute("ANALYZE")
+    conn.commit()
+    return use_fts5

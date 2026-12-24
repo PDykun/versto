@@ -98,8 +98,9 @@ class TestBlock4ArchitectureAndPerf(unittest.TestCase):
         finally:
             tabs.deleteLater()
 
-        qss_path = Path(__file__).resolve().parent.parent / "themes" / "base.qss"
-        qss_text = qss_path.read_text(encoding="utf-8")
+        from ui.theme import THEME_REGISTRY
+
+        qss_text = THEME_REGISTRY.load_base_template()
         self.assertIn("QTabWidget#SegmentedTabWidget::pane", qss_text)
         self.assertIn("QTabBar#SegmentedTabBar::tab", qss_text)
         for line in qss_text.splitlines():

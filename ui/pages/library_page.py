@@ -687,12 +687,10 @@ def _build_empty_library_view(win) -> tuple[QWidget, QPushButton, QPushButton]:
     return empty_page, lib_empty_add_btn, lib_empty_import_btn
 
 
-def build_library_page(win, parent) -> LibraryPageRefs:
-    root_layout = QHBoxLayout(parent)
-    root_layout.setContentsMargins(0, 0, 0, 0)
-    root_layout.setSpacing(0)
-
-    # --- Сворачиваемое левое меню источников (INPX / FLibrary 7z / Папки / Сетевые библиотеки) ---
+def _build_library_source_rail(
+    win,
+) -> tuple[QFrame, QLabel, SvgIconButton, QVBoxLayout, SvgTextButton, SvgTextButton]:
+    """Создаёт сворачиваемое левое меню источников (INPX / FLibrary 7z / Папки / Сетевые библиотеки)."""
     lib_source_rail = QFrame()
     lib_source_rail.setObjectName("LibrarySourceRail")
     lib_source_rail.setFixedWidth(192)
@@ -736,18 +734,32 @@ def build_library_page(win, parent) -> LibraryPageRefs:
 
     # Скрываем боковую колонку источников по умолчанию (Вариант A: выбор перенесён в BannerCard)
     lib_source_rail.setVisible(False)
-    root_layout.addWidget(lib_source_rail)
+    return (
+        lib_source_rail,
+        lib_rail_title_lbl,
+        lib_rail_toggle_btn,
+        lib_rail_sources_layout,
+        lib_rail_add_btn,
+        lib_rail_io_btn,
+    )
 
-    # --- Стек содержимого: 0 = Локальная (INPX/7z), 1 = Сетевая/Папка, 2 = Пусто ---
-    lib_source_stack = QStackedWidget()
-    root_layout.addWidget(lib_source_stack, 1)
 
-    local_page = QWidget()
-    layout = QVBoxLayout(local_page)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(12)
-
-    # 1. Унифицированная 2-строчная шапка источника INPX в стиле BannerCard Конвертера
+def _build_local_library_banner(
+    win,
+) -> tuple[
+    QFrame,
+    FormatComboBox,
+    SvgIconButton,
+    SvgIconButton,
+    QPushButton,
+    SvgIconButton,
+    SvgIconButton,
+    SvgIconButton,
+    QLabel,
+    QLabel,
+    QLineEdit,
+]:
+    """Создаёт 2-строчную шапку источника INPX в стиле BannerCard Конвертера."""
     (
         local_source_bar,
         lib_source_combo,
@@ -806,23 +818,40 @@ def build_library_page(win, parent) -> LibraryPageRefs:
     lib_inpx_path_edit.setProperty("mono", True)
     lib_inpx_path_edit.setPlaceholderText(tr("library.ph_inpx_path"))
     lib_inpx_path_edit.setVisible(False)
-    layout.addWidget(conn_frame)
+    return (
+        conn_frame,
+        lib_source_combo,
+        lib_banner_add_btn,
+        lib_banner_io_btn,
+        btn_lib_reindex,
+        btn_lib_lan_opds,
+        btn_lib_edit_inpx,
+        btn_lib_delete_inpx,
+        lbl_lib_status,
+        lbl_lib_source_title,
+        lib_inpx_path_edit,
+    )
 
-    # 2. Единая рабочая карточка SectionCard: сплиттер каталога + правый Инспектор книги
-    local_card = QFrame()
-    local_card.setObjectName("SectionCard")
-    local_card_lay = QHBoxLayout(local_card)
-    local_card_lay.setContentsMargins(12, 12, 12, 12)
-    local_card_lay.setSpacing(12)
 
-    lib_main_splitter = QSplitter(Qt.Orientation.Horizontal)
-    lib_main_splitter.setChildrenCollapsible(False)
-    lib_main_splitter.setHandleWidth(6)
-
-    # --- ЛЕВАЯ ПАНЕЛЬ: Авторы / Серии / Жанры / Поиск ---
+def _build_local_library_left_pane(
+    win,
+) -> tuple[
+    QWidget,
+    PillSelector,
+    QStackedWidget,
+    QLineEdit,
+    QListWidget,
+    QLineEdit,
+    QLineEdit,
+    QLineEdit,
+    QLineEdit,
+    QPushButton,
+    QPushButton,
+    QLabel,
+]:
+    """Создаёт левую панель каталога INPX: Авторы / Серии / Жанры / Сборники / Поиск."""
     left_panel = QWidget()
     left_panel.setMinimumWidth(242)
-    lib_left_panel = left_panel
     left_lay = QVBoxLayout(left_panel)
     left_lay.setContentsMargins(0, 0, 4, 0)
     left_lay.setSpacing(8)
@@ -925,10 +954,47 @@ def build_library_page(win, parent) -> LibraryPageRefs:
 
     lib_left_stack.addWidget(search_page)
     left_lay.addWidget(lib_left_stack, 1)
+    return (
+        left_panel,
+        lib_mode_selector,
+        lib_left_stack,
+        lib_left_filter_edit,
+        lib_entity_list,
+        lib_adv_title_edit,
+        lib_adv_author_edit,
+        lib_adv_series_edit,
+        lib_adv_genre_edit,
+        btn_lib_adv_search,
+        btn_lib_adv_clear,
+        lbl_lib_search_hint,
+    )
 
-    lib_main_splitter.addWidget(left_panel)
 
-    # --- ПРАВАЯ ПАНЕЛЬ: Панель управления + Алфавит + Дерево книг + Карточка/Обложка ---
+@dataclass(slots=True)
+class _LocalBooksPaneParts:
+    right_panel: QWidget
+    btn_lib_filters: BadgeButton
+    lbl_lib_results_info: QLabel
+    lib_filters_popover: QFrame
+    btn_lib_filters_reset: QPushButton
+    lib_lang_combo: FormatComboBox
+    lib_status_filter_combo: FormatComboBox
+    lbl_lib_shelf_filter: QLabel
+    lib_shelf_filter_combo: FormatComboBox
+    chk_lib_hide_deleted: QCheckBox
+    lib_action_bar: QFrame
+    lbl_lib_sel_count: QLabel
+    btn_lib_send_to_reader: BadgeButton
+    btn_lib_add_to_converter: BadgeButton
+    btn_lib_clear_checks: BadgeButton
+    lib_alpha_container: QWidget
+    lib_alpha_buttons: dict[str, QPushButton]
+    lib_book_tree: QTreeWidget
+    lib_book_tree_style: ItemViewCheckboxProxyStyle
+
+
+def _build_local_library_books_pane(win, parent: QWidget) -> _LocalBooksPaneParts:
+    """Создаёт центральную панель локальной библиотеки: фильтры + поповер, SelectionBar, алфавит и дерево книг."""
     right_panel = QWidget()
     right_lay = QVBoxLayout(right_panel)
     right_lay.setContentsMargins(4, 0, 0, 0)
@@ -1143,12 +1209,42 @@ def build_library_page(win, parent) -> LibraryPageRefs:
     lib_book_tree.setColumnWidth(5, 120)
 
     right_lay.addWidget(lib_book_tree, 1)
+    return _LocalBooksPaneParts(
+        right_panel=right_panel,
+        btn_lib_filters=btn_lib_filters,
+        lbl_lib_results_info=lbl_lib_results_info,
+        lib_filters_popover=lib_filters_popover,
+        btn_lib_filters_reset=btn_lib_filters_reset,
+        lib_lang_combo=lib_lang_combo,
+        lib_status_filter_combo=lib_status_filter_combo,
+        lbl_lib_shelf_filter=lbl_lib_shelf_filter,
+        lib_shelf_filter_combo=lib_shelf_filter_combo,
+        chk_lib_hide_deleted=chk_lib_hide_deleted,
+        lib_action_bar=lib_action_bar,
+        lbl_lib_sel_count=lbl_lib_sel_count,
+        btn_lib_send_to_reader=btn_lib_send_to_reader,
+        btn_lib_add_to_converter=btn_lib_add_to_converter,
+        btn_lib_clear_checks=btn_lib_clear_checks,
+        lib_alpha_container=lib_alpha_container,
+        lib_alpha_buttons=lib_alpha_buttons,
+        lib_book_tree=lib_book_tree,
+        lib_book_tree_style=lib_book_tree_style,
+    )
 
-    lib_main_splitter.addWidget(right_panel)
-    lib_main_splitter.setSizes([248, 512])
-    local_card_lay.addWidget(lib_main_splitter, 1)
 
-    # 3. Правый инспектор книги: обложка + трекер чтения + аннотация
+def _build_local_library_inspector(
+    win,
+) -> tuple[
+    LibraryInspectorPanel,
+    QWidget,
+    FormatComboBox,
+    StarRatingWidget,
+    BadgeButton,
+    QLineEdit,
+    QTextBrowser,
+    QLabel,
+]:
+    """Создаёт правый инспектор книги для локальной библиотеки: обложка + трекер чтения + аннотация."""
     lib_tracker_bar = QWidget()
     tbar_lay = QVBoxLayout(lib_tracker_bar)
     tbar_lay.setContentsMargins(0, 0, 0, 0)
@@ -1212,7 +1308,98 @@ def build_library_page(win, parent) -> LibraryPageRefs:
         tracker_bar=lib_tracker_bar,
         cover_widget=lib_book_cover,
     )
-    lib_details_frame = lib_inspector_panel
+    return (
+        lib_inspector_panel,
+        lib_tracker_bar,
+        lib_tracker_status_combo,
+        lib_tracker_rating,
+        btn_lib_tracker_shelves,
+        lib_tracker_note_edit,
+        lib_book_details,
+        lib_book_cover,
+    )
+
+
+def build_library_page(win, parent) -> LibraryPageRefs:
+    root_layout = QHBoxLayout(parent)
+    root_layout.setContentsMargins(0, 0, 0, 0)
+    root_layout.setSpacing(0)
+
+    (
+        lib_source_rail,
+        lib_rail_title_lbl,
+        lib_rail_toggle_btn,
+        lib_rail_sources_layout,
+        lib_rail_add_btn,
+        lib_rail_io_btn,
+    ) = _build_library_source_rail(win)
+    root_layout.addWidget(lib_source_rail)
+
+    # --- Стек содержимого: 0 = Локальная (INPX/7z), 1 = Сетевая/Папка, 2 = Пусто ---
+    lib_source_stack = QStackedWidget()
+    root_layout.addWidget(lib_source_stack, 1)
+
+    local_page = QWidget()
+    layout = QVBoxLayout(local_page)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(12)
+
+    (
+        conn_frame,
+        lib_source_combo,
+        lib_banner_add_btn,
+        lib_banner_io_btn,
+        btn_lib_reindex,
+        btn_lib_lan_opds,
+        btn_lib_edit_inpx,
+        btn_lib_delete_inpx,
+        lbl_lib_status,
+        lbl_lib_source_title,
+        lib_inpx_path_edit,
+    ) = _build_local_library_banner(win)
+    layout.addWidget(conn_frame)
+
+    local_card = QFrame()
+    local_card.setObjectName("SectionCard")
+    local_card_lay = QHBoxLayout(local_card)
+    local_card_lay.setContentsMargins(12, 12, 12, 12)
+    local_card_lay.setSpacing(12)
+
+    lib_main_splitter = QSplitter(Qt.Orientation.Horizontal)
+    lib_main_splitter.setChildrenCollapsible(False)
+    lib_main_splitter.setHandleWidth(6)
+
+    (
+        lib_left_panel,
+        lib_mode_selector,
+        lib_left_stack,
+        lib_left_filter_edit,
+        lib_entity_list,
+        lib_adv_title_edit,
+        lib_adv_author_edit,
+        lib_adv_series_edit,
+        lib_adv_genre_edit,
+        btn_lib_adv_search,
+        btn_lib_adv_clear,
+        lbl_lib_search_hint,
+    ) = _build_local_library_left_pane(win)
+    lib_main_splitter.addWidget(lib_left_panel)
+
+    books_parts = _build_local_library_books_pane(win, parent)
+    lib_main_splitter.addWidget(books_parts.right_panel)
+    lib_main_splitter.setSizes([248, 512])
+    local_card_lay.addWidget(lib_main_splitter, 1)
+
+    (
+        lib_inspector_panel,
+        lib_tracker_bar,
+        lib_tracker_status_combo,
+        lib_tracker_rating,
+        btn_lib_tracker_shelves,
+        lib_tracker_note_edit,
+        lib_book_details,
+        lib_book_cover,
+    ) = _build_local_library_inspector(win)
     local_card_lay.addWidget(lib_inspector_panel)
 
     layout.addWidget(local_card, 1)
@@ -1258,24 +1445,24 @@ def build_library_page(win, parent) -> LibraryPageRefs:
         btn_lib_adv_search=btn_lib_adv_search,
         btn_lib_adv_clear=btn_lib_adv_clear,
         lbl_lib_search_hint=lbl_lib_search_hint,
-        btn_lib_filters=btn_lib_filters,
-        lbl_lib_results_info=lbl_lib_results_info,
-        lib_filters_popover=lib_filters_popover,
-        btn_lib_filters_reset=btn_lib_filters_reset,
-        lib_lang_combo=lib_lang_combo,
-        lib_status_filter_combo=lib_status_filter_combo,
-        lbl_lib_shelf_filter=lbl_lib_shelf_filter,
-        lib_shelf_filter_combo=lib_shelf_filter_combo,
-        chk_lib_hide_deleted=chk_lib_hide_deleted,
-        lib_action_bar=lib_action_bar,
-        lbl_lib_sel_count=lbl_lib_sel_count,
-        btn_lib_send_to_reader=btn_lib_send_to_reader,
-        btn_lib_add_to_converter=btn_lib_add_to_converter,
-        btn_lib_clear_checks=btn_lib_clear_checks,
-        lib_alpha_container=lib_alpha_container,
-        lib_alpha_buttons=lib_alpha_buttons,
-        lib_book_tree=lib_book_tree,
-        lib_book_tree_style=lib_book_tree_style,
+        btn_lib_filters=books_parts.btn_lib_filters,
+        lbl_lib_results_info=books_parts.lbl_lib_results_info,
+        lib_filters_popover=books_parts.lib_filters_popover,
+        btn_lib_filters_reset=books_parts.btn_lib_filters_reset,
+        lib_lang_combo=books_parts.lib_lang_combo,
+        lib_status_filter_combo=books_parts.lib_status_filter_combo,
+        lbl_lib_shelf_filter=books_parts.lbl_lib_shelf_filter,
+        lib_shelf_filter_combo=books_parts.lib_shelf_filter_combo,
+        chk_lib_hide_deleted=books_parts.chk_lib_hide_deleted,
+        lib_action_bar=books_parts.lib_action_bar,
+        lbl_lib_sel_count=books_parts.lbl_lib_sel_count,
+        btn_lib_send_to_reader=books_parts.btn_lib_send_to_reader,
+        btn_lib_add_to_converter=books_parts.btn_lib_add_to_converter,
+        btn_lib_clear_checks=books_parts.btn_lib_clear_checks,
+        lib_alpha_container=books_parts.lib_alpha_container,
+        lib_alpha_buttons=books_parts.lib_alpha_buttons,
+        lib_book_tree=books_parts.lib_book_tree,
+        lib_book_tree_style=books_parts.lib_book_tree_style,
         lib_tracker_bar=lib_tracker_bar,
         lib_tracker_status_combo=lib_tracker_status_combo,
         lib_tracker_rating=lib_tracker_rating,
@@ -1284,7 +1471,7 @@ def build_library_page(win, parent) -> LibraryPageRefs:
         lib_book_details=lib_book_details,
         lib_book_cover=lib_book_cover,
         lib_inspector_panel=lib_inspector_panel,
-        lib_details_frame=lib_details_frame,
+        lib_details_frame=lib_inspector_panel,
         online_lib_source_combo=online_parts.online_lib_source_combo,
         online_lib_banner_add_btn=online_parts.online_lib_banner_add_btn,
         online_lib_banner_io_btn=online_parts.online_lib_banner_io_btn,

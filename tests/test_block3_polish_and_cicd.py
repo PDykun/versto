@@ -168,8 +168,10 @@ class TestBlock3ParsersAndSecurity(unittest.TestCase):
 
 class TestBlock3UiLocalesAndCicd(unittest.TestCase):
     def test_arch07_base_qss_has_no_duplicate_segmented_tabbar_override(self):
-        qss = (REPO_ROOT / "themes" / "base.qss").read_text(encoding="utf-8")
-        # В конце файла (блок масштабирования шрифтов) не должно быть повторного QTabBar#SegmentedTabBar::tab
+        from ui.theme import THEME_REGISTRY
+
+        qss = THEME_REGISTRY.load_base_template()
+        # В собранном QSS не должно быть повторного QTabBar#SegmentedTabBar::tab
         self.assertEqual(qss.count("QTabBar#SegmentedTabBar::tab {"), 1)
         self.assertEqual(qss.count("QTabBar#SegmentedTabBar::tab:selected {"), 1)
 

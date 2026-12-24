@@ -157,10 +157,13 @@ class TestThemeRegistry(unittest.TestCase):
     def test_all_four_qss_themes_consistency_and_scoped_tab_bar(self):
         import re
 
-        from ui.theme import build_theme_qss
+        from ui.theme import QSS_MODULE_ORDER, build_theme_qss
 
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        self.assertTrue(os.path.isfile(os.path.join(repo_root, "themes", "base.qss")))
+        qss_dir = os.path.join(repo_root, "themes", "qss")
+        self.assertTrue(os.path.isdir(qss_dir))
+        for mod_name in QSS_MODULE_ORDER:
+            self.assertTrue(os.path.isfile(os.path.join(qss_dir, mod_name)), f"Missing QSS module: {mod_name}")
         theme_specs = (
             ("Golden", "dark", "golden_dark.json"),
             ("Golden", "light", "golden_light.json"),

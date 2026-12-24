@@ -1,0 +1,245 @@
+/* Радио-переключатели в настройках */
+QPushButton[pill="true"], QPushButton#OptionPill {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_subtle}};
+    color: {{text_secondary}};
+    border-radius: 6px;
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0px 11px;
+    font-weight: 500;
+    font-size: 12px;
+}
+
+QPushButton[pill="true"]:hover, QPushButton#OptionPill:hover {
+    background-color: {{surface_control_hover}};
+    color: {{text_primary}};
+}
+
+QPushButton[pill="true"]:checked, QPushButton#OptionPillActive {
+    background-color: rgba({{accent_rgb}}, 0.16);
+    border: 1px solid rgba({{accent_rgb}}, 0.45);
+    border-radius: 6px;
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0px 11px;
+    color: {{accent_text}};
+    font-weight: 600;
+    font-size: 12px;
+}
+
+QPushButton[wizardCard="true"],
+QPushButton[wizardCard="true"]:checked,
+QPushButton#OptionPill[wizardCard="true"],
+QPushButton#OptionPillActive[wizardCard="true"] {
+    min-height: 76px;
+    max-height: 112px;
+    padding: 0px;
+    text-align: left;
+}
+
+/* Конструктор шаблона имени выходного файла */
+QFrame#SegmentedSwitch {
+    background-color: {{surface_alt}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 9px;
+}
+
+QFrame#SegmentedSwitch QPushButton#OptionPill {
+    background-color: transparent;
+    border: 1px solid transparent;
+    color: {{text_secondary}};
+    border-radius: 5px;
+    min-height: 22px;
+    max-height: 22px;
+    padding: 0px 10px;
+    font-weight: 500;
+    font-size: 12px;
+}
+
+QFrame#SegmentedSwitch QPushButton#OptionPill:hover {
+    background-color: {{hover_overlay}};
+    color: {{text_primary}};
+}
+
+QFrame#SegmentedSwitch QPushButton#OptionPillActive {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_control}};
+    border-radius: 5px;
+    min-height: 22px;
+    max-height: 22px;
+    padding: 0px 10px;
+    color: {{text_strong}};
+    font-weight: 600;
+    font-size: 12px;
+}
+
+QFrame#TokenPreviewCard {
+    background-color: {{surface_preview_card}};
+    border: 1px solid rgba({{accent_rgb}}, 0.35);
+    border-radius: 10px;
+}
+
+QLabel#TokenPreviewHdr {
+    color: {{text_secondary}};
+    font-size: 12px;
+    font-weight: 500;
+    background: transparent;
+}
+
+QLabel#TokenPreviewTitle {
+    color: {{text_strong}};
+    font-size: 16px;
+    font-weight: 700;
+    background: transparent;
+}
+
+QLabel#TokenPreviewSub {
+    color: {{text_muted}};
+    font-size: 12px;
+    background: transparent;
+}
+
+QLabel#TokenSectionLabel {
+    color: {{text_subtle}};
+    font-size: 13px;
+    font-weight: 700;
+    background: transparent;
+}
+
+QLabel#TokenSubLabel {
+    color: {{text_secondary}};
+    font-size: 12px;
+    font-weight: 500;
+    background: transparent;
+}
+
+QFrame#TokenDropArea {
+    background-color: {{surface_drop_area}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 10px;
+}
+
+QFrame#TokenTagChip {
+    background-color: rgba({{accent_rgb}}, 0.16);
+    border: 1px solid rgba({{accent_rgb}}, 0.35);
+    border-radius: 7px;
+}
+
+QLabel#TokenTagLabel {
+    background: transparent;
+    color: {{text_primary}};
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QFrame#TokenSepChip {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_strong}};
+    border-radius: 7px;
+}
+
+QFrame#TokenSepChip QLabel#TokenTagLabel {
+    color: {{token_sep_label}};
+}
+
+QPushButton#TokenRemoveBtn {
+    background-color: transparent;
+    border: none;
+    border-radius: 6px;
+    min-width: 18px;
+    max-width: 18px;
+    min-height: 18px;
+    max-height: 18px;
+    padding: 0px;
+    color: {{text_secondary}};
+    font-size: 11px;
+    font-weight: 600;
+}
+
+QPushButton#TokenRemoveBtn:hover {
+    background-color: {{hover_overlay_strong}};
+    color: {{text_strong}};
+}
+
+QLabel#TokenArrowLabel {
+    color: {{text_disabled}};
+    font-size: 13px;
+    font-weight: 600;
+    padding: 0px 1px;
+    background: transparent;
+}
+
+QPushButton#TokenPaletteChip {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_control}};
+    color: {{text_subtle}};
+    border-radius: 6px;
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0px 10px;
+    font-weight: 500;
+    font-size: 12px;
+}
+
+QPushButton#TokenPaletteChip:hover {
+    background-color: {{surface_control_hover}};
+    border-color: {{accent}};
+    color: {{text_strong}};
+}
+
+QPushButton#TokenSepPillBtn {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_control}};
+    color: {{text_subtle}};
+    border-radius: 6px;
+    min-width: 24px;
+    max-width: 24px;
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0px;
+    font-weight: 500;
+    font-size: 12px;
+}
+
+QPushButton#TokenSepPillBtn:hover {
+    background-color: {{surface_control_hover}};
+    border-color: {{accent}};
+    color: {{text_strong}};
+}
+
+QPushButton#TokenSepSpaceBtn {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_control}};
+    color: {{text_subtle}};
+    border-radius: 6px;
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0px 10px;
+    font-weight: 500;
+    font-size: 12px;
+}
+
+QPushButton#TokenSepSpaceBtn:hover {
+    background-color: {{surface_control_hover}};
+    border-color: {{accent}};
+    color: {{text_strong}};
+}
+
+QPushButton#TokenResetBtn {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_control}};
+    color: {{text_secondary}};
+    border-radius: 6px;
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0px 10px 0px 26px;
+    font-weight: 500;
+    font-size: 12px;
+}
+
+QPushButton#TokenResetBtn:hover {
+    background-color: {{surface_control_hover}};
+    border-color: {{border_focus}};
+    color: {{text_primary}};
+}

@@ -199,21 +199,39 @@ def _make_service_toggle_widget(selector: PillSelector, status_label: QLabel) ->
     return wrap
 
 
-def _build_ai_section(
+@dataclass(slots=True)
+class _AiTtsCardRefs:
+    ai_tts_enabled_selector: PillSelector
+    lbl_ai_tts_status: QLabel
+    ai_tts_engine_combo: FormatComboBox
+    lbl_ai_tts_ollama_note: QLabel
+    ai_tts_url_edit: QLineEdit
+    ai_tts_voice_edit: QLineEdit
+    btn_ai_tts_fetch_voices: QPushButton
+    lbl_ai_tts_voice_profile: QLabel
+    btn_ai_tts_voice_profiles: QPushButton
+    ai_tts_instruct_edit: QLineEdit
+    ai_tts_exag_edit: QLineEdit
+    ai_tts_cfg_edit: QLineEdit
+    ai_tts_model_edit: QLineEdit
+    btn_ai_tts_fetch_models: QPushButton
+    btn_ai_tts_pull_model: QPushButton
+    ai_tts_bitrate_selector: PillSelector
+    ai_tts_mode_selector: PillSelector
+    ai_tts_norm_ru_selector: PillSelector
+    ai_tts_ruaccent_selector: PillSelector
+    ai_tts_loudnorm_selector: PillSelector
+    ai_tts_resume_selector: PillSelector
+    btn_ai_tts_setup: QPushButton
+    btn_ai_test_tts: QPushButton
+
+
+def _build_ai_general_card(
     win: Any,
     s_layout: QVBoxLayout,
     registry: SettingsBuildRegistry,
-) -> _AiRefs:
-    from core.ai import DEFAULT_IMAGE_URLS, DEFAULT_LLM_URLS
-
-    ai_on = lambda: _is_true(win, "ai_enabled", "false")  # noqa: E731
-    llm_on = lambda: ai_on() and _is_true(win, "ai_llm_enabled", "false")  # noqa: E731
-    img_on = lambda: ai_on() and _is_true(win, "ai_image_enabled", "false")  # noqa: E731
-    tts_on = lambda: ai_on() and _is_true(win, "ai_tts_enabled", "false")  # noqa: E731
-    cur_llm_prov = lambda: str(win.app_settings.get("ai_llm_provider", "ollama") or "ollama").strip().lower()  # noqa: E731
-    cur_img_prov = lambda: str(win.app_settings.get("ai_image_provider", "comfyui") or "comfyui").strip().lower()  # noqa: E731
-
-    # 1. Общие настройки AI
+    ai_on: Any,
+) -> tuple[PillSelector, PillSelector, QLabel, QPushButton]:
     title_gen = tr("settings.sec_ai_general")
     card_gen, l_gen = create_section_card(title_gen)
     _register_card(registry, card_gen, "ai", title_gen)
@@ -262,8 +280,30 @@ def _build_ai_section(
         cond=ai_on,
     )
     s_layout.addWidget(card_gen)
+    return ai_enabled_selector, ai_allow_local_selector, lbl_ai_cache_stats, btn_ai_clear_cache
 
-    # 2. Языковая модель (LLM)
+
+def _build_ai_llm_card(
+    win: Any,
+    s_layout: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+    ai_on: Any,
+    llm_on: Any,
+    cur_llm_prov: Any,
+) -> tuple[
+    PillSelector,
+    QLabel,
+    FormatComboBox,
+    QLineEdit,
+    QLineEdit,
+    QPushButton,
+    QPushButton,
+    PillSelector,
+    QLineEdit,
+    QPushButton,
+]:
+    from core.ai import DEFAULT_LLM_URLS
+
     title_llm = tr("settings.sec_ai_llm")
     card_llm, l_llm = create_section_card(title_llm)
     _register_card(registry, card_llm, "ai", title_llm)
@@ -384,8 +424,41 @@ def _build_ai_section(
         cond=llm_on,
     )
     s_layout.addWidget(card_llm)
+    return (
+        ai_llm_enabled_selector,
+        lbl_ai_llm_status,
+        ai_llm_provider_combo,
+        ai_llm_url_edit,
+        ai_llm_model_edit,
+        btn_ai_llm_fetch_models,
+        btn_ai_llm_pull_model,
+        ai_llm_num_ctx_selector,
+        ai_llm_key_edit,
+        btn_ai_test_llm,
+    )
 
-    # 3. Генерация изображений (Cover Studio AI)
+
+def _build_ai_image_card(
+    win: Any,
+    s_layout: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+    ai_on: Any,
+    img_on: Any,
+    cur_img_prov: Any,
+) -> tuple[
+    PillSelector,
+    QLabel,
+    FormatComboBox,
+    QLineEdit,
+    QLineEdit,
+    QPushButton,
+    QLineEdit,
+    QLineEdit,
+    QPushButton,
+]:
+    from core.ai import DEFAULT_IMAGE_URLS
+    from core.cover_ai import get_image_provider_spec
+
     title_img = tr("settings.sec_ai_image")
     card_img_ai, l_img_ai = create_section_card(title_img)
     _register_card(registry, card_img_ai, "ai", title_img)
@@ -403,8 +476,6 @@ def _build_ai_section(
         _make_service_toggle_widget(ai_image_enabled_selector, lbl_ai_image_status),
         cond=ai_on,
     )
-
-    from core.cover_ai import get_image_provider_spec
 
     ai_image_provider_combo = FormatComboBox()
     ai_image_provider_combo.setMinimumWidth(240)
@@ -497,8 +568,26 @@ def _build_ai_section(
         cond=img_on,
     )
     s_layout.addWidget(card_img_ai)
+    return (
+        ai_image_enabled_selector,
+        lbl_ai_image_status,
+        ai_image_provider_combo,
+        ai_image_url_edit,
+        ai_image_model_edit,
+        btn_ai_image_fetch_models,
+        ai_image_timeout_edit,
+        ai_image_key_edit,
+        btn_ai_test_image,
+    )
 
-    # 4. Озвучка в аудиокнигу (TTS -> M4B)
+
+def _build_ai_tts_card(
+    win: Any,
+    s_layout: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+    ai_on: Any,
+    tts_on: Any,
+) -> _AiTtsCardRefs:
     from core.ai import DEFAULT_TTS_URLS, TTS_BITRATES, get_tts_engine_spec
 
     cur_tts_eng = lambda: str(win.app_settings.get("ai_tts_engine", "kokoro") or "kokoro").strip().lower()  # noqa: E731
@@ -780,6 +869,78 @@ def _build_ai_section(
         cond=tts_on,
     )
     s_layout.addWidget(card_tts)
+    return _AiTtsCardRefs(
+        ai_tts_enabled_selector=ai_tts_enabled_selector,
+        lbl_ai_tts_status=lbl_ai_tts_status,
+        ai_tts_engine_combo=ai_tts_engine_combo,
+        lbl_ai_tts_ollama_note=lbl_ai_tts_ollama_note,
+        ai_tts_url_edit=ai_tts_url_edit,
+        ai_tts_voice_edit=ai_tts_voice_edit,
+        btn_ai_tts_fetch_voices=btn_ai_tts_fetch_voices,
+        lbl_ai_tts_voice_profile=lbl_ai_tts_voice_profile,
+        btn_ai_tts_voice_profiles=btn_ai_tts_voice_profiles,
+        ai_tts_instruct_edit=ai_tts_instruct_edit,
+        ai_tts_exag_edit=ai_tts_exag_edit,
+        ai_tts_cfg_edit=ai_tts_cfg_edit,
+        ai_tts_model_edit=ai_tts_model_edit,
+        btn_ai_tts_fetch_models=btn_ai_tts_fetch_models,
+        btn_ai_tts_pull_model=btn_ai_tts_pull_model,
+        ai_tts_bitrate_selector=ai_tts_bitrate_selector,
+        ai_tts_mode_selector=ai_tts_mode_selector,
+        ai_tts_norm_ru_selector=ai_tts_norm_ru_selector,
+        ai_tts_ruaccent_selector=ai_tts_ruaccent_selector,
+        ai_tts_loudnorm_selector=ai_tts_loudnorm_selector,
+        ai_tts_resume_selector=ai_tts_resume_selector,
+        btn_ai_tts_setup=btn_ai_tts_setup,
+        btn_ai_test_tts=btn_ai_test_tts,
+    )
+
+
+def _build_ai_section(
+    win: Any,
+    s_layout: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+) -> _AiRefs:
+    ai_on = lambda: _is_true(win, "ai_enabled", "false")  # noqa: E731
+    llm_on = lambda: ai_on() and _is_true(win, "ai_llm_enabled", "false")  # noqa: E731
+    img_on = lambda: ai_on() and _is_true(win, "ai_image_enabled", "false")  # noqa: E731
+    tts_on = lambda: ai_on() and _is_true(win, "ai_tts_enabled", "false")  # noqa: E731
+    cur_llm_prov = lambda: str(win.app_settings.get("ai_llm_provider", "ollama") or "ollama").strip().lower()  # noqa: E731
+    cur_img_prov = lambda: str(win.app_settings.get("ai_image_provider", "comfyui") or "comfyui").strip().lower()  # noqa: E731
+
+    (
+        ai_enabled_selector,
+        ai_allow_local_selector,
+        lbl_ai_cache_stats,
+        btn_ai_clear_cache,
+    ) = _build_ai_general_card(win, s_layout, registry, ai_on)
+
+    (
+        ai_llm_enabled_selector,
+        lbl_ai_llm_status,
+        ai_llm_provider_combo,
+        ai_llm_url_edit,
+        ai_llm_model_edit,
+        btn_ai_llm_fetch_models,
+        btn_ai_llm_pull_model,
+        ai_llm_num_ctx_selector,
+        ai_llm_key_edit,
+        btn_ai_test_llm,
+    ) = _build_ai_llm_card(win, s_layout, registry, ai_on, llm_on, cur_llm_prov)
+
+    (
+        ai_image_enabled_selector,
+        lbl_ai_image_status,
+        ai_image_provider_combo,
+        ai_image_url_edit,
+        ai_image_model_edit,
+        btn_ai_image_fetch_models,
+        ai_image_timeout_edit,
+        ai_image_key_edit,
+        btn_ai_test_image,
+    ) = _build_ai_image_card(win, s_layout, registry, ai_on, img_on, cur_img_prov)
+
+    tts = _build_ai_tts_card(win, s_layout, registry, ai_on, tts_on)
 
     ai_refs = _AiRefs(
         ai_enabled_selector=ai_enabled_selector,
@@ -805,29 +966,29 @@ def _build_ai_section(
         ai_image_timeout_edit=ai_image_timeout_edit,
         ai_image_key_edit=ai_image_key_edit,
         btn_ai_test_image=btn_ai_test_image,
-        ai_tts_enabled_selector=ai_tts_enabled_selector,
-        lbl_ai_tts_status=lbl_ai_tts_status,
-        ai_tts_engine_combo=ai_tts_engine_combo,
-        lbl_ai_tts_ollama_note=lbl_ai_tts_ollama_note,
-        ai_tts_url_edit=ai_tts_url_edit,
-        ai_tts_voice_edit=ai_tts_voice_edit,
-        btn_ai_tts_fetch_voices=btn_ai_tts_fetch_voices,
-        lbl_ai_tts_voice_profile=lbl_ai_tts_voice_profile,
-        btn_ai_tts_voice_profiles=btn_ai_tts_voice_profiles,
-        ai_tts_instruct_edit=ai_tts_instruct_edit,
-        ai_tts_exag_edit=ai_tts_exag_edit,
-        ai_tts_cfg_edit=ai_tts_cfg_edit,
-        ai_tts_model_edit=ai_tts_model_edit,
-        btn_ai_tts_fetch_models=btn_ai_tts_fetch_models,
-        btn_ai_tts_pull_model=btn_ai_tts_pull_model,
-        ai_tts_bitrate_selector=ai_tts_bitrate_selector,
-        ai_tts_mode_selector=ai_tts_mode_selector,
-        ai_tts_norm_ru_selector=ai_tts_norm_ru_selector,
-        ai_tts_ruaccent_selector=ai_tts_ruaccent_selector,
-        ai_tts_loudnorm_selector=ai_tts_loudnorm_selector,
-        ai_tts_resume_selector=ai_tts_resume_selector,
-        btn_ai_tts_setup=btn_ai_tts_setup,
-        btn_ai_test_tts=btn_ai_test_tts,
+        ai_tts_enabled_selector=tts.ai_tts_enabled_selector,
+        lbl_ai_tts_status=tts.lbl_ai_tts_status,
+        ai_tts_engine_combo=tts.ai_tts_engine_combo,
+        lbl_ai_tts_ollama_note=tts.lbl_ai_tts_ollama_note,
+        ai_tts_url_edit=tts.ai_tts_url_edit,
+        ai_tts_voice_edit=tts.ai_tts_voice_edit,
+        btn_ai_tts_fetch_voices=tts.btn_ai_tts_fetch_voices,
+        lbl_ai_tts_voice_profile=tts.lbl_ai_tts_voice_profile,
+        btn_ai_tts_voice_profiles=tts.btn_ai_tts_voice_profiles,
+        ai_tts_instruct_edit=tts.ai_tts_instruct_edit,
+        ai_tts_exag_edit=tts.ai_tts_exag_edit,
+        ai_tts_cfg_edit=tts.ai_tts_cfg_edit,
+        ai_tts_model_edit=tts.ai_tts_model_edit,
+        btn_ai_tts_fetch_models=tts.btn_ai_tts_fetch_models,
+        btn_ai_tts_pull_model=tts.btn_ai_tts_pull_model,
+        ai_tts_bitrate_selector=tts.ai_tts_bitrate_selector,
+        ai_tts_mode_selector=tts.ai_tts_mode_selector,
+        ai_tts_norm_ru_selector=tts.ai_tts_norm_ru_selector,
+        ai_tts_ruaccent_selector=tts.ai_tts_ruaccent_selector,
+        ai_tts_loudnorm_selector=tts.ai_tts_loudnorm_selector,
+        ai_tts_resume_selector=tts.ai_tts_resume_selector,
+        btn_ai_tts_setup=tts.btn_ai_tts_setup,
+        btn_ai_test_tts=tts.btn_ai_test_tts,
     )
     populate_ai_provider_combos(win, refs=ai_refs)
     return ai_refs

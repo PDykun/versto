@@ -100,49 +100,15 @@ class _EmailRefs:
     btn_test_email: QPushButton
 
 
-def _build_device_sync_section(
+def _add_sync_local_and_kobo_rows(
     win: Any,
-    s_layout: QVBoxLayout,
+    card_sync: QWidget,
+    l_sync: QVBoxLayout,
     registry: SettingsBuildRegistry,
-) -> _DeviceSyncRefs:
-    title = tr("settings.sec_device_sync")
-    card_sync, l_sync = create_section_card(title)
-    _register_card(registry, card_sync, "delivery", title)
-
-    def _cur_sync_mode() -> str:
-        return str(win.app_settings.get("device_sync_mode", "mtp")).strip().lower()
-
-    def _cur_rm_transport() -> str:
-        return str(win.app_settings.get("remarkable_transport", "usb_web")).strip().lower()
-
-    sync_mode = _cur_sync_mode()
-    device_sync_mode_combo = FormatComboBox()
-    device_sync_mode_combo.setMinimumWidth(240)
-    for label, val in (
-        (tr("settings.opt_sync_mtp"), "mtp"),
-        (tr("settings.opt_sync_usb"), "usb"),
-        (tr("settings.opt_sync_folder"), "folder"),
-        (tr("settings.opt_sync_remarkable"), "remarkable"),
-        (tr("settings.opt_sync_webdav"), "webdav"),
-        (tr("settings.opt_sync_sftp"), "sftp"),
-        (tr("settings.opt_sync_koreader"), "koreader"),
-    ):
-        device_sync_mode_combo.addItem(label, val)
-    sm_idx = device_sync_mode_combo.findData(sync_mode)
-    device_sync_mode_combo.setCurrentIndex(sm_idx if sm_idx >= 0 else 0)
-    device_sync_mode_combo.currentIndexChanged.connect(
-        lambda idx: win.on_device_sync_mode_changed(device_sync_mode_combo.itemData(idx))
-        if idx >= 0 and device_sync_mode_combo.itemData(idx)
-        else None
-    )
-    _register_row(
-        registry, card_sync, "delivery", l_sync,
-        tr("settings.lbl_sync_mode"),
-        tr("settings.desc_sync_mode"),
-        device_sync_mode_combo,
-    )
-
-    # --- Путь назначения для MTP / USB / Folder ---
+    sync_mode: str,
+    cur_sync_mode: Any,
+) -> tuple[QLineEdit, QPushButton, QPushButton, PillSelector, PillSelector, PillSelector]:
+    """Добавляет строки пути назначения (MTP/USB/Folder) и Kobo DB (KoboReader.sqlite)."""
     sync_tgt_widget = QWidget()
     sync_tgt_layout = QHBoxLayout(sync_tgt_widget)
     sync_tgt_layout.setContentsMargins(0, 0, 0, 0)
@@ -173,11 +139,10 @@ def _build_device_sync_section(
         tr("settings.lbl_sync_target"),
         tr("settings.desc_sync_target"),
         sync_tgt_widget,
-        cond=lambda: _cur_sync_mode() in ("mtp", "usb", "folder"),
+        cond=lambda: cur_sync_mode() in ("mtp", "usb", "folder"),
     )
 
-    # --- Kobo DB (KoboReader.sqlite): автополки и запись серии с первого подключения ---
-    kobo_mode_cond = lambda: _cur_sync_mode() in ("usb", "folder")  # noqa: E731
+    kobo_mode_cond = lambda: cur_sync_mode() in ("usb", "folder")  # noqa: E731
     kobo_on_cond = lambda: kobo_mode_cond() and _is_true(win, "kobo_db_sync_enabled", "true")  # noqa: E731
 
     kobo_db_enabled_selector = PillSelector(
@@ -223,16 +188,45 @@ def _build_device_sync_section(
         kobo_first_plug_selector,
         cond=kobo_on_cond,
     )
+    return (
+        device_sync_target_edit,
+        btn_choose_sync_target,
+        btn_detect_sync_target,
+        kobo_db_enabled_selector,
+        kobo_shelf_mode_selector,
+        kobo_first_plug_selector,
+    )
 
-    # --- reMarkable (USB Web / SSH / Cloud API) ---
-    rm_cond = lambda: _cur_sync_mode() == "remarkable"  # noqa: E731
+
+def _add_sync_remarkable_rows(
+    win: Any,
+    card_sync: QWidget,
+    l_sync: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+    cur_sync_mode: Any,
+    cur_rm_transport: Any,
+) -> tuple[
+    PillSelector,
+    QLineEdit,
+    QLineEdit,
+    QLineEdit,
+    QLineEdit,
+    QLineEdit,
+    QPushButton,
+    PillSelector,
+    QLineEdit,
+    QLineEdit,
+    QPushButton,
+]:
+    """Добавляет строки настроек reMarkable (USB Web / SSH / Cloud API)."""
+    rm_cond = lambda: cur_sync_mode() == "remarkable"  # noqa: E731
     remarkable_transport_selector = PillSelector(
         [
             (tr("settings.opt_rm_usb_web"), "usb_web"),
             (tr("settings.opt_rm_ssh"), "ssh"),
             (tr("settings.opt_rm_cloud"), "cloud"),
         ],
-        default=_cur_rm_transport(),
+        default=cur_rm_transport(),
         callback=lambda v: win.on_remarkable_field_changed("remarkable_transport", v),
     )
     _register_row(
@@ -260,7 +254,7 @@ def _build_device_sync_section(
     remarkable_ssh_port_edit.setFixedWidth(64)
     remarkable_ssh_port_edit.textChanged.connect(lambda v: win.on_remarkable_field_changed("remarkable_ssh_port", v))
     rm_host_layout.addWidget(remarkable_ssh_port_edit)
-    rm_ssh_port_cond = lambda: rm_cond() and _cur_rm_transport() == "ssh"  # noqa: E731
+    rm_ssh_port_cond = lambda: rm_cond() and cur_rm_transport() == "ssh"  # noqa: E731
     _register_sub_cond(registry, lbl_rm_ssh_port, rm_ssh_port_cond)
     _register_sub_cond(registry, remarkable_ssh_port_edit, rm_ssh_port_cond)
     _register_row(
@@ -268,7 +262,7 @@ def _build_device_sync_section(
         tr("settings.lbl_rm_host"),
         tr("settings.desc_rm_host"),
         rm_host_widget,
-        cond=lambda: rm_cond() and _cur_rm_transport() in ("usb_web", "ssh"),
+        cond=lambda: rm_cond() and cur_rm_transport() in ("usb_web", "ssh"),
     )
 
     rm_ssh_widget = QWidget()
@@ -294,7 +288,7 @@ def _build_device_sync_section(
         tr("settings.lbl_rm_ssh_auth"),
         tr("settings.desc_rm_ssh_auth"),
         rm_ssh_widget,
-        cond=lambda: rm_cond() and _cur_rm_transport() == "ssh",
+        cond=lambda: rm_cond() and cur_rm_transport() == "ssh",
     )
 
     rm_target_widget = QWidget()
@@ -318,7 +312,7 @@ def _build_device_sync_section(
         tr("settings.lbl_rm_target_folder"),
         tr("settings.desc_rm_target_folder"),
         rm_target_widget,
-        cond=lambda: rm_cond() and _cur_rm_transport() == "ssh",
+        cond=lambda: rm_cond() and cur_rm_transport() == "ssh",
     )
 
     remarkable_auto_restart_selector = PillSelector(
@@ -331,7 +325,7 @@ def _build_device_sync_section(
         tr("settings.lbl_rm_auto_restart"),
         tr("settings.desc_rm_auto_restart"),
         remarkable_auto_restart_selector,
-        cond=lambda: rm_cond() and _cur_rm_transport() == "ssh",
+        cond=lambda: rm_cond() and cur_rm_transport() == "ssh",
     )
 
     remarkable_cloud_url_edit = QLineEdit(str(win.app_settings.get("remarkable_cloud_url", "")))
@@ -343,7 +337,7 @@ def _build_device_sync_section(
         tr("settings.lbl_rm_cloud_url"),
         tr("settings.desc_rm_cloud_url"),
         remarkable_cloud_url_edit,
-        cond=lambda: rm_cond() and _cur_rm_transport() == "cloud",
+        cond=lambda: rm_cond() and cur_rm_transport() == "cloud",
     )
 
     rm_cloud_tok_widget = QWidget()
@@ -367,11 +361,32 @@ def _build_device_sync_section(
         tr("settings.lbl_rm_cloud_token"),
         tr("settings.desc_rm_cloud_token"),
         rm_cloud_tok_widget,
-        cond=lambda: rm_cond() and _cur_rm_transport() == "cloud",
+        cond=lambda: rm_cond() and cur_rm_transport() == "cloud",
+    )
+    return (
+        remarkable_transport_selector,
+        remarkable_host_edit,
+        remarkable_ssh_port_edit,
+        remarkable_ssh_user_edit,
+        remarkable_ssh_key_edit,
+        remarkable_target_folder_edit,
+        btn_rm_reset_target,
+        remarkable_auto_restart_selector,
+        remarkable_cloud_url_edit,
+        remarkable_cloud_token_edit,
+        btn_rm_pair_cloud,
     )
 
-    # --- WebDAV (Nextcloud / Synology / NAS) ---
-    wd_cond = lambda: _cur_sync_mode() == "webdav"  # noqa: E731
+
+def _add_sync_webdav_rows(
+    win: Any,
+    card_sync: QWidget,
+    l_sync: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+    cur_sync_mode: Any,
+) -> tuple[QLineEdit, QLineEdit, QLineEdit, QLineEdit]:
+    """Добавляет строки настроек WebDAV (Nextcloud / Synology / NAS)."""
+    wd_cond = lambda: cur_sync_mode() == "webdav"  # noqa: E731
     webdav_url_edit = QLineEdit(str(win.app_settings.get("webdav_url", "")))
     webdav_url_edit.setPlaceholderText("https://nas.local:5006/Books")
     webdav_url_edit.setMinimumWidth(280)
@@ -418,9 +433,18 @@ def _build_device_sync_section(
         webdav_remote_dir_edit,
         cond=wd_cond,
     )
+    return webdav_url_edit, webdav_user_edit, webdav_pass_edit, webdav_remote_dir_edit
 
-    # --- SFTP (SSH / NAS) ---
-    sftp_cond = lambda: _cur_sync_mode() == "sftp"  # noqa: E731
+
+def _add_sync_sftp_rows(
+    win: Any,
+    card_sync: QWidget,
+    l_sync: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+    cur_sync_mode: Any,
+) -> tuple[QLineEdit, QLineEdit, QLineEdit, QLineEdit, QLineEdit]:
+    """Добавляет строки настроек SFTP (SSH / NAS)."""
+    sftp_cond = lambda: cur_sync_mode() == "sftp"  # noqa: E731
     sftp_srv_widget = QWidget()
     sftp_srv_lay = QHBoxLayout(sftp_srv_widget)
     sftp_srv_lay.setContentsMargins(0, 0, 0, 0)
@@ -482,9 +506,18 @@ def _build_device_sync_section(
         sftp_remote_dir_edit,
         cond=sftp_cond,
     )
+    return sftp_host_edit, sftp_port_edit, sftp_user_edit, sftp_key_edit, sftp_remote_dir_edit
 
-    # --- KOReader Wireless Push ---
-    kr_cond = lambda: _cur_sync_mode() == "koreader"  # noqa: E731
+
+def _add_sync_koreader_rows(
+    win: Any,
+    card_sync: QWidget,
+    l_sync: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+    cur_sync_mode: Any,
+) -> tuple[QLineEdit, QLineEdit, QLineEdit, QLineEdit]:
+    """Добавляет строки настроек KOReader Wireless Push."""
+    kr_cond = lambda: cur_sync_mode() == "koreader"  # noqa: E731
     kr_srv_widget = QWidget()
     kr_srv_lay = QHBoxLayout(kr_srv_widget)
     kr_srv_lay.setContentsMargins(0, 0, 0, 0)
@@ -533,6 +566,95 @@ def _build_device_sync_section(
         kr_opt_widget,
         cond=kr_cond,
     )
+    return koreader_host_edit, koreader_port_edit, koreader_pass_edit, koreader_remote_dir_edit
+
+
+def _build_device_sync_section(
+    win: Any,
+    s_layout: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+) -> _DeviceSyncRefs:
+    title = tr("settings.sec_device_sync")
+    card_sync, l_sync = create_section_card(title)
+    _register_card(registry, card_sync, "delivery", title)
+
+    def _cur_sync_mode() -> str:
+        return str(win.app_settings.get("device_sync_mode", "mtp")).strip().lower()
+
+    def _cur_rm_transport() -> str:
+        return str(win.app_settings.get("remarkable_transport", "usb_web")).strip().lower()
+
+    sync_mode = _cur_sync_mode()
+    device_sync_mode_combo = FormatComboBox()
+    device_sync_mode_combo.setMinimumWidth(240)
+    for label, val in (
+        (tr("settings.opt_sync_mtp"), "mtp"),
+        (tr("settings.opt_sync_usb"), "usb"),
+        (tr("settings.opt_sync_folder"), "folder"),
+        (tr("settings.opt_sync_remarkable"), "remarkable"),
+        (tr("settings.opt_sync_webdav"), "webdav"),
+        (tr("settings.opt_sync_sftp"), "sftp"),
+        (tr("settings.opt_sync_koreader"), "koreader"),
+    ):
+        device_sync_mode_combo.addItem(label, val)
+    sm_idx = device_sync_mode_combo.findData(sync_mode)
+    device_sync_mode_combo.setCurrentIndex(sm_idx if sm_idx >= 0 else 0)
+    device_sync_mode_combo.currentIndexChanged.connect(
+        lambda idx: win.on_device_sync_mode_changed(device_sync_mode_combo.itemData(idx))
+        if idx >= 0 and device_sync_mode_combo.itemData(idx)
+        else None
+    )
+    _register_row(
+        registry, card_sync, "delivery", l_sync,
+        tr("settings.lbl_sync_mode"),
+        tr("settings.desc_sync_mode"),
+        device_sync_mode_combo,
+    )
+
+    (
+        device_sync_target_edit,
+        btn_choose_sync_target,
+        btn_detect_sync_target,
+        kobo_db_enabled_selector,
+        kobo_shelf_mode_selector,
+        kobo_first_plug_selector,
+    ) = _add_sync_local_and_kobo_rows(win, card_sync, l_sync, registry, sync_mode, _cur_sync_mode)
+
+    (
+        remarkable_transport_selector,
+        remarkable_host_edit,
+        remarkable_ssh_port_edit,
+        remarkable_ssh_user_edit,
+        remarkable_ssh_key_edit,
+        remarkable_target_folder_edit,
+        btn_rm_reset_target,
+        remarkable_auto_restart_selector,
+        remarkable_cloud_url_edit,
+        remarkable_cloud_token_edit,
+        btn_rm_pair_cloud,
+    ) = _add_sync_remarkable_rows(win, card_sync, l_sync, registry, _cur_sync_mode, _cur_rm_transport)
+
+    (
+        webdav_url_edit,
+        webdav_user_edit,
+        webdav_pass_edit,
+        webdav_remote_dir_edit,
+    ) = _add_sync_webdav_rows(win, card_sync, l_sync, registry, _cur_sync_mode)
+
+    (
+        sftp_host_edit,
+        sftp_port_edit,
+        sftp_user_edit,
+        sftp_key_edit,
+        sftp_remote_dir_edit,
+    ) = _add_sync_sftp_rows(win, card_sync, l_sync, registry, _cur_sync_mode)
+
+    (
+        koreader_host_edit,
+        koreader_port_edit,
+        koreader_pass_edit,
+        koreader_remote_dir_edit,
+    ) = _add_sync_koreader_rows(win, card_sync, l_sync, registry, _cur_sync_mode)
 
     device_sync_delete_after_selector = PillSelector(
         [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],

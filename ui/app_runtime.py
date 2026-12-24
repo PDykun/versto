@@ -355,23 +355,41 @@ def setup_app_environment(root_dir: str | None = None, *, build_number: int = __
             dst_sub = os.path.join(user_data_dir, sub_dir)
             if os.path.exists(src_sub):
                 os.makedirs(dst_sub, exist_ok=True)
+                overwrite_always = sub_dir in ("themes", "locales", "icons")
                 for f in os.listdir(src_sub):
                     s_fp = os.path.join(src_sub, f)
                     d_fp = os.path.join(dst_sub, f)
-                    if os.path.isfile(s_fp) and (not os.path.exists(d_fp) or sub_dir in ("themes", "locales", "icons")):
+                    if os.path.isfile(s_fp) and (not os.path.exists(d_fp) or overwrite_always):
                         try:
                             _copy_bundle_asset_writable(s_fp, d_fp)
                         except OSError as exc:
                             logger.warning("Не удалось обновить ресурс %s/%s: %s", sub_dir, f, exc)
-                if sub_dir == "themes" and os.path.isfile(os.path.join(dst_sub, "base.qss")):
-                    for legacy_qss in (
+                    elif sub_dir == "themes" and f == "qss" and os.path.isdir(s_fp):
+                        os.makedirs(d_fp, exist_ok=True)
+                        for qf in os.listdir(s_fp):
+                            qs_fp = os.path.join(s_fp, qf)
+                            qd_fp = os.path.join(d_fp, qf)
+                            if os.path.isfile(qs_fp):
+                                try:
+                                    _copy_bundle_asset_writable(qs_fp, qd_fp)
+                                except OSError as exc:
+                                    logger.warning("Не удалось обновить ресурс themes/qss/%s: %s", qf, exc)
+                has_modular_qss = os.path.isdir(os.path.join(dst_sub, "qss")) and any(
+                    fname.endswith(".qss") for fname in os.listdir(os.path.join(dst_sub, "qss"))
+                )
+                has_base_qss = os.path.isfile(os.path.join(dst_sub, "base.qss"))
+                if sub_dir == "themes" and (has_modular_qss or has_base_qss):
+                    legacy_files = [
                         "modern_light.qss",
                         "modern_dark.qss",
                         "golden_light.qss",
                         "golden_dark.qss",
                         "light.qss",
                         "dark.qss",
-                    ):
+                    ]
+                    if has_modular_qss:
+                        legacy_files.append("base.qss")
+                    for legacy_qss in legacy_files:
                         legacy_fp = os.path.join(dst_sub, legacy_qss)
                         if os.path.isfile(legacy_fp):
                             try:

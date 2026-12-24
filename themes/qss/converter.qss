@@ -1,0 +1,231 @@
+/* Таблица книг */
+QTableWidget, QTableView {
+    background-color: {{surface_card}};
+    alternate-background-color: {{surface_card}};
+    color: {{text_primary}};
+    gridline-color: transparent;
+    border: 1px solid {{border_subtle}};
+    border-radius: 9px;
+    selection-background-color: transparent;
+    selection-color: {{text_strong}};
+    outline: none;
+    padding: 0px;
+}
+
+QTableWidget::item, QTableView::item {
+    padding: 6px 10px;
+    border: none;
+}
+
+QTableWidget QLineEdit {
+    background-color: {{surface_card}};
+    color: {{text_primary}};
+    border: 1px solid {{accent}};
+    border-radius: 6px;
+    padding: 0px 6px;
+    margin: 0px;
+}
+
+QHeaderView {
+    background-color: transparent;
+    border: none;
+}
+
+QHeaderView::section {
+    background-color: {{surface_header}};
+    color: {{text_secondary}};
+    font-weight: 600;
+    font-size: 11px;
+    padding: 8px 10px;
+    border: none;
+    border-bottom: 1px solid {{border_subtle}};
+}
+
+QHeaderView::section:first {
+    border-top-left-radius: 8px;
+}
+
+QHeaderView::section:last {
+    border-top-right-radius: 8px;
+}
+
+QTextEdit, QPlainTextEdit, QListWidget {
+    background-color: {{surface_card}};
+    color: {{text_primary}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 9px;
+    padding: 4px;
+    outline: none;
+}
+
+QTreeWidget, QTreeView {
+    background-color: {{surface_card}};
+    color: {{text_primary}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 9px;
+    padding: 0px;
+    outline: none;
+    show-decoration-selected: 1;
+}
+
+QListWidget::item {
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    margin: 1px 2px;
+}
+
+QListWidget::item:hover {
+    background-color: {{hover_overlay}};
+}
+
+QListWidget::item:selected {
+    background-color: {{row_sel_start}};
+    border: 1px solid {{accent}};
+    color: {{row_sel_text}};
+}
+
+QTreeWidget::branch, QTreeView::branch {
+    background: transparent;
+    border: none;
+}
+
+QTreeWidget::branch:hover, QTreeView::branch:hover {
+    background-color: {{hover_overlay}};
+}
+
+QTreeWidget::branch:selected, QTreeView::branch:selected {
+    background-color: {{row_sel_start}};
+    border-top: 1px solid {{accent}};
+    border-bottom: 1px solid {{accent}};
+}
+
+QTreeWidget::item, QTreeView::item {
+    padding: 4px 8px;
+    border: none;
+    border-top: 1px solid transparent;
+    border-bottom: 1px solid transparent;
+    margin: 0px;
+}
+
+QTreeWidget::item:hover, QTreeView::item:hover {
+    background-color: {{hover_overlay}};
+}
+
+QTreeWidget::item:selected, QTreeView::item:selected {
+    background-color: {{row_sel_start}};
+    border-top: 1px solid {{accent}};
+    border-bottom: 1px solid {{accent}};
+    color: {{row_sel_text}};
+}
+
+QScrollArea {
+    border: none;
+    background: transparent;
+}
+
+/* Баннер предупреждения о несоответствии подключённого ридера и активного профиля */
+QFrame#DeviceMismatchBar {
+    background-color: rgba({{status_warn_rgb}}, 0.12);
+    border: 1px solid rgba({{status_warn_rgb}}, 0.42);
+    border-radius: 10px;
+}
+
+QLabel#DeviceMismatchLabel {
+    color: {{text_primary}};
+    font-size: 12px;
+    font-weight: 500;
+    background: transparent;
+}
+
+QPushButton#DeviceMismatchBtn {
+    background-color: rgba({{status_warn_rgb}}, 0.18);
+    border: 1px solid rgba({{status_warn_rgb}}, 0.48);
+    color: {{status_warn}};
+    border-radius: 6px;
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QPushButton#DeviceMismatchBtn:hover {
+    background-color: rgba({{status_warn_rgb}}, 0.28);
+    border-color: {{status_warn}};
+    color: {{text_strong}};
+}
+
+/* ============================================================================
+   Converter Right Inspector Panel (320 px, 3 contextual states)
+   ============================================================================ */
+QFrame#ConverterInspectorPanel {
+    background-color: {{surface_card}};
+    border: 1px solid {{border_subtle}};
+    border-top: 1px solid {{border_top}};
+    border-radius: 11px;
+}
+
+QFrame#InspectorHeader {
+    background-color: {{surface_header}};
+    border: none;
+    border-bottom: 1px solid {{divider_subtle}};
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
+}
+
+QLabel#InspectorTitle {
+    color: {{text_strong}};
+    font-size: 14px;
+    font-weight: 600;
+    background: transparent;
+}
+
+QLabel#InspectorSubtitle {
+    color: {{text_secondary}};
+    font-size: 11px;
+    font-weight: 400;
+    background: transparent;
+}
+
+QLabel#InspectorFieldLabel {
+    color: {{text_secondary}};
+    font-size: 11px;
+    font-weight: 500;
+    background: transparent;
+}
+
+QLabel#CoverPanel[dragActive="true"] {
+    background-color: rgba({{accent_rgb}}, 0.14);
+    border: 1.5px dashed {{accent}};
+    color: {{accent_text}};
+}
+
+QPlainTextEdit#InspectorAnnotationEdit {
+    background-color: {{surface_control}};
+    color: {{text_primary}};
+    border: 1px solid {{border_control}};
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 12px;
+}
+
+QPlainTextEdit#InspectorAnnotationEdit:focus {
+    background-color: {{surface_input_focus}};
+    border: 1px solid {{accent}};
+}
+
+/* ============================================================================
+   Converter Queue — Grouped Book Cards View
+   ============================================================================ */
+QListView#ConverterCardsView {
+    background-color: transparent;
+    border: none;
+    outline: none;
+    padding: 0px 2px 4px 0px;
+}
+
+QListView#ConverterCardsView::item {
+    border: none;
+    background: transparent;
+}

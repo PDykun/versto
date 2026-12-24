@@ -164,6 +164,41 @@ class TestAppRuntime(unittest.TestCase):
             self.assertTrue((user_dir / "themes" / "base.qss").is_file())
             self.assertFalse(legacy_qss.exists())
 
+    def test_setup_app_environment_frozen_mode_copies_modular_qss_and_removes_stale_base_qss(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle_dir = Path(tmp) / "bundle"
+            user_dir = Path(tmp) / "user_data"
+            bundle_qss_dir = bundle_dir / "themes" / "qss"
+            bundle_qss_dir.mkdir(parents=True)
+            (bundle_qss_dir / "shell.qss").write_text("QWidget { color: {{text_primary}}; }\n", encoding="utf-8")
+            (bundle_qss_dir / "dialogs.qss").write_text("QDialog { color: {{text_primary}}; }\n", encoding="utf-8")
+            (bundle_dir / "themes" / "modern_dark.json").write_text('{"text_primary": "#fff"}', encoding="utf-8")
+
+            # Pre-seed stale base.qss and legacy modern_dark.qss from an older Versto version
+            (user_dir / "themes").mkdir(parents=True)
+            stale_base = user_dir / "themes" / "base.qss"
+            stale_base.write_text("old monolith", encoding="utf-8")
+            legacy_qss = user_dir / "themes" / "modern_dark.qss"
+            legacy_qss.write_text("old legacy", encoding="utf-8")
+
+            with (
+                patch.object(sys, "frozen", True, create=True),
+                patch.object(sys, "_MEIPASS", str(bundle_dir), create=True),
+                patch("ui.app_runtime.resolve_runtime_dirs", return_value=(str(user_dir), str(bundle_dir))),
+                patch("ui.app_runtime.migrate_from_legacy_fbc_gui"),
+                patch("ui.app_runtime.resolve_local_fbc", return_value=None),
+                patch("ui.app_runtime.migrate_fbc_config_211"),
+                patch("ui.app_runtime.run_startup_migrations", return_value=None),
+                patch("ui.app_runtime.sync_bundled_cleaner_rules"),
+            ):
+                setup_app_environment(build_number=538)
+
+            self.assertTrue((user_dir / "themes" / "qss" / "shell.qss").is_file())
+            self.assertTrue((user_dir / "themes" / "qss" / "dialogs.qss").is_file())
+            self.assertTrue((user_dir / "themes" / "modern_dark.json").is_file())
+            self.assertFalse(stale_base.exists())
+            self.assertFalse(legacy_qss.exists())
+
     def test_read_startup_debug_flag_and_user_guide_url(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "settings.json"

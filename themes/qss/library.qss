@@ -1,0 +1,197 @@
+/* Горизонтальный скроллбар, сплиттеры и алфавитная линейка Библиотеки */
+QScrollBar:horizontal {
+    background: transparent;
+    height: 8px;
+    margin: 0 4px;
+}
+
+QScrollBar::handle:horizontal {
+    background: {{scrollbar_handle}};
+    border-radius: 4px;
+    min-width: 24px;
+}
+
+QScrollBar::handle:horizontal:hover {
+    background: {{scrollbar_hover}};
+}
+
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
+    background: none;
+    width: 0px;
+}
+
+QSplitter::handle {
+    background: transparent;
+}
+
+QSplitter::handle:horizontal {
+    width: 6px;
+    margin: 4px 2px;
+    border-radius: 2px;
+    background-color: {{divider_subtle}};
+}
+
+QSplitter::handle:vertical {
+    height: 6px;
+    margin: 2px 4px;
+    border-radius: 2px;
+    background-color: {{divider_subtle}};
+}
+
+QSplitter::handle:hover {
+    background-color: rgba({{accent_rgb}}, 0.45);
+}
+
+QPushButton#AlphaBtn {
+    background-color: {{surface_card}};
+    color: {{text_secondary}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 5px;
+    min-height: 22px;
+    max-height: 24px;
+    padding: 0px 2px;
+    font-size: 11px;
+    font-weight: 400;
+}
+
+QPushButton#AlphaBtn:hover {
+    background-color: {{surface_alpha_hover}};
+    border-color: {{border_focus}};
+    color: {{text_primary}};
+}
+
+QPushButton#AlphaBtn:checked {
+    background-color: rgba({{accent_rgb}}, 0.18);
+    border: 1px solid {{accent}};
+    color: {{accent_text}};
+    font-weight: 600;
+}
+
+/* Статусные токены, рейтинг и выбор обложек */
+QLabel[status="ok"] { color: {{status_ok}}; }
+QLabel[status="warn"] { color: {{status_warn}}; }
+QLabel[status="err"] { color: {{status_err}}; }
+QLabel[status="info"] { color: {{accent}}; }
+
+QPushButton#StarRatingBtn {
+    border: none;
+    background: transparent;
+    padding: 0px;
+    min-height: 20px;
+    max-height: 22px;
+    font-size: 14px;
+    color: {{text_secondary}};
+}
+
+QPushButton#StarRatingBtn[active="true"] {
+    color: {{status_warn}};
+}
+
+QFrame#CoverChoiceCard {
+    border: 1px solid {{border_subtle}};
+    border-radius: 6px;
+}
+
+QFrame#CoverChoiceCard[selected="true"] {
+    border: 2px solid {{accent}};
+    border-radius: 6px;
+}
+
+/* Левая сворачиваемая панель источников вкладки «Библиотека» */
+QFrame#LibrarySourceRail {
+    background-color: {{surface_alt}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 10px;
+}
+
+QPushButton#SourceRailBtn {
+    background-color: transparent;
+    color: {{text_secondary}};
+    border: 1px solid transparent;
+    border-radius: 7px;
+    min-height: 26px;
+    max-height: 26px;
+    padding: 0px 10px 0px 32px;
+    text-align: left;
+    font-size: 12px;
+    font-weight: 400;
+}
+
+QPushButton#SourceRailBtn:hover {
+    background-color: {{hover_overlay}};
+    color: {{text_primary}};
+}
+
+QPushButton#SourceRailBtn[active="true"] {
+    background-color: rgba({{accent_rgb}}, 0.15);
+    border: 1px solid rgba({{accent_rgb}}, 0.30);
+    color: {{accent_sidebar_text}};
+    font-weight: 500;
+}
+
+QPushButton#SourceRailBtn[collapsed="true"] {
+    padding: 0px;
+    text-align: center;
+}
+
+QPushButton#SourceRailAddBtn {
+    background-color: {{surface_control}};
+    color: {{text_primary}};
+    border: 1px dashed {{border_control}};
+    border-radius: 7px;
+    min-height: 26px;
+    max-height: 26px;
+    padding: 0px 10px 0px 32px;
+    text-align: left;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+QPushButton#SourceRailAddBtn:hover {
+    background-color: {{surface_control_hover}};
+    border-color: {{accent}};
+    color: {{text_strong}};
+}
+
+QPushButton#SourceRailAddBtn[collapsed="true"] {
+    padding: 0px;
+    text-align: center;
+}
+
+QPushButton#SourceRailToggleBtn {
+    background-color: transparent;
+    color: {{text_secondary}};
+    border: 1px solid transparent;
+    border-radius: 6px;
+    min-width: 24px;
+    max-width: 24px;
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0px;
+}
+
+QPushButton#SourceRailToggleBtn:hover {
+    background-color: {{hover_overlay}};
+    color: {{text_primary}};
+}
+
+QFrame#LibraryFiltersPopover {
+    background-color: {{surface_card}};
+    border: 1px solid {{border_strong}};
+    border-radius: 10px;
+}
+
+QFrame#LibraryFiltersHeader {
+    background-color: {{surface_header}};
+    border-top-left-radius: 9px;
+    border-top-right-radius: 9px;
+    border-bottom: 1px solid {{divider_subtle}};
+}
+
+QLabel#LibraryFiltersTitle {
+    color: {{text_strong}};
+    font-size: 12px;
+    font-weight: 700;
+    background: transparent;
+}
