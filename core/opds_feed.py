@@ -157,8 +157,9 @@ def render_root_feed(
     has_local_folders: bool = False,
     local_folder_count: int = 0,
     total_local_folder_books: int = 0,
+    digests_count: int = 0,
 ) -> bytes:
-    """Корневой навигационный OPDS-каталог (очередь конвертера + INPX + локальные папки + полки)."""
+    """Корневой навигационный OPDS-каталог (очередь конвертера + Периодика + INPX + локальные папки + полки)."""
     title = f"{app_name} — {collection_name}" if (has_inpx and collection_name) else f"{app_name} OPDS"
     now = _utc_now_iso()
     feed = _new_feed(
@@ -222,6 +223,17 @@ def render_root_feed(
             href=f"{prefix}/opds/genres",
             link_type=MIME_NAV,
             summary=tr("lan_server.opds_section_genres_desc"),
+            updated=now,
+        )
+
+    if digests_count > 0:
+        _add_nav_entry(
+            feed,
+            entry_id="urn:versto:opds:digests",
+            title=tr("lan_server.opds_section_digests"),
+            href=f"{prefix}/opds/digests",
+            link_type=MIME_ACQ,
+            summary=tr("lan_server.opds_section_digests_desc", count=digests_count),
             updated=now,
         )
 
@@ -622,6 +634,106 @@ def render_inpx_acquisition_feed(
                 "href": f"{prefix}/opds/book/{bid}/{conv_fmt}",
                 "type": _format_mime_for_convert_format(conv_fmt),
                 "title": conv_fmt.upper(),
+            })
+
+    return _serialize_xml(feed)
+
+
+def render_digests_acquisition_feed(
+    prefix: str,
+    runs: list,
+    *,
+    self_href: str,
+    next_href: str = "",
+    prev_href: str = "",
+    convert_format: str = "",
+    can_convert: bool = False,
+    app_name: str = "Versto",
+) -> bytes:
+    """Acquisition-фид OPDS для выпусков дайджестов из раздела «Периодика»."""
+    now = _utc_now_iso()
+    feed = _new_feed(
+        feed_id="urn:versto:opds:digests",
+        title=tr("lan_server.opds_section_digests"),
+        prefix=prefix,
+        self_href=self_href,
+        kind_mime=MIME_ACQ,
+        app_name=app_name,
+        include_search=False,
+        next_href=next_href,
+        prev_href=prev_href,
+    )
+    conv_fmt = str(convert_format or "").strip().lower()
+    offer_convert = bool(can_convert and conv_fmt and conv_fmt not in ("fb2", "txt", "md"))
+
+    for run in runs:
+        rid = int(getattr(run, "id", 0) or 0)
+        if rid <= 0:
+            continue
+        conv_p = str(getattr(run, "converted_path", "") or "")
+        fb2_p = str(getattr(run, "fb2_path", "") or "")
+        active_p = conv_p if (conv_p and os.path.isfile(conv_p)) else fb2_p
+        if not active_p or not os.path.isfile(active_p):
+            continue
+
+        entry = ET.SubElement(feed, _atom_tag("entry"))
+        ET.SubElement(entry, _atom_tag("id")).text = f"urn:versto:digest:{rid}"
+        ET.SubElement(entry, _atom_tag("title")).text = str(getattr(run, "title", "") or f"Digest #{rid}")
+        created_at = str(getattr(run, "created_at", "") or "").strip()
+        updated_iso = created_at if (len(created_at) >= 19 and "T" in created_at) else now
+        ET.SubElement(entry, _atom_tag("updated")).text = updated_iso
+
+        au = ET.SubElement(entry, _atom_tag("author"))
+        ET.SubElement(au, _atom_tag("name")).text = app_name
+
+        art_cnt = int(getattr(run, "articles_count", 0) or 0)
+        summary_parts: list[str] = []
+        if art_cnt > 0:
+            summary_parts.append(tr("lan_server.web_digests_articles_count", count=art_cnt))
+        try:
+            kb = max(1, os.path.getsize(active_p) // 1024)
+            summary_parts.append(f"{kb} KB")
+        except OSError:
+            pass
+        if summary_parts:
+            ET.SubElement(entry, _atom_tag("summary"), {"type": "text"}).text = " • ".join(summary_parts)
+
+        low_p = active_p.lower()
+        if low_p.endswith(".kepub.epub"):
+            native_ext = "kepub"
+        elif low_p.endswith(".fb2.zip"):
+            native_ext = "fb2.zip"
+        else:
+            _, ext_raw = os.path.splitext(active_p)
+            native_ext = ext_raw.lstrip(".").lower() or "fb2"
+
+        emitted_epub = False
+        native_mime = _format_mime_for_convert_format(native_ext)
+        if native_mime == "application/epub+zip":
+            emitted_epub = True
+        ET.SubElement(entry, _atom_tag("link"), {
+            "rel": REL_ACQ,
+            "href": f"{prefix}/opds/digests/book/{rid}/{urllib.parse.quote(native_ext, safe='')}",
+            "type": native_mime,
+            "title": native_ext.upper(),
+        })
+
+        if offer_convert and conv_fmt != native_ext:
+            conv_mime = _format_mime_for_convert_format(conv_fmt)
+            if conv_mime == "application/epub+zip":
+                emitted_epub = True
+            ET.SubElement(entry, _atom_tag("link"), {
+                "rel": REL_ACQ,
+                "href": f"{prefix}/opds/digests/book/{rid}/{conv_fmt}",
+                "type": conv_mime,
+                "title": conv_fmt.upper(),
+            })
+        if can_convert and not emitted_epub:
+            ET.SubElement(entry, _atom_tag("link"), {
+                "rel": REL_ACQ,
+                "href": f"{prefix}/opds/digests/book/{rid}/epub3",
+                "type": "application/epub+zip",
+                "title": "EPUB3",
             })
 
     return _serialize_xml(feed)

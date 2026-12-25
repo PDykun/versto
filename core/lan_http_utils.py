@@ -544,6 +544,7 @@ def render_queue_html(
     opds_enabled: bool,
     has_libraries: bool = False,
     libraries_books_count: int = 0,
+    digests_count: int = 0,
 ) -> bytes:
     """Формирует лёгкую HTML-страницу с очередью конвертера (оптимизирована для браузеров e-ink)."""
     title_txt = html.escape(f"{app_name} — {tr('lan_server.web_title')}", quote=True)
@@ -618,15 +619,16 @@ def render_queue_html(
         )
 
     nav_html = ""
-    if has_libraries:
+    if has_libraries or digests_count > 0:
         q_tab = html.escape(tr("lan_server.web_tab_queue", count=len(books)), quote=True)
-        l_tab = html.escape(tr("lan_server.web_tab_libraries", count=libraries_books_count), quote=True)
-        nav_html = (
-            '<nav class="nav-tabs">'
-            f'<a class="tab tab-active" href="{prefix}/">{q_tab}</a>'
-            f'<a class="tab" href="{prefix}/libraries">{l_tab}</a>'
-            "</nav>"
-        )
+        tabs = [f'<a class="tab tab-active" href="{prefix}/">{q_tab}</a>']
+        if has_libraries:
+            l_tab = html.escape(tr("lan_server.web_tab_libraries", count=libraries_books_count), quote=True)
+            tabs.append(f'<a class="tab" href="{prefix}/libraries">{l_tab}</a>')
+        if digests_count > 0:
+            d_tab = html.escape(tr("lan_server.web_tab_digests", count=digests_count), quote=True)
+            tabs.append(f'<a class="tab" href="{prefix}/digests">{d_tab}</a>')
+        nav_html = f'<nav class="nav-tabs">{"".join(tabs)}</nav>'
 
     if cards:
         body_content = "".join(cards)
@@ -676,6 +678,7 @@ def render_libraries_html(
     convert_format: str = "",
     opds_enabled: bool = True,
     on_demand_download: bool = False,
+    digests_count: int = 0,
 ) -> bytes:
     """Формирует лёгкую HTML-страницу скачанных книг всех подключённых библиотек (без JS, e-ink friendly)."""
     from core.online_libraries.models import get_book_local_files
@@ -704,12 +707,14 @@ def render_libraries_html(
 
     q_tab = html.escape(tr("lan_server.web_tab_queue", count=queue_count), quote=True)
     l_tab = html.escape(tr("lan_server.web_tab_libraries", count=total_all), quote=True)
-    nav_html = (
-        '<nav class="nav-tabs">'
-        f'<a class="tab" href="{prefix}/">{q_tab}</a>'
-        f'<a class="tab tab-active" href="{prefix}/libraries">{l_tab}</a>'
-        "</nav>"
-    )
+    tabs = [
+        f'<a class="tab" href="{prefix}/">{q_tab}</a>',
+        f'<a class="tab tab-active" href="{prefix}/libraries">{l_tab}</a>',
+    ]
+    if digests_count > 0:
+        d_tab = html.escape(tr("lan_server.web_tab_digests", count=digests_count), quote=True)
+        tabs.append(f'<a class="tab" href="{prefix}/digests">{d_tab}</a>')
+    nav_html = f'<nav class="nav-tabs">{"".join(tabs)}</nav>'
 
     smart_list = list(smart_shelves or ())
     pills: list[str] = []
@@ -883,6 +888,143 @@ def render_libraries_html(
         f"{nav_html}"
         f"{pills_html}"
         f"{search_html}"
+        f"<main>{body_content}{pager_html}</main>"
+        "</body></html>"
+    )
+    return page_html.encode("utf-8")
+
+
+def render_digests_html(
+    runs: list,
+    *,
+    total_count: int,
+    page: int = 1,
+    page_size: int = 20,
+    queue_count: int = 0,
+    has_libraries: bool = False,
+    libraries_books_count: int = 0,
+    app_name: str = "Versto",
+    prefix: str = "",
+    can_convert: bool = False,
+    convert_format: str = "",
+    opds_enabled: bool = True,
+) -> bytes:
+    """Формирует лёгкую HTML-страницу выпусков «Периодики» для веб-полки (без JS, e-ink friendly)."""
+    title_txt = html.escape(f"{app_name} — {tr('lan_server.web_digests_title')}", quote=True)
+    hdr_title = html.escape(tr("lan_server.web_heading"), quote=True)
+    hdr_sub = html.escape(tr("lan_server.web_digests_count", count=total_count), quote=True)
+    refresh_lbl = html.escape(tr("lan_server.web_btn_refresh"), quote=True)
+    empty_lbl = html.escape(tr("lan_server.web_digests_empty"), quote=True)
+
+    q_tab = html.escape(tr("lan_server.web_tab_queue", count=queue_count), quote=True)
+    d_tab = html.escape(tr("lan_server.web_tab_digests", count=total_count), quote=True)
+    tabs = [f'<a class="tab" href="{prefix}/">{q_tab}</a>']
+    if has_libraries:
+        l_tab = html.escape(tr("lan_server.web_tab_libraries", count=libraries_books_count), quote=True)
+        tabs.append(f'<a class="tab" href="{prefix}/libraries">{l_tab}</a>')
+    tabs.append(f'<a class="tab tab-active" href="{prefix}/digests">{d_tab}</a>')
+    nav_html = f'<nav class="nav-tabs">{"".join(tabs)}</nav>'
+
+    conv_fmt = str(convert_format or "").strip().lower()
+    cards: list[str] = []
+    for run in runs:
+        rid = int(getattr(run, "id", 0) or 0)
+        if rid <= 0:
+            continue
+        conv_p = str(getattr(run, "converted_path", "") or "")
+        fb2_p = str(getattr(run, "fb2_path", "") or "")
+        active_p = conv_p if (conv_p and os.path.isfile(conv_p)) else fb2_p
+        if not active_p or not os.path.isfile(active_p):
+            continue
+
+        d_title = html.escape(str(getattr(run, "title", "") or f"Digest #{rid}"), quote=True)
+        art_cnt = int(getattr(run, "articles_count", 0) or 0)
+        created_raw = str(getattr(run, "created_at", "") or "").strip()
+        created_disp = created_raw[:16].replace("T", " ") if len(created_raw) >= 16 else created_raw
+
+        meta_parts: list[str] = []
+        if art_cnt > 0:
+            meta_parts.append(tr("lan_server.web_digests_articles_count", count=art_cnt))
+        if created_disp:
+            meta_parts.append(created_disp)
+        meta_html = f'<div class="author">{html.escape(" • ".join(meta_parts), quote=True)}</div>' if meta_parts else ""
+
+        ext_lbl = _extract_display_ext(active_p)
+        low_p = active_p.lower()
+        if low_p.endswith(".kepub.epub"):
+            native_ext = "kepub"
+        elif low_p.endswith(".fb2.zip"):
+            native_ext = "fb2.zip"
+        else:
+            _, ext_raw = os.path.splitext(active_p)
+            native_ext = ext_raw.lstrip(".").lower() or "fb2"
+
+        try:
+            sz_txt = format_bytes_human(os.path.getsize(active_p))
+        except OSError:
+            sz_txt = ""
+        btn_lbl = html.escape(
+            tr("lan_server.web_btn_download_ready", fmt=ext_lbl, size=sz_txt)
+            if sz_txt
+            else tr("lan_server.web_btn_download_fmt", fmt=ext_lbl),
+            quote=True,
+        )
+        actions = [
+            f'<a class="btn btn-primary" href="{prefix}/digests/book/{rid}/{urllib.parse.quote(native_ext, safe="")}">{btn_lbl}</a>'
+        ]
+        if can_convert and conv_fmt in _OPDS_CONVERT_FORMATS and conv_fmt != native_ext:
+            conv_lbl = html.escape(tr("lan_server.web_btn_convert_download", fmt=conv_fmt.upper()), quote=True)
+            actions.append(f'<a class="btn btn-secondary" href="{prefix}/digests/book/{rid}/{conv_fmt}">{conv_lbl}</a>')
+
+        cards.append(
+            '<article class="card">'
+            '<div class="cov cov-empty">📰</div>'
+            '<div class="info">'
+            f'<div class="title">{d_title}</div>'
+            f"{meta_html}"
+            f'<div class="actions">{"".join(actions)}</div>'
+            "</div>"
+            "</article>"
+        )
+
+    body_content = "".join(cards) if cards else f'<div class="empty">{empty_lbl}</div>'
+
+    def _digests_href(pg: int) -> str:
+        return f"{prefix}/digests" if pg <= 1 else f"{prefix}/digests?page={pg}"
+
+    total_pages = max(1, (total_count + max(1, page_size) - 1) // max(1, page_size))
+    pager_html = ""
+    if total_pages > 1:
+        prev_html = (
+            f'<a class="btn btn-secondary" href="{html.escape(_digests_href(page - 1), quote=True)}">'
+            f"{html.escape(tr('lan_server.web_page_prev'), quote=True)}</a>"
+            if page > 1
+            else "<span></span>"
+        )
+        next_html = (
+            f'<a class="btn btn-secondary" href="{html.escape(_digests_href(page + 1), quote=True)}">'
+            f"{html.escape(tr('lan_server.web_page_next'), quote=True)}</a>"
+            if page < total_pages
+            else "<span></span>"
+        )
+        info_txt = html.escape(tr("lan_server.web_page_info", page=page, pages=total_pages), quote=True)
+        pager_html = f'<nav class="pager">{prev_html}<span class="pager-info">{info_txt}</span>{next_html}</nav>'
+
+    cur_href = html.escape(_digests_href(page), quote=True)
+    page_html = (
+        "<!DOCTYPE html>"
+        '<html lang="ru"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"<title>{title_txt}</title>"
+        f"<style>{_WEB_SHELF_BASE_CSS}</style></head><body>"
+        "<header>"
+        f'<div><h1>{hdr_title}</h1><div class="sub">{hdr_sub}</div></div>'
+        '<div class="actions" style="margin-top:0;">'
+        + (f'<a class="btn btn-secondary" href="{prefix}/opds">OPDS</a>' if opds_enabled else "")
+        + f'<a class="btn btn-secondary" href="{cur_href}">{refresh_lbl}</a>'
+        "</div>"
+        "</header>"
+        f"{nav_html}"
         f"<main>{body_content}{pager_html}</main>"
         "</body></html>"
     )

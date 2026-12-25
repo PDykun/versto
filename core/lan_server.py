@@ -53,6 +53,7 @@ from core.lan_http_utils import (
     is_valid_epub_archive,
     parse_byte_range,
 )
+from core.lan_http_utils import render_digests_html as _render_digests_html
 from core.lan_http_utils import render_libraries_html as _render_libraries_html
 from core.lan_http_utils import render_queue_html as _render_queue_html
 from core.lan_web_handler import _LanRequestHandler
@@ -1197,10 +1198,69 @@ class LanDeliveryServer:
                 })
         return rows
 
+    def get_digest_runs_for_server(self, *, limit: int = 200) -> list:
+        """Возвращает выпуски дайджестов из user_state_store с существующим файлом на диске."""
+        if self.user_state_store is None:
+            return []
+        try:
+            runs = self.user_state_store.list_digest_runs(limit=limit)
+        except Exception as exc:
+            logger.debug("LAN-сервер: не удалось получить выпуски дайджестов: %s", exc)
+            return []
+        valid = []
+        for r in runs:
+            conv_p = str(getattr(r, "converted_path", "") or "")
+            fb2_p = str(getattr(r, "fb2_path", "") or "")
+            if (conv_p and os.path.isfile(conv_p)) or (fb2_p and os.path.isfile(fb2_p)):
+                valid.append(r)
+        return valid
+
+    def get_digest_run_by_id(self, run_id: int):
+        """Находит выпуск дайджеста по ID среди доступных выпусков."""
+        for r in self.get_digest_runs_for_server(limit=500):
+            if int(getattr(r, "id", 0) or 0) == int(run_id):
+                return r
+        return None
+
+    def _convert_digest_run_on_the_fly(self, run, fmt: str) -> str:
+        """Конвертирует выпуск дайджеста (FB2) в целевой формат на лету через кэш LAN-сервера."""
+        if self._cache is None or self._convert_context_provider is None:
+            raise RuntimeError("Конвертация на лету недоступна.")
+        target_fmt = "epub3" if str(fmt or "").strip().lower() == "epub" else str(fmt or "").strip().lower()
+        fb2_p = str(getattr(run, "fb2_path", "") or "")
+        conv_p = str(getattr(run, "converted_path", "") or "")
+        src_p = fb2_p if (fb2_p and os.path.isfile(fb2_p)) else conv_p
+        if not src_p or not os.path.isfile(src_p):
+            raise FileNotFoundError("Исходный файл дайджеста не найден.")
+        ctx = self._convert_context_provider() or {}
+        no_cover = bool(ctx.get("no_cover", False))
+        image_color_profile = str(ctx.get("image_color_profile") or "none")
+        xml_bytes = load_book_xml(src_p, None)
+        file_meta = parse_metadata(xml_bytes) if xml_bytes else {}
+        book_snapshot = {
+            "path": src_p,
+            "archive_entry": None,
+            "display_name": str(file_meta.get("title") or getattr(run, "title", "") or os.path.basename(src_p)),
+            "source_format": "fb2",
+            "meta": file_meta,
+            "orig_meta": copy_meta_dict(file_meta) if file_meta else None,
+            "cover_bytes": None,
+            "cover_mime": None,
+            "cover_modified": False,
+        }
+        try:
+            st = os.stat(src_p)
+            sig = f"{st.st_mtime_ns}:{st.st_size}"
+        except OSError:
+            sig = ""
+        cache_key = f"digest:{int(getattr(run, 'id', 0) or 0)}:{target_fmt}:{int(bool(no_cover))}:{image_color_profile}:{sig}"
+        return self._convert_snapshot_on_the_fly(book_snapshot, cache_key, target_fmt, ctx=ctx)
+
     def render_queue_html(self) -> bytes:
         """Формирует лёгкую HTML-страницу с очередью конвертера (оптимизирована для браузеров e-ink)."""
         has_libs = self.has_downloaded_libraries
         _entries, total_libs = self.get_downloaded_libraries_counts() if has_libs else ([], 0)
+        digests_cnt = len(self.get_digest_runs_for_server())
         return _render_queue_html(
             self.get_queue_snapshot(),
             app_name=self.app_name,
@@ -1209,6 +1269,31 @@ class LanDeliveryServer:
             opds_enabled=self.opds_enabled,
             has_libraries=has_libs,
             libraries_books_count=total_libs,
+            digests_count=digests_cnt,
+        )
+
+    def render_digests_html(self, *, page: int = 1) -> bytes:
+        """Формирует HTML-страницу выпусков «Периодики» для веб-полки."""
+        all_runs = self.get_digest_runs_for_server(limit=500)
+        page_size = self.opds_page_size
+        eff_page = max(1, int(page or 1))
+        offset = (eff_page - 1) * page_size
+        slice_runs = all_runs[offset : offset + page_size]
+        has_libs = self.has_downloaded_libraries
+        _entries, total_libs = self.get_downloaded_libraries_counts() if has_libs else ([], 0)
+        return _render_digests_html(
+            slice_runs,
+            total_count=len(all_runs),
+            page=eff_page,
+            page_size=page_size,
+            queue_count=len(self.get_queue_snapshot()),
+            has_libraries=has_libs,
+            libraries_books_count=total_libs,
+            app_name=self.app_name,
+            prefix=self.url_prefix(),
+            can_convert=self._can_convert_on_the_fly(),
+            convert_format=self._get_selected_convert_format(),
+            opds_enabled=self.opds_enabled,
         )
 
     def render_libraries_html(
@@ -1311,4 +1396,5 @@ class LanDeliveryServer:
             convert_format=self._get_selected_convert_format(),
             opds_enabled=self.opds_enabled,
             on_demand_download=self.on_demand_download,
+            digests_count=len(self.get_digest_runs_for_server()),
         )

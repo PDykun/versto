@@ -677,7 +677,10 @@ class FeedsController(ContextAwareController):
     # ── Сборка дайджестов и рецепты ─────────────────────────────────────
 
     def _deliver_digest_path(self, fb2_path: str, _recipe: Any = None, _build_res: Any = None) -> str | None:
-        """Доставляет собранный дайджест на подключённый ридер или бросает ошибку при его отсутствии."""
+        """Доставляет собранный дайджест на подключённый ридер (или оставляет доступным по OPDS/веб-полке)."""
+        channel = str(getattr(_recipe, "delivery_channel", "") or "").strip().lower()
+        if channel in ("none", "opds_only"):
+            return fb2_path
         readers = getattr(self, "_connected_readers", None) or []
         reader = getattr(self, "_connected_reader", None)
         if not readers and reader is None:
@@ -816,7 +819,7 @@ class FeedsController(ContextAwareController):
             store,
             rec,
             output_dir=self._get_digests_output_dir(),
-            deliver_cb=self._deliver_digest_path if rec.delivery_channel != "none" else None,
+            deliver_cb=self._deliver_digest_path if rec.delivery_channel not in ("none", "opds_only") else None,
             parent=self._qt_parent(),
         )
         self._feed_digest_worker = worker

@@ -374,6 +374,34 @@ class _LanRequestHandler(_LanClipperHandlerMixin, _LanKosyncHandlerMixin, _LanOp
             self._send_error_text(HTTPStatus.NOT_FOUND, "Not found", head_only=head_only)
             return
 
+        if segments and segments[0] == "digests":
+            if segments == ["digests"]:
+                qs = urllib.parse.parse_qs(parsed_url.query)
+                page_raw = str((qs.get("page") or ["1"])[0]).strip()
+                page = max(1, int(page_raw)) if page_raw.isdigit() else 1
+                body = owner.render_digests_html(page=page)
+                self._send_bytes(
+                    HTTPStatus.OK,
+                    body,
+                    "text/html; charset=utf-8",
+                    is_html=True,
+                    extra_headers={"Cache-Control": "no-store"},
+                    head_only=head_only,
+                )
+                return
+            if len(segments) == 4 and segments[1] == "book" and segments[2].isdigit():
+                self._serve_digest_run_download(
+                    owner,
+                    int(segments[2]),
+                    segments[3].strip().lower(),
+                    mode_direct="digest",
+                    mode_convert="digest_convert",
+                    head_only=head_only,
+                )
+                return
+            self._send_error_text(HTTPStatus.NOT_FOUND, "Not found", head_only=head_only)
+            return
+
         if segments and segments[0] == "opds":
             if not owner.opds_enabled:
                 self._send_error_text(HTTPStatus.NOT_FOUND, "OPDS disabled", head_only=head_only)

@@ -31,6 +31,7 @@ from core.opds_feed import (
     MIME_OPENSEARCH,
     _format_mime_for_convert_format,
     render_alphabet_feed,
+    render_digests_acquisition_feed,
     render_inpx_acquisition_feed,
     render_navigation_feed,
     render_opensearch_xml,
@@ -887,6 +888,103 @@ class _LanOpdsHandlerMixin:
 
         return False
 
+    def _serve_digest_run_download(
+        self,
+        owner: LanDeliveryServer,
+        run_id: int,
+        fmt: str,
+        *,
+        mode_direct: str = "opds",
+        mode_convert: str = "opds_convert",
+        head_only: bool = False,
+    ) -> None:
+        run = owner.get_digest_run_by_id(run_id)
+        if run is None:
+            self._send_error_text(HTTPStatus.NOT_FOUND, "Digest not found", head_only=head_only)
+            return
+        conv_p = str(getattr(run, "converted_path", "") or "")
+        fb2_p = str(getattr(run, "fb2_path", "") or "")
+        active_p = conv_p if (conv_p and os.path.isfile(conv_p)) else fb2_p
+        if not active_p or not os.path.isfile(active_p):
+            self._send_error_text(HTTPStatus.NOT_FOUND, "Digest file not found", head_only=head_only)
+            return
+
+        low_p = active_p.lower()
+        if low_p.endswith(".kepub.epub"):
+            native_ext = "kepub"
+        elif low_p.endswith(".fb2.zip"):
+            native_ext = "fb2.zip"
+        else:
+            _, ext_raw = os.path.splitext(active_p)
+            native_ext = ext_raw.lstrip(".").lower() or "fb2"
+
+        req_fmt = str(fmt or "").strip().lstrip(".").lower()
+        if req_fmt in (native_ext, "source") or (req_fmt == "fb2" and fb2_p and os.path.isfile(fb2_p)):
+            target_p = fb2_p if (req_fmt == "fb2" and fb2_p and os.path.isfile(fb2_p)) else active_p
+            self._stream_file(target_p, os.path.basename(target_p), head_only=head_only, mode=mode_direct)
+            return
+
+        if req_fmt in (_OPDS_CONVERT_FORMATS | {"epub"}):
+            try:
+                out_path = owner._convert_digest_run_on_the_fly(run, req_fmt)
+            except FileNotFoundError:
+                self._send_error_text(HTTPStatus.NOT_FOUND, "Digest file not found", head_only=head_only)
+                return
+            except ConversionCancelledError:
+                self._send_error_text(HTTPStatus.SERVICE_UNAVAILABLE, "Server is stopping", head_only=head_only)
+                return
+            except Exception as e:
+                logger.warning("Ошибка on-the-fly конвертации дайджеста %s: %s", run_id, e)
+                self._send_error_text(HTTPStatus.INTERNAL_SERVER_ERROR, "Conversion failed", head_only=head_only)
+                return
+            self._stream_file(out_path, os.path.basename(out_path), head_only=head_only, mode=mode_convert)
+            return
+
+        self._send_error_text(HTTPStatus.BAD_REQUEST, "Unsupported digest format", head_only=head_only)
+
+    def _opds_handle_digests(
+        self,
+        owner: LanDeliveryServer,
+        opds_segments: list[str],
+        prefix: str,
+        page: int,
+        page_size: int,
+        offset: int,
+        conv_fmt: str,
+        can_convert: bool,
+        head_only: bool,
+    ) -> bool:
+        if opds_segments == ["digests"]:
+            all_runs = owner.get_digest_runs_for_server(limit=500)
+            slice_runs = all_runs[offset : offset + page_size]
+            has_next = (offset + len(slice_runs)) < len(all_runs)
+            base = f"{prefix}/opds/digests"
+            body = render_digests_acquisition_feed(
+                prefix,
+                slice_runs,
+                self_href=self._opds_page_href(base, page),
+                prev_href=self._opds_page_href(base, page - 1) if page > 1 else "",
+                next_href=self._opds_page_href(base, page + 1) if has_next else "",
+                convert_format=conv_fmt,
+                can_convert=can_convert,
+                app_name=owner.app_name,
+            )
+            self._send_bytes(HTTPStatus.OK, body, MIME_ACQ, extra_headers={"Cache-Control": "no-store"}, head_only=head_only)
+            return True
+
+        if len(opds_segments) == 4 and opds_segments[1] == "book" and opds_segments[2].isdigit():
+            self._serve_digest_run_download(
+                owner,
+                int(opds_segments[2]),
+                opds_segments[3].strip().lower(),
+                mode_direct="opds",
+                mode_convert="opds_convert",
+                head_only=head_only,
+            )
+            return True
+
+        return False
+
     def _handle_opds_request(self, opds_segments: list[str], query_str: str, *, head_only: bool = False) -> None:
         owner = self._owner()
         prefix = owner.url_prefix()
@@ -901,6 +999,7 @@ class _LanOpdsHandlerMixin:
         if not opds_segments:
             col_name, total_books = owner.get_inpx_summary()
             local_folders_cnt, local_books_cnt = owner.get_local_folders_summary()
+            digests_cnt = len(owner.get_digest_runs_for_server())
             has_user_state = bool((owner.has_inpx or owner.has_local_folders) and owner.user_state_store is not None)
             body = render_root_feed(
                 prefix,
@@ -913,6 +1012,7 @@ class _LanOpdsHandlerMixin:
                 has_local_folders=owner.has_local_folders,
                 local_folder_count=local_folders_cnt,
                 total_local_folder_books=local_books_cnt,
+                digests_count=digests_cnt,
             )
             self._send_bytes(HTTPStatus.OK, body, MIME_NAV, extra_headers={"Cache-Control": "no-store"}, head_only=head_only)
             return
@@ -940,6 +1040,10 @@ class _LanOpdsHandlerMixin:
             return
 
         head = opds_segments[0]
+        if head == "digests" and self._opds_handle_digests(
+            owner, opds_segments, prefix, page, page_size, offset, conv_fmt, can_convert, head_only
+        ):
+            return
         if head == "local" and self._opds_handle_local_folders(
             owner, opds_segments, prefix, page, page_size, offset, conv_fmt, can_convert, head_only
         ):
