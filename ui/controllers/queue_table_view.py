@@ -243,10 +243,12 @@ class QueueTableViewMixin(QueueTableMenusMixin):
             if ttb is not None:
                 ttb.set_context(output_format=out_fmt, sample_meta=sample_meta)
 
-    def render_cover_preview(self, img_bytes, is_modified=False):
+    def render_cover_preview(self, img_bytes, is_modified=False, is_loading: bool = False):
         if not img_bytes:
             _cv(self).cover_preview_lbl.setPixmap(QPixmap())
-            _cv(self).cover_preview_lbl.setText(tr("converter.cover_missing"))
+            _cv(self).cover_preview_lbl.setText(
+                tr("library.cover_loading") if is_loading else tr("converter.cover_missing")
+            )
             _cv(self).cover_info_label.setText(tr("converter.cover_size_empty"))
             return
 

@@ -512,6 +512,7 @@ def materialize_flibrary_book(
             "display_name": f"{os.path.basename(archive_path)} / {entry_name}",
             "from_library": True,
             "library_meta": build_inpx_library_meta(book_row),
+            "file_size": len(rebuilt_xml),
         }
 
 

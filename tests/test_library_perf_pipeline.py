@@ -1354,6 +1354,106 @@ class TestLibraryPerfPipeline(unittest.TestCase):
                 self.assertFalse(t.is_alive())
                 self.assertEqual(hydrated, ["id1", "id2"])
 
+    def test_inpx_resolve_and_import_and_hydration_propagate_real_file_size(self) -> None:
+        from PyQt6.QtCore import Qt
+
+        from core.workers.import_workers import QueueHydrationWorker
+        from core.zip_security import clear_zip_cd_cache
+        from ui.controllers.queue_table_menus import QueueTableMenusMixin
+
+        clear_zip_cd_cache()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            inpx_path = os.path.join(tmp_dir, "lib.inpx")
+            with open(inpx_path, "wb"):
+                pass
+            zip_path = os.path.join(tmp_dir, "arch.zip")
+            xml1 = _make_fb2_bytes("Book With Size", "Аннотация 1")
+            xml2 = _make_fb2_bytes("Book Without INPX Size", "Аннотация 2")
+            with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("141934.fb2", xml1)
+                zf.writestr("141935.fb2", xml2)
+
+            rows = [
+                {
+                    "title": "Book With Size",
+                    "author": "Иванов Иван",
+                    "file": "141934",
+                    "ext": "fb2",
+                    "folder": "arch.zip",
+                    "size": "1258291",
+                },
+                {
+                    "title": "Book Without INPX Size",
+                    "author": "Петров Пётр",
+                    "file": "141935",
+                    "ext": "fb2",
+                    "folder": "arch.zip",
+                    "size": "",
+                },
+            ]
+            resolved, missing = resolve_book_sources(inpx_path, rows, verify_zip_entry=False)
+            self.assertEqual(missing, [])
+            self.assertEqual(resolved[0]["file_size"], 1258291)
+            self.assertIsNone(resolved[1]["file_size"])
+
+            # 1. Ленивый импорт сохраняет file_size из INPX без открытия ZIP
+            for idx, entry in enumerate(resolved):
+                entry["library_meta"] = {
+                    "author": rows[idx]["author"],
+                    "title": rows[idx]["title"],
+                    "series": "",
+                    "num": "",
+                    "genres": [],
+                    "lang": "ru",
+                    "author_order": "last_first",
+                }
+            lazy_worker = FileImportWorker(
+                [],
+                existing_keys=set(),
+                explicit_entries=resolved,
+                library_metadata_policy="library_priority",
+                lazy_library_import=True,
+            )
+            lazy_books: list[dict] = []
+            lazy_worker.finished_import.connect(lambda books, _c, _s: lazy_books.extend(books))
+            lazy_worker.run()
+            self.assertEqual(lazy_books[0]["file_size"], 1258291)
+            self.assertIsNone(lazy_books[1]["file_size"])
+
+            # 2. Гидратация заполняет file_size из len(xml_bytes) для книги без INPX size
+            hyd_worker = QueueHydrationWorker([("id2", zip_path, "141935.fb2")])
+            hydrated: list[tuple[str, dict | None, bytes | None, str | None]] = []
+            hyd_worker.item_hydrated.connect(lambda iid, fm, cb, cm: hydrated.append((iid, fm, cb, cm)))
+            hyd_worker.run()
+            self.assertEqual(len(hydrated), 1)
+            self.assertEqual(hydrated[0][1]["_hydrated_file_size"], len(xml2))
+
+            host = MagicMock()
+            host.files_data = {"id2": lazy_books[1]}
+            table_item = MagicMock()
+            table_item.data.side_effect = lambda role: "id2" if role == Qt.ItemDataRole.UserRole else None
+            host.views.converter.table.item.return_value = table_item
+            host._get_selected_visible_rows.return_value = [0]
+            host._get_active_visible_rows.return_value = [0]
+
+            QueueTableMenusMixin._apply_hydrated_library_data(host, *hydrated[0])
+            self.assertEqual(host.files_data["id2"]["file_size"], len(xml2))
+            self.assertNotIn("_hydrated_file_size", host.files_data["id2"]["orig_meta"])
+
+            # 3. Неленивый импорт: сохраняет INPX size и подставляет len(xml_bytes), если size не задан
+            eager_worker = FileImportWorker(
+                [],
+                existing_keys=set(),
+                explicit_entries=resolved,
+                library_metadata_policy="file_priority",
+                lazy_library_import=False,
+            )
+            eager_books: list[dict] = []
+            eager_worker.finished_import.connect(lambda books, _c, _s: eager_books.extend(books))
+            eager_worker.run()
+            self.assertEqual(eager_books[0]["file_size"], 1258291)
+            self.assertEqual(eager_books[1]["file_size"], len(xml2))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -88,6 +88,7 @@ class FileImportWorker(QThread):
         xml_bytes,
         from_library=False,
         library_meta=None,
+        file_size=None,
     ):
         from core.fb2.xml_io import _parse_fb2_root_with_validity
 
@@ -113,12 +114,28 @@ class FileImportWorker(QThread):
             xml_valid_strict=xml_valid_strict,
         )
         src_fmt = detect_source_format(path, archive_entry)
+        eff_file_size = None
+        if isinstance(file_size, (int, float)) and file_size > 0:
+            eff_file_size = int(file_size)
+        elif archive_entry:
+            eff_file_size = len(xml_bytes) if xml_bytes else None
+        else:
+            if path:
+                try:
+                    st_size = os.path.getsize(path)
+                    if st_size > 0:
+                        eff_file_size = int(st_size)
+                except OSError:
+                    eff_file_size = None
+            if eff_file_size is None and xml_bytes:
+                eff_file_size = len(xml_bytes)
         entry = {
             "path": path,
             "archive_entry": archive_entry,
             "source_key": source_key,
             "display_name": display_name,
             "source_format": src_fmt,
+            "file_size": eff_file_size,
             "from_library": bool(from_library),
             "meta": meta,
             "orig_meta": copy_meta_dict(file_meta),
@@ -155,6 +172,7 @@ class FileImportWorker(QThread):
         display_name,
         from_library=False,
         library_meta=None,
+        file_size=None,
     ):
         from core.comic_importer import inspect_comic
 
@@ -174,12 +192,23 @@ class FileImportWorker(QThread):
         cover_bytes = info.get("cover_bytes")
         cover_mime = info.get("cover_mime")
         src_fmt = detect_source_format(path) or str(info.get("source_format") or "CBZ")
+        eff_file_size = None
+        if isinstance(file_size, (int, float)) and file_size > 0:
+            eff_file_size = int(file_size)
+        elif path:
+            try:
+                st_size = os.path.getsize(path)
+                if st_size > 0:
+                    eff_file_size = int(st_size)
+            except OSError:
+                eff_file_size = None
         return {
             "path": path,
             "archive_entry": None,
             "source_key": source_key,
             "display_name": display_name,
             "source_format": src_fmt,
+            "file_size": eff_file_size,
             "is_comic": True,
             "comic_manga": str(info.get("manga") or ""),
             "page_count": int(info.get("page_count", 0) or 0),
@@ -224,16 +253,19 @@ class FileImportWorker(QThread):
         source_key: str,
         display_name: str,
         library_meta: dict,
+        file_size: int | None = None,
     ) -> dict:
         lib_meta_copy = copy.deepcopy(library_meta)
         meta = merge_library_metadata({}, lib_meta_copy, policy=self.library_metadata_policy)
         src_fmt = detect_source_format(path, archive_entry)
+        eff_file_size = int(file_size) if isinstance(file_size, (int, float)) and file_size > 0 else None
         entry = {
             "path": path,
             "archive_entry": archive_entry,
             "source_key": source_key,
             "display_name": display_name,
             "source_format": src_fmt,
+            "file_size": eff_file_size,
             "from_library": True,
             "meta": meta,
             "orig_meta": None,
@@ -310,6 +342,7 @@ class FileImportWorker(QThread):
                     source_key,
                     display_name,
                     item["library_meta"],
+                    file_size=item.get("file_size"),
                 )
                 lazy_results[idx] = (entry, None)
             else:
@@ -429,6 +462,7 @@ class FileImportWorker(QThread):
                 xml_bytes,
                 from_library=bool(item.get("from_library", False)),
                 library_meta=item.get("library_meta"),
+                file_size=item.get("file_size"),
             )
             return idx, entry, None
 
@@ -444,6 +478,7 @@ class FileImportWorker(QThread):
                         display_name,
                         from_library=bool(item.get("from_library", False)),
                         library_meta=item.get("library_meta"),
+                        file_size=item.get("file_size"),
                     )
                     _report_progress(display_name)
                     return [(idx, entry, None)], False
@@ -1150,6 +1185,8 @@ class QueueHydrationWorker(QThread):
                     if xml_bytes:
                         root = _parse_fb2_root(xml_bytes)
                         file_meta = parse_metadata(xml_bytes, root=root)
+                        if isinstance(file_meta, dict):
+                            file_meta["_hydrated_file_size"] = len(xml_bytes)
                         cov_bytes, cov_mime = extract_cover_from_fb2(xml_bytes, root=root)
                 except InterruptedError:
                     cancelled_item = True

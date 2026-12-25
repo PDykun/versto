@@ -489,7 +489,11 @@ class QueueTableMenusMixin(ContextAwareController):
                 _cv(self).btn_lookup_online.setEnabled(True)
             if (_cv(self) is not None and getattr(_cv(self), "btn_cover_studio", None) is not None):
                 _cv(self).btn_cover_studio.setEnabled(True)
-            self.render_cover_preview(data.get("cover_bytes"), modified)
+            self.render_cover_preview(
+                data.get("cover_bytes"),
+                modified,
+                is_loading=bool(data.get("lazy_cover_pending") and not modified),
+            )
             if (_cv(self) is not None and getattr(_cv(self), "converter_inspector", None) is not None):
                 _cv(self).converter_inspector.relayout_cover_buttons()
             if (
@@ -500,7 +504,7 @@ class QueueTableMenusMixin(ContextAwareController):
             ):
                 self._hydrate_lazy_library_book_async(item_id, data)
 
-    def _apply_hydrated_library_data(self, item_id, file_meta, cov_bytes, cov_mime):
+    def _apply_hydrated_library_data(self, item_id, file_meta, cov_bytes, cov_mime, file_size=None):
         """Применяет фоново загруженные метаданные и обложку к ленивой книге очереди и обновляет карточки/инспектор."""
         from core.fb2_processor import copy_meta_dict
 
@@ -508,9 +512,17 @@ class QueueTableMenusMixin(ContextAwareController):
         if live is None:
             return
         live["lazy_cover_pending"] = False
+        hydrated_size = file_size
         if isinstance(file_meta, dict) and file_meta:
+            if hydrated_size is None:
+                hydrated_size = file_meta.get("_hydrated_file_size")
+            clean_file_meta = (
+                {k: v for k, v in file_meta.items() if k != "_hydrated_file_size"}
+                if "_hydrated_file_size" in file_meta
+                else file_meta
+            )
             if live.get("orig_meta") is None:
-                live["orig_meta"] = copy_meta_dict(file_meta)
+                live["orig_meta"] = copy_meta_dict(clean_file_meta)
             live_meta = live.get("meta")
             baseline_meta = live.get("baseline_meta")
             if isinstance(live_meta, dict):
@@ -549,6 +561,8 @@ class QueueTableMenusMixin(ContextAwareController):
                     cnt = int(file_meta.get("extra_translators_count") or 0)
                     live_meta["extra_translators_count"] = cnt
                     baseline_meta["extra_translators_count"] = cnt
+        if (not live.get("file_size")) and isinstance(hydrated_size, (int, float)) and hydrated_size > 0:
+            live["file_size"] = int(hydrated_size)
         live["orig_cover_bytes"] = cov_bytes
         live["orig_cover_mime"] = cov_mime
         if not live.get("cover_modified", False):

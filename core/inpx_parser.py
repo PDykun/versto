@@ -433,6 +433,8 @@ def resolve_book_source(
         return None
 
     library_meta = build_inpx_library_meta(book_row)
+    raw_size = _parse_size_int(book_row.get("size"))
+    file_size = raw_size if raw_size > 0 else None
 
     # 1. Кандидаты ZIP-архивов
     zip_names = []
@@ -472,6 +474,7 @@ def resolve_book_source(
                             "display_name": f"{os.path.basename(cand)} / {entry_name}",
                             "from_library": True,
                             "library_meta": library_meta,
+                            "file_size": file_size,
                         }
                     entry = _find_zip_entry_name(
                         cand,
@@ -490,6 +493,7 @@ def resolve_book_source(
                             "display_name": f"{os.path.basename(cand)} / {entry_name}",
                             "from_library": True,
                             "library_meta": library_meta,
+                            "file_size": file_size,
                         }
 
     # 2. Распакованные файлы на диске
@@ -512,6 +516,7 @@ def resolve_book_source(
                     "display_name": os.path.basename(cand),
                     "from_library": True,
                     "library_meta": library_meta,
+                    "file_size": file_size,
                 }
 
     return None

@@ -348,6 +348,157 @@ class TestConverterQueueCardsWidget(unittest.TestCase):
             self.assertTrue(str(ru[key]).strip())
             self.assertTrue(str(en[key]).strip())
 
+    def test_archive_entry_uses_book_file_size_and_never_stats_zip_or_network_path(self):
+        from unittest.mock import patch
+
+        LOCALE.set_language("ru")
+        model = ConverterQueueModel()
+        settings = {"device_profile": "kindle", "output_format": "kfx"}
+        zip_path = "/tmp/multi_volume_930mb.zip"
+
+        b_known = _make_book("b1", "Книга с размером", file_size=1258291)
+        b_known["path"] = zip_path
+        b_known["archive_entry"] = "141934.fb2"
+
+        b_unknown = _make_book("b2", "Книга без размера", file_size=0)
+        b_unknown["path"] = zip_path
+        b_unknown["archive_entry"] = "141935.fb2"
+        b_unknown["file_size"] = None
+
+        b_second_known = _make_book("b3", "Вторая книга в том же ZIP", file_size=739328)
+        b_second_known["path"] = zip_path
+        b_second_known["archive_entry"] = "141936.fb2"
+
+        b_net_plain = _make_book("b4", "Сетевая книга", file_size=0)
+        b_net_plain["path"] = "//nas/books/book.fb2"
+        b_net_plain["file_size"] = None
+
+        with patch(
+            "ui.widgets.converter_queue_cards.os.stat",
+            side_effect=AssertionError("os.stat не должен вызываться для archive_entry и сетевых путей"),
+        ):
+            model.rebuild(
+                [
+                    (0, "b1", b_known, False),
+                    (1, "b2", b_unknown, False),
+                    (2, "b3", b_second_known, False),
+                    (3, "b4", b_net_plain, False),
+                ],
+                settings,
+                lang="ru",
+            )
+
+        r1 = model.row_for_item_id("b1")
+        r2 = model.row_for_item_id("b2")
+        r3 = model.row_for_item_id("b3")
+        r4 = model.row_for_item_id("b4")
+        self.assertEqual(model.entry_at(r1)["file_size_text"], "1.2 МБ")
+        self.assertEqual(model.entry_at(r2)["file_size_text"], "")
+        self.assertEqual(model.entry_at(r3)["file_size_text"], "722 КБ")
+        self.assertEqual(model.entry_at(r4)["file_size_text"], "")
+
+        # После гидратации file_size подтягивается через notify_item_changed без os.stat
+        b_unknown["file_size"] = 936960
+        with patch(
+            "ui.widgets.converter_queue_cards.os.stat",
+            side_effect=AssertionError("notify_item_changed не должен вызывать os.stat для archive_entry"),
+        ):
+            model.notify_item_changed("b2")
+        self.assertEqual(model.entry_at(r2)["file_size_text"], "915 КБ")
+
+    def test_lazy_cover_pending_card_paint_and_inspector_loading_to_missing_transition(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        from PyQt6.QtWidgets import QLabel
+
+        from core.i18n import tr
+
+        LOCALE.set_language("ru")
+
+        # 1. Отрисовка карточки с lazy_cover_pending=True и cover_bytes=None в обеих темах
+        model = ConverterQueueModel()
+        settings = {"device_profile": "kindle", "output_format": "kfx"}
+        b_lazy = _make_book("lazy1", "Ленивая книга", cover_bytes=None, file_size=1258291)
+        b_lazy["lazy_cover_pending"] = True
+        model.rebuild([(0, "lazy1", b_lazy, False)], settings, lang="ru")
+
+        view = ConverterQueueCardsView()
+        try:
+            view.setModel(model)
+            delegate = ConverterQueueCardDelegate(view, tokens=DEFAULT_THEME_TOKENS["dark"])
+            canvas = QPixmap(720, 100)
+            canvas.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(canvas)
+            book_idx = model.index(model.row_for_item_id("lazy1"), 0)
+            for theme_name in ("dark", "light"):
+                delegate.set_tokens(DEFAULT_THEME_TOKENS[theme_name])
+                opt = QStyleOptionViewItem()
+                opt.rect = QRect(0, 0, 700, 78)
+                opt.widget = view
+                delegate.paint(painter, opt, book_idx)
+            painter.end()
+        finally:
+            view.deleteLater()
+
+        # 2. Инспектор: lazy_cover_pending=True -> «Загрузка обложки...», после гидратации -> «Обложка отсутствует»
+        class _InspectorHost(QueueTableViewMixin, QObject):
+            def __init__(self):
+                super().__init__()
+                self.app_settings = {}
+                self.files_data = {
+                    "lazy1": {
+                        "item_id": "lazy1",
+                        "path": "/tmp/lib.zip",
+                        "archive_entry": "141934.fb2",
+                        "meta": {"title": "Ленивая книга", "annotation": ""},
+                        "baseline_meta": {"title": "Ленивая книга", "annotation": ""},
+                        "orig_meta": None,
+                        "cover_bytes": None,
+                        "cover_mime": None,
+                        "cover_modified": False,
+                        "lazy_cover_pending": True,
+                    }
+                }
+                self._cover_lbl = QLabel()
+                self._cover_info_lbl = QLabel()
+                self._table_item = MagicMock()
+                self._table_item.data.side_effect = lambda role: "lazy1" if role == Qt.ItemDataRole.UserRole else None
+                table = MagicMock()
+                table.item.return_value = self._table_item
+                self.views = SimpleNamespace(
+                    converter=SimpleNamespace(
+                        cover_preview_lbl=self._cover_lbl,
+                        cover_info_label=self._cover_info_lbl,
+                        btn_replace_cover=MagicMock(),
+                        btn_reset_cover=MagicMock(),
+                        btn_lookup_online=MagicMock(),
+                        btn_cover_studio=MagicMock(),
+                        table=table,
+                        converter_cards_model=MagicMock(),
+                        converter_inspector=MagicMock(),
+                    )
+                )
+
+            def _get_selected_visible_rows(self):
+                return [0]
+
+            def _get_active_visible_rows(self):
+                return [0]
+
+        host = _InspectorHost()
+        try:
+            host._update_cover_preview_for_rows([0])
+            self.assertEqual(host._cover_lbl.text(), tr("library.cover_loading"))
+
+            host._apply_hydrated_library_data("lazy1", None, None, None)
+            self.assertFalse(host.files_data["lazy1"]["lazy_cover_pending"])
+            self.assertEqual(host._cover_lbl.text(), tr("converter.cover_missing"))
+        finally:
+            host._cover_lbl.deleteLater()
+            host._cover_info_lbl.deleteLater()
+            host.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

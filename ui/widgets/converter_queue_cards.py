@@ -46,6 +46,7 @@ from core.queue_services import (
     format_group_book_count,
     has_book_overrides,
 )
+from core.workers.import_workers import _is_network_or_external_path
 from ui.svg_icons import SvgIconLabel, render_svg_pixmap
 from ui.theme import DEFAULT_THEME_TOKENS, parse_qcolor
 from ui.widgets.table_delegates import draw_vector_checkbox
@@ -88,8 +89,10 @@ def _resolve_file_size_bytes(data: Mapping[str, Any]) -> int | None:
         val = data.get(key)
         if isinstance(val, (int, float)) and val > 0:
             return int(val)
+    if data.get("archive_entry"):
+        return None
     path = str(data.get("path") or "").strip()
-    if path:
+    if path and not _is_network_or_external_path(path):
         try:
             st = os.stat(path)
             if st.st_size > 0:
@@ -107,6 +110,7 @@ class ConverterQueueModel(QAbstractListModel):
         self._entries: list[dict[str, Any]] = []
         self._row_by_item_id: dict[str, int] = {}
         self._size_cache: dict[str, int] = {}
+        self._lang: str = str(LOCALE.lang_code or "ru")
 
     def rowCount(self, parent: QModelIndex | None = None) -> int:
         if parent is not None and parent.isValid():
@@ -167,6 +171,7 @@ class ConverterQueueModel(QAbstractListModel):
     ) -> None:
         """Пересобирает сгруппированный список из видимых строк таблицы очереди."""
         eff_lang = str(lang or LOCALE.lang_code or "ru")
+        self._lang = eff_lang
         ordered_pairs: list[tuple[str, Mapping[str, Any]]] = []
         row_meta_map: dict[str, tuple[int, bool]] = {}
         for table_row, item_id, data, checked in visible_rows:
@@ -203,14 +208,14 @@ class ConverterQueueModel(QAbstractListModel):
 
             for item_id, item_data in grp["items"]:
                 table_row, is_checked = row_meta_map.get(item_id, (-1, False))
-                path_key = str(item_data.get("path") or "")
-                size_bytes = self._size_cache.get(path_key) if path_key else None
+                cache_key = str(item_id or item_data.get("source_key") or "")
+                size_bytes = self._size_cache.get(cache_key) if cache_key else None
                 if size_bytes is None:
                     resolved = _resolve_file_size_bytes(item_data)
                     if resolved is not None:
                         size_bytes = resolved
-                        if path_key:
-                            self._size_cache[path_key] = resolved
+                        if cache_key:
+                            self._size_cache[cache_key] = resolved
                 size_text = format_file_size_human(size_bytes, lang=eff_lang) if size_bytes else ""
                 on_reader = bool(on_reader_checker(item_data)) if on_reader_checker is not None else False
                 row_idx = len(new_entries)
@@ -252,6 +257,15 @@ class ConverterQueueModel(QAbstractListModel):
         row = self._row_by_item_id.get(item_id)
         if row is None or not (0 <= row < len(self._entries)):
             return
+        entry = self._entries[row]
+        if not entry.get("file_size_text"):
+            item_data = entry.get("data") or {}
+            resolved = _resolve_file_size_bytes(item_data)
+            if resolved is not None:
+                cache_key = str(item_id or item_data.get("source_key") or "")
+                if cache_key:
+                    self._size_cache[cache_key] = resolved
+                entry["file_size_text"] = format_file_size_human(resolved, lang=self._lang)
         idx = self.index(row, 0)
         self.dataChanged.emit(idx, idx, [ROLE_ROW_DATA])
 
@@ -534,6 +548,30 @@ class ConverterQueueCardDelegate(QStyledItemDelegate):
             painter.setPen(QPen(cov_border, 1.0))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(cov_rect, 4.0, 4.0)
+        elif data.get("lazy_cover_pending"):
+            accent_col = self._tok("accent", "#5E9BFF")
+            ph_bg = QColor(accent_col)
+            ph_bg.setAlpha(28)
+            ph_border = QColor(accent_col)
+            ph_border.setAlpha(140)
+            painter.setPen(QPen(ph_border, 1.0))
+            painter.setBrush(ph_bg)
+            painter.drawRoundedRect(cov_rect, 4.0, 4.0)
+            icon_col = QColor(accent_col)
+            icon_col.setAlpha(190)
+            ph_icon = render_svg_pixmap("refresh", icon_col, size=16, dpr=dpr)
+            if not ph_icon.isNull():
+                ix = int(round(cov_rect.center().x() - 8.0))
+                iy = int(round(cov_rect.center().y() - 8.0))
+                painter.drawPixmap(ix, iy, ph_icon)
+            bar_col = QColor(accent_col)
+            bar_col.setAlpha(175)
+            painter.save()
+            cov_clip = QPainterPath()
+            cov_clip.addRoundedRect(cov_rect, 4.0, 4.0)
+            painter.setClipPath(cov_clip)
+            painter.fillRect(QRectF(cov_rect.left(), cov_rect.bottom() - 2.5, cov_rect.width() * 0.65, 2.5), bar_col)
+            painter.restore()
         else:
             ph_bg = QColor(self._tok("row_border", "#2D323E"))
             ph_bg.setAlpha(95)
