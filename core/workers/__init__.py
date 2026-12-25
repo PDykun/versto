@@ -57,7 +57,7 @@ def stop_qthread_safely(worker, timeout_ms=2500, label=""):
             worker.requestInterruption()
         if not worker.isRunning():
             return True
-        if worker.wait(int(timeout_ms)):
+        if int(timeout_ms) > 0 and worker.wait(int(timeout_ms)):
             return True
     except RuntimeError:
         return True
@@ -269,9 +269,15 @@ class BackgroundTaskWorker(QThread):
 
     finished_task = pyqtSignal(object, object)
 
-    def __init__(self, fn, parent=None):
+    def __init__(self, fn, parent=None, cancel_event=None):
         super().__init__(parent)
         self._fn = fn
+        self._cancel_event = cancel_event
+
+    def cancel(self):
+        if self._cancel_event is not None:
+            self._cancel_event.set()
+        self.requestInterruption()
 
     def run(self):
         try:

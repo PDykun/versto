@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -112,7 +114,10 @@ class LibraryTaskRunner:
         registry = self._get_worker_registry(is_preview)
 
         worker_cls = self._bg_worker_factory()
-        worker = worker_cls(work, parent=self._parent_qobject())
+        if worker_cls is BackgroundTaskWorker:
+            worker = worker_cls(work, parent=self._parent_qobject(), cancel_event=cancel_event)
+        else:
+            worker = worker_cls(work, parent=self._parent_qobject())
         registry.add(worker)
         if is_preview:
             self._host._lib_preview_worker = worker
@@ -146,7 +151,15 @@ class LibraryTaskRunner:
         worker.start()
         return True
 
-    def drain_all_workers(self, timeout_ms: int = 2500) -> None:
+    def cancel_all_channels(self) -> None:
+        """Инвалидирует все каналы библиотеки и сигнализирует отмену активным задачам."""
+        for channel in _CHANNEL_REQ_ATTRS:
+            self.invalidate_channel(channel)
+        for ev in list(self._channel_cancel_events.values()):
+            ev.set()
+        self._channel_cancel_events.clear()
+
+    def drain_all_workers(self, timeout_ms: int = 1500) -> None:
         """Инвалидирует все каналы и дожидается завершения всех активных воркеров (запросы + превью)."""
         preview_timer = getattr(self._host, "_lib_preview_timer", None)
         if preview_timer is not None:
@@ -156,11 +169,7 @@ class LibraryTaskRunner:
             except RuntimeError:
                 pass
 
-        for channel in _CHANNEL_REQ_ATTRS:
-            self.invalidate_channel(channel)
-        for ev in list(self._channel_cancel_events.values()):
-            ev.set()
-        self._channel_cancel_events.clear()
+        self.cancel_all_channels()
 
         workers: list[Any] = []
         seen: set[int] = set()
@@ -173,8 +182,11 @@ class LibraryTaskRunner:
         if single_preview is not None and id(single_preview) not in seen:
             workers.append(single_preview)
 
+        total_ms = max(0, int(timeout_ms))
+        deadline = time.monotonic() + float(total_ms) / 1000.0
         for worker in workers:
-            stop_qthread_safely(worker, timeout_ms=int(timeout_ms), label="library_worker")
+            rem_ms = min(total_ms, max(0, math.ceil((deadline - time.monotonic()) * 1000.0)))
+            stop_qthread_safely(worker, timeout_ms=rem_ms, label="library_worker")
 
     def start_indexing(
         self,

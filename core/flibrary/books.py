@@ -425,14 +425,24 @@ def resolve_flibrary_book_sources(
     extra_sources: dict[str, str] | None = None,
     extra_sources_disabled: tuple[str, ...] | list[str] | set[str] | None = None,
     cancel_event=None,
+    progress_callback=None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Пакетно материализует выбранные книги сжатой коллекции в кэш для конвертера/ридера."""
     resolved: list[dict[str, Any]] = []
     missing: list[str] = []
     zip_cache: dict[str, Any] = {}
-    for book in book_rows or []:
+    rows = list(book_rows or [])
+    total = len(rows)
+    for idx, book in enumerate(rows, 1):
         if cancel_event is not None and cancel_event.is_set():
             break
+        if progress_callback is not None:
+            label = (
+                (book.get("title") if isinstance(book, dict) else "")
+                or (book.get("file") if isinstance(book, dict) else "")
+                or "?"
+            )
+            progress_callback(idx, total, label)
         try:
             entry = materialize_flibrary_book(
                 inpx_path,
@@ -447,6 +457,8 @@ def resolve_flibrary_book_sources(
         except Exception as exc:
             logger.warning("Не удалось извлечь книгу из FLibrary 7z (%s): %s", book.get("file"), exc)
             entry = None
+        if cancel_event is not None and cancel_event.is_set():
+            break
         if entry is None:
             entry = resolve_book_source(inpx_path, book, zip_cache=zip_cache, books_dir=books_dir)
         if entry is not None:

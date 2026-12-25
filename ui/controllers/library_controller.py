@@ -8,9 +8,9 @@ import sqlite3
 import threading
 from urllib.parse import unquote
 
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from PyQt6.QtGui import QPixmap
-from PyQt6.QtWidgets import QFileDialog
+from PyQt6.QtWidgets import QFileDialog, QWidget
 
 from core.error_messages import format_user_error
 from core.fb2_genres import get_genre_label
@@ -60,6 +60,7 @@ from ui.controllers.library_tree_view import (
 from ui.controllers.online_library_controller import OnlineLibraryControllerMixin
 from ui.controllers.smart_shelves_controller_mixin import SmartShelvesControllerMixin
 from ui.dialogs import (
+    ImportProgressDialog,
     OnlineLibrarySourceDialog,
     ask_themed_text,
     show_themed_confirm,
@@ -68,6 +69,12 @@ from ui.dialogs import (
 from ui.pages import PAGE_CONVERTER_INDEX, PAGE_LIBRARY_INDEX
 
 logger = get_logger("app")
+
+
+class _ResolveProgressBridge(QObject):
+    """Потокобезопасный мост для передачи прогресса подготовки книг из рабочего потока в UI."""
+
+    progress = pyqtSignal(int, int, str)
 
 
 class LibraryController(
@@ -94,6 +101,8 @@ class LibraryController(
             "_lib_search_timer",
             "_lib_note_timer",
             "_lib_preview_timer",
+            "_lib_resolve_dlg_timer",
+            "_lib_resolve_progress_dlg",
             "_lib_adv_req_id",
             "_lib_preview_req_id",
             "_lib_current_book",
@@ -1047,7 +1056,7 @@ class LibraryController(
 
         self._run_series_books_action(book_row, _on_loaded)
 
-    def _resolve_active_library_books(self, inpx_path, rows, *, cancel_event=None):
+    def _resolve_active_library_books(self, inpx_path, rows, *, cancel_event=None, progress_callback=None):
         active_src = self._get_active_inpx_source()
         books_dir = self._get_active_inpx_books_dir()
         if is_inpx_7z_source(active_src):
@@ -1060,8 +1069,134 @@ class LibraryController(
                 extra_sources=dict(getattr(active_src, "extra_sources", {}) or {}),
                 extra_sources_disabled=tuple(getattr(active_src, "extra_sources_disabled", ()) or ()),
                 cancel_event=cancel_event,
+                progress_callback=progress_callback,
             )
-        return resolve_book_sources(inpx_path, rows, books_dir=books_dir)
+        return resolve_book_sources(
+            inpx_path,
+            rows,
+            books_dir=books_dir,
+            cancel_event=cancel_event,
+            progress_callback=progress_callback,
+        )
+
+    def _cleanup_library_resolve_progress(self, dlg=None, timer=None, bridge=None):
+        target_timer = timer if timer is not None else getattr(self, "_lib_resolve_dlg_timer", None)
+        if target_timer is not None:
+            if getattr(self, "_lib_resolve_dlg_timer", None) is target_timer:
+                self._lib_resolve_dlg_timer = None
+            try:
+                if target_timer.isActive():
+                    target_timer.stop()
+                try:
+                    target_timer.timeout.disconnect()
+                except (TypeError, RuntimeError):
+                    pass
+                target_timer.deleteLater()
+            except RuntimeError:
+                pass
+        target_dlg = dlg if dlg is not None else getattr(self, "_lib_resolve_progress_dlg", None)
+        if target_dlg is not None:
+            if getattr(self, "_lib_resolve_progress_dlg", None) is target_dlg:
+                self._lib_resolve_progress_dlg = None
+            try:
+                if hasattr(target_dlg, "finish_and_close"):
+                    target_dlg.finish_and_close()
+                else:
+                    target_dlg.close()
+                target_dlg.deleteLater()
+            except RuntimeError:
+                pass
+        if bridge is not None:
+            try:
+                bridge.disconnect()
+            except (TypeError, RuntimeError):
+                pass
+            try:
+                bridge.deleteLater()
+            except RuntimeError:
+                pass
+
+    def _run_library_resolve_books(self, inpx_path, rows, on_resolved):
+        LibraryController._cleanup_library_resolve_progress(self)
+        cancel_ev = threading.Event()
+        status_text = tr("library.status_resolving_books", count=len(rows))
+        if self._libv("lbl_lib_results_info") is not None:
+            self._libv("lbl_lib_results_info").setText(status_text)
+
+        dlg = None
+        dlg_timer = None
+        bridge = None
+        parent_w = self._qt_parent()
+        if isinstance(parent_w, QWidget):
+            dlg = ImportProgressDialog(
+                parent_w,
+                title=tr("library.resolve_progress_title"),
+                initial_status=status_text,
+                cancelling_text=tr("library.resolving_cancelling"),
+                progress_key="library.resolving_progress",
+            )
+            bridge = _ResolveProgressBridge(parent_w)
+            bridge.progress.connect(dlg.update_progress)
+            self._lib_resolve_progress_dlg = dlg
+
+            def _on_cancel(ce=cancel_ev, d=dlg, br=bridge):
+                ce.set()
+                try:
+                    self._get_library_task_runner().invalidate_channel("_lib_resolve_req_id")
+                except Exception as exc:
+                    logger.debug("Не удалось отменить канал подготовки книг: %s", exc)
+                self._cleanup_library_resolve_progress(
+                    dlg=d,
+                    timer=getattr(self, "_lib_resolve_dlg_timer", None),
+                    bridge=br,
+                )
+                if self._libv("lbl_lib_results_info") is not None:
+                    self._libv("lbl_lib_results_info").setText(tr("library.status_resolve_cancelled"))
+
+            dlg.cancel_requested.connect(_on_cancel)
+            dlg_timer = QTimer(parent_w)
+            dlg_timer.setSingleShot(True)
+
+            def _show_dlg(d=dlg, ce=cancel_ev):
+                try:
+                    if not getattr(self, "_closing", False) and not ce.is_set() and not d.isVisible():
+                        d.open()
+                except RuntimeError:
+                    pass
+
+            dlg_timer.timeout.connect(_show_dlg)
+            self._lib_resolve_dlg_timer = dlg_timer
+            dlg_timer.start(200)
+
+        progress_cb = bridge.progress.emit if bridge is not None else None
+
+        def _work(p=inpx_path, b=rows, ce=cancel_ev, pcb=progress_cb):
+            return self._resolve_active_library_books(p, b, cancel_event=ce, progress_callback=pcb)
+
+        def _on_done(res, err, ce=cancel_ev, d=dlg, tm=dlg_timer, br=bridge):
+            self._cleanup_library_resolve_progress(dlg=d, timer=tm, bridge=br)
+            if ce.is_set():
+                if self._libv("lbl_lib_results_info") is not None:
+                    self._libv("lbl_lib_results_info").setText(tr("library.status_resolve_cancelled"))
+                return
+            if err is not None:
+                logger.error("Ошибка поиска файлов библиотеки: %s", err)
+                if self._libv("lbl_lib_results_info") is not None:
+                    self._libv("lbl_lib_results_info").setText("")
+                show_themed_message(
+                    self._qt_parent(),
+                    tr("common.error"),
+                    tr("library.err_resolve_books", e=format_user_error(err)),
+                    "error",
+                )
+                return
+            on_resolved(*(res or ([], [])))
+
+        started = self._run_library_bg_query("_lib_resolve_req_id", _work, _on_done, cancel_event=cancel_ev)
+        if started is False:
+            self._cleanup_library_resolve_progress(dlg=dlg, timer=dlg_timer, bridge=bridge)
+            if self._libv("lbl_lib_results_info") is not None:
+                self._libv("lbl_lib_results_info").setText("")
 
     def _send_library_books_to_reader(self, book_rows):
         """Загружает метаданные выбранных книг из INPX, конвертирует и отправляет на ридер выбранным в настройках способом."""
@@ -1075,26 +1210,17 @@ class LibraryController(
         rows = list(book_rows or [])
         if not rows:
             return
-        is_7z = is_inpx_7z_source(self._get_active_inpx_source())
-        if self._libv("lbl_lib_results_info") is not None:
-            self._libv("lbl_lib_results_info").setText(tr("library.details_loading"))
-        cancel_ev = threading.Event() if is_7z else None
-        self._run_library_bg_query(
-            "_lib_resolve_req_id",
-            lambda p=inpx_path, b=rows, ce=cancel_ev: self._resolve_active_library_books(p, b, cancel_event=ce),
-            lambda res, err: (
-                self._start_library_books_to_reader(*(res or ([], [])))
-                if err is None
-                else logger.error("Ошибка поиска файлов библиотеки: %s", err)
-            ),
-            cancel_event=cancel_ev,
-        )
+        LibraryController._run_library_resolve_books(self, inpx_path, rows, self._start_library_books_to_reader)
 
     def _start_library_books_to_reader(self, resolved, missing):
         if self._has_blocking_workers():
+            if self._libv("lbl_lib_results_info") is not None:
+                self._libv("lbl_lib_results_info").setText("")
             show_themed_message(self._qt_parent(), tr("common.warning"), tr("common.busy_workers_warning"), "warning")
             return
         if not resolved:
+            if self._libv("lbl_lib_results_info") is not None:
+                self._libv("lbl_lib_results_info").setText("")
             show_themed_message(
                 self._qt_parent(),
                 tr("common.warning"),
@@ -1156,20 +1282,7 @@ class LibraryController(
         rows = list(book_rows or [])
         if not rows:
             return
-        is_7z = is_inpx_7z_source(self._get_active_inpx_source())
-        if self._libv("lbl_lib_results_info") is not None:
-            self._libv("lbl_lib_results_info").setText(tr("library.details_loading"))
-        cancel_ev = threading.Event() if is_7z else None
-        self._run_library_bg_query(
-            "_lib_resolve_req_id",
-            lambda p=inpx_path, b=rows, ce=cancel_ev: self._resolve_active_library_books(p, b, cancel_event=ce),
-            lambda res, err: (
-                self._finish_send_library_books_to_converter(*(res or ([], [])))
-                if err is None
-                else logger.error("Ошибка поиска файлов библиотеки: %s", err)
-            ),
-            cancel_event=cancel_ev,
-        )
+        LibraryController._run_library_resolve_books(self, inpx_path, rows, self._finish_send_library_books_to_converter)
 
     def _notify_library_info(self, title, text):
         """Показывает неблокирующий toast при наличии show_toast, иначе тематический диалог."""
@@ -1180,6 +1293,8 @@ class LibraryController(
 
     def _finish_send_library_books_to_converter(self, resolved, missing):
         if not resolved:
+            if self._libv("lbl_lib_results_info") is not None:
+                self._libv("lbl_lib_results_info").setText("")
             show_themed_message(
                 self._qt_parent(),
                 tr("common.warning"),

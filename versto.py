@@ -426,7 +426,7 @@ def main():
         sys.exit(0)
     single_instance.start_server()
     app.aboutToQuit.connect(single_instance.close)
-    app.aboutToQuit.connect(lambda: wait_orphaned_threads(3000))
+    app.aboutToQuit.connect(lambda: wait_orphaned_threads(500))
 
     app.setStyle("Fusion")
     app_icon = _load_app_window_icon(runtime.icons_dir, runtime.base_dir)

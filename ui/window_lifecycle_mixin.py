@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+import time
+
 from PyQt6.QtCore import QByteArray, QEvent, Qt
 from PyQt6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PyQt6.QtWidgets import QAbstractItemView
@@ -334,7 +337,7 @@ class MainWindowLifecycleMixin:
             except Exception as e:
                 logger.debug("Ошибка отключения нативного предпросмотра: %s", e)
 
-    def _stop_background_workers(self, timeout_ms=3000):
+    def _stop_background_workers(self, timeout_ms=1500):
         if hasattr(self, "_cancel_inflight_real_preview"):
             self._cancel_inflight_real_preview()
 
@@ -350,6 +353,7 @@ class MainWindowLifecycleMixin:
             "_custom_css_save_timer",
             "_import_dlg_timer",
             "_inpx_dlg_timer",
+            "_lib_resolve_dlg_timer",
             "_bg_progress_timer",
             "_lib_search_timer",
             "_online_search_debounce_timer",
@@ -376,6 +380,7 @@ class MainWindowLifecycleMixin:
             "_convert_progress_dlg",
             "_import_progress_dlg",
             "_inpx_progress_dlg",
+            "_lib_resolve_progress_dlg",
             "_bg_progress_dlg",
             "_fbc_setup_dlg",
             "_device_sync_dlg",
@@ -393,6 +398,10 @@ class MainWindowLifecycleMixin:
                 setattr(self, dlg_attr, None)
 
         from core.workers import stop_qthread_safely
+
+        lib_runner = getattr(self, "_lib_task_runner", None)
+        if lib_runner is not None and hasattr(lib_runner, "cancel_all_channels"):
+            lib_runner.cancel_all_channels()
 
         active = self._get_active_workers()
         seen_workers = {w for _, w in active}
@@ -420,8 +429,11 @@ class MainWindowLifecycleMixin:
             except RuntimeError:
                 pass
 
+        total_ms = max(0, int(timeout_ms))
+        deadline = time.monotonic() + float(total_ms) / 1000.0
         for name, worker in active:
-            stop_qthread_safely(worker, timeout_ms=timeout_ms, label=name)
+            rem_ms = min(total_ms, max(0, math.ceil((deadline - time.monotonic()) * 1000.0)))
+            stop_qthread_safely(worker, timeout_ms=rem_ms, label=name)
 
     def closeEvent(self, event):
         if (

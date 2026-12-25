@@ -297,12 +297,23 @@ def resolve_book_source(inpx_path, book_row, zip_cache=None, books_dir=""):
     return None
 
 
-def resolve_book_sources(inpx_path, book_rows, books_dir=""):
+def resolve_book_sources(inpx_path, book_rows, books_dir="", *, cancel_event=None, progress_callback=None):
     """Пакетно находит источники для списка книг INPX, переиспользуя индекс записей ZIP-архивов."""
     zip_cache = {}
     resolved = []
     missing = []
-    for book in (book_rows or []):
+    rows = list(book_rows or [])
+    total = len(rows)
+    for idx, book in enumerate(rows, 1):
+        if cancel_event is not None and cancel_event.is_set():
+            break
+        if progress_callback is not None:
+            label = (
+                (book.get("title") if isinstance(book, dict) else "")
+                or (book.get("file") if isinstance(book, dict) else "")
+                or "?"
+            )
+            progress_callback(idx, total, label)
         src = resolve_book_source(inpx_path, book, zip_cache=zip_cache, books_dir=books_dir)
         if src is not None:
             resolved.append(src)

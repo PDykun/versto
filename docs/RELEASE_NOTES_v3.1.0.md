@@ -1,4 +1,4 @@
-# Versto v3.1.0 (build 557)
+# Versto v3.1.0 (build 559)
 
 ## Русская версия
 
@@ -18,6 +18,8 @@
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
 ### _Исправления ошибок и безопасность_
+- _Библиотека → Конвертер / Ридер и закрытие приложения: при подготовке выбранных книг (включая коллекции с архивами на сетевых SMB-шарах) теперь отображается диалог прогресса с возможностью отмены вместо зависшего статуса «Загрузка аннотации и данных о файле...», ошибки и пустой результат корректно очищают статус и уведомляют пользователя; при закрытии приложения все фоновые воркеры используют общий дедлайн остановки и корректно получают сигнал отмены, что устраняет зависание главного потока и падение при принудительном завершении._
+- _Конвертер (пресеты): исправлен выбор варианта «Нет» в быстром списке пресетов правой панели — теперь выбор корректно сбрасывает активный пресет к настройкам по умолчанию._
 - _Импорт настроек библиотек: исправлена ошибка обращения к несуществующим полям итоговой сводки (`AttributeError`) и форматирования отсутствующих локальных путей после импорта конфигурации._
 - _Интерфейс на Windows: устранён двойной заголовок окна — при использовании системной рамки Windows дублирующиеся логотип и название приложения скрываются, а верхняя полоса превращается в компактную панель инструментов (36 px) с палитрой команд, переключателями панелей и темы._
 - _OPDS, валидация EPUB и перебор форматов при on-demand скачивании: добавлена автоматическая перепаковка вложенных EPUB-архивов Литрес (`ios.epub`) и определение перепутанных форматов (`fb3`/`fb2.zip` под видом `epub`); добавлена проверка валидности EPUB (`META-INF/container.xml`) перед отдачей по OPDS и после конвертации на лету с автоматическим переключением на конвертацию при повреждённом локальном EPUB; реализован многоформатный fallback при on-demand скачивании облачных книг, если первый формат отклонён сервером (например, HTTP 403/404), с безопасным логированием причины сбоя._
@@ -44,6 +46,8 @@
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 
 ### _Bug Fixes & Security_
+- _Library → Converter / Reader & app shutdown: preparing selected books (including collections backed by archives on SMB network shares) now displays a cancellable progress dialog instead of stalling on “Loading annotation and file info...”, and errors or empty results properly clear the status and notify the user; on application close, background workers share a bounded shutdown deadline and receive cancellation events, preventing main-thread hangs and force-quit crashes._
+- _Converter (presets): fixed selecting “None” in the right inspector quick-preset dropdown so it properly resets the active preset back to defaults._
 - _Library configuration import: fixed an `AttributeError` when reading import summary fields and properly formatted missing local paths in the post-import report._
 - _Windows UI: removed the duplicate window header — when the native Windows titlebar is used, the redundant app logo and title are hidden and the top bar collapses into a compact 36 px toolbar with the Command Palette, panel toggles, and theme switcher._
 - _OPDS EPUB validation & multi-format on-demand fallback: added automatic repacking of nested LitRes EPUB archives (`ios.epub`) and detection of mislabeled `fb3`/`fb2.zip` payloads returned as `epub`; added `META-INF/container.xml` validation before streaming EPUBs over OPDS and after on-the-fly conversion (falling back to conversion if a local EPUB is malformed); added multi-format fallback queue during on-demand cloud downloads when the first format is rejected (e.g. HTTP 403/404), with sanitized failure logging._

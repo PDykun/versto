@@ -148,8 +148,11 @@ class PresetsController(ContextAwareController):
         return False
 
     def on_quick_preset_selected(self, item_data):
-        if item_data == self._PRESET_NONE_DATA:
+        if item_data in (None, "", self._PRESET_NONE_DATA):
             self.reset_to_default_preset()
+            return
+        if isinstance(item_data, str):
+            self.apply_preset_by_name(item_data)
             return
         if not isinstance(item_data, dict) or not item_data.get("path"):
             return
