@@ -667,6 +667,7 @@ _WIDGET_REEXPORTS = frozenset(
         "AdaptiveProfileInfoLabel",
         "BadgeButton",
         "ColorPickerWidget",
+        "ElidedPathLabel",
         "FilenameTemplateBuilder",
         "FlowLayout",
         "FontPreviewDelegate",

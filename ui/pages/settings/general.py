@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout
 from core.config import UI_MODE_BASIC, UI_MODE_STUDIO, normalize_ui_mode
 from core.i18n import LOCALE, get_theme_choices, tr
 from ui.pages.settings.common import SettingsBuildRegistry, _register_card, _register_row
-from ui.theme import FormatComboBox, PillSelector, create_section_card
+from ui.theme import ElidedPathLabel, FormatComboBox, PillSelector, create_section_card
 
 
 @dataclass(slots=True)
@@ -127,8 +127,8 @@ def _build_presets_section(
     preset_ctrl_layout.setSpacing(8)
 
     user_preset_combo = FormatComboBox()
-    user_preset_combo.setMinimumWidth(220)
-    preset_ctrl_layout.addWidget(user_preset_combo)
+    user_preset_combo.setMinimumWidth(160)
+    preset_ctrl_layout.addWidget(user_preset_combo, 1)
 
     btn_preset_apply = QPushButton(tr("settings.btn_preset_apply"))
     btn_preset_apply.setObjectName("AccentButton")
@@ -180,6 +180,7 @@ def _build_presets_section(
         tr("settings.lbl_user_preset"),
         tr("settings.desc_user_preset"),
         preset_ctrl,
+        stacked=True,
     )
     s_layout.addWidget(card_presets)
     if hasattr(win, "_update_preset_buttons_state"):
@@ -229,10 +230,10 @@ def _build_save_section(
     dir_layout.setContentsMargins(0, 0, 0, 0)
     dir_layout.setSpacing(8)
 
-    lbl_custom_dir = QLabel(win.app_settings.get("custom_output_dir", os.path.expanduser("~")))
+    lbl_custom_dir = ElidedPathLabel(win.app_settings.get("custom_output_dir", os.path.expanduser("~")))
     lbl_custom_dir.setObjectName("RowDesc")
     lbl_custom_dir.setProperty("mono", True)
-    dir_layout.addWidget(lbl_custom_dir)
+    dir_layout.addWidget(lbl_custom_dir, 1)
 
     btn_choose_dir = QPushButton(tr("settings.btn_choose_dir"))
     btn_choose_dir.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -246,6 +247,7 @@ def _build_save_section(
         tr("settings.desc_custom_dir"),
         dir_widget,
         cond=lambda: win.app_settings.get("save_mode", "source") == "custom",
+        stacked=True,
     )
     s_layout.addWidget(card_save)
     return _SaveRefs(

@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core.config import get_default_library_output_dir
 from core.i18n import tr
 from ui.pages.settings.common import SettingsBuildRegistry, _is_true, _register_card, _register_row
-from ui.theme import PillSelector, create_section_card
+from ui.theme import ElidedPathLabel, PillSelector, create_section_card
 
 
 @dataclass(slots=True)
@@ -60,10 +60,10 @@ def _build_library_toggle_section(
     lib_out_layout.setSpacing(8)
 
     lib_out_path = str(win.app_settings.get("library_output_dir") or "").strip() or get_default_library_output_dir()
-    lbl_library_output_dir = QLabel(lib_out_path)
+    lbl_library_output_dir = ElidedPathLabel(lib_out_path)
     lbl_library_output_dir.setObjectName("RowDesc")
     lbl_library_output_dir.setProperty("mono", True)
-    lib_out_layout.addWidget(lbl_library_output_dir)
+    lib_out_layout.addWidget(lbl_library_output_dir, 1)
 
     btn_choose_library_output_dir = QPushButton(tr("settings.btn_choose_dir"))
     btn_choose_library_output_dir.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -76,6 +76,7 @@ def _build_library_toggle_section(
         tr("library.desc_output_dir"),
         lib_out_widget,
         cond=lib_cond,
+        stacked=True,
     )
 
     library_metadata_policy_selector = PillSelector(
@@ -93,6 +94,7 @@ def _build_library_toggle_section(
         tr("library.desc_metadata_policy"),
         library_metadata_policy_selector,
         cond=lib_cond,
+        stacked=True,
     )
 
     ustate_widget = QWidget()
@@ -102,10 +104,10 @@ def _build_library_toggle_section(
 
     default_ustate = os.path.join(getattr(win, "base_dir", "."), "user_state.db")
     cur_ustate = str(win.app_settings.get("user_state_db_path") or "").strip() or default_ustate
-    lbl_user_state_db_path = QLabel(cur_ustate)
+    lbl_user_state_db_path = ElidedPathLabel(cur_ustate)
     lbl_user_state_db_path.setObjectName("RowDesc")
     lbl_user_state_db_path.setProperty("mono", True)
-    ustate_layout.addWidget(lbl_user_state_db_path)
+    ustate_layout.addWidget(lbl_user_state_db_path, 1)
 
     btn_choose_user_state_db = QPushButton(tr("library.btn_choose_db"))
     btn_choose_user_state_db.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -123,32 +125,34 @@ def _build_library_toggle_section(
         tr("library.desc_user_state_db"),
         ustate_widget,
         cond=lib_cond,
+        stacked=True,
     )
 
     backup_widget = QWidget()
-    backup_layout = QHBoxLayout(backup_widget)
+    backup_layout = QGridLayout(backup_widget)
     backup_layout.setContentsMargins(0, 0, 0, 0)
-    backup_layout.setSpacing(8)
+    backup_layout.setHorizontalSpacing(8)
+    backup_layout.setVerticalSpacing(6)
 
     btn_user_state_export_json = QPushButton(tr("library.btn_export_json"))
     btn_user_state_export_json.setCursor(Qt.CursorShape.PointingHandCursor)
     btn_user_state_export_json.clicked.connect(win.export_user_state_json_clicked)
-    backup_layout.addWidget(btn_user_state_export_json)
+    backup_layout.addWidget(btn_user_state_export_json, 0, 0)
 
     btn_user_state_import_json = QPushButton(tr("library.btn_import_json"))
     btn_user_state_import_json.setCursor(Qt.CursorShape.PointingHandCursor)
     btn_user_state_import_json.clicked.connect(win.import_user_state_json_clicked)
-    backup_layout.addWidget(btn_user_state_import_json)
+    backup_layout.addWidget(btn_user_state_import_json, 0, 1)
 
     btn_user_state_export_csv = QPushButton(tr("library.btn_export_csv"))
     btn_user_state_export_csv.setCursor(Qt.CursorShape.PointingHandCursor)
     btn_user_state_export_csv.clicked.connect(win.export_user_state_csv_clicked)
-    backup_layout.addWidget(btn_user_state_export_csv)
+    backup_layout.addWidget(btn_user_state_export_csv, 1, 0)
 
     btn_user_state_export_md = QPushButton(tr("library.btn_export_highlights_md"))
     btn_user_state_export_md.setCursor(Qt.CursorShape.PointingHandCursor)
     btn_user_state_export_md.clicked.connect(win.export_highlights_markdown_clicked)
-    backup_layout.addWidget(btn_user_state_export_md)
+    backup_layout.addWidget(btn_user_state_export_md, 1, 1)
 
     _register_row(
         registry, card_lib, "library", l_lib,
@@ -156,6 +160,7 @@ def _build_library_toggle_section(
         tr("library.desc_user_state_backup"),
         backup_widget,
         cond=lib_cond,
+        stacked=True,
     )
 
     btn_manage_shelves = QPushButton(tr("library.btn_manage_shelves"))

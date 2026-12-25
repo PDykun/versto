@@ -89,8 +89,9 @@ def _register_row(
     *,
     cond: Callable[[], bool] | None = None,
     extra_widgets: list[tuple[QWidget, Callable[[], bool]]] | None = None,
+    stacked: bool = False,
 ) -> QWidget:
-    row_widget: QWidget = add_setting_row(parent_layout, title, subtitle, right_widget)
+    row_widget: QWidget = add_setting_row(parent_layout, title, subtitle, right_widget, stacked=stacked)
     registry.rows.append({
         "widget": row_widget,
         "card": card,

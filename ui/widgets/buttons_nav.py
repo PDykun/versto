@@ -6,7 +6,16 @@ import math
 
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPalette, QPen
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QSizePolicy, QStyle, QStyleOptionButton, QWidget
+from PyQt6.QtWidgets import (
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QPushButton,
+    QSizePolicy,
+    QStyle,
+    QStyleOptionButton,
+    QWidget,
+)
 
 from core.i18n import tr
 from ui.theme import parse_qcolor
@@ -437,7 +446,7 @@ class NavTabButton(BadgeButton):
 
 
 class PillSelector(QWidget):
-    """Горизонтальный переключатель-пилюля."""
+    """Горизонтальный (или сеточный при max_cols) переключатель-пилюля."""
 
     def __init__(
         self,
@@ -450,6 +459,7 @@ class PillSelector(QWidget):
         expand: bool = False,
         icon_map: dict[str, str] | None = None,
         tooltip_map: dict[str, str] | None = None,
+        max_cols: int | None = None,
     ):
         super().__init__(parent)
         self._callbacks = [callback] if callback else []
@@ -457,34 +467,43 @@ class PillSelector(QWidget):
         self._current_val = None
         self._compact = bool(compact)
         self._expand = bool(expand)
+        self._max_cols = int(max_cols) if max_cols and int(max_cols) > 0 else None
         icon_map = icon_map or {}
         tooltip_map = tooltip_map or {}
 
-        outer_layout = QHBoxLayout(self)
-        outer_layout.setContentsMargins(0, 0, 0, 0)
-        outer_layout.setSpacing(0)
+        use_grid = (self._max_cols is not None) and (not segmented)
 
         h_pol = QSizePolicy.Policy.Expanding if self._expand else QSizePolicy.Policy.Fixed
         self.setSizePolicy(h_pol, QSizePolicy.Policy.Fixed)
 
-        if segmented:
-            container = QFrame(self)
-            container.setObjectName("SegmentedSwitch")
-            if self._compact:
-                container.setProperty("compact", True)
-            container.setSizePolicy(h_pol, QSizePolicy.Policy.Fixed)
-            layout = QHBoxLayout(container)
-            pad = 2 if self._compact else 3
-            layout.setContentsMargins(pad, pad, pad, pad)
-            layout.setSpacing(2)
-            outer_layout.addWidget(container, 1 if self._expand else 0)
+        if use_grid:
+            layout: QHBoxLayout | QGridLayout = QGridLayout(self)
+            layout.setContentsMargins(0, 0, 0, 0)
+            sp = 4 if self._compact else 6
+            layout.setHorizontalSpacing(sp)
+            layout.setVerticalSpacing(sp)
         else:
-            layout = outer_layout
-            layout.setSpacing(4 if self._compact else 6)
+            outer_layout = QHBoxLayout(self)
+            outer_layout.setContentsMargins(0, 0, 0, 0)
+            outer_layout.setSpacing(0)
+            if segmented:
+                container = QFrame(self)
+                container.setObjectName("SegmentedSwitch")
+                if self._compact:
+                    container.setProperty("compact", True)
+                container.setSizePolicy(h_pol, QSizePolicy.Policy.Fixed)
+                layout = QHBoxLayout(container)
+                pad = 2 if self._compact else 3
+                layout.setContentsMargins(pad, pad, pad, pad)
+                layout.setSpacing(2)
+                outer_layout.addWidget(container, 1 if self._expand else 0)
+            else:
+                layout = outer_layout
+                layout.setSpacing(4 if self._compact else 6)
 
         from ui.svg_icons import SvgIconButton
 
-        for opt in options:
+        for idx, opt in enumerate(options):
             label, val = opt if isinstance(opt, tuple) else (str(opt), str(opt))
             icon_name = icon_map.get(val)
             if icon_name:
@@ -501,14 +520,17 @@ class PillSelector(QWidget):
                 btn.setProperty("segmented", True)
             if self._compact:
                 btn.setProperty("compact", True)
-            if self._expand and not icon_name:
+            if (self._expand or use_grid) and not icon_name:
                 btn.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
             elif not icon_name:
                 btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self._buttons[val] = btn
-            if self._expand:
+            if isinstance(layout, QGridLayout) and self._max_cols is not None:
+                row, col = divmod(idx, self._max_cols)
+                layout.addWidget(btn, row, col)
+            elif self._expand:
                 layout.addWidget(btn, 0)
             else:
                 layout.addWidget(btn, 0, Qt.AlignmentFlag.AlignVCenter)

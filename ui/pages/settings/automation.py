@@ -283,6 +283,7 @@ def _build_metadata_lookup_section(
         tr("settings.lbl_lookup_providers"),
         tr("settings.desc_lookup_providers"),
         prov_widget,
+        stacked=True,
     )
 
     google_books_key_edit = QLineEdit(str(win.app_settings.get("google_books_api_key", "")))

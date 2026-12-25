@@ -119,6 +119,7 @@ def _build_format_section(
         fmt_options,
         default=win.app_settings.get("output_format", DEFAULT_OUTPUT_FORMAT),
         callback=win.on_format_changed,
+        max_cols=5,
     )
     _register_row(
         registry, card_fmt, "format", l_fmt,
@@ -619,6 +620,7 @@ def _build_title_pagemap_section(
         tr("settings.lbl_page_map"),
         tr("settings.desc_page_map"),
         pm_widget,
+        stacked=True,
     )
     s_layout.addWidget(card_meta)
     return _TitlePageMapRefs(

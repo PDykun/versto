@@ -16,6 +16,7 @@ from ui.widgets.color_picker import (
 )
 from ui.widgets.common_ui import (
     AdaptiveProfileInfoLabel,
+    ElidedPathLabel,
     FormatComboBox,
     RoundedPopupEventFilter,
     ToastNotification,
@@ -83,6 +84,7 @@ __all__ = [
     "ConverterQueueCardDelegate",
     "ConverterQueueCardsView",
     "ConverterQueueModel",
+    "ElidedPathLabel",
     "FilenameTemplateBuilder",
     "FlowLayout",
     "FontPreviewDelegate",

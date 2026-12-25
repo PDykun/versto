@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent, QObject, Qt, QTimer
+from PyQt6.QtCore import QEvent, QObject, QSize, Qt, QTimer
 from PyQt6.QtGui import QFontMetrics, QPainter, QPainterPath, QPalette, QPen
 from PyQt6.QtWidgets import (
     QAbstractSpinBox,
@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QMenu,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
 )
 
@@ -31,17 +32,15 @@ def create_section_card(title_text):
     return card, vbox
 
 
-def add_setting_row(parent_layout, title, subtitle, right_widget):
+def add_setting_row(parent_layout, title, subtitle, right_widget, *, stacked: bool = False):
     row_widget = QFrame()
     row_widget.setObjectName("SettingRow")
-    row = QHBoxLayout(row_widget)
-    row.setContentsMargins(0, 8, 0, 4)
-    row.setSpacing(12)
 
     left = QVBoxLayout()
     left.setSpacing(2)
     t_lbl = QLabel(title)
     t_lbl.setObjectName("RowTitle")
+    t_lbl.setWordWrap(True)
     left.addWidget(t_lbl)
     if subtitle:
         s_lbl = QLabel(subtitle)
@@ -49,10 +48,56 @@ def add_setting_row(parent_layout, title, subtitle, right_widget):
         s_lbl.setWordWrap(True)
         left.addWidget(s_lbl)
 
-    row.addLayout(left, 1)
-    row.addWidget(right_widget, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    if stacked:
+        row = QVBoxLayout(row_widget)
+        row.setContentsMargins(0, 8, 0, 6)
+        row.setSpacing(8)
+        row.addLayout(left)
+        h_pol = right_widget.sizePolicy().horizontalPolicy()
+        if h_pol in (QSizePolicy.Policy.Expanding, QSizePolicy.Policy.MinimumExpanding):
+            row.addWidget(right_widget)
+        else:
+            row.addWidget(right_widget, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    else:
+        row = QHBoxLayout(row_widget)
+        row.setContentsMargins(0, 8, 0, 4)
+        row.setSpacing(12)
+        row.addLayout(left, 1)
+        row.addWidget(right_widget, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
     parent_layout.addWidget(row_widget)
     return row_widget
+
+
+class ElidedPathLabel(QLabel):
+    """Однострочная метка пути с элидированием середины (ElideMiddle) и полным путём в тултипе."""
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(80)
+        self.setText(text)
+
+    def setText(self, text: str | None) -> None:
+        clean = str(text or "")
+        super().setText(clean)
+        self.setToolTip(clean)
+        self.updateGeometry()
+        self.update()
+
+    def minimumSizeHint(self) -> QSize:
+        base = super().minimumSizeHint()
+        return QSize(min(80, base.width()) if base.width() > 0 else 80, base.height())
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        rect = self.contentsRect()
+        fm = QFontMetrics(self.font())
+        elided = fm.elidedText(self.text(), Qt.TextElideMode.ElideMiddle, max(10, rect.width()))
+        painter.setFont(self.font())
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        painter.drawText(rect, int(self.alignment() | Qt.AlignmentFlag.AlignVCenter), elided)
+        painter.end()
 
 
 class FormatComboBox(QComboBox):

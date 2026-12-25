@@ -200,6 +200,7 @@ def _build_images_section(
         tr("settings.lbl_comic_manga_rtl"),
         tr("settings.desc_comic_manga_rtl"),
         comic_manga_rtl_selector,
+        stacked=True,
     )
 
     comic_spread_mode_cb = QComboBox()

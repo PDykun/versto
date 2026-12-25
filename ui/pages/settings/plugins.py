@@ -132,6 +132,7 @@ def _build_plugins_section(
             (plugins_table, lambda: True),
             (lbl_plugins_empty, lambda: plugins_table.rowCount() == 0),
         ],
+        stacked=True,
     )
     lay.addWidget(plugins_table)
     lay.addWidget(lbl_plugins_empty)

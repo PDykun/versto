@@ -122,9 +122,9 @@ def _add_sync_local_and_kobo_rows(
     sync_tgt_layout.setSpacing(8)
     device_sync_target_edit = QLineEdit(str(win.app_settings.get("device_sync_target", "documents/books")))
     device_sync_target_edit.setProperty("mono", True)
-    device_sync_target_edit.setMinimumWidth(220)
+    device_sync_target_edit.setMinimumWidth(180)
     device_sync_target_edit.textChanged.connect(win.on_device_sync_target_changed)
-    sync_tgt_layout.addWidget(device_sync_target_edit)
+    sync_tgt_layout.addWidget(device_sync_target_edit, 1)
 
     btn_choose_sync_target = QPushButton(tr("settings.btn_choose_dir"))
     btn_choose_sync_target.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -147,6 +147,7 @@ def _add_sync_local_and_kobo_rows(
         tr("settings.desc_sync_target"),
         sync_tgt_widget,
         cond=lambda: cur_sync_mode() in ("mtp", "usb", "folder"),
+        stacked=True,
     )
 
     kobo_mode_cond = lambda: cur_sync_mode() in ("usb", "folder")  # noqa: E731
@@ -283,9 +284,9 @@ def _add_sync_remarkable_rows(
     rm_ssh_layout.addWidget(remarkable_ssh_user_edit)
     remarkable_ssh_key_edit = QLineEdit(str(win.app_settings.get("remarkable_ssh_key", "")))
     remarkable_ssh_key_edit.setPlaceholderText(tr("settings.ph_ssh_key"))
-    remarkable_ssh_key_edit.setMinimumWidth(180)
+    remarkable_ssh_key_edit.setMinimumWidth(160)
     remarkable_ssh_key_edit.textChanged.connect(lambda v: win.on_remarkable_field_changed("remarkable_ssh_key", v))
-    rm_ssh_layout.addWidget(remarkable_ssh_key_edit)
+    rm_ssh_layout.addWidget(remarkable_ssh_key_edit, 1)
     btn_rm_key = QPushButton(tr("settings.btn_choose_dir"))
     btn_rm_key.setCursor(Qt.CursorShape.PointingHandCursor)
     btn_rm_key.clicked.connect(win.choose_remarkable_ssh_key_clicked)
@@ -296,6 +297,7 @@ def _add_sync_remarkable_rows(
         tr("settings.desc_rm_ssh_auth"),
         rm_ssh_widget,
         cond=lambda: rm_cond() and cur_rm_transport() == "ssh",
+        stacked=True,
     )
 
     rm_target_widget = QWidget()
@@ -487,9 +489,9 @@ def _add_sync_sftp_rows(
     sftp_auth_lay.addWidget(sftp_user_edit)
     sftp_key_edit = QLineEdit(str(win.app_settings.get("sftp_key_path", "")))
     sftp_key_edit.setPlaceholderText(tr("settings.ph_ssh_key"))
-    sftp_key_edit.setMinimumWidth(160)
+    sftp_key_edit.setMinimumWidth(140)
     sftp_key_edit.textChanged.connect(lambda v: win.on_network_delivery_field_changed("sftp_key_path", v))
-    sftp_auth_lay.addWidget(sftp_key_edit)
+    sftp_auth_lay.addWidget(sftp_key_edit, 1)
     btn_sftp_key = QPushButton(tr("settings.btn_choose_dir"))
     btn_sftp_key.setCursor(Qt.CursorShape.PointingHandCursor)
     btn_sftp_key.clicked.connect(win.choose_sftp_key_clicked)
@@ -500,6 +502,7 @@ def _add_sync_sftp_rows(
         tr("settings.desc_sftp_auth"),
         sftp_auth_widget,
         cond=sftp_cond,
+        stacked=True,
     )
 
     sftp_remote_dir_edit = QLineEdit(str(win.app_settings.get("sftp_remote_dir", "")))
@@ -1006,8 +1009,8 @@ def _build_clipper_section(
     clipper_token_edit.setProperty("mono", True)
     clipper_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
     clipper_token_edit.setPlaceholderText(tr("settings.ph_clipper_token"))
-    clipper_token_edit.setMinimumWidth(200)
-    tok_lay.addWidget(clipper_token_edit)
+    clipper_token_edit.setMinimumWidth(160)
+    tok_lay.addWidget(clipper_token_edit, 1)
 
     btn_clipper_copy_token = QPushButton(tr("settings.btn_clipper_copy_token"))
     btn_clipper_copy_token.setObjectName("SecondaryButton")
@@ -1029,6 +1032,7 @@ def _build_clipper_section(
         tr("settings.desc_clipper_token"),
         tok_widget,
         cond=clipper_on,
+        stacked=True,
     )
 
     if not is_secure_password_storage_available():
@@ -1185,6 +1189,7 @@ def _build_email_section(
         tr("settings.lbl_smtp"),
         tr("settings.desc_smtp"),
         smtp_srv_widget,
+        stacked=True,
     )
 
     smtp_auth_widget = QWidget()
@@ -1242,6 +1247,7 @@ def _build_email_section(
         tr("settings.lbl_addrs"),
         tr("settings.desc_addrs"),
         email_addr_widget,
+        stacked=True,
     )
 
     btn_test_email = QPushButton(tr("settings.btn_test_email"))
