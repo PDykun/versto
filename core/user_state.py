@@ -13,6 +13,25 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from core.logger import get_logger
+from core.user_state_feeds import (
+    DEFAULT_DIGEST_MAX_ARTICLES,
+    MAX_DIGEST_ARTICLES_LIMIT,
+    VALID_DELIVERY_CHANNELS,
+    VALID_DIGEST_RUN_STATUSES,
+    VALID_FEED_ITEM_SOURCES,
+    VALID_FEED_ITEM_STATES,
+    VALID_FEED_KINDS,
+    VALID_MARK_DELIVERED_STATES,
+    VALID_SCHEDULE_KINDS,
+    DigestRecipe,
+    DigestRun,
+    UserStateFeedsMixin,
+    WebFeed,
+    WebFeedItem,
+    normalize_digest_max_articles,
+    normalize_int_list_json,
+    normalize_json_object,
+)
 from core.user_state_highlights import (
     VALID_CONFLICT_POLICIES,
     VALID_HIGHLIGHT_KINDS,
@@ -52,12 +71,13 @@ from core.user_state_smart_shelves import (
 
 logger = get_logger("user_state")
 
-USER_STATE_SCHEMA_VERSION = 3
-USER_STATE_BACKUP_VERSION = 3
+USER_STATE_SCHEMA_VERSION = 4
+USER_STATE_BACKUP_VERSION = 4
 
 __all__ = [
     "BookHighlight",
     "CSV_EXPORT_COLUMNS",
+    "DEFAULT_DIGEST_MAX_ARTICLES",
     "DEFAULT_SHELF_COLOR",
     "DEFAULT_SMART_SHELF_COLOR",
     "DEFAULT_SMART_SHELF_MAX_ITEMS",
@@ -67,6 +87,9 @@ __all__ = [
     "DEFAULT_SMART_SHELF_SORT",
     "DeviceBookLink",
     "DeviceInventorySummary",
+    "DigestRecipe",
+    "DigestRun",
+    "MAX_DIGEST_ARTICLES_LIMIT",
     "MAX_SMART_SHELF_ITEMS_LIMIT",
     "ReadingItem",
     "Shelf",
@@ -76,16 +99,28 @@ __all__ = [
     "USER_STATE_SCHEMA_VERSION",
     "UserStateStore",
     "VALID_CONFLICT_POLICIES",
+    "VALID_DELIVERY_CHANNELS",
+    "VALID_DIGEST_RUN_STATUSES",
+    "VALID_FEED_ITEM_SOURCES",
+    "VALID_FEED_ITEM_STATES",
+    "VALID_FEED_KINDS",
     "VALID_HIGHLIGHT_KINDS",
     "VALID_LINK_CONFIDENCES",
+    "VALID_MARK_DELIVERED_STATES",
     "VALID_READING_STATUSES",
+    "VALID_SCHEDULE_KINDS",
     "VALID_SMART_SHELF_SCOPES",
     "VALID_SMART_SHELF_SORTS",
+    "WebFeed",
+    "WebFeedItem",
     "compute_target_status_and_progress",
     "extract_book_identity",
     "make_book_key",
     "make_fallback_fp",
     "normalize_book_text",
+    "normalize_digest_max_articles",
+    "normalize_int_list_json",
+    "normalize_json_object",
     "normalize_smart_shelf_max_items",
     "normalize_smart_shelf_rules_json",
     "normalize_smart_shelf_scope_json",
@@ -208,7 +243,7 @@ class Shelf:
         }
 
 
-class UserStateStore(UserStateHighlightsMixin, UserStateSmartShelvesMixin):
+class UserStateStore(UserStateHighlightsMixin, UserStateSmartShelvesMixin, UserStateFeedsMixin):
     """Хранилище пользовательского состояния чтения (user_state.db) с потокобезопасным in-memory кэшем."""
 
     def __init__(self, db_path: str):
@@ -381,6 +416,102 @@ class UserStateStore(UserStateHighlightsMixin, UserStateSmartShelvesMixin):
             )
             with conn:
                 for stmt in ddl_v3:
+                    conn.execute(stmt)
+                conn.execute("PRAGMA user_version = 3")
+            ver = 3
+        if ver < 4:
+            ddl_v4 = (
+                """
+                CREATE TABLE IF NOT EXISTS web_feeds (
+                    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                    url             TEXT NOT NULL UNIQUE,
+                    site_url        TEXT NOT NULL DEFAULT '',
+                    title           TEXT NOT NULL,
+                    folder          TEXT NOT NULL DEFAULT '',
+                    feed_kind       TEXT NOT NULL DEFAULT 'rss'
+                                    CHECK (feed_kind IN ('rss', 'atom', 'substack')),
+                    enabled         INTEGER NOT NULL DEFAULT 1,
+                    etag            TEXT NOT NULL DEFAULT '',
+                    last_modified   TEXT NOT NULL DEFAULT '',
+                    last_fetched_at TEXT,
+                    last_error      TEXT NOT NULL DEFAULT '',
+                    created_at      TEXT NOT NULL,
+                    updated_at      TEXT NOT NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS web_feed_items (
+                    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                    feed_id         INTEGER REFERENCES web_feeds(id) ON DELETE SET NULL,
+                    source_kind     TEXT NOT NULL DEFAULT 'rss'
+                                    CHECK (source_kind IN ('rss', 'atom', 'substack', 'clipper', 'manual')),
+                    guid            TEXT NOT NULL DEFAULT '',
+                    url             TEXT NOT NULL,
+                    norm_url        TEXT NOT NULL,
+                    title           TEXT NOT NULL,
+                    author          TEXT NOT NULL DEFAULT '',
+                    domain          TEXT NOT NULL DEFAULT '',
+                    site_name       TEXT NOT NULL DEFAULT '',
+                    excerpt         TEXT NOT NULL DEFAULT '',
+                    content_html    TEXT NOT NULL DEFAULT '',
+                    word_count      INTEGER NOT NULL DEFAULT 0,
+                    reading_minutes INTEGER NOT NULL DEFAULT 1,
+                    state           TEXT NOT NULL DEFAULT 'inbox'
+                                    CHECK (state IN ('inbox', 'digest_queue', 'delivered', 'archived')),
+                    local_fb2_path  TEXT NOT NULL DEFAULT '',
+                    published_at    TEXT NOT NULL DEFAULT '',
+                    fetched_at      TEXT NOT NULL,
+                    updated_at      TEXT NOT NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS digest_recipes (
+                    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name                 TEXT NOT NULL UNIQUE,
+                    enabled              INTEGER NOT NULL DEFAULT 1,
+                    schedule_kind        TEXT NOT NULL DEFAULT 'daily'
+                                         CHECK (schedule_kind IN ('manual', 'daily', 'weekly', 'interval_hours', 'on_count')),
+                    schedule_config_json TEXT NOT NULL DEFAULT '{}',
+                    source_filter_json   TEXT NOT NULL DEFAULT '{}',
+                    max_articles         INTEGER NOT NULL DEFAULT 10,
+                    include_images       INTEGER NOT NULL DEFAULT 1,
+                    footnotes_for_links  INTEGER NOT NULL DEFAULT 0,
+                    output_format        TEXT NOT NULL DEFAULT '',
+                    delivery_channel     TEXT NOT NULL DEFAULT 'usb_pending'
+                                         CHECK (delivery_channel IN ('none', 'usb_pending', 'email', 'webdav', 'koreader', 'sftp', 'remarkable', 'opds_only')),
+                    mark_delivered_state TEXT NOT NULL DEFAULT 'delivered'
+                                         CHECK (mark_delivered_state IN ('delivered', 'archived', 'keep')),
+                    last_run_at          TEXT,
+                    created_at           TEXT NOT NULL,
+                    updated_at           TEXT NOT NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS digest_runs (
+                    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                    recipe_id        INTEGER REFERENCES digest_recipes(id) ON DELETE SET NULL,
+                    title            TEXT NOT NULL,
+                    articles_count   INTEGER NOT NULL DEFAULT 0,
+                    reading_minutes  INTEGER NOT NULL DEFAULT 0,
+                    item_ids_json    TEXT NOT NULL DEFAULT '[]',
+                    fb2_path         TEXT NOT NULL DEFAULT '',
+                    converted_path   TEXT NOT NULL DEFAULT '',
+                    output_format    TEXT NOT NULL DEFAULT '',
+                    delivery_channel TEXT NOT NULL DEFAULT '',
+                    delivery_status  TEXT NOT NULL DEFAULT 'created'
+                                     CHECK (delivery_status IN ('created', 'pending_usb', 'sent', 'failed')),
+                    error_text       TEXT NOT NULL DEFAULT '',
+                    created_at       TEXT NOT NULL,
+                    delivered_at     TEXT
+                )
+                """,
+                "CREATE INDEX IF NOT EXISTS idx_web_feed_items_norm_url ON web_feed_items(norm_url)",
+                "CREATE INDEX IF NOT EXISTS idx_web_feed_items_feed_guid ON web_feed_items(feed_id, guid)",
+                "CREATE INDEX IF NOT EXISTS idx_web_feed_items_state_pub ON web_feed_items(state, published_at)",
+                "CREATE INDEX IF NOT EXISTS idx_digest_runs_status ON digest_runs(delivery_status, created_at)",
+            )
+            with conn:
+                for stmt in ddl_v4:
                     conn.execute(stmt)
                 conn.execute(f"PRAGMA user_version = {USER_STATE_SCHEMA_VERSION}")
 

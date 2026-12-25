@@ -51,6 +51,10 @@ def export_state_to_dict(store: UserStateStore) -> dict:
         highlights = [h.to_dict() for h in store.get_highlights(include_deleted=True)]
         device_links = [dl.to_dict() for dl in store.list_device_book_links()]
         smart_shelves = [s.to_dict() for s in store.list_smart_shelves()]
+        web_feeds = [f.to_dict() for f in store.list_web_feeds()]
+        web_feed_items = [it.to_dict() for it in store.list_web_feed_items(limit=2000)]
+        digest_recipes = [r.to_dict() for r in store.list_digest_recipes()]
+        digest_runs = [r.to_dict() for r in store.list_digest_runs(limit=1000)]
         return {
             "backup_version": USER_STATE_BACKUP_VERSION,
             "schema_version": USER_STATE_SCHEMA_VERSION,
@@ -61,6 +65,10 @@ def export_state_to_dict(store: UserStateStore) -> dict:
             "book_highlights": highlights,
             "device_book_links": device_links,
             "smart_shelves": smart_shelves,
+            "web_feeds": web_feeds,
+            "web_feed_items": web_feed_items,
+            "digest_recipes": digest_recipes,
+            "digest_runs": digest_runs,
         }
 
 
@@ -74,19 +82,33 @@ def export_state_json(store: UserStateStore, filepath: str) -> dict:
         "links": len(payload["book_shelves"]),
         "highlights": len(payload["book_highlights"]),
         "smart_shelves": len(payload["smart_shelves"]),
+        "web_feeds": len(payload["web_feeds"]),
+        "web_feed_items": len(payload["web_feed_items"]),
+        "digest_recipes": len(payload["digest_recipes"]),
+        "digest_runs": len(payload["digest_runs"]),
     }
 
 
 def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = "merge") -> dict:
     """Импортирует состояние из словаря JSON в режиме ``merge`` (по ``updated_at``) или ``overwrite``."""
     from core.user_state import (
+        VALID_DELIVERY_CHANNELS,
+        VALID_DIGEST_RUN_STATUSES,
+        VALID_FEED_ITEM_SOURCES,
+        VALID_FEED_ITEM_STATES,
+        VALID_FEED_KINDS,
         VALID_HIGHLIGHT_KINDS,
         VALID_LINK_CONFIDENCES,
+        VALID_MARK_DELIVERED_STATES,
         VALID_READING_STATUSES,
+        VALID_SCHEDULE_KINDS,
         BookHighlight,
         ReadingItem,
         Shelf,
         SmartShelf,
+        normalize_digest_max_articles,
+        normalize_int_list_json,
+        normalize_json_object,
         normalize_smart_shelf_max_items,
         normalize_smart_shelf_rules_json,
         normalize_smart_shelf_scope_json,
@@ -94,6 +116,7 @@ def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = 
         sanitize_shelf_color,
         utc_now_iso,
     )
+    from core.web_articles.library_store import _normalize_url_for_dedup
 
     if not isinstance(payload, dict):
         raise ValueError("Backup JSON root must be an object")
@@ -106,6 +129,10 @@ def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = 
     raw_highlights = payload.get("book_highlights")
     raw_dev_links = payload.get("device_book_links")
     raw_smart_shelves = payload.get("smart_shelves")
+    raw_web_feeds = payload.get("web_feeds")
+    raw_web_feed_items = payload.get("web_feed_items")
+    raw_digest_recipes = payload.get("digest_recipes")
+    raw_digest_runs = payload.get("digest_runs")
     if raw_items is not None and not isinstance(raw_items, list):
         raise ValueError("Invalid reading_items list in backup")
     if raw_shelves is not None and not isinstance(raw_shelves, list):
@@ -118,6 +145,14 @@ def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = 
         raise ValueError("Invalid device_book_links list in backup")
     if raw_smart_shelves is not None and not isinstance(raw_smart_shelves, list):
         raise ValueError("Invalid smart_shelves list in backup")
+    if raw_web_feeds is not None and not isinstance(raw_web_feeds, list):
+        raise ValueError("Invalid web_feeds list in backup")
+    if raw_web_feed_items is not None and not isinstance(raw_web_feed_items, list):
+        raise ValueError("Invalid web_feed_items list in backup")
+    if raw_digest_recipes is not None and not isinstance(raw_digest_recipes, list):
+        raise ValueError("Invalid digest_recipes list in backup")
+    if raw_digest_runs is not None and not isinstance(raw_digest_runs, list):
+        raise ValueError("Invalid digest_runs list in backup")
 
     # Предварительная валидация всех полей до изменения БД и кэша
     parsed_shelves: list[tuple[int | None, str, str, int]] = []
@@ -234,12 +269,154 @@ def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = 
         ss_upd = str(raw_ss.get("updated_at") or "").strip() or utc_now_iso()
         parsed_smart_shelves.append((ss_name, ss_color, ss_order, rules_str, scope_str, ss_sort, ss_max, ss_upd))
 
+    parsed_web_feeds: list[tuple[int | None, str, str, str, str, str, int, str, str, str | None, str, str, str]] = []
+    for raw_wf in (raw_web_feeds or []):
+        if not isinstance(raw_wf, dict):
+            continue
+        wf_url = str(raw_wf.get("url") or "").strip()
+        if not wf_url:
+            continue
+        wf_title = str(raw_wf.get("title") or "").strip() or wf_url
+        wf_kind = str(raw_wf.get("feed_kind") or "rss").strip().lower()
+        if wf_kind not in VALID_FEED_KINDS:
+            wf_kind = "rss"
+        old_fid = _safe_int(raw_wf.get("id"), None)
+        wf_created = str(raw_wf.get("created_at") or "").strip() or utc_now_iso()
+        wf_updated = str(raw_wf.get("updated_at") or "").strip() or wf_created
+        parsed_web_feeds.append((
+            old_fid,
+            wf_url,
+            str(raw_wf.get("site_url") or "").strip(),
+            wf_title,
+            str(raw_wf.get("folder") or "").strip(),
+            wf_kind,
+            1 if raw_wf.get("enabled", True) else 0,
+            str(raw_wf.get("etag") or ""),
+            str(raw_wf.get("last_modified") or ""),
+            raw_wf.get("last_fetched_at") or None,
+            str(raw_wf.get("last_error") or ""),
+            wf_created,
+            wf_updated,
+        ))
+
+    parsed_web_feed_items: list[dict] = []
+    for raw_wfi in (raw_web_feed_items or []):
+        if not isinstance(raw_wfi, dict):
+            continue
+        item_url = str(raw_wfi.get("url") or "").strip()
+        if not item_url:
+            continue
+        norm_u = str(raw_wfi.get("norm_url") or "").strip() or _normalize_url_for_dedup(item_url) or item_url.lower()
+        src_kind = str(raw_wfi.get("source_kind") or "rss").strip().lower()
+        if src_kind not in VALID_FEED_ITEM_SOURCES:
+            src_kind = "rss"
+        item_state = str(raw_wfi.get("state") or "inbox").strip().lower()
+        if item_state not in VALID_FEED_ITEM_STATES:
+            item_state = "inbox"
+        fetched_at = str(raw_wfi.get("fetched_at") or "").strip() or utc_now_iso()
+        updated_at = str(raw_wfi.get("updated_at") or "").strip() or fetched_at
+        parsed_web_feed_items.append({
+            "old_feed_id": _safe_int(raw_wfi.get("feed_id"), None),
+            "source_kind": src_kind,
+            "guid": str(raw_wfi.get("guid") or "").strip(),
+            "url": item_url,
+            "norm_url": norm_u,
+            "title": str(raw_wfi.get("title") or "").strip() or item_url,
+            "author": str(raw_wfi.get("author") or "").strip(),
+            "domain": str(raw_wfi.get("domain") or "").strip(),
+            "site_name": str(raw_wfi.get("site_name") or "").strip(),
+            "excerpt": str(raw_wfi.get("excerpt") or ""),
+            "content_html": str(raw_wfi.get("content_html") or ""),
+            "word_count": max(0, _safe_int(raw_wfi.get("word_count"), 0) or 0),
+            "reading_minutes": max(1, _safe_int(raw_wfi.get("reading_minutes"), 1) or 1),
+            "state": item_state,
+            "local_fb2_path": str(raw_wfi.get("local_fb2_path") or "").strip(),
+            "published_at": str(raw_wfi.get("published_at") or "").strip(),
+            "fetched_at": fetched_at,
+            "updated_at": updated_at,
+        })
+
+    parsed_digest_recipes: list[dict] = []
+    for raw_dr in (raw_digest_recipes or []):
+        if not isinstance(raw_dr, dict):
+            continue
+        dr_name = str(raw_dr.get("name") or "").strip()
+        if not dr_name:
+            continue
+        sk = str(raw_dr.get("schedule_kind") or "daily").strip().lower()
+        if sk not in VALID_SCHEDULE_KINDS:
+            sk = "daily"
+        dc = str(raw_dr.get("delivery_channel") or "usb_pending").strip().lower()
+        if dc not in VALID_DELIVERY_CHANNELS:
+            dc = "usb_pending"
+        md = str(raw_dr.get("mark_delivered_state") or "delivered").strip().lower()
+        if md not in VALID_MARK_DELIVERED_STATES:
+            md = "delivered"
+        try:
+            sched_json = normalize_json_object(raw_dr.get("schedule_config_json"))
+            filter_json = normalize_json_object(raw_dr.get("source_filter_json"))
+        except ValueError:
+            continue
+        dr_created = str(raw_dr.get("created_at") or "").strip() or utc_now_iso()
+        dr_updated = str(raw_dr.get("updated_at") or "").strip() or dr_created
+        parsed_digest_recipes.append({
+            "old_id": _safe_int(raw_dr.get("id"), None),
+            "name": dr_name,
+            "enabled": 1 if raw_dr.get("enabled", True) else 0,
+            "schedule_kind": sk,
+            "schedule_config_json": sched_json,
+            "source_filter_json": filter_json,
+            "max_articles": normalize_digest_max_articles(_safe_int(raw_dr.get("max_articles"), None)),
+            "include_images": 1 if raw_dr.get("include_images", True) else 0,
+            "footnotes_for_links": 1 if raw_dr.get("footnotes_for_links", False) else 0,
+            "output_format": str(raw_dr.get("output_format") or "").strip().lower(),
+            "delivery_channel": dc,
+            "mark_delivered_state": md,
+            "last_run_at": raw_dr.get("last_run_at") or None,
+            "created_at": dr_created,
+            "updated_at": dr_updated,
+        })
+
+    parsed_digest_runs: list[dict] = []
+    for raw_run in (raw_digest_runs or []):
+        if not isinstance(raw_run, dict):
+            continue
+        run_title = str(raw_run.get("title") or "").strip()
+        if not run_title:
+            continue
+        ds = str(raw_run.get("delivery_status") or "created").strip().lower()
+        if ds not in VALID_DIGEST_RUN_STATUSES:
+            ds = "created"
+        try:
+            ids_json = normalize_int_list_json(raw_run.get("item_ids_json"))
+        except ValueError:
+            ids_json = "[]"
+        parsed_digest_runs.append({
+            "old_recipe_id": _safe_int(raw_run.get("recipe_id"), None),
+            "title": run_title,
+            "articles_count": max(0, _safe_int(raw_run.get("articles_count"), 0) or 0),
+            "reading_minutes": max(0, _safe_int(raw_run.get("reading_minutes"), 0) or 0),
+            "item_ids_json": ids_json,
+            "fb2_path": str(raw_run.get("fb2_path") or "").strip(),
+            "converted_path": str(raw_run.get("converted_path") or "").strip(),
+            "output_format": str(raw_run.get("output_format") or "").strip().lower(),
+            "delivery_channel": str(raw_run.get("delivery_channel") or "").strip().lower(),
+            "delivery_status": ds,
+            "error_text": str(raw_run.get("error_text") or ""),
+            "created_at": str(raw_run.get("created_at") or "").strip() or utc_now_iso(),
+            "delivered_at": raw_run.get("delivered_at") or None,
+        })
+
     imported_items = 0
     skipped_older = 0
     imported_shelves = 0
     imported_links = 0
     imported_highlights = 0
     imported_smart_shelves = 0
+    imported_web_feeds = 0
+    imported_web_feed_items = 0
+    imported_digest_recipes = 0
+    imported_digest_runs = 0
 
     with store._lock:
         conn = store._ensure_open_and_loaded()
@@ -252,6 +429,10 @@ def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = 
                     conn.execute("DELETE FROM book_highlights")
                     conn.execute("DELETE FROM device_book_links")
                     conn.execute("DELETE FROM smart_shelves")
+                    conn.execute("DELETE FROM digest_runs")
+                    conn.execute("DELETE FROM digest_recipes")
+                    conn.execute("DELETE FROM web_feed_items")
+                    conn.execute("DELETE FROM web_feeds")
                     store._items_by_key.clear()
                     store._keys_by_fp.clear()
                     store._shelves.clear()
@@ -435,6 +616,264 @@ def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = 
                         ss_by_name[ss_name] = updated_ss
                         imported_smart_shelves += 1
 
+                # 7. Подписки RSS/Substack (сопоставление по url и updated_at)
+                old_feed_id_map: dict[int, int] = {}
+                for (
+                    old_fid,
+                    wf_url,
+                    wf_site,
+                    wf_title,
+                    wf_folder,
+                    wf_kind,
+                    wf_enabled,
+                    wf_etag,
+                    wf_lm,
+                    wf_fetched,
+                    wf_err,
+                    wf_created,
+                    wf_updated,
+                ) in parsed_web_feeds:
+                    existing_wf = conn.execute(
+                        "SELECT id, updated_at FROM web_feeds WHERE url = ? LIMIT 1",
+                        (wf_url,),
+                    ).fetchone()
+                    if existing_wf is None:
+                        cur = conn.execute(
+                            """
+                            INSERT INTO web_feeds (
+                                url, site_url, title, folder, feed_kind, enabled,
+                                etag, last_modified, last_fetched_at, last_error, created_at, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                wf_url,
+                                wf_site,
+                                wf_title,
+                                wf_folder,
+                                wf_kind,
+                                wf_enabled,
+                                wf_etag,
+                                wf_lm,
+                                wf_fetched,
+                                wf_err,
+                                wf_created,
+                                wf_updated,
+                            ),
+                        )
+                        new_fid = int(cur.lastrowid)
+                        imported_web_feeds += 1
+                    else:
+                        new_fid = int(existing_wf["id"])
+                        if mode == "overwrite" or not existing_wf["updated_at"] or wf_updated > str(existing_wf["updated_at"]):
+                            conn.execute(
+                                """
+                                UPDATE web_feeds SET
+                                    site_url = ?, title = ?, folder = ?, feed_kind = ?, enabled = ?,
+                                    etag = ?, last_modified = ?, last_fetched_at = ?, last_error = ?, updated_at = ?
+                                WHERE id = ?
+                                """,
+                                (
+                                    wf_site,
+                                    wf_title,
+                                    wf_folder,
+                                    wf_kind,
+                                    wf_enabled,
+                                    wf_etag,
+                                    wf_lm,
+                                    wf_fetched,
+                                    wf_err,
+                                    wf_updated,
+                                    new_fid,
+                                ),
+                            )
+                            imported_web_feeds += 1
+                    if old_fid is not None:
+                        old_feed_id_map[old_fid] = new_fid
+
+                # 8. Статьи потока чтения (сопоставление по norm_url и updated_at)
+                for wfi in parsed_web_feed_items:
+                    mapped_fid = (
+                        old_feed_id_map.get(wfi["old_feed_id"]) if wfi["old_feed_id"] is not None else None
+                    )
+                    existing_wfi = conn.execute(
+                        "SELECT id, updated_at FROM web_feed_items WHERE norm_url = ? LIMIT 1",
+                        (wfi["norm_url"],),
+                    ).fetchone()
+                    if existing_wfi is None:
+                        conn.execute(
+                            """
+                            INSERT INTO web_feed_items (
+                                feed_id, source_kind, guid, url, norm_url, title, author,
+                                domain, site_name, excerpt, content_html, word_count,
+                                reading_minutes, state, local_fb2_path, published_at, fetched_at, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                mapped_fid,
+                                wfi["source_kind"],
+                                wfi["guid"],
+                                wfi["url"],
+                                wfi["norm_url"],
+                                wfi["title"],
+                                wfi["author"],
+                                wfi["domain"],
+                                wfi["site_name"],
+                                wfi["excerpt"],
+                                wfi["content_html"],
+                                wfi["word_count"],
+                                wfi["reading_minutes"],
+                                wfi["state"],
+                                wfi["local_fb2_path"],
+                                wfi["published_at"],
+                                wfi["fetched_at"],
+                                wfi["updated_at"],
+                            ),
+                        )
+                        imported_web_feed_items += 1
+                    elif (
+                        mode == "overwrite"
+                        or not existing_wfi["updated_at"]
+                        or wfi["updated_at"] > str(existing_wfi["updated_at"])
+                    ):
+                        conn.execute(
+                            """
+                            UPDATE web_feed_items SET
+                                feed_id = ?, source_kind = ?, guid = ?, url = ?, title = ?, author = ?,
+                                domain = ?, site_name = ?, excerpt = ?, content_html = ?, word_count = ?,
+                                reading_minutes = ?, state = ?, local_fb2_path = ?, published_at = ?, updated_at = ?
+                            WHERE id = ?
+                            """,
+                            (
+                                mapped_fid,
+                                wfi["source_kind"],
+                                wfi["guid"],
+                                wfi["url"],
+                                wfi["title"],
+                                wfi["author"],
+                                wfi["domain"],
+                                wfi["site_name"],
+                                wfi["excerpt"],
+                                wfi["content_html"],
+                                wfi["word_count"],
+                                wfi["reading_minutes"],
+                                wfi["state"],
+                                wfi["local_fb2_path"],
+                                wfi["published_at"],
+                                wfi["updated_at"],
+                                int(existing_wfi["id"]),
+                            ),
+                        )
+                        imported_web_feed_items += 1
+
+                # 9. Рецепты автодайджестов (сопоставление по name и updated_at)
+                old_recipe_id_map: dict[int, int] = {}
+                for dr in parsed_digest_recipes:
+                    existing_dr = conn.execute(
+                        "SELECT id, updated_at FROM digest_recipes WHERE name = ? LIMIT 1",
+                        (dr["name"],),
+                    ).fetchone()
+                    if existing_dr is None:
+                        cur = conn.execute(
+                            """
+                            INSERT INTO digest_recipes (
+                                name, enabled, schedule_kind, schedule_config_json, source_filter_json,
+                                max_articles, include_images, footnotes_for_links, output_format,
+                                delivery_channel, mark_delivered_state, last_run_at, created_at, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                dr["name"],
+                                dr["enabled"],
+                                dr["schedule_kind"],
+                                dr["schedule_config_json"],
+                                dr["source_filter_json"],
+                                dr["max_articles"],
+                                dr["include_images"],
+                                dr["footnotes_for_links"],
+                                dr["output_format"],
+                                dr["delivery_channel"],
+                                dr["mark_delivered_state"],
+                                dr["last_run_at"],
+                                dr["created_at"],
+                                dr["updated_at"],
+                            ),
+                        )
+                        new_rid = int(cur.lastrowid)
+                        imported_digest_recipes += 1
+                    else:
+                        new_rid = int(existing_dr["id"])
+                        if (
+                            mode == "overwrite"
+                            or not existing_dr["updated_at"]
+                            or dr["updated_at"] > str(existing_dr["updated_at"])
+                        ):
+                            conn.execute(
+                                """
+                                UPDATE digest_recipes SET
+                                    enabled = ?, schedule_kind = ?, schedule_config_json = ?,
+                                    source_filter_json = ?, max_articles = ?, include_images = ?,
+                                    footnotes_for_links = ?, output_format = ?, delivery_channel = ?,
+                                    mark_delivered_state = ?, last_run_at = ?, updated_at = ?
+                                WHERE id = ?
+                                """,
+                                (
+                                    dr["enabled"],
+                                    dr["schedule_kind"],
+                                    dr["schedule_config_json"],
+                                    dr["source_filter_json"],
+                                    dr["max_articles"],
+                                    dr["include_images"],
+                                    dr["footnotes_for_links"],
+                                    dr["output_format"],
+                                    dr["delivery_channel"],
+                                    dr["mark_delivered_state"],
+                                    dr["last_run_at"],
+                                    dr["updated_at"],
+                                    new_rid,
+                                ),
+                            )
+                            imported_digest_recipes += 1
+                    if dr["old_id"] is not None:
+                        old_recipe_id_map[dr["old_id"]] = new_rid
+
+                # 10. История выпусков дайджестов
+                for run in parsed_digest_runs:
+                    mapped_rid = (
+                        old_recipe_id_map.get(run["old_recipe_id"]) if run["old_recipe_id"] is not None else None
+                    )
+                    if mode == "merge":
+                        dup = conn.execute(
+                            "SELECT 1 FROM digest_runs WHERE title = ? AND created_at = ? LIMIT 1",
+                            (run["title"], run["created_at"]),
+                        ).fetchone()
+                        if dup is not None:
+                            continue
+                    conn.execute(
+                        """
+                        INSERT INTO digest_runs (
+                            recipe_id, title, articles_count, reading_minutes, item_ids_json,
+                            fb2_path, converted_path, output_format, delivery_channel,
+                            delivery_status, error_text, created_at, delivered_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            mapped_rid,
+                            run["title"],
+                            run["articles_count"],
+                            run["reading_minutes"],
+                            run["item_ids_json"],
+                            run["fb2_path"],
+                            run["converted_path"],
+                            run["output_format"],
+                            run["delivery_channel"],
+                            run["delivery_status"],
+                            run["error_text"],
+                            run["created_at"],
+                            run["delivered_at"],
+                        ),
+                    )
+                    imported_digest_runs += 1
+
                 store._refresh_highlight_keys_locked(conn)
         except Exception:
             store._reload_cache_locked()
@@ -447,6 +886,10 @@ def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = 
         "links": imported_links,
         "highlights": imported_highlights,
         "smart_shelves": imported_smart_shelves,
+        "web_feeds": imported_web_feeds,
+        "web_feed_items": imported_web_feed_items,
+        "digest_recipes": imported_digest_recipes,
+        "digest_runs": imported_digest_runs,
     }
 
 

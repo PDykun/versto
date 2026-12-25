@@ -463,7 +463,7 @@ class TestUserState(unittest.TestCase):
 
             with UserStateStore(db_path) as store:
                 self.assertEqual(store.get_schema_version(), USER_STATE_SCHEMA_VERSION)
-                self.assertEqual(store.get_schema_version(), 3)
+                self.assertEqual(store.get_schema_version(), 4)
                 # Существующие данные v2 сохранены
                 item = store.get_item("inpx:42")
                 self.assertIsNotNone(item)
