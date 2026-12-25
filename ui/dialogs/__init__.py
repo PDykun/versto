@@ -45,6 +45,10 @@ from ui.dialogs.setup_update import (
     show_fbc_version_mismatch_dialog,
     show_rebrand_update_dialog,
 )
+from ui.dialogs.smart_shelf_dialog import (
+    ManageSmartShelvesDialog,
+    SmartShelfEditorDialog,
+)
 from ui.dialogs.tts_script_dialog import TtsScriptDialog
 from ui.dialogs.tts_setup_dialog import TtsSetupDialog
 from ui.dialogs.voice_profiles_dialog import VoiceProfilesDialog
@@ -86,6 +90,8 @@ __all__ = [
     "BookEditDialog",
     "BookHighlightsDialog",
     "ReverseSyncDialog",
+    "ManageSmartShelvesDialog",
+    "SmartShelfEditorDialog",
     "WatchFolderRuleDialog",
     "WebArticleDialog",
     "CoverStudioDialog",
