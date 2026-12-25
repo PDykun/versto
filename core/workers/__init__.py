@@ -29,6 +29,12 @@ from core.logger import get_logger
 from core.workers.conversion_worker import ConversionWorker
 from core.workers.device_sync_worker import DeviceSyncWorker
 from core.workers.fb2cng_worker import FbcEnsureWorker
+from core.workers.feed_workers import (
+    DigestBuildWorker,
+    FeedDiscoverWorker,
+    FeedRefreshWorker,
+    FeedSchedulerManager,
+)
 from core.workers.import_workers import FileImportWorker, InpxIndexWorker
 from core.workers.ipc_manager import SingleInstanceManager
 from core.workers.reader_monitor_worker import ReaderDeviceMonitor
@@ -309,8 +315,12 @@ __all__ = [
     "ConversionWorker",
     "CoverFetchWorker",
     "DeviceSyncWorker",
+    "DigestBuildWorker",
     "EmailCancelledError",
     "FbcEnsureWorker",
+    "FeedDiscoverWorker",
+    "FeedRefreshWorker",
+    "FeedSchedulerManager",
     "FileImportWorker",
     "HAS_QT_NETWORK",
     "InpxIndexWorker",
