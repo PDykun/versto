@@ -1,4 +1,5 @@
 import csv
+import json
 import os
 import sqlite3
 import tempfile
@@ -10,7 +11,12 @@ from unittest.mock import patch
 from core.inpx_library import InpxLibraryIndex
 from core.user_state import (
     CSV_EXPORT_COLUMNS,
+    DEFAULT_SMART_SHELF_COLOR,
+    DEFAULT_SMART_SHELF_SORT,
+    MAX_SMART_SHELF_ITEMS_LIMIT,
+    USER_STATE_BACKUP_VERSION,
     USER_STATE_SCHEMA_VERSION,
+    BookHighlight,
     UserStateStore,
     make_book_key,
     make_fallback_fp,
@@ -377,6 +383,371 @@ class TestUserState(unittest.TestCase):
                 self.assertIsNone(store.get_item(new_key))
                 self.assertEqual(store.get_item(other_key).status, "read")
                 self.assertEqual(store.get_book_shelf_ids(other_key), {sh1.id, sh2.id})
+
+    def test_schema_v2_to_v3_migration_preserves_existing_data(self):
+        with tempfile.TemporaryDirectory() as td:
+            db_path = os.path.join(td, "legacy_v2.db")
+            conn = sqlite3.connect(db_path)
+            with conn:
+                conn.executescript(
+                    """
+                    CREATE TABLE reading_items (
+                        book_key      TEXT PRIMARY KEY,
+                        fallback_fp   TEXT,
+                        status        TEXT NOT NULL CHECK (status IN ('want', 'reading', 'read', 'dropped')),
+                        rating        INTEGER CHECK (rating IS NULL OR (rating BETWEEN 1 AND 5)),
+                        progress_pct  INTEGER NOT NULL DEFAULT 0 CHECK (progress_pct BETWEEN 0 AND 100),
+                        started_at    TEXT,
+                        finished_at   TEXT,
+                        user_note     TEXT DEFAULT '',
+                        source_device TEXT,
+                        updated_at    TEXT NOT NULL
+                    );
+                    CREATE TABLE shelves (
+                        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                        name       TEXT NOT NULL UNIQUE,
+                        color_hex  TEXT DEFAULT '#4A90E2',
+                        sort_order INTEGER NOT NULL DEFAULT 0
+                    );
+                    CREATE TABLE book_shelves (
+                        book_key TEXT NOT NULL,
+                        shelf_id INTEGER NOT NULL REFERENCES shelves(id) ON DELETE CASCADE,
+                        PRIMARY KEY (book_key, shelf_id)
+                    );
+                    CREATE TABLE book_highlights (
+                        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                        book_key      TEXT NOT NULL,
+                        source_device TEXT NOT NULL,
+                        external_uid  TEXT NOT NULL,
+                        kind          TEXT NOT NULL CHECK (kind IN ('highlight', 'note', 'bookmark')),
+                        quote_text    TEXT NOT NULL DEFAULT '',
+                        note_text     TEXT NOT NULL DEFAULT '',
+                        chapter       TEXT DEFAULT '',
+                        location      TEXT DEFAULT '',
+                        progress_pct  INTEGER CHECK (progress_pct IS NULL OR (progress_pct BETWEEN 0 AND 100)),
+                        color         TEXT DEFAULT '',
+                        created_at    TEXT,
+                        updated_at    TEXT NOT NULL,
+                        deleted       INTEGER NOT NULL DEFAULT 0,
+                        UNIQUE(source_device, external_uid)
+                    );
+                    CREATE TABLE device_book_links (
+                        device_family TEXT NOT NULL,
+                        external_id   TEXT NOT NULL,
+                        book_key      TEXT NOT NULL,
+                        confidence    TEXT NOT NULL DEFAULT 'exact',
+                        updated_at    TEXT NOT NULL,
+                        PRIMARY KEY (device_family, external_id)
+                    );
+                    CREATE TABLE sync_cursors (
+                        device_id      TEXT PRIMARY KEY,
+                        last_synced_at TEXT NOT NULL,
+                        last_cursor    TEXT DEFAULT '',
+                        stats_json     TEXT DEFAULT '{}'
+                    );
+                    INSERT INTO reading_items (book_key, fallback_fp, status, rating, progress_pct, updated_at)
+                    VALUES ('inpx:42', 'fp:0011223344556677', 'read', 5, 100, '2026-01-01T00:00:00Z');
+                    INSERT INTO shelves (id, name, color_hex, sort_order)
+                    VALUES (1, 'Классика', '#112233', 0);
+                    INSERT INTO book_shelves (book_key, shelf_id) VALUES ('inpx:42', 1);
+                    INSERT INTO book_highlights (book_key, source_device, external_uid, kind, quote_text, updated_at, deleted)
+                    VALUES
+                        ('inpx:42', 'kobo:1', 'u1', 'highlight', 'Цитата', '2026-01-01T00:00:00Z', 0),
+                        ('inpx:99', 'kobo:1', 'u2', 'highlight', 'Удалённая', '2026-01-01T00:00:00Z', 1);
+                    INSERT INTO device_book_links (device_family, external_id, book_key, confidence, updated_at)
+                    VALUES ('kobo', 'ext:42', 'inpx:42', 'exact', '2026-01-01T00:00:00Z');
+                    PRAGMA user_version = 2;
+                    """
+                )
+            conn.close()
+
+            with UserStateStore(db_path) as store:
+                self.assertEqual(store.get_schema_version(), USER_STATE_SCHEMA_VERSION)
+                self.assertEqual(store.get_schema_version(), 3)
+                # Существующие данные v2 сохранены
+                item = store.get_item("inpx:42")
+                self.assertIsNotNone(item)
+                self.assertEqual(item.status, "read")
+                self.assertEqual(item.rating, 5)
+                self.assertEqual([s.name for s in store.list_shelves()], ["Классика"])
+                self.assertEqual(store.get_book_shelf_ids("inpx:42"), {1})
+                self.assertIsNotNone(store.get_device_book_link("kobo", "ext:42"))
+                # Кэш активных цитат учитывает deleted = 0
+                self.assertTrue(store.has_highlights("inpx:42"))
+                self.assertFalse(store.has_highlights("inpx:99"))
+                self.assertEqual(store.get_books_with_highlights(), {"inpx:42"})
+                # Новые таблицы и индексы v3 созданы
+                tables = {
+                    r[0]
+                    for r in store._conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+                }
+                self.assertIn("smart_shelves", tables)
+                self.assertIn("device_inventory", tables)
+                indexes = {
+                    r[0]
+                    for r in store._conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()
+                }
+                self.assertIn("idx_device_inventory_match_key", indexes)
+                self.assertIn("idx_highlights_active_book_key", indexes)
+
+    def test_smart_shelves_crud_validation_and_persistence(self):
+        with tempfile.TemporaryDirectory() as td:
+            db_path = os.path.join(td, "user_state.db")
+            rules_dict = {
+                "match": "all",
+                "conditions": [
+                    {"field": "series", "op": "contains", "value": "Дозоры"},
+                    {"field": "status", "op": "not_in", "value": ["read", "dropped"]},
+                ],
+            }
+            with UserStateStore(db_path) as store:
+                s1 = store.create_smart_shelf(
+                    "Непрочитанное в Дозорах",
+                    rules=rules_dict,
+                    scope=["inpx", "local", "INVALID", "inpx"],
+                    color_hex="#ff5500",
+                    sort_by="series",
+                    max_items=9999,
+                    now_iso="2026-06-01T10:00:00Z",
+                )
+                self.assertEqual(s1.name, "Непрочитанное в Дозорах")
+                self.assertEqual(s1.color_hex, "#FF5500")
+                self.assertEqual(json.loads(s1.scope_json), ["inpx", "local"])
+                self.assertEqual(s1.sort_by, "series")
+                self.assertEqual(s1.max_items, MAX_SMART_SHELF_ITEMS_LIMIT)
+                self.assertEqual(json.loads(s1.rules_json), rules_dict)
+
+                # Дубликат имени вызывает IntegrityError
+                with self.assertRaises(sqlite3.IntegrityError):
+                    store.create_smart_shelf("Непрочитанное в Дозорах")
+
+                # Невалидные входные данные
+                with self.assertRaises(ValueError):
+                    store.create_smart_shelf("   ")
+                with self.assertRaises(ValueError):
+                    store.create_smart_shelf("Bad JSON", rules="{not-json")
+
+                # Нормализация невалидных color/sort/scope/max_items
+                s2 = store.create_smart_shelf(
+                    "Короткие статьи",
+                    rules={"match": "any", "conditions": [{"field": "reading_minutes", "op": "lte", "value": 15}]},
+                    scope=["unknown"],
+                    color_hex="bad",
+                    sort_by="unknown_sort",
+                    max_items=-5,
+                    now_iso="2026-06-01T11:00:00Z",
+                )
+                self.assertEqual(s2.color_hex, DEFAULT_SMART_SHELF_COLOR)
+                self.assertEqual(s2.sort_by, DEFAULT_SMART_SHELF_SORT)
+                self.assertEqual(json.loads(s2.scope_json), ["inpx", "local", "online"])
+                self.assertEqual(s2.max_items, 1)
+
+                # Обновление
+                upd = store.update_smart_shelf(
+                    s1.id,
+                    name="Дозоры (непрочитанное)",
+                    sort_by="rating_desc",
+                    max_items=50,
+                    now_iso="2026-06-02T12:00:00Z",
+                )
+                self.assertEqual(upd.name, "Дозоры (непрочитанное)")
+                self.assertEqual(upd.sort_by, "rating_desc")
+                self.assertEqual(upd.max_items, 50)
+                self.assertEqual(upd.updated_at, "2026-06-02T12:00:00Z")
+                with self.assertRaises(KeyError):
+                    store.update_smart_shelf(999999, name="Нет такой")
+
+            # Проверка персистентности после переоткрытия БД
+            with UserStateStore(db_path) as store2:
+                listed = store2.list_smart_shelves()
+                self.assertEqual([s.name for s in listed], ["Дозоры (непрочитанное)", "Короткие статьи"])
+                fetched = store2.get_smart_shelf(listed[0].id)
+                self.assertIsNotNone(fetched)
+                self.assertEqual(fetched.max_items, 50)
+                self.assertTrue(store2.delete_smart_shelf(listed[0].id))
+                self.assertFalse(store2.delete_smart_shelf(listed[0].id))
+                self.assertEqual([s.name for s in store2.list_smart_shelves()], ["Короткие статьи"])
+
+    def test_highlights_cache_consistency(self):
+        with tempfile.TemporaryDirectory() as td:
+            db_path = os.path.join(td, "user_state.db")
+            book_row = {"libid": "555", "author": "Лем Станислав", "title": "Солярис"}
+            fp = make_fallback_fp(book_row["author"], book_row["title"])
+
+            with UserStateStore(db_path) as store:
+                self.assertFalse(store.has_highlights(book_row))
+                self.assertEqual(store.get_books_with_highlights(), set())
+
+                ins, upd = store.upsert_highlights([
+                    BookHighlight(
+                        id=None,
+                        book_key="inpx:555",
+                        source_device="kobo:1",
+                        external_uid="hl-1",
+                        quote_text="Человеку нужен человек",
+                        updated_at="2026-06-01T10:00:00Z",
+                    ),
+                    BookHighlight(
+                        id=None,
+                        book_key=fp,
+                        source_device="kobo:1",
+                        external_uid="hl-2",
+                        quote_text="Удалённая цитата",
+                        updated_at="2026-06-01T10:00:00Z",
+                        deleted=True,
+                    ),
+                ])
+                self.assertEqual((ins, upd), (2, 0))
+                self.assertTrue(store.has_highlights(book_row))
+                self.assertTrue(store.has_highlights("inpx:555"))
+                self.assertEqual(store.get_books_with_highlights(), {"inpx:555"})
+
+                # Миграция ключа обновляет кэш цитат
+                self.assertTrue(store.migrate_book_key("inpx:555", "lib:local_1:solaris.fb2"))
+                self.assertFalse(store.has_highlights("inpx:555"))
+                self.assertTrue(store.has_highlights("lib:local_1:solaris.fb2"))
+
+                # Мягкое удаление последней цитаты убирает книгу из кэша
+                hls = store.get_highlights("lib:local_1:solaris.fb2")
+                self.assertEqual(len(hls), 1)
+                self.assertTrue(store.delete_highlight(hls[0].id))
+                self.assertFalse(store.has_highlights("lib:local_1:solaris.fb2"))
+                self.assertEqual(store.get_books_with_highlights(), set())
+
+    def test_device_inventory_crud_union_and_persistence(self):
+        with tempfile.TemporaryDirectory() as td:
+            db_path = os.path.join(td, "user_state.db")
+            with UserStateStore(db_path) as store:
+                self.assertEqual(store.get_device_inventory_keys(), set())
+                self.assertEqual(store.list_device_inventory_devices(), [])
+
+                cnt1 = store.replace_device_inventory(
+                    "kobo:/Volumes/KOBOeReader",
+                    "Kobo Libra",
+                    ["fp:aaa", "fp:bbb", "fp:aaa", "  "],
+                    now_iso="2026-06-10T10:00:00Z",
+                )
+                self.assertEqual(cnt1, 2)
+                cnt2 = store.replace_device_inventory(
+                    "kindle:/Volumes/Kindle",
+                    "Kindle Paperwhite",
+                    ["fp:bbb", "fp:ccc"],
+                    now_iso="2026-06-11T12:00:00Z",
+                )
+                self.assertEqual(cnt2, 2)
+                self.assertEqual(store.get_device_inventory_keys(), {"fp:aaa", "fp:bbb", "fp:ccc"})
+                self.assertEqual(store.get_device_inventory_keys("kobo:/Volumes/KOBOeReader"), {"fp:aaa", "fp:bbb"})
+
+                devs = store.list_device_inventory_devices()
+                self.assertEqual(len(devs), 2)
+                self.assertEqual(devs[0].device_id, "kindle:/Volumes/Kindle")
+                self.assertEqual(devs[0].device_name, "Kindle Paperwhite")
+                self.assertEqual(devs[0].keys_count, 2)
+
+                # device_inventory не попадает в переносимый JSON-бэкап
+                exported = store.export_to_dict()
+                self.assertNotIn("device_inventory", exported)
+
+                # Атомарная замена инвентаря одного устройства
+                store.replace_device_inventory(
+                    "kobo:/Volumes/KOBOeReader",
+                    "Kobo Libra",
+                    ["fp:ddd"],
+                    now_iso="2026-06-12T08:00:00Z",
+                )
+                self.assertEqual(store.get_device_inventory_keys(), {"fp:bbb", "fp:ccc", "fp:ddd"})
+
+            # Проверка персистентности после переоткрытия
+            with UserStateStore(db_path) as store2:
+                self.assertEqual(store2.get_device_inventory_keys(), {"fp:bbb", "fp:ccc", "fp:ddd"})
+                removed = store2.clear_device_inventory("kindle:/Volumes/Kindle")
+                self.assertEqual(removed, 2)
+                self.assertEqual(store2.get_device_inventory_keys(), {"fp:ddd"})
+                removed_all = store2.clear_device_inventory()
+                self.assertEqual(removed_all, 1)
+                self.assertEqual(store2.get_device_inventory_keys(), set())
+
+    def test_json_backup_v3_smart_shelves_and_v2_backward_compat(self):
+        with tempfile.TemporaryDirectory() as td:
+            db_a = os.path.join(td, "a.db")
+            db_b = os.path.join(td, "b.db")
+            backup_path = os.path.join(td, "backup_v3.json")
+
+            with UserStateStore(db_a) as sa:
+                sa.create_smart_shelf(
+                    "С цитатами",
+                    rules={"match": "all", "conditions": [{"field": "has_highlights", "op": "is_true"}]},
+                    color_hex="#22AA66",
+                    sort_by="updated_desc",
+                    max_items=120,
+                    now_iso="2026-06-10T10:00:00Z",
+                )
+                sa.create_smart_shelf(
+                    "Комиксы не на ридере",
+                    rules={
+                        "match": "all",
+                        "conditions": [
+                            {"field": "format", "op": "in", "value": ["cbz", "cbr"]},
+                            {"field": "on_reader", "op": "is_false"},
+                        ],
+                    },
+                    now_iso="2026-06-05T10:00:00Z",
+                )
+                sa.upsert_highlights([
+                    BookHighlight(
+                        id=None,
+                        book_key="inpx:777",
+                        source_device="kobo:1",
+                        external_uid="hl-777",
+                        quote_text="Цитата",
+                        updated_at="2026-06-10T10:00:00Z",
+                    )
+                ])
+                payload = sa.export_to_dict()
+                self.assertEqual(payload["backup_version"], USER_STATE_BACKUP_VERSION)
+                self.assertEqual(len(payload["smart_shelves"]), 2)
+                exp_stats = sa.export_json(backup_path)
+                self.assertEqual(exp_stats["smart_shelves"], 2)
+
+            with UserStateStore(db_b) as sb:
+                # Локальная «С цитатами» старше -> обновится; «Комиксы не на ридере» новее -> сохранится
+                sb.create_smart_shelf("С цитатами", max_items=10, now_iso="2026-06-01T00:00:00Z")
+                sb.create_smart_shelf("Комиксы не на ридере", max_items=33, now_iso="2026-06-20T00:00:00Z")
+                sb.create_smart_shelf("Локальная", max_items=40, now_iso="2026-06-01T00:00:00Z")
+
+                m_stats = sb.import_json(backup_path, mode="merge")
+                self.assertEqual(m_stats["smart_shelves"], 1)
+                by_name = {s.name: s for s in sb.list_smart_shelves()}
+                self.assertEqual(by_name["С цитатами"].max_items, 120)
+                self.assertEqual(by_name["Комиксы не на ридере"].max_items, 33)
+                self.assertIn("Локальная", by_name)
+                # Кэш цитат синхронизирован после импорта
+                self.assertTrue(sb.has_highlights("inpx:777"))
+
+                # Режим overwrite полностью заменяет smart_shelves
+                o_stats = sb.import_json(backup_path, mode="overwrite")
+                self.assertEqual(o_stats["smart_shelves"], 2)
+                self.assertEqual(
+                    {s.name for s in sb.list_smart_shelves()},
+                    {"С цитатами", "Комиксы не на ридере"},
+                )
+
+                # Обратная совместимость: импорт старого v2-бэкапа без ключа smart_shelves
+                v2_payload = {
+                    "backup_version": 2,
+                    "schema_version": 2,
+                    "reading_items": [
+                        {"book_key": "inpx:1001", "status": "want", "updated_at": "2026-06-01T00:00:00Z"}
+                    ],
+                    "shelves": [],
+                    "book_shelves": [],
+                    "book_highlights": [],
+                    "device_book_links": [],
+                }
+                v2_stats = sb.import_from_dict(v2_payload, mode="merge")
+                self.assertEqual(v2_stats["items"], 1)
+                self.assertEqual(v2_stats["smart_shelves"], 0)
+                self.assertEqual(len(sb.list_smart_shelves()), 2)
 
 
 if __name__ == "__main__":

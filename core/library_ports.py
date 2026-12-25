@@ -135,6 +135,47 @@ class UserStatePort(Protocol):
     ) -> Any: ...
     def get_device_book_link(self, device_family: str, external_id: str) -> Any | None: ...
     def migrate_book_key(self, old_key: str, new_key: str) -> bool: ...
+    def has_highlights(self, book_key_or_row: Any) -> bool: ...
+    def get_books_with_highlights(self) -> set[str]: ...
+    def list_smart_shelves(self) -> list[Any]: ...
+    def get_smart_shelf(self, shelf_id: int) -> Any | None: ...
+    def create_smart_shelf(
+        self,
+        name: str,
+        *,
+        rules: Any = None,
+        scope: Any = None,
+        color_hex: str = ...,
+        sort_order: int | None = None,
+        sort_by: str = ...,
+        max_items: int = ...,
+        now_iso: str | None = None,
+    ) -> Any: ...
+    def update_smart_shelf(
+        self,
+        shelf_id: int,
+        *,
+        name: str | None = None,
+        rules: Any = None,
+        scope: Any = None,
+        color_hex: str | None = None,
+        sort_order: int | None = None,
+        sort_by: str | None = None,
+        max_items: int | None = None,
+        now_iso: str | None = None,
+    ) -> Any: ...
+    def delete_smart_shelf(self, shelf_id: int) -> bool: ...
+    def replace_device_inventory(
+        self,
+        device_id: str,
+        device_name: str,
+        match_keys: Any,
+        *,
+        now_iso: str | None = None,
+    ) -> int: ...
+    def clear_device_inventory(self, device_id: str | None = None) -> int: ...
+    def get_device_inventory_keys(self, device_id: str | None = None) -> set[str]: ...
+    def list_device_inventory_devices(self) -> list[Any]: ...
 
 
 class LibraryTaskRunnerPort(Protocol):

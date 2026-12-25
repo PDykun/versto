@@ -279,6 +279,8 @@ class UserStateHighlightsMixin:
                                 ),
                             )
                             updated += 1
+            if inserted or updated:
+                self._refresh_highlight_keys_locked(conn)
         return inserted, updated
 
     def get_highlights(
@@ -339,6 +341,8 @@ class UserStateHighlightsMixin:
                         "UPDATE book_highlights SET deleted = 1, updated_at = ? WHERE id = ? AND deleted = 0",
                         (utc_now_iso(), hid),
                     )
+            if cur.rowcount > 0:
+                self._refresh_highlight_keys_locked(conn)
             return cur.rowcount > 0
 
     def get_existing_highlight_uids(self, source_device: str) -> dict[str, tuple[str, str, bool]]:

@@ -50,6 +50,7 @@ def export_state_to_dict(store: UserStateStore) -> dict:
                     links.append({"book_key": bk, "shelf_name": sname})
         highlights = [h.to_dict() for h in store.get_highlights(include_deleted=True)]
         device_links = [dl.to_dict() for dl in store.list_device_book_links()]
+        smart_shelves = [s.to_dict() for s in store.list_smart_shelves()]
         return {
             "backup_version": USER_STATE_BACKUP_VERSION,
             "schema_version": USER_STATE_SCHEMA_VERSION,
@@ -59,6 +60,7 @@ def export_state_to_dict(store: UserStateStore) -> dict:
             "book_shelves": links,
             "book_highlights": highlights,
             "device_book_links": device_links,
+            "smart_shelves": smart_shelves,
         }
 
 
@@ -71,6 +73,7 @@ def export_state_json(store: UserStateStore, filepath: str) -> dict:
         "shelves": len(payload["shelves"]),
         "links": len(payload["book_shelves"]),
         "highlights": len(payload["book_highlights"]),
+        "smart_shelves": len(payload["smart_shelves"]),
     }
 
 
@@ -83,6 +86,11 @@ def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = 
         BookHighlight,
         ReadingItem,
         Shelf,
+        SmartShelf,
+        normalize_smart_shelf_max_items,
+        normalize_smart_shelf_rules_json,
+        normalize_smart_shelf_scope_json,
+        normalize_smart_shelf_sort,
         sanitize_shelf_color,
         utc_now_iso,
     )
@@ -97,6 +105,7 @@ def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = 
     raw_links = payload.get("book_shelves")
     raw_highlights = payload.get("book_highlights")
     raw_dev_links = payload.get("device_book_links")
+    raw_smart_shelves = payload.get("smart_shelves")
     if raw_items is not None and not isinstance(raw_items, list):
         raise ValueError("Invalid reading_items list in backup")
     if raw_shelves is not None and not isinstance(raw_shelves, list):
@@ -107,6 +116,8 @@ def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = 
         raise ValueError("Invalid book_highlights list in backup")
     if raw_dev_links is not None and not isinstance(raw_dev_links, list):
         raise ValueError("Invalid device_book_links list in backup")
+    if raw_smart_shelves is not None and not isinstance(raw_smart_shelves, list):
+        raise ValueError("Invalid smart_shelves list in backup")
 
     # Предварительная валидация всех полей до изменения БД и кэша
     parsed_shelves: list[tuple[int | None, str, str, int]] = []
@@ -204,11 +215,31 @@ def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = 
         upd = str(raw_dl.get("updated_at") or "").strip() or utc_now_iso()
         parsed_dev_links.append((fam, ext_id, bk, conf, upd))
 
+    parsed_smart_shelves: list[tuple[str, str, int, str, str, str, int, str]] = []
+    for raw_ss in (raw_smart_shelves or []):
+        if not isinstance(raw_ss, dict):
+            continue
+        ss_name = str(raw_ss.get("name") or "").strip()
+        if not ss_name:
+            continue
+        try:
+            rules_str = normalize_smart_shelf_rules_json(raw_ss.get("rules_json"))
+            scope_str = normalize_smart_shelf_scope_json(raw_ss.get("scope_json"))
+        except ValueError:
+            continue
+        ss_color = sanitize_shelf_color(raw_ss.get("color_hex"))
+        ss_order = _safe_int(raw_ss.get("sort_order"), 0) or 0
+        ss_sort = normalize_smart_shelf_sort(raw_ss.get("sort_by"))
+        ss_max = normalize_smart_shelf_max_items(_safe_int(raw_ss.get("max_items"), None))
+        ss_upd = str(raw_ss.get("updated_at") or "").strip() or utc_now_iso()
+        parsed_smart_shelves.append((ss_name, ss_color, ss_order, rules_str, scope_str, ss_sort, ss_max, ss_upd))
+
     imported_items = 0
     skipped_older = 0
     imported_shelves = 0
     imported_links = 0
     imported_highlights = 0
+    imported_smart_shelves = 0
 
     with store._lock:
         conn = store._ensure_open_and_loaded()
@@ -220,10 +251,12 @@ def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = 
                     conn.execute("DELETE FROM reading_items")
                     conn.execute("DELETE FROM book_highlights")
                     conn.execute("DELETE FROM device_book_links")
+                    conn.execute("DELETE FROM smart_shelves")
                     store._items_by_key.clear()
                     store._keys_by_fp.clear()
                     store._shelves.clear()
                     store._book_shelves.clear()
+                    store._smart_shelves.clear()
 
                 # 1. Полки (сопоставление по имени)
                 name_to_id = {s.name: s.id for s in store._shelves.values()}
@@ -347,6 +380,62 @@ def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = 
                         """,
                         (fam, ext_id, bk, conf, upd),
                     )
+
+                # 6. Умные полки (сопоставление по имени и updated_at)
+                ss_by_name = {s.name: s for s in store._smart_shelves.values()}
+                for ss_name, ss_color, ss_order, rules_str, scope_str, ss_sort, ss_max, ss_upd in parsed_smart_shelves:
+                    existing_ss = ss_by_name.get(ss_name)
+                    if existing_ss is None:
+                        cur = conn.execute(
+                            """
+                            INSERT INTO smart_shelves (
+                                name, color_hex, sort_order, rules_json,
+                                scope_json, sort_by, max_items, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (ss_name, ss_color, ss_order, rules_str, scope_str, ss_sort, ss_max, ss_upd),
+                        )
+                        new_sid = int(cur.lastrowid)
+                        created_ss = SmartShelf(
+                            id=new_sid,
+                            name=ss_name,
+                            color_hex=ss_color,
+                            sort_order=ss_order,
+                            rules_json=rules_str,
+                            scope_json=scope_str,
+                            sort_by=ss_sort,
+                            max_items=ss_max,
+                            updated_at=ss_upd,
+                        )
+                        store._smart_shelves[new_sid] = created_ss
+                        ss_by_name[ss_name] = created_ss
+                        imported_smart_shelves += 1
+                    elif mode == "overwrite" or not existing_ss.updated_at or ss_upd > existing_ss.updated_at:
+                        conn.execute(
+                            """
+                            UPDATE smart_shelves SET
+                                color_hex = ?, sort_order = ?, rules_json = ?,
+                                scope_json = ?, sort_by = ?, max_items = ?, updated_at = ?
+                            WHERE id = ?
+                            """,
+                            (ss_color, ss_order, rules_str, scope_str, ss_sort, ss_max, ss_upd, existing_ss.id),
+                        )
+                        updated_ss = SmartShelf(
+                            id=existing_ss.id,
+                            name=ss_name,
+                            color_hex=ss_color,
+                            sort_order=ss_order,
+                            rules_json=rules_str,
+                            scope_json=scope_str,
+                            sort_by=ss_sort,
+                            max_items=ss_max,
+                            updated_at=ss_upd,
+                        )
+                        store._smart_shelves[existing_ss.id] = updated_ss
+                        ss_by_name[ss_name] = updated_ss
+                        imported_smart_shelves += 1
+
+                store._refresh_highlight_keys_locked(conn)
         except Exception:
             store._reload_cache_locked()
             raise
@@ -357,6 +446,7 @@ def import_state_from_dict(store: UserStateStore, payload: dict, *, mode: str = 
         "shelves": imported_shelves,
         "links": imported_links,
         "highlights": imported_highlights,
+        "smart_shelves": imported_smart_shelves,
     }
 
 

@@ -30,19 +30,47 @@ from core.user_state_io import (
     import_state_from_dict,
     import_state_json,
 )
+from core.user_state_smart_shelves import (
+    DEFAULT_SMART_SHELF_COLOR,
+    DEFAULT_SMART_SHELF_MAX_ITEMS,
+    DEFAULT_SMART_SHELF_RULES_JSON,
+    DEFAULT_SMART_SHELF_SCOPE,
+    DEFAULT_SMART_SHELF_SCOPE_JSON,
+    DEFAULT_SMART_SHELF_SORT,
+    MAX_SMART_SHELF_ITEMS_LIMIT,
+    VALID_SMART_SHELF_SCOPES,
+    VALID_SMART_SHELF_SORTS,
+    DeviceInventorySummary,
+    SmartShelf,
+    UserStateSmartShelvesMixin,
+    _row_to_smart_shelf,
+    normalize_smart_shelf_max_items,
+    normalize_smart_shelf_rules_json,
+    normalize_smart_shelf_scope_json,
+    normalize_smart_shelf_sort,
+)
 
 logger = get_logger("user_state")
 
-USER_STATE_SCHEMA_VERSION = 2
-USER_STATE_BACKUP_VERSION = 2
+USER_STATE_SCHEMA_VERSION = 3
+USER_STATE_BACKUP_VERSION = 3
 
 __all__ = [
     "BookHighlight",
     "CSV_EXPORT_COLUMNS",
     "DEFAULT_SHELF_COLOR",
+    "DEFAULT_SMART_SHELF_COLOR",
+    "DEFAULT_SMART_SHELF_MAX_ITEMS",
+    "DEFAULT_SMART_SHELF_RULES_JSON",
+    "DEFAULT_SMART_SHELF_SCOPE",
+    "DEFAULT_SMART_SHELF_SCOPE_JSON",
+    "DEFAULT_SMART_SHELF_SORT",
     "DeviceBookLink",
+    "DeviceInventorySummary",
+    "MAX_SMART_SHELF_ITEMS_LIMIT",
     "ReadingItem",
     "Shelf",
+    "SmartShelf",
     "SyncCursor",
     "USER_STATE_BACKUP_VERSION",
     "USER_STATE_SCHEMA_VERSION",
@@ -51,11 +79,17 @@ __all__ = [
     "VALID_HIGHLIGHT_KINDS",
     "VALID_LINK_CONFIDENCES",
     "VALID_READING_STATUSES",
+    "VALID_SMART_SHELF_SCOPES",
+    "VALID_SMART_SHELF_SORTS",
     "compute_target_status_and_progress",
     "extract_book_identity",
     "make_book_key",
     "make_fallback_fp",
     "normalize_book_text",
+    "normalize_smart_shelf_max_items",
+    "normalize_smart_shelf_rules_json",
+    "normalize_smart_shelf_scope_json",
+    "normalize_smart_shelf_sort",
     "sanitize_shelf_color",
     "utc_now_iso",
 ]
@@ -174,7 +208,7 @@ class Shelf:
         }
 
 
-class UserStateStore(UserStateHighlightsMixin):
+class UserStateStore(UserStateHighlightsMixin, UserStateSmartShelvesMixin):
     """Хранилище пользовательского состояния чтения (user_state.db) с потокобезопасным in-memory кэшем."""
 
     def __init__(self, db_path: str):
@@ -185,6 +219,10 @@ class UserStateStore(UserStateHighlightsMixin):
         self._keys_by_fp: dict[str, list[str]] = {}
         self._shelves: dict[int, Shelf] = {}
         self._book_shelves: dict[str, set[int]] = {}
+        self._smart_shelves: dict[int, SmartShelf] = {}
+        self._highlight_book_keys: set[str] = set()
+        self._device_inventory_by_device: dict[str, set[str]] = {}
+        self._device_inventory_keys: set[str] = set()
         self._ensure_open_and_loaded()
 
     def __enter__(self):
@@ -312,6 +350,38 @@ class UserStateStore(UserStateHighlightsMixin):
             with conn:
                 for stmt in ddl_v2:
                     conn.execute(stmt)
+                conn.execute("PRAGMA user_version = 2")
+            ver = 2
+        if ver < 3:
+            ddl_v3 = (
+                """
+                CREATE TABLE IF NOT EXISTS smart_shelves (
+                    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name       TEXT NOT NULL UNIQUE,
+                    color_hex  TEXT NOT NULL DEFAULT '#4A90E2',
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    rules_json TEXT NOT NULL,
+                    scope_json TEXT NOT NULL DEFAULT '["inpx","local","online"]',
+                    sort_by    TEXT NOT NULL DEFAULT 'author_title',
+                    max_items  INTEGER NOT NULL DEFAULT 200,
+                    updated_at TEXT NOT NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS device_inventory (
+                    device_id   TEXT NOT NULL,
+                    device_name TEXT NOT NULL DEFAULT '',
+                    match_key   TEXT NOT NULL,
+                    updated_at  TEXT NOT NULL,
+                    PRIMARY KEY (device_id, match_key)
+                )
+                """,
+                "CREATE INDEX IF NOT EXISTS idx_device_inventory_match_key ON device_inventory(match_key)",
+                "CREATE INDEX IF NOT EXISTS idx_highlights_active_book_key ON book_highlights(book_key) WHERE deleted = 0",
+            )
+            with conn:
+                for stmt in ddl_v3:
+                    conn.execute(stmt)
                 conn.execute(f"PRAGMA user_version = {USER_STATE_SCHEMA_VERSION}")
 
     def _ensure_open_and_loaded(self) -> sqlite3.Connection:
@@ -370,10 +440,29 @@ class UserStateStore(UserStateHighlightsMixin):
             if sid in shelves:
                 book_shelves.setdefault(r["book_key"], set()).add(sid)
 
+        smart_shelves: dict[int, SmartShelf] = {}
+        for r in self._conn.execute(
+            "SELECT id, name, color_hex, sort_order, rules_json, scope_json, sort_by, max_items, updated_at "
+            "FROM smart_shelves ORDER BY sort_order, LOWER(name), id"
+        ).fetchall():
+            ss = _row_to_smart_shelf(r)
+            smart_shelves[ss.id] = ss
+
+        dev_inv: dict[str, set[str]] = {}
+        for r in self._conn.execute("SELECT device_id, match_key FROM device_inventory").fetchall():
+            did = str(r["device_id"] or "")
+            mk = str(r["match_key"] or "")
+            if did and mk:
+                dev_inv.setdefault(did, set()).add(mk)
+
         self._items_by_key = items
         self._keys_by_fp = keys_by_fp
         self._shelves = shelves
         self._book_shelves = book_shelves
+        self._smart_shelves = smart_shelves
+        self._refresh_highlight_keys_locked(self._conn)
+        self._device_inventory_by_device = dev_inv
+        self._rebuild_device_inventory_union_locked()
 
     def close(self) -> None:
         """Закрывает соединение SQLite (безопасно для повторного вызова)."""
@@ -800,6 +889,7 @@ class UserStateStore(UserStateHighlightsMixin):
                             "UPDATE book_highlights SET book_key = ? WHERE book_key = ?",
                             (dst, src),
                         )
+                        self._refresh_highlight_keys_locked(conn)
                     if has_links:
                         conn.execute(
                             "UPDATE device_book_links SET book_key = ? WHERE book_key = ?",

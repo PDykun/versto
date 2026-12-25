@@ -154,7 +154,7 @@ class TestUserStateV2MigrationAndHighlights(unittest.TestCase):
 
         with UserStateStore(self.db_path) as store:
             self.assertEqual(store.get_schema_version(), USER_STATE_SCHEMA_VERSION)
-            self.assertEqual(store.get_schema_version(), 2)
+            self.assertGreaterEqual(store.get_schema_version(), 2)
             item = store.get_item("inpx:101")
             self.assertIsNotNone(item)
             self.assertEqual(item.progress_pct, 35)
