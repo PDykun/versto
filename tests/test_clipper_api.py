@@ -464,8 +464,7 @@ class TestLanServerControllerClipper(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
 
         from core.config import get_default_app_settings
-        from core.online_libraries.storage import OnlineLibraryCatalogIndex
-        from core.web_article import WEB_ARTICLES_SOURCE_ID
+        from core.user_state import UserStateStore
         from ui.controllers.lan_server_controller import LanServerController
 
         app = QApplication.instance() or QApplication([])
@@ -490,8 +489,8 @@ class TestLanServerControllerClipper(unittest.TestCase):
                 self._port = 0
 
         with tempfile.TemporaryDirectory(prefix="versto_clipper_ctrl_") as tmp_dir:
-            catalog_db = os.path.join(tmp_dir, "online_catalog.sqlite")
-            catalog_idx = OnlineLibraryCatalogIndex(catalog_db)
+            user_state_db = os.path.join(tmp_dir, "user_state.db")
+            user_state = UserStateStore(user_state_db)
 
             class _DummyHost(LanServerController):
                 def __init__(self):
@@ -510,8 +509,8 @@ class TestLanServerControllerClipper(unittest.TestCase):
                 def save_app_settings(self):
                     self.saved_count += 1
 
-                def _get_online_catalog_index(self):
-                    return catalog_idx
+                def _get_user_state_store(self):
+                    return user_state
 
                 def enqueue_import_paths(self, paths):
                     self.enqueued_paths.extend(paths)
@@ -592,6 +591,7 @@ class TestLanServerControllerClipper(unittest.TestCase):
                                     "saved_path": fb2_path,
                                     "action": "library_and_queue",
                                     "title": "Clipped Test",
+                                    "url": _ARTICLE_URL,
                                     "kind": "article",
                                     "articles_count": 1,
                                 },
@@ -603,8 +603,9 @@ class TestLanServerControllerClipper(unittest.TestCase):
 
                         self.assertEqual(host.enqueued_paths, [fb2_path])
                         self.assertEqual(len(host.toasts), 1)
-                        res = catalog_idx.search(WEB_ARTICLES_SOURCE_ID, "Clipped Test")
-                        self.assertEqual(len(res.get("items") or []), 1)
+                        clipped = user_state.list_web_feed_items(source_kinds=("clipper",))
+                        self.assertEqual(len(clipped), 1)
+                        self.assertEqual(clipped[0].title, "Clipped Test")
 
                         # action="library" не добавляет в очередь конвертера
                         host.enqueued_paths.clear()

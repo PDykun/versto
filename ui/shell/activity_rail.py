@@ -15,6 +15,7 @@ from core.i18n import tr
 from ui.pages import (
     PAGE_ABOUT_INDEX,
     PAGE_CONVERTER_INDEX,
+    PAGE_FEEDS_INDEX,
     PAGE_LIBRARY_INDEX,
     PAGE_READER_INDEX,
     PAGE_SETTINGS_INDEX,
@@ -304,6 +305,7 @@ class ActivityRail(QFrame):
             (PAGE_CONVERTER_INDEX, "converter_rail", tr("nav.converter")),
             (PAGE_STYLES_INDEX, "palette", tr("nav.styles")),
             (PAGE_LIBRARY_INDEX, "books", tr("nav.library")),
+            (PAGE_FEEDS_INDEX, "rss", tr("nav.feeds")),
             (PAGE_READER_INDEX, "device_frame", tr("nav.reader")),
         ]
         for idx, icon_name, label in top_items:

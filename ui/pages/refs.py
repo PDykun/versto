@@ -658,12 +658,53 @@ class SettingsPageRefs:
 
 
 @dataclass(slots=True)
+class FeedsPageRefs:
+    """Ссылки на виджеты вкладки «Периодика» (3-колоночный макет с опциональным скрытием «Потока чтения»)."""
+
+    feeds_splitter: QSplitter
+    feeds_left_panel: QFrame
+    feeds_stream_panel: QFrame
+    feeds_right_panel: QFrame
+    feeds_buckets_list: QListWidget
+    feeds_subscriptions_list: QListWidget
+    btn_feeds_add: QPushButton
+    btn_feeds_add_url: QPushButton
+    btn_feeds_refresh: QPushButton
+    btn_feeds_opml: QPushButton
+    btn_feeds_delete_feed: QPushButton
+    feeds_search_edit: QLineEdit
+    feeds_state_filter: PillSelector
+    btn_feeds_hide_stream: QPushButton
+    btn_feeds_show_stream: QPushButton
+    feeds_items_list: QListWidget
+    lbl_feeds_stream_status: QLabel
+    btn_feeds_item_queue: QPushButton
+    btn_feeds_item_read: QPushButton
+    btn_feeds_item_star: QPushButton
+    btn_feeds_item_archive: QPushButton
+    btn_feeds_item_converter: QPushButton
+    btn_feeds_item_open: QPushButton
+    lbl_feeds_queue_summary: QLabel
+    feeds_queue_list: QListWidget
+    btn_feeds_build_digest: QPushButton
+    btn_feeds_build_send: QPushButton
+    btn_feeds_clear_queue: QPushButton
+    feeds_recipes_list: QListWidget
+    btn_feeds_add_recipe: QPushButton
+    btn_feeds_run_recipe: QPushButton
+    btn_feeds_delete_recipe: QPushButton
+    feeds_runs_list: QListWidget
+    btn_feeds_open_runs_folder: QPushButton
+
+
+@dataclass(slots=True)
 class WindowViews:
     """Корневой контейнер типизированных ссылок на виджеты страниц главного окна."""
 
     about: AboutPageRefs | None = None
     converter: ConverterPageRefs | None = None
     css: CssPageRefs | None = None
+    feeds: FeedsPageRefs | None = None
     library: LibraryPageRefs | None = None
     preview: PreviewPageRefs | None = None
     reader: ReaderPageRefs | None = None
@@ -674,6 +715,7 @@ __all__ = [
     "AboutPageRefs",
     "ConverterPageRefs",
     "CssPageRefs",
+    "FeedsPageRefs",
     "LibraryPageRefs",
     "PreviewPageRefs",
     "ReaderPageRefs",

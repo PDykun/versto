@@ -37,6 +37,7 @@ from ui.dialogs import show_themed_message
 from ui.pages import (
     PAGE_ABOUT_INDEX,
     PAGE_CONVERTER_INDEX,
+    PAGE_FEEDS_INDEX,
     PAGE_LIBRARY_INDEX,
     PAGE_READER_INDEX,
     PAGE_STYLES_INDEX,
@@ -44,6 +45,7 @@ from ui.pages import (
 from ui.pages.about_page import build_about_page
 from ui.pages.converter_page import build_converter_page
 from ui.pages.css_page import build_visual_css_page
+from ui.pages.feeds_page import build_feeds_page
 from ui.pages.library_page import LIB_SOURCE_VIEW_LOCAL, LIB_SOURCE_VIEW_ONLINE, build_library_page
 from ui.pages.reader_page import build_reader_page
 from ui.pages.settings import build_settings_page, post_bind_settings_page
@@ -809,6 +811,14 @@ class MainWindowShellMixin:
             self.views.reader = reader_refs
         self.pages.addWidget(self.page_reader)
 
+        self.page_feeds = QWidget()
+        feeds_refs = build_feeds_page(self, self.page_feeds)
+        if hasattr(self, "app_context") and self.app_context is not None:
+            self.app_context.views.feeds = feeds_refs
+        elif hasattr(self, "views") and self.views is not None:
+            self.views.feeds = feeds_refs
+        self.pages.addWidget(self.page_feeds)
+
         self._build_drop_overlay(central)
         self._update_library_nav_visibility()
         self._update_reader_nav_visibility()
@@ -909,6 +919,17 @@ class MainWindowShellMixin:
             left_pane = splitter.widget(0) if splitter is not None and splitter.count() > 1 else None
             return (left_pane is not None, bool(left_pane is not None and not left_pane.isHidden()), False, False)
 
+        if idx == PAGE_FEEDS_INDEX:
+            feeds_view = getattr(getattr(self, "views", None), "feeds", None)
+            left_pane = getattr(feeds_view, "feeds_left_panel", None) if feeds_view is not None else None
+            right_pane = getattr(feeds_view, "feeds_right_panel", None) if feeds_view is not None else None
+            return (
+                left_pane is not None,
+                bool(left_pane is not None and not left_pane.isHidden()),
+                right_pane is not None,
+                bool(right_pane is not None and not right_pane.isHidden()),
+            )
+
         return (False, False, False, False)
 
     def _sync_titlebar_panel_toggles(self):
@@ -942,6 +963,16 @@ class MainWindowShellMixin:
             if splitter is not None and splitter.count() > 1:
                 pane = splitter.widget(0)
                 pane.setVisible(pane.isHidden())
+        elif idx == PAGE_FEEDS_INDEX:
+            feeds_view = getattr(getattr(self, "views", None), "feeds", None)
+            pane = getattr(feeds_view, "feeds_left_panel", None) if feeds_view is not None else None
+            if pane is not None:
+                now_visible = pane.isHidden()
+                pane.setVisible(now_visible)
+                if hasattr(self, "app_settings") and isinstance(self.app_settings, dict):
+                    self.app_settings["feeds_left_panel_collapsed"] = "false" if now_visible else "true"
+                    if hasattr(self, "save_app_settings"):
+                        self.save_app_settings()
         self._sync_titlebar_panel_toggles()
 
     def toggle_active_right_panel(self):
@@ -989,6 +1020,16 @@ class MainWindowShellMixin:
                     self.app_settings["library_inspector_collapsed"] = "false" if now_visible else "true"
                     if hasattr(self, "save_app_settings"):
                         self.save_app_settings()
+        elif idx == PAGE_FEEDS_INDEX:
+            feeds_view = getattr(getattr(self, "views", None), "feeds", None)
+            pane = getattr(feeds_view, "feeds_right_panel", None) if feeds_view is not None else None
+            if pane is not None:
+                now_visible = pane.isHidden()
+                pane.setVisible(now_visible)
+                if hasattr(self, "app_settings") and isinstance(self.app_settings, dict):
+                    self.app_settings["feeds_right_panel_collapsed"] = "false" if now_visible else "true"
+                    if hasattr(self, "save_app_settings"):
+                        self.save_app_settings()
         self._sync_titlebar_panel_toggles()
 
     def _ensure_bg_tasks_registry(self) -> BackgroundTaskRegistry:
@@ -1014,6 +1055,9 @@ class MainWindowShellMixin:
         if clipper_srv is not None and getattr(clipper_srv, "is_running", False):
             port = getattr(clipper_srv, "port", "")
             services.append((tr("shell.bg_service_clipper_running", port=port), "127.0.0.1"))
+        feed_sched = getattr(self, "_feed_scheduler", None)
+        if feed_sched is not None and getattr(feed_sched, "is_running", False):
+            services.append((tr("shell.bg_service_feeds_running"), ""))
         return services
 
     def _sync_bg_tasks_ui(self) -> None:
@@ -1152,6 +1196,9 @@ class MainWindowShellMixin:
             self.on_library_page_opened()
         elif idx == PAGE_READER_INDEX:
             self.on_reader_page_opened()
+        elif idx == PAGE_FEEDS_INDEX:
+            if hasattr(self, "on_feeds_page_opened"):
+                self.on_feeds_page_opened()
         self._sync_titlebar_panel_toggles()
 
     def _populate_data_combo(self, cb, options, default_val=None):

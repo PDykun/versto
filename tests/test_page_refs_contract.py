@@ -75,7 +75,7 @@ class TestPageRefsContract(unittest.TestCase):
         slot_names = {f.name for f in fields(WindowViews)}
         self.assertEqual(
             slot_names,
-            {"about", "converter", "css", "library", "preview", "reader", "settings"},
+            {"about", "converter", "css", "feeds", "library", "preview", "reader", "settings"},
         )
 
     def test_build_about_page_returns_typed_refs_without_mutating_win(self):
@@ -488,6 +488,41 @@ class TestPageRefsContract(unittest.TestCase):
             self.assertIsInstance(refs.plugins_table, QTableWidget)
             self.assertGreater(len(refs.settings_cards), 0)
             self.assertGreater(len(refs.settings_cat_buttons), 0)
+            self.assertEqual(set(win.__dict__.keys()), before_attrs)
+        finally:
+            parent.deleteLater()
+            app.processEvents()
+
+    def test_build_feeds_page_returns_typed_refs_without_mutating_win(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication, QLineEdit, QListWidget, QPushButton, QSplitter, QWidget
+
+        from ui.pages.feeds_page import build_feeds_page
+        from ui.pages.refs import FeedsPageRefs
+
+        app = QApplication.instance() or QApplication([])
+
+        class _StubFeedsWin:
+            def __init__(self):
+                self.app_settings = {}
+
+            def __getattr__(self, _name):
+                return lambda *a, **kw: None
+
+        win = _StubFeedsWin()
+        before_attrs = set(win.__dict__.keys())
+        parent = QWidget()
+        try:
+            refs = build_feeds_page(win, parent)
+            self.assertIsInstance(refs, FeedsPageRefs)
+            self.assertIsInstance(refs.feeds_splitter, QSplitter)
+            self.assertIsInstance(refs.feeds_left_panel, QWidget)
+            self.assertIsInstance(refs.feeds_stream_panel, QWidget)
+            self.assertIsInstance(refs.feeds_right_panel, QWidget)
+            self.assertIsInstance(refs.btn_feeds_hide_stream, QPushButton)
+            self.assertIsInstance(refs.btn_feeds_show_stream, QPushButton)
+            self.assertIsInstance(refs.feeds_search_edit, QLineEdit)
+            self.assertIsInstance(refs.feeds_items_list, QListWidget)
             self.assertEqual(set(win.__dict__.keys()), before_attrs)
         finally:
             parent.deleteLater()

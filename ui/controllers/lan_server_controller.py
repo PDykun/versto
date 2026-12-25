@@ -15,13 +15,13 @@ from core.config import DEFAULT_OUTPUT_FORMAT, resolve_book_output_dir
 from core.error_messages import format_user_error
 from core.fb2.converter import find_existing_conversion_output
 from core.fb2_processor import copy_meta_dict
+from core.feeds.migration import record_clipper_event_in_feed_store
 from core.i18n import tr
 from core.lan_server import DEFAULT_LAN_PORT, LanDeliveryServer, LanQueueBook, get_lan_ipv4_addresses
 from core.logger import get_logger
 from core.notifier import send_system_notification
-from core.online_libraries.local_folder_provider import build_remote_book_from_local_file
 from core.online_libraries.services import is_inpx_source
-from core.web_article import WEB_ARTICLES_SOURCE_ID, ensure_web_articles_library_source
+from core.web_articles.library_store import get_web_articles_dir
 from ui.app_runtime import AppContext, ContextAwareController
 from ui.dialogs import LanServerDialog, show_themed_message
 
@@ -126,21 +126,9 @@ class LanServerController(ContextAwareController):
         return tok
 
     def _ensure_clipper_library_dir(self) -> str:
-        """Гарантирует наличие папки и источника «Веб-статьи» в UI-потоке до старта фонового клиппера."""
-        library_name = tr("web_article.library_name")
-        library_dir, created = ensure_web_articles_library_source(
-            self.app_settings,
-            str(getattr(self, "base_dir", ".") or "."),
-            library_name=library_name,
-        )
-        if created:
-            self.app_settings["library_enabled"] = "true"
-            if hasattr(self, "save_app_settings"):
-                self.save_app_settings()
-            if hasattr(self, "_update_library_nav_visibility"):
-                self._update_library_nav_visibility()
-            if hasattr(self, "_rebuild_library_source_rail"):
-                self._rebuild_library_source_rail()
+        """Гарантирует наличие локальной папки для файлов веб-клиппера (управляется во вкладке «Периодика»)."""
+        library_dir = get_web_articles_dir(str(getattr(self, "base_dir", ".") or "."))
+        os.makedirs(library_dir, exist_ok=True)
         return library_dir
 
     def get_lan_server_urls(self) -> tuple[str, str]:
@@ -203,28 +191,17 @@ class LanServerController(ContextAwareController):
             except Exception as exc:
                 logger.debug("Ошибка обновления списка онлайн-библиотеки после OPDS-скачивания: %s", exc)
 
-    def _index_clipped_file_in_library(self, saved_path: str) -> None:
-        """Инкрементально регистрирует сохранённый FB2-файл клиппера в индексе Библиотеки URL."""
-        if not saved_path or not os.path.isfile(saved_path):
-            return
-        if not hasattr(self, "_get_online_catalog_index"):
+    def _record_clipped_event_in_feeds(self, event: dict) -> None:
+        """Регистрирует сохранённую веб-клиппером статью/дайджест в «Периодике» (user_state.db)."""
+        if not hasattr(self, "_get_user_state_store"):
             return
         try:
-            library_dir = self._ensure_clipper_library_dir()
-            remote_book = build_remote_book_from_local_file(
-                WEB_ARTICLES_SOURCE_ID,
-                saved_path,
-                root_dir=library_dir,
-            )
-            idx = self._get_online_catalog_index()
-            idx.upsert_books(WEB_ARTICLES_SOURCE_ID, [remote_book], prune_missing=False)
-            if (
-                getattr(self, "_active_library_source_id", "") == WEB_ARTICLES_SOURCE_ID
-                and hasattr(self, "_refresh_online_books_view")
-            ):
-                self._refresh_online_books_view()
+            store = self._get_user_state_store()
+            record_clipper_event_in_feed_store(store, event)
+            if hasattr(self, "refresh_feeds_view"):
+                self.refresh_feeds_view()
         except Exception as exc:
-            logger.debug("Не удалось индексировать файл веб-клиппера в каталоге библиотек: %s", exc)
+            logger.debug("Не удалось записать событие веб-клиппера в Периодику: %s", exc)
 
     def _on_clipper_saved_ui(self, event: dict) -> None:
         """Обработчик сохранённой статьи/дайджеста из веб-клиппера в UI-потоке MainWindow."""
@@ -237,7 +214,7 @@ class LanServerController(ContextAwareController):
         articles_count = int(event.get("articles_count") or 1)
 
         if saved_path and os.path.isfile(saved_path):
-            self._index_clipped_file_in_library(saved_path)
+            self._record_clipped_event_in_feeds(event)
 
         if action == "library_and_queue" and saved_path and os.path.isfile(saved_path):
             if hasattr(self, "enqueue_import_paths"):

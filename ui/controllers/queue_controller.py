@@ -28,6 +28,7 @@ from core.fb2_processor import (
     scan_fb2_for_spam,  # noqa: F401 (patch-compat facade)
     simulate_fbc_target,
 )
+from core.feeds.migration import record_clipper_event_in_feed_store
 from core.i18n import tr
 from core.logger import get_logger
 from core.models import QueueBookItem
@@ -57,10 +58,10 @@ from core.queue_store import (
 from core.web_article import (
     build_web_article_fb2,
     build_web_digest_fb2,
-    ensure_web_articles_library_source,
     save_web_article_to_library,
     save_web_digest_to_library,
 )
+from core.web_articles.library_store import get_web_articles_dir
 from ui.controllers.queue_ai_mixin import QueueAiControllerMixin
 from ui.controllers.queue_inspector_mixin import QueueInspectorCleanerMixin
 from ui.controllers.queue_table_view import QueueTableViewMixin
@@ -1021,13 +1022,9 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         if not is_digest and article is None:
             return
 
-        library_name = tr("web_article.library_name")
         try:
-            library_dir, created = ensure_web_articles_library_source(
-                self.app_settings,
-                self.base_dir,
-                library_name=library_name,
-            )
+            library_dir = get_web_articles_dir(self.base_dir)
+            os.makedirs(library_dir, exist_ok=True)
             if is_digest:
                 fb2_bytes = build_web_digest_fb2(
                     digest,
@@ -1051,21 +1048,33 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             show_themed_message(self._qt_parent(), tr("common.error"), tr("web_article.err_save", e=format_user_error(e)), "error")
             return
 
-        if created:
-            self.app_settings["library_enabled"] = "true"
-            if hasattr(self, "save_app_settings"):
-                self.save_app_settings()
-            if hasattr(self, "_update_library_nav_visibility"):
-                self._update_library_nav_visibility()
-            if hasattr(self, "_rebuild_library_source_rail"):
-                self._rebuild_library_source_rail()
-            if hasattr(self, "_refresh_online_library_view_on_show"):
-                self._refresh_online_library_view_on_show(preserve_checks=True)
-            self._notify_success(
-                tr("common.success"),
-                tr("web_article.toast_added_library", name=library_name),
-            )
-        elif is_digest:
+        if hasattr(self, "_get_user_state_store"):
+            try:
+                clip_event = (
+                    {
+                        "kind": "digest",
+                        "title": str(getattr(digest, "title", "") or os.path.basename(fb2_path)),
+                        "url": str(getattr(digest.articles[0], "url", "") if getattr(digest, "articles", None) else ""),
+                        "saved_path": fb2_path,
+                        "articles_count": len(getattr(digest, "articles", ()) or ()),
+                    }
+                    if is_digest
+                    else {
+                        "kind": "article",
+                        "title": str(getattr(article, "title", "") or os.path.basename(fb2_path)),
+                        "url": str(getattr(article, "url", "") or ""),
+                        "author": str(getattr(article, "author", "") or ""),
+                        "summary": str(getattr(article, "excerpt", "") or ""),
+                        "saved_path": fb2_path,
+                    }
+                )
+                record_clipper_event_in_feed_store(self._get_user_state_store(), clip_event)
+                if hasattr(self, "refresh_feeds_view"):
+                    self.refresh_feeds_view()
+            except Exception as exc:
+                logger.debug("Не удалось записать импортированную веб-статью в Периодику: %s", exc)
+
+        if is_digest:
             self._notify_success(
                 tr("common.success"),
                 tr("web_article.toast_digest_saved", title=digest.title, count=len(digest.articles)),

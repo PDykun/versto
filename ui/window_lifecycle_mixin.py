@@ -10,6 +10,7 @@ from core.fb2_processor import cleanup_session_cleaned_dir
 from core.logger import get_logger
 from ui.pages import (
     PAGE_CONVERTER_INDEX,
+    PAGE_FEEDS_INDEX,
     PAGE_LIBRARY_INDEX,
     PAGE_READER_INDEX,
     PAGE_SETTINGS_INDEX,
@@ -56,6 +57,12 @@ class MainWindowLifecycleMixin:
         if cur_idx == PAGE_READER_INDEX and reader_view is not None:
             reader_view.reader_search_edit.setFocus()
             reader_view.reader_search_edit.selectAll()
+            return
+        feeds_view = getattr(getattr(self, "views", None), "feeds", None)
+        if cur_idx == PAGE_FEEDS_INDEX and feeds_view is not None:
+            if not feeds_view.feeds_stream_panel.isHidden():
+                feeds_view.feeds_search_edit.setFocus()
+                feeds_view.feeds_search_edit.selectAll()
             return
         if cur_idx == PAGE_LIBRARY_INDEX:
             lib_view = getattr(getattr(self, "views", None), "library", None)
@@ -157,6 +164,14 @@ class MainWindowLifecycleMixin:
                 )
             except Exception as e:
                 logger.debug("Не удалось сохранить состояние сплиттера reader_splitter: %s", e)
+        feeds_view = getattr(getattr(self, "views", None), "feeds", None)
+        if feeds_view is not None:
+            try:
+                self.app_settings["feeds_splitter_state"] = self._encode_qt_state(
+                    feeds_view.feeds_splitter.saveState()
+                )
+            except Exception as e:
+                logger.debug("Не удалось сохранить состояние сплиттера feeds_splitter: %s", e)
 
     def _restore_window_geometry(self):
         """Восстанавливает геометрию главного окна с защитой от отсоединённых мониторов."""
@@ -245,6 +260,14 @@ class MainWindowLifecycleMixin:
                     reader_view.reader_splitter.restoreState(raw_sp)
                 except Exception as e:
                     logger.debug("Не удалось восстановить состояние сплиттера reader_splitter: %s", e)
+        feeds_view = getattr(getattr(self, "views", None), "feeds", None)
+        if feeds_view is not None:
+            raw_sp = self._decode_qt_state(self.app_settings.get("feeds_splitter_state", ""))
+            if not raw_sp.isEmpty():
+                try:
+                    feeds_view.feeds_splitter.restoreState(raw_sp)
+                except Exception as e:
+                    logger.debug("Не удалось восстановить состояние сплиттера feeds_splitter: %s", e)
 
     def _get_active_workers(self, names=None):
         worker_names = names or (
@@ -268,6 +291,9 @@ class MainWindowLifecycleMixin:
             "_reader_scan_worker",
             "_reader_op_worker",
             "_bg_task_worker",
+            "_feed_discover_worker",
+            "_feed_refresh_worker",
+            "_feed_digest_worker",
         )
         active = []
         for attr in worker_names:
@@ -437,6 +463,8 @@ class MainWindowLifecycleMixin:
                 self.stop_lan_server()
         if hasattr(self, "stop_reader_monitor"):
             self.stop_reader_monitor()
+        if hasattr(self, "stop_feeds_subsystem"):
+            self.stop_feeds_subsystem()
         self._stop_background_workers()
         plugin_mgr = getattr(self, "plugin_manager", None)
         if plugin_mgr is not None:
@@ -494,11 +522,13 @@ class MainWindowLifecycleMixin:
             settings_view = getattr(getattr(self, "views", None), "settings", None)
             reader_view = getattr(getattr(self, "views", None), "reader", None)
             lib_view = getattr(getattr(self, "views", None), "library", None)
+            feeds_view = getattr(getattr(self, "views", None), "feeds", None)
             if obj in (
                 getattr(settings_view, "settings_search_edit", None) if settings_view is not None else None,
                 reader_view.reader_search_edit if reader_view is not None else None,
                 getattr(lib_view, "lib_left_filter_edit", None) if lib_view is not None else None,
                 getattr(lib_view, "online_lib_search_edit", None) if lib_view is not None else None,
+                getattr(feeds_view, "feeds_search_edit", None) if feeds_view is not None else None,
             ):
                 obj.clear()
                 return True

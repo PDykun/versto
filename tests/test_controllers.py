@@ -197,7 +197,7 @@ class TestControllers(unittest.TestCase):
                     PAGE_SETTINGS_INDEX,
                     PAGE_STYLES_INDEX,
                 )
-                self.assertEqual(win.pages.count(), 6)
+                self.assertEqual(win.pages.count(), 7)
                 self.assertFalse(hasattr(win, "_page_preview_legacy_slot"))
                 self.assertTrue(win.nav_buttons[PAGE_LIBRARY_INDEX].isHidden())
                 self.assertIsNotNone(win.views.about)

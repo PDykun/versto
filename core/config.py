@@ -747,9 +747,21 @@ def load_app_settings(settings_path, app_settings):
             "library_main_splitter_state",
             "library_right_splitter_state",
             "styles_preview_splitter_state",
+            "feeds_splitter_state",
         ):
             if not isinstance(app_settings.get(layout_key), str):
                 app_settings[layout_key] = ""
+                changed = True
+        for feeds_bool_key, default_val in (
+            ("feeds_left_panel_collapsed", "false"),
+            ("feeds_right_panel_collapsed", "false"),
+            ("feeds_stream_hidden", "false"),
+            ("feeds_auto_refresh_enabled", "true"),
+        ):
+            raw_fb = str(app_settings.get(feeds_bool_key, default_val)).strip().lower()
+            norm_fb = "true" if raw_fb in ("true", "1", "yes") else "false"
+            if app_settings.get(feeds_bool_key) != norm_fb:
+                app_settings[feeds_bool_key] = norm_fb
                 changed = True
         if (
             app_settings.get("filename_mode", "default") == "default"

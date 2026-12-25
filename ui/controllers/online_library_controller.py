@@ -44,7 +44,7 @@ from core.online_libraries.services import (
     sort_online_library_sources,
     upsert_online_source,
 )
-from core.web_articles.library_store import migrate_web_articles_library_name
+from core.web_articles.library_store import WEB_ARTICLES_SOURCE_ID, migrate_web_articles_library_name
 from ui.controllers.library_subcontrollers import OnlineLibraryController
 from ui.controllers.online_library_actions_mixin import OnlineLibraryActionsMixin
 from ui.controllers.online_library_task_runner import (
@@ -109,6 +109,8 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
             saved_src = str(
                 (getattr(self, "app_settings", None) or {}).get("online_libraries_active_source") or ""
             ).strip()
+            if saved_src == WEB_ARTICLES_SOURCE_ID:
+                saved_src = ""
             self._active_library_source_id: str = saved_src
         if not hasattr(self, "_online_rail_buttons"):
             self._online_rail_buttons: dict[str, SvgTextButton] = {}
@@ -149,7 +151,11 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
         self._get_online_controller().close_catalog_index()
 
     def _get_online_library_sources(self) -> list[LibrarySourceConfig]:
-        return load_online_library_sources(self.app_settings)
+        return [
+            src
+            for src in load_online_library_sources(self.app_settings)
+            if src.source_id != WEB_ARTICLES_SOURCE_ID
+        ]
 
     def _save_online_library_sources(self, sources: list[LibrarySourceConfig]) -> None:
         self.app_settings["online_libraries"] = serialize_online_library_sources(sources)
@@ -254,6 +260,10 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
             if migrated and hasattr(self, "save_app_settings"):
                 self.save_app_settings()
             saved_sid = str(app_settings.get("online_libraries_active_source") or "").strip()
+            if saved_sid == WEB_ARTICLES_SOURCE_ID:
+                saved_sid = ""
+            if self._active_library_source_id == WEB_ARTICLES_SOURCE_ID:
+                self._active_library_source_id = ""
             if not self._active_library_source_id or self._active_library_source_id == "local":
                 self._active_library_source_id = saved_sid
         self._rebuild_library_source_rail()

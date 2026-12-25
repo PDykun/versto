@@ -37,6 +37,7 @@ def collect_window_commands(win: Any) -> list[CommandEntry]:
     from ui.pages import (
         PAGE_ABOUT_INDEX,
         PAGE_CONVERTER_INDEX,
+        PAGE_FEEDS_INDEX,
         PAGE_LIBRARY_INDEX,
         PAGE_READER_INDEX,
         PAGE_SETTINGS_INDEX,
@@ -86,6 +87,29 @@ def collect_window_commands(win: Any) -> list[CommandEntry]:
                 icon="books",
                 priority=86,
                 action=lambda: win.switch_page(PAGE_LIBRARY_INDEX),
+            )
+        )
+    btn_feeds = nav_buttons.get(PAGE_FEEDS_INDEX)
+    if btn_feeds is not None and not btn_feeds.isHidden():
+        entries.append(
+            CommandEntry(
+                id="nav:feeds",
+                title=tr("shell.cmd_nav_feeds"),
+                category=cat_nav,
+                keywords=(
+                    "feeds",
+                    "периодика",
+                    "rss",
+                    "atom",
+                    "substack",
+                    "digest",
+                    "дайджест",
+                    "clipper",
+                    "клиппер",
+                ),
+                icon="rss",
+                priority=85,
+                action=lambda: win.switch_page(PAGE_FEEDS_INDEX),
             )
         )
     btn_reader = nav_buttons.get(PAGE_READER_INDEX)

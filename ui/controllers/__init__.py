@@ -1,6 +1,7 @@
 """Контроллеры главного окна Versto."""
 
 from ui.controllers.conversion_controller import ConversionController
+from ui.controllers.feeds_controller import FeedsController
 from ui.controllers.lan_server_controller import LanServerController
 from ui.controllers.library_controller import LibraryController
 from ui.controllers.presets_controller import PresetsController
@@ -13,6 +14,7 @@ from ui.controllers.updates_controller import UpdatesController
 
 __all__ = [
     "ConversionController",
+    "FeedsController",
     "LanServerController",
     "LibraryController",
     "PresetsController",

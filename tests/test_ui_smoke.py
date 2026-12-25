@@ -1042,16 +1042,17 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 self.assertIsNotNone(win._toast_widget)
                 self.assertTrue(win._toast_widget.isVisible())
 
-                # Превью встроено в «Стили» (Split View), в стеке ровно 6 реальных страниц без заглушки
+                # Превью встроено в «Стили» (Split View), в стеке ровно 7 реальных страниц без заглушки
                 from ui.pages import (
                     PAGE_ABOUT_INDEX,
                     PAGE_CONVERTER_INDEX,
+                    PAGE_FEEDS_INDEX,
                     PAGE_LIBRARY_INDEX,
                     PAGE_READER_INDEX,
                     PAGE_SETTINGS_INDEX,
                     PAGE_STYLES_INDEX,
                 )
-                self.assertEqual(win.pages.count(), 6)
+                self.assertEqual(win.pages.count(), 7)
                 self.assertEqual(
                     set(win.nav_buttons.keys()),
                     {
@@ -1061,6 +1062,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                         PAGE_ABOUT_INDEX,
                         PAGE_LIBRARY_INDEX,
                         PAGE_READER_INDEX,
+                        PAGE_FEEDS_INDEX,
                     },
                 )
 
@@ -1722,7 +1724,7 @@ class TestUiDialogsSmoke(unittest.TestCase):
                 from ui.pages import PAGE_CONVERTER_INDEX, PAGE_STYLES_INDEX
 
                 # 1. Навигация без отдельной вкладки «Превью» и без legacy-заглушки, Split View внутри «Стилей»
-                self.assertEqual(win.pages.count(), 6)
+                self.assertEqual(win.pages.count(), 7)
                 self.assertFalse(hasattr(win, "_page_preview_legacy_slot"))
                 self.assertIsInstance(win.views.css.styles_preview_splitter, QSplitter)
                 self.assertIs(win.views.css.styles_preview_splitter.widget(0), win.views.css.styles_editor_pane)

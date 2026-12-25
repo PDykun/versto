@@ -48,6 +48,7 @@ from ui.app_runtime import (
 )
 from ui.controllers import (
     ConversionController,
+    FeedsController,
     LanServerController,
     LibraryController,
     PresetsController,
@@ -191,6 +192,7 @@ class MainWindow(
         ("settings_controller", SettingsController),
         ("queue_controller", QueueController),
         ("library_controller", LibraryController),
+        ("feeds_controller", FeedsController),
     )
     _CONTROLLER_DISPATCH: dict[str, str] = build_controller_dispatch_map(_CONTROLLER_SPECS)
 
@@ -289,6 +291,7 @@ class MainWindow(
         self.settings_controller = SettingsController(self.app_context)
         self.queue_controller = QueueController(self.app_context)
         self.library_controller = LibraryController(self.app_context)
+        self.feeds_controller = FeedsController(self.app_context)
         self.app_context.controllers.update(
             {
                 "updates": self.updates_controller,
@@ -301,6 +304,7 @@ class MainWindow(
                 "settings": self.settings_controller,
                 "queue": self.queue_controller,
                 "library": self.library_controller,
+                "feeds": self.feeds_controller,
             }
         )
         self.undo_stack.canUndoChanged.connect(self._update_undo_redo_ui)
@@ -354,6 +358,10 @@ class MainWindow(
         if hasattr(self, "init_lan_server_autostart"):
             self.init_lan_server_autostart()
         self.init_reader_monitor()
+        if hasattr(self, "on_reader_connected_for_feeds"):
+            self.reader_connected.connect(self.on_reader_connected_for_feeds)
+        if hasattr(self, "init_feeds_subsystem"):
+            self.init_feeds_subsystem()
         self._startup_fbc_timer = QTimer(self)
         self._startup_fbc_timer.setSingleShot(True)
         self._startup_fbc_timer.setInterval(150)
