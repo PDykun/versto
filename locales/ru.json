@@ -3148,6 +3148,28 @@
     "val_media_audio": "Аудиокнига",
     "val_source_inpx": "INPX-библиотека",
     "val_source_local": "Локальная папка",
-    "val_source_online": "Онлайн-библиотека"
+    "val_source_online": "Онлайн-библиотека",
+    "btn_refresh": "Обновить",
+    "btn_edit_rules": "Изменить правила",
+    "btn_manage": "Управление полками",
+    "tip_refresh": "Пересчитать книги на умной полке",
+    "tip_edit_rules": "Изменить правила и сортировку этой умной полки",
+    "tip_manage": "Открыть список всех умных полок",
+    "ph_search": "Фильтр по названию, автору или серии…",
+    "tree_columns": [
+      "Название",
+      "Автор",
+      "Серия",
+      "Источник",
+      "Статус"
+    ],
+    "status_line": "Найдено книг: {count}  •  Инвентарь ридера: {inventory}",
+    "status_line_truncated": "Показано {shown} из {total}  •  Инвентарь ридера: {inventory}",
+    "status_empty": "По правилам полки книг не найдено  •  Инвентарь ридера: {inventory}",
+    "menu_manage_smart_shelves": "Умные полки…",
+    "msg_no_sendable_selected": "Среди выбранных книг нет доступных локальных или INPX-файлов. Скачайте онлайн-книги перед отправкой.",
+    "source_badge_inpx": "INPX",
+    "source_badge_local": "Папка",
+    "source_badge_online": "Онлайн"
   }
 }

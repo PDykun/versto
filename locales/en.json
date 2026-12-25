@@ -3148,6 +3148,28 @@
     "val_media_audio": "Audiobook",
     "val_source_inpx": "INPX Library",
     "val_source_local": "Local Folder",
-    "val_source_online": "Online Library"
+    "val_source_online": "Online Library",
+    "btn_refresh": "Refresh",
+    "btn_edit_rules": "Edit Rules",
+    "btn_manage": "Manage Shelves",
+    "tip_refresh": "Re-evaluate books matching this smart shelf",
+    "tip_edit_rules": "Edit rules and sorting for this smart shelf",
+    "tip_manage": "Manage all smart shelves",
+    "ph_search": "Filter by title, author, or series…",
+    "tree_columns": [
+      "Title",
+      "Author",
+      "Series",
+      "Source",
+      "Status"
+    ],
+    "status_line": "Matched books: {count}  •  Reader inventory: {inventory}",
+    "status_line_truncated": "Showing {shown} of {total}  •  Reader inventory: {inventory}",
+    "status_empty": "No books match these rules  •  Reader inventory: {inventory}",
+    "menu_manage_smart_shelves": "Smart Shelves…",
+    "msg_no_sendable_selected": "No local or INPX files among the selected books. Download online books first before sending.",
+    "source_badge_inpx": "INPX",
+    "source_badge_local": "Folder",
+    "source_badge_online": "Online"
   }
 }

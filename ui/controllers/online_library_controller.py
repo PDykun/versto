@@ -71,6 +71,10 @@ from ui.controllers.online_library_view import (
 from ui.controllers.online_library_view import (
     OnlineLibraryViewMixin,
 )
+from ui.controllers.smart_shelves_controller_mixin import (
+    make_smart_shelf_source_id,
+    parse_smart_shelf_source_id,
+)
 from ui.dialogs import (
     OnlineLibrarySourceDialog,
     show_themed_confirm,
@@ -81,6 +85,7 @@ from ui.pages.library_page import (
     LIB_SOURCE_VIEW_EMPTY,
     LIB_SOURCE_VIEW_LOCAL,
     LIB_SOURCE_VIEW_ONLINE,
+    LIB_SOURCE_VIEW_SMART,
 )
 from ui.svg_icons import SvgTextButton
 
@@ -160,14 +165,26 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
         self._ensure_online_library_state()
         self._flush_online_card_note_save()
         sid = str(source_id or "").strip()
-        src = self._get_online_source_by_id(sid) if sid else None
-        if src is None:
+        smart_id = parse_smart_shelf_source_id(sid)
+        smart_shelf = None
+        if smart_id is not None and hasattr(self, "_get_user_state_store"):
+            try:
+                smart_shelf = self._get_user_state_store().get_smart_shelf(smart_id)
+            except Exception:
+                smart_shelf = None
+        src = self._get_online_source_by_id(sid) if (sid and smart_shelf is None) else None
+        if src is None and smart_shelf is None:
             sorted_all = sort_online_library_sources(self._get_online_library_sources())
             if sorted_all:
                 src = sorted_all[0]
                 sid = src.source_id
             else:
-                sid = ""
+                shelves = self._list_smart_shelves() if hasattr(self, "_list_smart_shelves") else []
+                if shelves:
+                    smart_shelf = shelves[0]
+                    sid = make_smart_shelf_source_id(smart_shelf.id)
+                else:
+                    sid = ""
 
         self._active_library_source_id = sid
         app_settings = getattr(self, "app_settings", None)
@@ -185,7 +202,11 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
         if stack is None:
             return
 
-        if src is None:
+        if smart_shelf is not None:
+            stack.setCurrentIndex(LIB_SOURCE_VIEW_SMART)
+            if hasattr(self, "_refresh_smart_shelf_view"):
+                self._refresh_smart_shelf_view(preserve_checks=preserve_checks)
+        elif src is None:
             stack.setCurrentIndex(LIB_SOURCE_VIEW_EMPTY)
         elif is_inpx_source(src):
             stack.setCurrentIndex(LIB_SOURCE_VIEW_LOCAL)
@@ -625,6 +646,10 @@ class OnlineLibraryControllerMixin(OnlineLibraryActionsMixin, OnlineLibraryViewM
             act_exp.triggered.connect(self._export_libraries_config_clicked)
             act_imp = menu.addAction(tr("online_lib.menu_import_libs"))
             act_imp.triggered.connect(self._import_libraries_config_clicked)
+            if hasattr(self, "open_manage_smart_shelves_dialog"):
+                menu.addSeparator()
+                act_smart = menu.addAction(tr("smart_shelves.menu_manage_smart_shelves"))
+                act_smart.triggered.connect(self.open_manage_smart_shelves_dialog)
             if hasattr(self, "export_highlights_markdown_clicked"):
                 menu.addSeparator()
                 act_hl_md = menu.addAction(tr("library.menu_export_highlights_md"))

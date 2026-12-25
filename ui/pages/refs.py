@@ -400,6 +400,22 @@ class LibraryPageRefs:
     online_lib_book_cover: QLabel
     online_lib_inspector_panel: LibraryInspectorPanel
     online_lib_details_frame: LibraryInspectorPanel
+    smart_shelf_source_combo: FormatComboBox
+    smart_shelf_banner_add_btn: SvgIconButton
+    smart_shelf_banner_io_btn: SvgIconButton
+    smart_shelf_refresh_btn: QPushButton
+    smart_shelf_edit_btn: SvgIconButton
+    smart_shelf_manage_btn: SvgIconButton
+    smart_shelf_status_lbl: QLabel
+    smart_shelf_search_edit: QLineEdit
+    smart_shelf_count_lbl: QLabel
+    smart_shelf_action_bar: QFrame
+    lbl_smart_sel_count: QLabel
+    smart_shelf_send_reader_btn: BadgeButton
+    smart_shelf_add_conv_btn: BadgeButton
+    smart_shelf_clear_checks_btn: BadgeButton
+    smart_shelf_tree: QTreeWidget
+    smart_shelf_tree_style: ItemViewCheckboxProxyStyle
 
 
 @dataclass(slots=True)

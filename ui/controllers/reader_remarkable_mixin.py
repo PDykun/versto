@@ -205,6 +205,8 @@ class ReaderRemarkableMixin(ContextAwareController):
                         updated_books.append(b)
                 self._reader_books = updated_books
                 self._reader_book_match_keys = {b.match_key for b in self._reader_books if b.match_key}
+                if hasattr(self, "_persist_reader_inventory_snapshot"):
+                    self._persist_reader_inventory_snapshot(self._get_active_reader(), self._reader_books)
                 self._populate_reader_folder_tree(self._reader_books, getattr(self, "_reader_folders", []))
                 self._populate_reader_table(self._reader_books)
                 self._refresh_reader_highlights_everywhere()

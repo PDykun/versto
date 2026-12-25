@@ -125,11 +125,14 @@ class OnlineLibraryRailMixin(ContextAwareController):
         return "globe", src.provider_type.upper()
 
     def _sync_library_source_combos(self, sorted_sources=None) -> None:
+        from ui.controllers.smart_shelves_controller_mixin import make_smart_shelf_source_id
+
         self._ensure_online_library_state()
         if sorted_sources is None:
             sorted_sources = sort_online_library_sources(self._get_online_library_sources())
+        smart_shelves = self._list_smart_shelves() if hasattr(self, "_list_smart_shelves") else []
         active_id = self._active_library_source_id or ""
-        for attr in ("lib_source_combo", "online_lib_source_combo"):
+        for attr in ("lib_source_combo", "online_lib_source_combo", "smart_shelf_source_combo"):
             cb = self._libv(attr)
             if cb is None:
                 continue
@@ -141,6 +144,11 @@ class OnlineLibraryRailMixin(ContextAwareController):
                     icon_name, ptype_label = self._library_source_icon_and_label(src)
                     icon = render_svg_icon(icon_name, color=color, size=15)
                     cb.addItem(icon, f"{src.name}  ({ptype_label})", src.source_id)
+                if smart_shelves:
+                    smart_icon = render_svg_icon("sparkles", color=color, size=15)
+                    smart_tag = tr("smart_shelves.tab_title")
+                    for sh in smart_shelves:
+                        cb.addItem(smart_icon, f"{sh.name}  ({smart_tag})", make_smart_shelf_source_id(sh.id))
                 if active_id:
                     idx = cb.findData(active_id)
                     if idx >= 0:
@@ -157,6 +165,8 @@ class OnlineLibraryRailMixin(ContextAwareController):
             self._select_library_source(sid)
 
     def _rebuild_library_source_rail(self) -> None:
+        from ui.controllers.smart_shelves_controller_mixin import make_smart_shelf_source_id
+
         self._ensure_online_library_state()
         lay = self._libv("lib_rail_sources_layout")
         if lay is None:
@@ -181,6 +191,18 @@ class OnlineLibraryRailMixin(ContextAwareController):
             lay.addWidget(btn)
             self._online_rail_buttons[sid] = btn
 
+        smart_shelves = self._list_smart_shelves() if hasattr(self, "_list_smart_shelves") else []
+        smart_tag = tr("smart_shelves.tab_title")
+        for sh in smart_shelves:
+            sid = make_smart_shelf_source_id(sh.id)
+            btn = SvgTextButton("sparkles", sh.name, icon_size=15, icon_only=collapsed)
+            btn.setObjectName("SourceRailBtn")
+            btn.setProperty("source_id", sid)
+            btn.setToolTip(f"{sh.name} ({smart_tag})")
+            btn.clicked.connect(lambda _checked=False, s=sid: self._select_library_source(s))
+            lay.addWidget(btn)
+            self._online_rail_buttons[sid] = btn
+
         if self._active_library_source_id not in self._online_rail_buttons:
             self._active_library_source_id = next(iter(self._online_rail_buttons), "")
 
@@ -197,7 +219,7 @@ class OnlineLibraryRailMixin(ContextAwareController):
             if st is not None:
                 st.unpolish(btn)
                 st.polish(btn)
-        for attr in ("lib_source_combo", "online_lib_source_combo"):
+        for attr in ("lib_source_combo", "online_lib_source_combo", "smart_shelf_source_combo"):
             cb = self._libv(attr)
             if cb is None:
                 continue

@@ -70,6 +70,7 @@ from core.settings_services import (
     record_device_preset_binding,
     resolve_device_family,
 )
+from core.smart_shelves import build_reader_item_match_keys
 from core.workers import BackgroundTaskWorker as BackgroundTaskWorker
 from core.workers import ReaderDeviceMonitor
 from ui.controllers.reader_remarkable_mixin import ReaderRemarkableMixin
@@ -454,6 +455,44 @@ class ReaderController(
             self._refresh_library_reader_highlights()
         if hasattr(self, "_refresh_online_library_reader_highlights"):
             self._refresh_online_library_reader_highlights()
+        if hasattr(self, "_refresh_smart_shelf_view_if_active"):
+            self._refresh_smart_shelf_view_if_active()
+
+    @staticmethod
+    def _collect_smart_shelf_reader_keys(books) -> set[str]:
+        keys: set[str] = set()
+        for bk in books or ():
+            entry = getattr(bk, "entry", None)
+            if entry is not None and str(getattr(entry, "parent_id", "") or "").strip().lower() == "trash":
+                continue
+            mk = str(getattr(bk, "match_key", "") or "").strip()
+            if mk:
+                keys.add(mk)
+            name = str(getattr(entry, "name", "") or "").strip() if entry is not None else ""
+            if name:
+                keys.update(build_reader_item_match_keys(filename=name))
+        return keys
+
+    def _persist_reader_inventory_snapshot(self, reader, books) -> int:
+        target = reader if reader is not None else (self._get_active_reader() if hasattr(self, "_get_active_reader") else None)
+        if target is None or not hasattr(self, "_get_user_state_store"):
+            return 0
+        device_id = str(getattr(target, "identity_key", "") or "").strip()
+        if not device_id:
+            return 0
+        device_name = str(getattr(target, "name", "") or device_id).strip()
+        keys = self._collect_smart_shelf_reader_keys(books)
+        try:
+            return int(self._get_user_state_store().replace_device_inventory(device_id, device_name, keys))
+        except Exception as exc:
+            logger.warning("Не удалось сохранить снимок инвентаря ридера %s: %s", device_id, exc)
+            return 0
+
+    def build_smart_shelf_live_reader_keys(self) -> frozenset[str] | None:
+        readers = getattr(self, "_connected_readers", None) or []
+        if not readers or getattr(self, "_reader_loaded_signature", None) is None:
+            return None
+        return frozenset(self._collect_smart_shelf_reader_keys(getattr(self, "_reader_books", None) or []))
 
     def _update_reader_nav_visibility(self):
         readers = getattr(self, "_connected_readers", None) or []

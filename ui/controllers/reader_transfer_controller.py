@@ -235,6 +235,8 @@ class ReaderTransferControllerMixin(ContextAwareController):
             self._reader_books = list(books)
             self._reader_folders = list(folders)
             self._reader_book_match_keys = {b.match_key for b in books if b.match_key}
+            if hasattr(self, "_persist_reader_inventory_snapshot"):
+                self._persist_reader_inventory_snapshot(self._get_active_reader(), self._reader_books)
             self._update_reader_storage_ui(dev_info)
             self._populate_reader_folder_tree(self._reader_books, self._reader_folders)
             self._populate_reader_table(books)
@@ -870,6 +872,8 @@ class ReaderTransferControllerMixin(ContextAwareController):
                 else:
                     self._reader_books = [b for b in self._reader_books if b.entry.object_id not in ids]
                 self._reader_book_match_keys = {b.match_key for b in self._reader_books if b.match_key}
+                if hasattr(self, "_persist_reader_inventory_snapshot"):
+                    self._persist_reader_inventory_snapshot(self._get_active_reader(), self._reader_books)
             if dev_info is not None:
                 self._update_reader_storage_ui(dev_info)
             if ids or dev_info is not None:

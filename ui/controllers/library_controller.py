@@ -58,6 +58,7 @@ from ui.controllers.library_tree_view import (
     LibraryTreeViewMixin,
 )
 from ui.controllers.online_library_controller import OnlineLibraryControllerMixin
+from ui.controllers.smart_shelves_controller_mixin import SmartShelvesControllerMixin
 from ui.dialogs import (
     OnlineLibrarySourceDialog,
     ask_themed_text,
@@ -69,7 +70,13 @@ from ui.pages import PAGE_CONVERTER_INDEX, PAGE_LIBRARY_INDEX
 logger = get_logger("app")
 
 
-class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryControllerMixin, ContextAwareController):
+class LibraryController(
+    LibraryTreeViewMixin,
+    LibraryBackupMixin,
+    OnlineLibraryControllerMixin,
+    SmartShelvesControllerMixin,
+    ContextAwareController,
+):
     """Фасад экрана «Библиотека»: связывает INPX-индекс, user_state, дерево книг, воркеры и сетевые библиотеки."""
 
     _HOST_SYNC_ATTRS: frozenset[str] = frozenset(
@@ -108,6 +115,10 @@ class LibraryController(LibraryTreeViewMixin, LibraryBackupMixin, OnlineLibraryC
             "_online_lib_sync_worker",
             "_online_lib_dl_worker",
             "_online_lib_bg_worker",
+            "_smart_shelf_items",
+            "_smart_shelf_result",
+            "_smart_shelf_checked_keys",
+            "_smart_shelf_updating_tree",
             "_online_lib_preview_workers",
             "_online_lib_preview_worker",
             "_online_preview_req_id",

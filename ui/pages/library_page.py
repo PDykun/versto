@@ -40,6 +40,7 @@ from ui.widgets import (
 LIB_SOURCE_VIEW_LOCAL = 0
 LIB_SOURCE_VIEW_ONLINE = 1
 LIB_SOURCE_VIEW_EMPTY = 2
+LIB_SOURCE_VIEW_SMART = 3
 
 
 class StarRatingWidget(QWidget):
@@ -685,6 +686,182 @@ def _build_empty_library_view(win) -> tuple[QWidget, QPushButton, QPushButton]:
     outer.addLayout(center_row)
     outer.addStretch(1)
     return empty_page, lib_empty_add_btn, lib_empty_import_btn
+
+
+@dataclass(slots=True)
+class _SmartShelfViewParts:
+    smart_shelf_source_combo: FormatComboBox
+    smart_shelf_banner_add_btn: SvgIconButton
+    smart_shelf_banner_io_btn: SvgIconButton
+    smart_shelf_refresh_btn: QPushButton
+    smart_shelf_edit_btn: SvgIconButton
+    smart_shelf_manage_btn: SvgIconButton
+    smart_shelf_status_lbl: QLabel
+    smart_shelf_search_edit: QLineEdit
+    smart_shelf_count_lbl: QLabel
+    smart_shelf_action_bar: QFrame
+    lbl_smart_sel_count: QLabel
+    smart_shelf_send_reader_btn: BadgeButton
+    smart_shelf_add_conv_btn: BadgeButton
+    smart_shelf_clear_checks_btn: BadgeButton
+    smart_shelf_tree: QTreeWidget
+    smart_shelf_tree_style: ItemViewCheckboxProxyStyle
+
+
+def _build_smart_shelf_view(win) -> tuple[QWidget, _SmartShelfViewParts]:
+    """Создаёт представление динамической «Умной полки» (Smart Shelf)."""
+    smart_page = QWidget()
+    root_lay = QVBoxLayout(smart_page)
+    root_lay.setContentsMargins(0, 0, 0, 0)
+    root_lay.setSpacing(12)
+
+    source_bar, source_combo, banner_add_btn, banner_io_btn = _create_banner_source_bar(win)
+
+    status_lbl = QLabel("")
+    status_lbl.setObjectName("RowDesc")
+    status_lbl.setWordWrap(True)
+
+    refresh_btn = QPushButton(tr("smart_shelves.btn_refresh"))
+    refresh_btn.setObjectName("SecondaryButton")
+    refresh_btn.setProperty("variant", "secondary")
+    refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    refresh_btn.setToolTip(tr("smart_shelves.tip_refresh"))
+    refresh_btn.clicked.connect(
+        lambda _checked=False: (
+            win._refresh_smart_shelf_view(preserve_checks=True)
+            if hasattr(win, "_refresh_smart_shelf_view")
+            else None
+        )
+    )
+
+    edit_btn = SvgIconButton("sliders", icon_size=15)
+    edit_btn.setObjectName("SecondaryButton")
+    edit_btn.setProperty("variant", "secondary")
+    edit_btn.setFixedSize(32, 30)
+    edit_btn.setToolTip(tr("smart_shelves.tip_edit_rules"))
+    if hasattr(win, "_edit_active_smart_shelf_clicked"):
+        edit_btn.clicked.connect(win._edit_active_smart_shelf_clicked)
+
+    manage_btn = SvgIconButton("sparkles", icon_size=15)
+    manage_btn.setObjectName("SecondaryButton")
+    manage_btn.setProperty("variant", "secondary")
+    manage_btn.setFixedSize(32, 30)
+    manage_btn.setToolTip(tr("smart_shelves.tip_manage"))
+    if hasattr(win, "open_manage_smart_shelves_dialog"):
+        manage_btn.clicked.connect(win.open_manage_smart_shelves_dialog)
+
+    hdr_card, _hdr_lay = create_source_header_card(
+        source_bar,
+        status_lbl,
+        right_widgets=[refresh_btn, edit_btn, manage_btn],
+        margins=(14, 10, 14, 10),
+        object_name="BannerCard",
+    )
+    root_lay.addWidget(hdr_card)
+
+    card = QFrame()
+    card.setObjectName("SectionCard")
+    card_lay = QVBoxLayout(card)
+    card_lay.setContentsMargins(12, 12, 12, 12)
+    card_lay.setSpacing(10)
+
+    filter_row = QHBoxLayout()
+    filter_row.setContentsMargins(0, 0, 0, 0)
+    filter_row.setSpacing(8)
+
+    search_edit = QLineEdit()
+    search_edit.setPlaceholderText(tr("smart_shelves.ph_search"))
+    search_edit.setClearButtonEnabled(True)
+    if hasattr(win, "_on_smart_shelf_search_changed"):
+        search_edit.textChanged.connect(win._on_smart_shelf_search_changed)
+    filter_row.addWidget(search_edit, 1)
+
+    count_lbl = QLabel("0")
+    count_lbl.setObjectName("RowDesc")
+    filter_row.addWidget(count_lbl)
+    card_lay.addLayout(filter_row)
+
+    action_bar = QFrame()
+    action_bar.setObjectName("SelectionBar")
+    action_bar.setVisible(False)
+    ab_lay = QHBoxLayout(action_bar)
+    ab_lay.setContentsMargins(10, 6, 10, 6)
+    ab_lay.setSpacing(8)
+
+    lbl_sel_count = QLabel(tr("library.selected_count", count=0))
+    lbl_sel_count.setObjectName("RowTitle")
+    ab_lay.addWidget(lbl_sel_count)
+    ab_lay.addStretch(1)
+
+    send_reader_btn = BadgeButton(tr("library.btn_send_to_reader"))
+    send_reader_btn.setObjectName("BadgePrimary")
+    send_reader_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    if hasattr(win, "_send_smart_shelf_books_to_reader"):
+        send_reader_btn.clicked.connect(win._send_smart_shelf_books_to_reader)
+    ab_lay.addWidget(send_reader_btn)
+
+    add_conv_btn = BadgeButton(tr("library.btn_add_to_converter"))
+    add_conv_btn.setObjectName("BadgePrimary")
+    add_conv_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    if hasattr(win, "_add_smart_shelf_books_to_converter"):
+        add_conv_btn.clicked.connect(win._add_smart_shelf_books_to_converter)
+    ab_lay.addWidget(add_conv_btn)
+
+    clear_checks_btn = BadgeButton(tr("library.btn_clear_checks"))
+    clear_checks_btn.setObjectName("BadgeSecondary")
+    clear_checks_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    if hasattr(win, "_clear_smart_shelf_checks"):
+        clear_checks_btn.clicked.connect(win._clear_smart_shelf_checks)
+    ab_lay.addWidget(clear_checks_btn)
+    card_lay.addWidget(action_bar)
+
+    tree = QTreeWidget()
+    tree.setObjectName("SmartShelfTree")
+    tree.setRootIsDecorated(False)
+    tree.setAlternatingRowColors(True)
+    tree.setUniformRowHeights(True)
+    tree.setSortingEnabled(False)
+    tree.setColumnCount(5)
+    cols = tr("smart_shelves.tree_columns")
+    if isinstance(cols, list) and len(cols) == 5:
+        tree.setHeaderLabels([str(c) for c in cols])
+    tree_style = ItemViewCheckboxProxyStyle("Fusion")
+    tree.setStyle(tree_style)
+    hdr = tree.header()
+    if hdr is not None:
+        hdr.setStretchLastSection(False)
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
+        hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.resizeSection(1, 180)
+        hdr.resizeSection(2, 160)
+    if hasattr(win, "_on_smart_shelf_item_changed"):
+        tree.itemChanged.connect(win._on_smart_shelf_item_changed)
+    card_lay.addWidget(tree, 1)
+
+    root_lay.addWidget(card, 1)
+
+    parts = _SmartShelfViewParts(
+        smart_shelf_source_combo=source_combo,
+        smart_shelf_banner_add_btn=banner_add_btn,
+        smart_shelf_banner_io_btn=banner_io_btn,
+        smart_shelf_refresh_btn=refresh_btn,
+        smart_shelf_edit_btn=edit_btn,
+        smart_shelf_manage_btn=manage_btn,
+        smart_shelf_status_lbl=status_lbl,
+        smart_shelf_search_edit=search_edit,
+        smart_shelf_count_lbl=count_lbl,
+        smart_shelf_action_bar=action_bar,
+        lbl_smart_sel_count=lbl_sel_count,
+        smart_shelf_send_reader_btn=send_reader_btn,
+        smart_shelf_add_conv_btn=add_conv_btn,
+        smart_shelf_clear_checks_btn=clear_checks_btn,
+        smart_shelf_tree=tree,
+        smart_shelf_tree_style=tree_style,
+    )
+    return smart_page, parts
 
 
 def _build_library_source_rail(
@@ -1406,10 +1583,12 @@ def build_library_page(win, parent) -> LibraryPageRefs:
 
     online_page, online_parts = _build_online_library_view(win)
     empty_page, lib_empty_add_btn, lib_empty_import_btn = _build_empty_library_view(win)
+    smart_page, smart_parts = _build_smart_shelf_view(win)
 
     lib_source_stack.addWidget(local_page)
     lib_source_stack.addWidget(online_page)
     lib_source_stack.addWidget(empty_page)
+    lib_source_stack.addWidget(smart_page)
     lib_source_stack.setCurrentIndex(LIB_SOURCE_VIEW_EMPTY)
 
     return LibraryPageRefs(
@@ -1511,4 +1690,20 @@ def build_library_page(win, parent) -> LibraryPageRefs:
         online_lib_book_cover=online_parts.online_lib_book_cover,
         online_lib_inspector_panel=online_parts.online_lib_inspector_panel,
         online_lib_details_frame=online_parts.online_lib_details_frame,
+        smart_shelf_source_combo=smart_parts.smart_shelf_source_combo,
+        smart_shelf_banner_add_btn=smart_parts.smart_shelf_banner_add_btn,
+        smart_shelf_banner_io_btn=smart_parts.smart_shelf_banner_io_btn,
+        smart_shelf_refresh_btn=smart_parts.smart_shelf_refresh_btn,
+        smart_shelf_edit_btn=smart_parts.smart_shelf_edit_btn,
+        smart_shelf_manage_btn=smart_parts.smart_shelf_manage_btn,
+        smart_shelf_status_lbl=smart_parts.smart_shelf_status_lbl,
+        smart_shelf_search_edit=smart_parts.smart_shelf_search_edit,
+        smart_shelf_count_lbl=smart_parts.smart_shelf_count_lbl,
+        smart_shelf_action_bar=smart_parts.smart_shelf_action_bar,
+        lbl_smart_sel_count=smart_parts.lbl_smart_sel_count,
+        smart_shelf_send_reader_btn=smart_parts.smart_shelf_send_reader_btn,
+        smart_shelf_add_conv_btn=smart_parts.smart_shelf_add_conv_btn,
+        smart_shelf_clear_checks_btn=smart_parts.smart_shelf_clear_checks_btn,
+        smart_shelf_tree=smart_parts.smart_shelf_tree,
+        smart_shelf_tree_style=smart_parts.smart_shelf_tree_style,
     )
