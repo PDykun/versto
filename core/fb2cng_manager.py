@@ -231,10 +231,12 @@ def ensure_fbc_available(
     allow_unverified=False,
     custom_fbc_path=None,
     force_download=False,
+    auto_upgrade_older=True,
 ):
-    """Ищет fbc в системе, проверяет SHA-256 до запуска и сверяет с GitHub, а при отсутствии/несоответствии — скачивает."""
+    """Ищет fbc в системе, проверяет SHA-256 до запуска и сверяет с GitHub, а при отсутствии/устаревании — скачивает."""
     last_reason = "version_switch" if force_download else "not_found"
     rejected_details = []
+    fallback_older = None
 
     if not force_download:
         if status_callback:
@@ -316,11 +318,25 @@ def ensure_fbc_available(
             logger.warning("Кандидат %s не прошёл проверку (%s)", cand, last_reason)
 
         if best_mismatch is not None:
-            logger.info(
-                "Обнаружен fb2cng v%s (%s), отличается от рекомендуемой v%s: %s",
-                best_mismatch["version"], best_mismatch["source_scope"], target_version, best_mismatch["path"],
+            should_auto_upgrade = (
+                allow_download
+                and auto_upgrade_older
+                and best_mismatch.get("version_status") == "older_compatible"
+                and best_mismatch.get("source_scope") in ("managed", "system")
             )
-            return best_mismatch
+            if should_auto_upgrade:
+                logger.info(
+                    "Обнаружен устаревший fb2cng v%s (%s), выполняется автообновление до v%s: %s",
+                    best_mismatch["version"], best_mismatch["source_scope"], target_version, best_mismatch["path"],
+                )
+                last_reason = "outdated_version"
+                fallback_older = best_mismatch
+            else:
+                logger.info(
+                    "Обнаружен fb2cng v%s (%s), отличается от рекомендуемой v%s: %s",
+                    best_mismatch["version"], best_mismatch["source_scope"], target_version, best_mismatch["path"],
+                )
+                return best_mismatch
 
     if not allow_download:
         return {
@@ -348,8 +364,20 @@ def ensure_fbc_available(
             cancel_event=cancel_event,
         )
         res["reason"] = last_reason
+        if fallback_older is not None:
+            res["upgraded_from"] = fallback_older.get("version", "")
         return res
     except FbcDownloadCancelledError:
+        if fallback_older is not None:
+            fb = dict(fallback_older)
+            fb["upgrade_deferred"] = True
+            fb["upgrade_cancelled"] = True
+            fb["upgrade_error"] = "cancelled"
+            logger.info(
+                "Автообновление fb2cng отменено пользователем; временно используется v%s",
+                fb.get("version"),
+            )
+            return fb
         return {
             "ok": False,
             "path": "",
@@ -365,6 +393,12 @@ def ensure_fbc_available(
         }
     except FbcPinnedReleaseMissingError as e:
         logger.warning("Закреплённый релиз fb2cng v%s не найден на GitHub (HTTP 404): %s", target_version, e)
+        if fallback_older is not None:
+            fb = dict(fallback_older)
+            fb["upgrade_deferred"] = True
+            fb["pinned_release_missing"] = True
+            fb["upgrade_error"] = str(e)
+            return fb
         return {
             "ok": False,
             "path": "",
@@ -379,6 +413,15 @@ def ensure_fbc_available(
             "error": str(e),
         }
     except Exception as e:
+        if fallback_older is not None:
+            logger.warning(
+                "Не удалось автообновить fb2cng до v%s (%s); временно используется локальная v%s",
+                target_version, e, fallback_older.get("version"),
+            )
+            fb = dict(fallback_older)
+            fb["upgrade_deferred"] = True
+            fb["upgrade_error"] = str(e)
+            return fb
         logger.exception("Не удалось скачать fb2cng с GitHub: %s", e)
         return {
             "ok": False,

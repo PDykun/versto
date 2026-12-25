@@ -290,6 +290,35 @@ class TestFbcCliCommands(unittest.TestCase):
             self.assertIn("Word Wise: 1 rare word(s)", out)
             self.assertIn("FB2 with glossary saved:", out)
 
+    def test_update_fbc_subcommand(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ok_res = {
+                "ok": True,
+                "path": os.path.join(tmp, "fbc"),
+                "version": "2.3.0",
+                "downloaded": True,
+                "upgraded_from": "2.1.1",
+            }
+            with patch("versto_cli.ensure_fbc_available", return_value=ok_res) as mock_ens:
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = versto_cli.main(["--data-dir", tmp, "update-fbc"])
+            self.assertEqual(rc, 0)
+            mock_ens.assert_called_once()
+            self.assertIn("v2.1.1 -> v2.3.0", buf.getvalue())
+
+            deferred_res = {
+                "ok": True,
+                "path": os.path.join(tmp, "fbc"),
+                "version": "2.1.1",
+                "downloaded": False,
+                "upgrade_deferred": True,
+                "upgrade_error": "offline",
+            }
+            with patch("versto_cli.ensure_fbc_available", return_value=deferred_res):
+                rc_off = versto_cli.main(["--data-dir", tmp, "update-fbc"])
+            self.assertEqual(rc_off, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

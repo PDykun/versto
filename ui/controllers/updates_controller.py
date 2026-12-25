@@ -329,6 +329,7 @@ class UpdatesController(ContextAwareController):
                 "incompatible_version": "fbc_setup.reason_incompatible_version",
                 "hash_mismatch": "fbc_setup.reason_hash_mismatch",
                 "version_switch": "fbc_setup.reason_version_switch",
+                "outdated_version": "fbc_setup.reason_outdated_version",
             }.get(reason, "fbc_setup.reason_default")
             self._open_fbc_setup_dialog(tr(reason_key, ver=FBC_TARGET_VERSION))
 
@@ -359,6 +360,10 @@ class UpdatesController(ContextAwareController):
             self.fbc_cmd = result["path"]
             if result.get("version"):
                 self.fbc_version = result["version"]
+            if result.get("downloaded") and str(self.app_settings.get("fbc_custom_path") or "").strip():
+                self.app_settings["fbc_custom_path"] = ""
+                self.app_settings["fbc_suppressed_mismatch"] = ""
+                self.save_app_settings()
             is_mismatch = bool(result.get("mismatch"))
             self._update_fbc_ui_status(
                 version=self.fbc_version,
@@ -384,7 +389,23 @@ class UpdatesController(ContextAwareController):
                     tr("fbc_setup.unverified_warn", path=result["path"]),
                     "warning",
                 )
-            if is_mismatch:
+            if result.get("upgrade_deferred"):
+                target_ver = str(result.get("target_version") or FBC_TARGET_VERSION)
+                logger.warning(
+                    "Автообновление fb2cng до v%s отложено (%s); временно используется локальная v%s",
+                    target_ver,
+                    result.get("upgrade_error") or "offline",
+                    self.fbc_version,
+                )
+                if hasattr(self, "show_toast"):
+                    try:
+                        self.show_toast(
+                            tr("fbc_setup.offline_fallback_toast", detected=self.fbc_version, target=target_ver),
+                            kind="warning",
+                        )
+                    except RuntimeError:
+                        pass
+            elif is_mismatch:
                 target_ver = str(result.get("target_version") or FBC_TARGET_VERSION)
                 pair = f"{target_ver}:{self.fbc_version}"
                 if str(self.app_settings.get("fbc_suppressed_mismatch") or "").strip() != pair:

@@ -240,6 +240,7 @@ class TestFbcManager(unittest.TestCase):
                  mock.patch.object(fbc_manager, "download_and_install_fbc") as mock_dl:
                 res2 = fbc_manager.ensure_fbc_available(
                     td,
+                    target_version="2.2.0",
                     allow_download=True,
                     check_github=True,
                     include_system_path=False,
@@ -667,6 +668,134 @@ class TestFbcManager(unittest.TestCase):
             r_old = fbc_manager.register_user_selected_fbc(old, user_data_dir=td)
             self.assertFalse(r_old["ok"])
             self.assertEqual(r_old["reason"], "incompatible_version")
+
+    def test_known_hashes_include_v230_for_all_platforms(self):
+        self.assertEqual(fbc_manager.FBC_TARGET_VERSION, "2.3.0")
+        self.assertEqual(fbc_manager.FBC_MIN_VERSION, "2.1.1")
+        for os_name, arch in (
+            ("darwin", "arm64"),
+            ("darwin", "amd64"),
+            ("windows", "amd64"),
+            ("windows", "arm64"),
+            ("linux", "amd64"),
+            ("linux", "arm64"),
+        ):
+            entry = fbc_manager.KNOWN_FBC_HASHES.get(("2.3.0", f"{os_name}-{arch}"))
+            self.assertIsNotNone(entry, f"Missing 2.3.0 hash for {os_name}-{arch}")
+            info = {
+                "is_fb2cng": True,
+                "compatible": True,
+                "version": "2.3.0",
+                "md5": entry["md5"],
+                "sha256": entry["sha256"],
+            }
+            with mock.patch.object(fbc_manager, "normalize_platform_arch", return_value=(os_name, arch)):
+                res = fbc_manager.verify_binary_against_github(info, check_github=False)
+            self.assertTrue(res["verified"])
+            self.assertEqual(res["source"], "known_md5")
+
+    def test_ensure_fbc_available_auto_upgrades_managed_older_and_falls_back_offline(self):
+        if os.name == "nt":
+            self.skipTest("Unix shell mock binary test")
+
+        with tempfile.TemporaryDirectory() as td:
+            fbc_211 = os.path.join(td, "fbc")
+            _make_fake_fbc_script(fbc_211, "fbc version 2.1.1 (go1.27.4) : d218bd92")
+            fbc_manager.register_user_selected_fbc(fbc_211, user_data_dir=td, target_version="2.3.0")
+
+            # 1. Онлайн: managed 2.1.1 автоматически обновляется до 2.3.0 со статусом downloading:outdated_version
+            statuses = []
+            fake_dl = {
+                "ok": True,
+                "path": fbc_211,
+                "version": "2.3.0",
+                "target_version": "2.3.0",
+                "version_status": "exact_match",
+                "mismatch": False,
+                "source_scope": "managed",
+                "source": "github_download",
+                "downloaded": True,
+                "reason": "",
+                "error": "",
+            }
+            with mock.patch.object(fbc_manager, "normalize_platform_arch", return_value=("linux", "amd64")), \
+                 mock.patch.object(fbc_manager, "download_and_install_fbc", return_value=fake_dl) as mock_dl:
+                res = fbc_manager.ensure_fbc_available(
+                    td,
+                    target_version="2.3.0",
+                    allow_download=True,
+                    check_github=False,
+                    include_system_path=False,
+                    status_callback=statuses.append,
+                )
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["downloaded"])
+            self.assertEqual(res["version"], "2.3.0")
+            self.assertEqual(res["upgraded_from"], "2.1.1")
+            self.assertEqual(res["reason"], "outdated_version")
+            self.assertIn("downloading:outdated_version", statuses)
+            mock_dl.assert_called_once()
+
+            # 2. Оффлайн (сетевая ошибка): fallback на локальный 2.1.1 с upgrade_deferred=True
+            with mock.patch.object(fbc_manager, "normalize_platform_arch", return_value=("linux", "amd64")), \
+                 mock.patch.object(
+                     fbc_manager,
+                     "download_and_install_fbc",
+                     side_effect=OSError("network unreachable"),
+                 ):
+                res_off = fbc_manager.ensure_fbc_available(
+                    td,
+                    target_version="2.3.0",
+                    allow_download=True,
+                    check_github=False,
+                    include_system_path=False,
+                )
+            self.assertTrue(res_off["ok"])
+            self.assertFalse(res_off["downloaded"])
+            self.assertTrue(res_off["upgrade_deferred"])
+            self.assertEqual(res_off["version"], "2.1.1")
+            self.assertIn("network unreachable", res_off["upgrade_error"])
+
+            # 3. Отмена загрузки пользователем: fallback на локальный 2.1.1 с upgrade_cancelled=True
+            with mock.patch.object(fbc_manager, "normalize_platform_arch", return_value=("linux", "amd64")), \
+                 mock.patch.object(
+                     fbc_manager,
+                     "download_and_install_fbc",
+                     side_effect=fbc_manager.FbcDownloadCancelledError("Cancelled"),
+                 ):
+                res_cancel = fbc_manager.ensure_fbc_available(
+                    td,
+                    target_version="2.3.0",
+                    allow_download=True,
+                    check_github=False,
+                    include_system_path=False,
+                )
+            self.assertTrue(res_cancel["ok"])
+            self.assertTrue(res_cancel["upgrade_deferred"])
+            self.assertTrue(res_cancel["upgrade_cancelled"])
+            self.assertEqual(res_cancel["version"], "2.1.1")
+
+            # 4. Пользовательский путь (custom_fbc_path): НЕ автообновляется, возвращается для диалога выбора
+            custom_dir = os.path.join(td, "custom")
+            os.makedirs(custom_dir)
+            custom_211 = os.path.join(custom_dir, "fbc")
+            _make_fake_fbc_script(custom_211, "fbc version 2.1.1 (go1.27.4) : d218bd92")
+            fbc_manager.register_user_selected_fbc(custom_211, user_data_dir=td, target_version="2.3.0")
+            with mock.patch.object(fbc_manager, "normalize_platform_arch", return_value=("linux", "amd64")), \
+                 mock.patch.object(fbc_manager, "download_and_install_fbc") as mock_dl_custom:
+                res_custom = fbc_manager.ensure_fbc_available(
+                    td,
+                    target_version="2.3.0",
+                    allow_download=True,
+                    check_github=False,
+                    include_system_path=False,
+                    custom_fbc_path=custom_211,
+                )
+            self.assertTrue(res_custom["ok"])
+            self.assertTrue(res_custom["mismatch"])
+            self.assertEqual(res_custom["source_scope"], "custom")
+            self.assertFalse(res_custom.get("upgrade_deferred", False))
+            mock_dl_custom.assert_not_called()
 
 
 if __name__ == "__main__":

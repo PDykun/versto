@@ -1338,6 +1338,8 @@
     "btn_skip": "Later",
     "unverified_warn": "Could not verify the checksum of the local fb2cng converter ({path}) — GitHub may be unreachable. The converter will be used without integrity verification.",
     "reason_version_switch": "Switching fb2cng engine to recommended version v{ver}…",
+    "reason_outdated_version": "Outdated fb2cng version detected. Upgrading engine to v{ver}…",
+    "offline_fallback_toast": "Could not upgrade fb2cng to v{target} (offline) — temporarily using v{detected}. Upgrade will retry on next launch.",
     "mismatch_title": "fb2cng engine version mismatch",
     "mismatch_upgrade_desc": "Detected fb2cng v{detected}. This Versto release is verified and tuned for v{target}. Upgrading to v{target} is recommended.",
     "mismatch_downgrade_desc": "Detected fb2cng v{detected}. This Versto release is verified and tuned for v{target} — newer versions may have compatibility issues. Installing v{target} is recommended.",

@@ -696,6 +696,47 @@ class TestControllers(unittest.TestCase):
             mock_generic.assert_not_called()
         self.assertEqual(len(host.browse_calls), 1)
 
+        # 6. Оффлайн-fallback (upgrade_deferred=True): не открывает диалог mismatch, показывает toast и вызывает cb
+        toasts = []
+        host.show_toast = lambda msg, kind="info": toasts.append((msg, kind))
+        cb_hits = []
+        host._fbc_ready_callback = lambda: cb_hits.append(1)
+        deferred_res = {
+            "ok": True,
+            "path": "/tmp/fbc",
+            "version": "2.1.1",
+            "target_version": "2.3.0",
+            "version_status": "older_compatible",
+            "source_scope": "managed",
+            "mismatch": True,
+            "upgrade_deferred": True,
+            "upgrade_error": "offline",
+        }
+        with patch.object(host, "_ask_fbc_mismatch_dialog") as mock_dlg, \
+             patch("ui.controllers.updates_controller.QTimer.singleShot", side_effect=lambda _ms, fn: fn()):
+            host._on_fbc_check_finished(deferred_res)
+            mock_dlg.assert_not_called()
+        self.assertEqual(len(toasts), 1)
+        self.assertEqual(toasts[0][1], "warning")
+        self.assertEqual(cb_hits, [1])
+
+        # 7. Скачанный managed-бинарник сбрасывает устаревший fbc_custom_path в настройках
+        host.app_settings["fbc_custom_path"] = "/stale/old/fbc"
+        host.app_settings["fbc_suppressed_mismatch"] = "2.1.1:2.2.1"
+        downloaded_res = {
+            "ok": True,
+            "path": "/tmp/fbc",
+            "version": "2.3.0",
+            "target_version": "2.3.0",
+            "version_status": "exact_match",
+            "source_scope": "managed",
+            "mismatch": False,
+            "downloaded": True,
+        }
+        host._on_fbc_check_finished(downloaded_res)
+        self.assertEqual(host.app_settings["fbc_custom_path"], "")
+        self.assertEqual(host.app_settings["fbc_suppressed_mismatch"], "")
+
     def test_tray_controller_quit_application_closes_modals_and_schedules_quit(self):
         import os
         from unittest.mock import patch

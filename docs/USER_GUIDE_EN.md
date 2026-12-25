@@ -53,11 +53,11 @@ In **Basic** mode, secondary controls stay out of the way without overwriting yo
 You can switch between **Basic** and **Studio** mode anytime via **Settings → General → Interface mode**, **View → Interface Mode**, the one-click Studio upgrade buttons in Settings and Styles, or by re-running the wizard.
 
 ### Automatic `fb2cng` Setup
-The third-party `fb2cng` (`fbc` / `fbc.exe`) converter is not bundled with installers. Each Versto release is pinned to a verified recommended `fb2cng` version (currently `v2.1.1`). On launch, Versto:
+The third-party `fb2cng` (`fbc` / `fbc.exe`) converter is not bundled with installers. Each Versto release is pinned to a verified recommended `fb2cng` version (currently `v2.3.0`). On launch, Versto:
 1. Searches for `fb2cng` in priority order: user-selected binary → Versto's managed copy in the app data directory → system `PATH` and standard install directories.
-2. If the detected version differs from the recommended one (older or newer), Versto prompts you to upgrade or downgrade to the pinned version, or keep the current binary (with a "Don't remind me for this version pair" option that automatically re-triggers when a future Versto release targets a new `fb2cng` version).
-3. If `fb2cng` is not found, Versto downloads strictly the pinned official GitHub release with **SHA-256 / MD5** checksum verification and automatic rollback on failure. If the pinned release is unavailable (HTTP 404), Versto stops without silently falling back to another version and lets you pick an `fbc` binary manually.
-4. You can switch to the recommended version or select a custom `fbc` binary anytime on the **About** page, or skip `fb2cng` installation altogether — built-in comic/graphic-PDF conversion (`CBZ`/`CBR`/`PDF`), e-reader sync, Library management, and TTS audiobooks work independently.
+2. If an outdated managed or system `fb2cng` binary is detected (`v2.1.1` or newer, below `v2.3.0`), Versto automatically upgrades the engine to the pinned version with **SHA-256 / MD5** checksum verification and `.bak` rollback on failure. If offline, Versto temporarily falls back to the local compatible binary (`v2.1.1+`) with a non-blocking toast notice and retries the upgrade on the next launch.
+3. For a user-selected custom binary (`fbc_custom_path`) or a newer untested version, Versto keeps the interactive choice dialog so you can either switch to the recommended release or keep your binary.
+4. If `fb2cng` is missing or incompatible, Versto downloads strictly the pinned official GitHub release; on HTTP 404 it stops without silent fallback and lets you select an `fbc` binary manually. You can manage the engine anytime on the **About** page (or via `versto-cli update-fbc` in headless CLI mode).
 
 ### User Data Directory, Permissions & Auto-Recovery
 Application settings and user assets are stored in the `Versto` folder inside your OS application data directory (when upgrading from **FBC GUI v2.x**, settings, presets, CSS styles, fonts, local databases, keychain secrets, and autostart are automatically and non-destructively copied from the legacy `FBC_GUI` folder on first launch): `settings.json`, `config.yaml`, `ebook_styles.css`, the reading tracker database `user_state.db` (which can be relocated to a cloud folder in Settings), the INPX cache `library_cache.sqlite`, `fonts/`, `presets/`, `themes/`, `locales/`, `plugins/` (external metadata and catalog plugins), and `versto.log`.
@@ -528,6 +528,7 @@ For **Linux / Docker / NAS** servers and headless automation without a desktop e
 | `ai-check` | Test configured AI and TTS backends: `--target {llm,image,tts,all}`. |
 | `xray <book>` | Generate X-Ray glossary & Word Wise: `--lang`, `--wordwise`, `--difficulty`, `--out-fb2`, `--kindle-asc`, `--asin`, `--no-llm`. |
 | `tts <book>` | Narrate a book into an `.m4b` audiobook: `--out`, `--engine`, `--voice`, `--model`, `--speed`, `--bitrate`, `--chapters`, `--pro`, `--no-cover-studio`. |
+| `update-fbc` | Download or upgrade the managed `fb2cng` engine to the pinned release (`v2.3.0`): `--force` (re-download even if up to date). |
 
 Example batch conversion with explicit PDF mode:
 ```bash

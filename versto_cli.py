@@ -42,7 +42,7 @@ from core.fb2_processor import (
     should_skip_existing_conversion,
     simulate_fbc_target,
 )
-from core.fb2cng_manager import FBC_TARGET_VERSION, resolve_local_fbc
+from core.fb2cng_manager import FBC_TARGET_VERSION, ensure_fbc_available, resolve_local_fbc
 from core.fs_utils import atomic_write_bytes
 from core.i18n import LOCALE, init_locale
 from core.logger import get_logger, init_logging, set_debug_logging
@@ -143,10 +143,16 @@ def load_cli_runtime(data_dir: str = "", fbc_override: str = "", *, debug_log: b
         found = resolve_local_fbc(user_data_dir=base_dir, custom_fbc_path=custom_fbc_path)
         fbc_cmd = found["path"] if found else ""
         if found and found.get("mismatch"):
-            _safe_print(
-                f"Warning: detected fb2cng v{found.get('version')}, recommended for this Versto version is v{FBC_TARGET_VERSION}.",
-                file=sys.stderr,
-            )
+            if found.get("version_status") == "older_compatible":
+                _safe_print(
+                    f"Warning: detected fb2cng v{found.get('version')}, recommended for this Versto version is v{FBC_TARGET_VERSION}. Run 'versto-cli update-fbc' to upgrade.",
+                    file=sys.stderr,
+                )
+            else:
+                _safe_print(
+                    f"Warning: detected fb2cng v{found.get('version')}, recommended for this Versto version is v{FBC_TARGET_VERSION}.",
+                    file=sys.stderr,
+                )
 
     fonts_dir = os.path.join(base_dir, "fonts")
     if not os.path.isdir(fonts_dir):
@@ -898,6 +904,57 @@ def cmd_xray(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_update_fbc(args: argparse.Namespace) -> int:
+    base_dir = resolve_cli_data_dir(args.data_dir)
+    os.makedirs(base_dir, exist_ok=True)
+    init_logging(base_dir, debug=bool(getattr(args, "debug_log", False)))
+
+    cancel_event = threading.Event()
+    _install_signal_handlers(cancel_event)
+
+    def _on_status(status_code: str) -> None:
+        if status_code == "searching":
+            _safe_print("Searching for local fb2cng binary...")
+        elif status_code == "verifying":
+            _safe_print("Verifying fb2cng binary checksum...")
+        elif status_code.startswith("downloading:"):
+            _safe_print(f"Downloading fb2cng v{FBC_TARGET_VERSION}...")
+
+    res = ensure_fbc_available(
+        user_data_dir=base_dir,
+        target_version=FBC_TARGET_VERSION,
+        allow_download=True,
+        force_download=bool(getattr(args, "force", False)),
+        status_callback=_on_status,
+        cancel_event=cancel_event,
+    )
+    if res.get("cancelled") or res.get("upgrade_cancelled"):
+        _safe_print("Cancelled.", file=sys.stderr)
+        return 130
+    if res.get("upgrade_deferred"):
+        err = res.get("upgrade_error") or "download failed"
+        _safe_print(
+            f"Error: failed to upgrade fb2cng to v{FBC_TARGET_VERSION} ({err}); local v{res.get('version')} kept at {res.get('path')}.",
+            file=sys.stderr,
+        )
+        return 1
+    if not res.get("ok"):
+        err = res.get("error") or res.get("reason") or "unknown error"
+        _safe_print(f"Error: failed to install fb2cng v{FBC_TARGET_VERSION}: {err}", file=sys.stderr)
+        return 1
+    ver = res.get("version") or FBC_TARGET_VERSION
+    path = res.get("path") or ""
+    if res.get("downloaded"):
+        prev = res.get("upgraded_from")
+        if prev:
+            _safe_print(f"[OK] fb2cng upgraded: v{prev} -> v{ver} ({path})")
+        else:
+            _safe_print(f"[OK] fb2cng v{ver} installed at {path}")
+    else:
+        _safe_print(f"[OK] fb2cng v{ver} is already up to date ({path})")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="versto-cli",
@@ -982,6 +1039,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_tts.add_argument("--pro", action="store_true", help="Enable Professional multi-stage LLM text preparation & prosody mode")
     p_tts.add_argument("--no-cover-studio", action="store_true", help="Disable Cover Studio fallback when cover is missing")
     p_tts.set_defaults(func=cmd_tts)
+
+    p_fbc = sub.add_parser("update-fbc", help=f"Download or upgrade managed fb2cng engine to v{FBC_TARGET_VERSION}")
+    p_fbc.add_argument("--force", action="store_true", help="Force re-downloading fb2cng even if already installed")
+    p_fbc.set_defaults(func=cmd_update_fbc)
 
     return parser
 

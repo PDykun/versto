@@ -15,11 +15,35 @@ logger = get_logger("fb2cng_manager")
 
 FBC_MIN_VERSION = "2.1.1"
 FBC_MAX_MAJOR = 2
-FBC_TARGET_VERSION = "2.1.1"
+FBC_TARGET_VERSION = "2.3.0"
 FBC_VERIFIED_CACHE_FILE = "fbc_verified.json"
 
 # Эталонные контрольные суммы официальных бинарников fb2cng (для мгновенной оффлайн-проверки)
 KNOWN_FBC_HASHES = {
+    ("2.3.0", "darwin-arm64"): {
+        "md5": "f8720dd3f37ed78b68f174525266271f",
+        "sha256": "084d76c13320adfc38fec66f7445c62354c005103a6d52b85f212a258c7a57cf",
+    },
+    ("2.3.0", "darwin-amd64"): {
+        "md5": "81ba2e6fe53a935d7d23fd1a4ff6323d",
+        "sha256": "3ee71c7cfa809892ab56625baf093dde14a066164a5147b15396056c85211d8f",
+    },
+    ("2.3.0", "windows-amd64"): {
+        "md5": "15b5cff655bc68c48d436bd748009685",
+        "sha256": "5fb2107e16c52c332cf6ea509eef55d1c99b4d933804737149bd26af3234148c",
+    },
+    ("2.3.0", "windows-arm64"): {
+        "md5": "5b31c8ccd0fc1630c6387e1f6b05f3a4",
+        "sha256": "d0828022474291281f431ac7728d38e092b9a1c75d1154b82d171bedd56fa135",
+    },
+    ("2.3.0", "linux-amd64"): {
+        "md5": "5f57a175f7c3320f3a96a3e6ebc5c4ca",
+        "sha256": "6b5e1366c48cc62ae5e13e7744857e55d041e947e3aba3718bb0dd0822eece8e",
+    },
+    ("2.3.0", "linux-arm64"): {
+        "md5": "16364ad7b78e428f01aaf7d2a5fe3faf",
+        "sha256": "1f91ccd3d733c24d4d8295aa510556d102fce63e2cf2380ee1b7de965696cb7b",
+    },
     ("2.1.1", "darwin-arm64"): {
         "md5": "7b59c71d33402c3103bf8166c72a7f4a",
         "sha256": "500c73124cc63a827bf0fb908a9a53d3f2bbf72f3000c1ca87c656705eb9187e",

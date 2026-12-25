@@ -619,6 +619,7 @@ class FirstRunWizardDialog(QDialog):
                 "incompatible_version": "fbc_setup.reason_incompatible_version",
                 "hash_mismatch": "fbc_setup.reason_hash_mismatch",
                 "version_switch": "fbc_setup.reason_version_switch",
+                "outdated_version": "fbc_setup.reason_outdated_version",
             }.get(reason, "fbc_setup.reason_default")
             self.lbl_fbc_status.setText(tr(reason_key, ver=FBC_TARGET_VERSION))
 
