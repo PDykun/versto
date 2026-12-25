@@ -195,3 +195,51 @@ QLabel#LibraryFiltersTitle {
     font-weight: 700;
     background: transparent;
 }
+
+/* Вкладка «Периодика»: карточки колонок, узкий разделитель и компактные иконочные действия */
+QFrame#feeds_left_panel,
+QFrame#feeds_stream_panel,
+QFrame#feeds_right_panel {
+    background-color: {{surface_card}};
+    border: 1px solid {{border_subtle}};
+    border-top: 1px solid {{border_top}};
+    border-radius: 11px;
+}
+
+QSplitter#feeds_splitter::handle:horizontal {
+    width: 4px;
+    margin: 8px 1px;
+    border-radius: 2px;
+    background-color: {{divider_subtle}};
+}
+
+QSplitter#feeds_splitter::handle:horizontal:hover {
+    background-color: rgba({{accent_rgb}}, 0.45);
+}
+
+QPushButton#btn_feeds_item_converter,
+QPushButton#btn_feeds_item_open {
+    background-color: {{surface_control}};
+    color: {{text_secondary}};
+    border: 1px solid {{border_control}};
+    border-radius: 7px;
+    min-width: 28px;
+    max-width: 28px;
+    min-height: 28px;
+    max-height: 28px;
+    padding: 0px;
+}
+
+QPushButton#btn_feeds_item_converter:hover,
+QPushButton#btn_feeds_item_open:hover {
+    background-color: {{surface_control_hover}};
+    border-color: {{border_strong}};
+    color: {{text_primary}};
+}
+
+QPushButton#btn_feeds_item_converter:disabled,
+QPushButton#btn_feeds_item_open:disabled {
+    color: {{text_disabled}};
+    border-color: {{border_subtle}};
+    background-color: transparent;
+}

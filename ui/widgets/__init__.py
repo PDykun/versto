@@ -3,6 +3,7 @@
 from ui.widgets.buttons_nav import (
     AboutIconButton,
     BadgeButton,
+    CountBadge,
     NavTabButton,
     PillSelector,
     ThemeModeButton,
@@ -84,6 +85,7 @@ __all__ = [
     "ConverterQueueCardDelegate",
     "ConverterQueueCardsView",
     "ConverterQueueModel",
+    "CountBadge",
     "ElidedPathLabel",
     "FilenameTemplateBuilder",
     "FlowLayout",

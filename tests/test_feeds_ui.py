@@ -119,33 +119,6 @@ class TestFeedsUiIntegration(unittest.TestCase):
         self.assertEqual(self.win.pages.currentIndex(), PAGE_FEEDS_INDEX)
         self.assertIsNotNone(self.win.views.feeds)
 
-    def test_hide_and_show_reading_stream_persisted(self):
-        self.win.switch_page(PAGE_FEEDS_INDEX)
-        self.app.processEvents()
-        fv = self.win.views.feeds
-        assert fv is not None
-
-        # По умолчанию поток чтения виден, а кнопка возврата потока скрыта
-        self.assertFalse(self.win.is_feeds_stream_hidden())
-        self.assertFalse(fv.feeds_stream_panel.isHidden())
-        self.assertTrue(fv.btn_feeds_show_stream.isHidden())
-
-        # Скрываем «Поток чтения»
-        self.win.set_feeds_stream_hidden(True, save=True)
-        self.app.processEvents()
-        self.assertTrue(self.win.is_feeds_stream_hidden())
-        self.assertTrue(fv.feeds_stream_panel.isHidden())
-        self.assertFalse(fv.btn_feeds_show_stream.isHidden())
-        self.assertEqual(self.win.app_settings.get("feeds_stream_hidden"), "true")
-
-        # Возвращаем «Поток чтения» через toggle
-        self.win.toggle_feeds_stream()
-        self.app.processEvents()
-        self.assertFalse(self.win.is_feeds_stream_hidden())
-        self.assertFalse(fv.feeds_stream_panel.isHidden())
-        self.assertTrue(fv.btn_feeds_show_stream.isHidden())
-        self.assertEqual(self.win.app_settings.get("feeds_stream_hidden"), "false")
-
     def test_left_and_right_panel_toggles_on_feeds_page(self):
         self.win.switch_page(PAGE_FEEDS_INDEX)
         self.app.processEvents()
@@ -154,14 +127,19 @@ class TestFeedsUiIntegration(unittest.TestCase):
 
         self.assertTrue(self.win.unified_titlebar.btn_toggle_left_panel.isEnabled())
         self.assertTrue(self.win.unified_titlebar.btn_toggle_right_panel.isEnabled())
+        self.assertFalse(fv.feeds_stream_panel.isHidden())
+        self.assertEqual(fv.btn_feeds_toggle_left._icon_name, "sidebar_collapse")
 
         self.assertFalse(fv.feeds_left_panel.isHidden())
-        self.win.toggle_active_left_panel()
+        fv.btn_feeds_toggle_left.click()
+        self.app.processEvents()
         self.assertTrue(fv.feeds_left_panel.isHidden())
         self.assertEqual(self.win.app_settings.get("feeds_left_panel_collapsed"), "true")
+        self.assertEqual(fv.btn_feeds_toggle_left._icon_name, "sidebar_expand")
         self.win.toggle_active_left_panel()
         self.assertFalse(fv.feeds_left_panel.isHidden())
         self.assertEqual(self.win.app_settings.get("feeds_left_panel_collapsed"), "false")
+        self.assertEqual(fv.btn_feeds_toggle_left._icon_name, "sidebar_collapse")
 
         self.assertFalse(fv.feeds_right_panel.isHidden())
         self.win.toggle_active_right_panel()
@@ -228,8 +206,12 @@ class TestFeedsUiIntegration(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0].title, "Заметка из клиппера")
 
-        # Элемент виден в потоке чтения
+        # Элемент виден в потоке чтения, счётчик и бейдж на боковой панели обновлены
         self.assertGreaterEqual(fv.feeds_items_list.count(), 1)
+        self.assertEqual(fv.feeds_stream_count_badge.count, 1)
+        self.assertTrue(fv.lbl_feeds_stream_status.isHidden())
+        self.assertEqual(self.win.nav_buttons[PAGE_FEEDS_INDEX]._badge_count, 1)
+
         fv.feeds_items_list.setCurrentRow(0)
         self.win.feeds_toggle_selected_item_queued()
         self.app.processEvents()
@@ -237,6 +219,9 @@ class TestFeedsUiIntegration(unittest.TestCase):
         queued = store.list_web_feed_items(states=("digest_queue",))
         self.assertEqual(len(queued), 1)
         self.assertIn("1", fv.lbl_feeds_queue_summary.text())
+        self.assertEqual(fv.btn_feeds_build_digest._badge_count, 1)
+        self.assertEqual(fv.btn_feeds_build_send._badge_count, 1)
+        self.assertEqual(fv.btn_feeds_clear_queue._badge_count, 1)
 
     def test_opml_import_export_and_reader_connected_usb_flush(self):
         self.win.switch_page(PAGE_FEEDS_INDEX)

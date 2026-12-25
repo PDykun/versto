@@ -257,7 +257,6 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
         settings_map: dict[str, str] = {
             "feeds_auto_refresh_enabled": "true",
             "feeds_refresh_interval_min": "30",
-            "feeds_stream_hidden": "false",
         }
 
         win = SimpleNamespace()
@@ -282,14 +281,13 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
             "feeds_add_subscription",
             "feeds_delete_selected_subscription",
             "feeds_open_opml_menu",
-            "toggle_feeds_stream",
+            "toggle_active_left_panel",
             "feeds_on_bucket_selected",
             "feeds_on_subscription_selected",
             "refresh_feeds_stream",
             "feeds_update_item_actions",
             "feeds_toggle_selected_item_queued",
             "feeds_mark_selected_item_read",
-            "feeds_toggle_selected_item_starred",
             "feeds_archive_selected_item",
             "feeds_send_selected_item_to_converter",
             "feeds_open_selected_item_in_browser",
@@ -313,7 +311,6 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
             settings=SimpleNamespace(
                 feeds_auto_refresh_selector=settings_feeds_refs.feeds_auto_refresh_selector,
                 feeds_refresh_interval_combo=settings_feeds_refs.feeds_refresh_interval_combo,
-                feeds_stream_hidden_selector=settings_feeds_refs.feeds_stream_hidden_selector,
             ),
         )
         ctx = SimpleNamespace(
@@ -334,13 +331,13 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
         )
         return host, feeds_container, feeds_refs, settings_feeds_refs, registry, ctrl, settings_map
 
-    def test_settings_section_and_live_scheduler_reconfigure_and_stream_sync(self) -> None:
-        host, feeds_container, feeds_refs, settings_feeds_refs, registry, ctrl, settings_map = self._make_harness()
+    def test_settings_section_and_live_scheduler_reconfigure(self) -> None:
+        host, feeds_container, _feeds_refs, _settings_feeds_refs, registry, ctrl, settings_map = self._make_harness()
         try:
             # Секция зарегистрирована в категории clipper
             self.assertEqual(len(registry.cards), 1)
             self.assertEqual(registry.cards[0]["category"], "clipper")
-            self.assertEqual(len(registry.rows), 3)
+            self.assertEqual(len(registry.rows), 2)
 
             # Изменение интервала перенастраивает FeedSchedulerManager
             settings_map["feeds_refresh_interval_min"] = "60"
@@ -354,16 +351,6 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
             settings_map["feeds_auto_refresh_enabled"] = "false"
             ctrl.on_feeds_setting_changed("feeds_auto_refresh_enabled", "false")
             self.assertFalse(ctrl._feed_scheduler.is_running)
-
-            # Двусторонняя синхронизация feeds_stream_hidden: Настройки -> FeedsPage
-            settings_map["feeds_stream_hidden"] = "true"
-            ctrl.on_feeds_setting_changed("feeds_stream_hidden", "true")
-            self.assertTrue(feeds_refs.feeds_stream_panel.isHidden())
-
-            # И обратно: FeedsPage -> Настройки
-            ctrl.set_feeds_stream_hidden(False)
-            self.assertFalse(feeds_refs.feeds_stream_panel.isHidden())
-            self.assertEqual(settings_feeds_refs.feeds_stream_hidden_selector.get(), "false")
         finally:
             if ctrl._feed_scheduler is not None:
                 ctrl._feed_scheduler.stop()

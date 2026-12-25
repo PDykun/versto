@@ -973,6 +973,8 @@ class MainWindowShellMixin:
                     self.app_settings["feeds_left_panel_collapsed"] = "false" if now_visible else "true"
                     if hasattr(self, "save_app_settings"):
                         self.save_app_settings()
+                if hasattr(self, "_sync_feeds_left_toggle_button"):
+                    self._sync_feeds_left_toggle_button()
         self._sync_titlebar_panel_toggles()
 
     def toggle_active_right_panel(self):
@@ -1167,6 +1169,8 @@ class MainWindowShellMixin:
 
     def update_header_status(self):
         self._update_converter_nav_badge()
+        if hasattr(self, "update_feeds_nav_badge"):
+            self.update_feeds_nav_badge()
         if hasattr(self, "_sync_quick_preset_combos"):
             self._sync_quick_preset_combos(selected_name=self.app_settings.get("active_user_preset", ""))
         if hasattr(self, "_update_device_mismatch_banners"):

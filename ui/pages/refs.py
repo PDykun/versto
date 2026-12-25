@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from ui.theme import (
         BadgeButton,
         ColorPickerWidget,
+        CountBadge,
         FilenameTemplateBuilder,
         FormatComboBox,
         NavTabButton,
@@ -656,13 +657,12 @@ class SettingsPageRefs:
     autostart_selector: PillSelector | None = None
     feeds_auto_refresh_selector: PillSelector | None = None
     feeds_refresh_interval_combo: FormatComboBox | None = None
-    feeds_stream_hidden_selector: PillSelector | None = None
     active_category: str = "general"
 
 
 @dataclass(slots=True)
 class FeedsPageRefs:
-    """Ссылки на виджеты вкладки «Периодика» (3-колоночный макет с опциональным скрытием «Потока чтения»)."""
+    """Ссылки на виджеты вкладки «Периодика» (3-колоночный макет со сворачиваемыми Источниками)."""
 
     feeds_splitter: QSplitter
     feeds_left_panel: QFrame
@@ -675,23 +675,22 @@ class FeedsPageRefs:
     btn_feeds_refresh: QPushButton
     btn_feeds_opml: QPushButton
     btn_feeds_delete_feed: QPushButton
+    btn_feeds_toggle_left: SvgIconButton
+    feeds_stream_count_badge: CountBadge
     feeds_search_edit: QLineEdit
     feeds_state_filter: PillSelector
-    btn_feeds_hide_stream: QPushButton
-    btn_feeds_show_stream: QPushButton
     feeds_items_list: QListWidget
     lbl_feeds_stream_status: QLabel
     btn_feeds_item_queue: QPushButton
     btn_feeds_item_read: QPushButton
-    btn_feeds_item_star: QPushButton
     btn_feeds_item_archive: QPushButton
-    btn_feeds_item_converter: QPushButton
-    btn_feeds_item_open: QPushButton
+    btn_feeds_item_converter: SvgIconButton
+    btn_feeds_item_open: SvgIconButton
     lbl_feeds_queue_summary: QLabel
     feeds_queue_list: QListWidget
-    btn_feeds_build_digest: QPushButton
-    btn_feeds_build_send: QPushButton
-    btn_feeds_clear_queue: QPushButton
+    btn_feeds_build_digest: BadgeButton
+    btn_feeds_build_send: BadgeButton
+    btn_feeds_clear_queue: BadgeButton
     feeds_recipes_list: QListWidget
     btn_feeds_add_recipe: QPushButton
     btn_feeds_edit_recipe: QPushButton

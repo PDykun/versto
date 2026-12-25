@@ -333,6 +333,51 @@ def draw_count_badge(
     painter.restore()
 
 
+class CountBadge(QWidget):
+    """Самостоятельный квадратный тонированный бейдж счётчика (Variant C) для заголовков и панелей."""
+
+    def __init__(self, count: int = 0, parent=None, *, micro: bool = False):
+        super().__init__(parent)
+        self._count = 0
+        self._micro = bool(micro)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.set_count(count)
+
+    @property
+    def count(self) -> int:
+        return self._count
+
+    def set_count(self, count: int) -> None:
+        new_val = max(0, int(count or 0))
+        changed = new_val != self._count
+        self._count = new_val
+        self.setVisible(new_val > 0)
+        if changed:
+            self.updateGeometry()
+            self.update()
+
+    def sizeHint(self) -> QSize:
+        return count_badge_size(self._count, self.font(), micro=self._micro)
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+    def paintEvent(self, event) -> None:
+        if self._count <= 0:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        draw_count_badge(
+            painter,
+            QRectF(0.0, 0.0, float(self.width()), float(self.height())),
+            self._count,
+            self,
+            on_primary=False,
+            micro=self._micro,
+        )
+        painter.end()
+
+
 class BadgeButton(QPushButton):
     """Кнопка с единым квадратным тонированным бейджем счётчика справа."""
 

@@ -28,6 +28,7 @@ from core.workers.feed_workers import (
 )
 from ui.app_runtime import AppContext, ContextAwareController
 from ui.dialogs import AddFeedDialog, DigestRecipeDialog, show_themed_message
+from ui.pages import PAGE_FEEDS_INDEX
 from ui.pages.refs import FeedsPageRefs
 
 logger = get_logger("app.feeds")
@@ -105,6 +106,7 @@ class FeedsController(ContextAwareController):
                 logger.warning("Ошибка миграции статей веб-клиппера в Периодику: %s", exc)
 
         self._apply_feeds_panel_states()
+        self.update_feeds_nav_badge()
 
         if self._feed_scheduler is None:
             raw_interval = self.app_settings.get("feeds_refresh_interval_min", 60)
@@ -154,27 +156,7 @@ class FeedsController(ContextAwareController):
         self._apply_feeds_panel_states()
         self.refresh_feeds_view()
 
-    # ── Скрытие / отображение «Потока чтения» и боковых панелей ─────────
-
-    def is_feeds_stream_hidden(self) -> bool:
-        return str(self.app_settings.get("feeds_stream_hidden", "false")).strip().lower() == "true"
-
-    def set_feeds_stream_hidden(self, hidden: bool, *, save: bool = True) -> None:
-        """Скрывает или показывает центральную колонку «Поток чтения» с сохранением в настройках."""
-        flag = bool(hidden)
-        val = "true" if flag else "false"
-        self.app_settings["feeds_stream_hidden"] = val
-        fv = self._feeds_view()
-        if fv is not None:
-            fv.feeds_stream_panel.setVisible(not flag)
-            fv.btn_feeds_show_stream.setVisible(flag)
-            fv.btn_feeds_hide_stream.setVisible(not flag)
-        srefs = getattr(self.views, "settings", None)
-        if srefs is not None and srefs.feeds_stream_hidden_selector is not None:
-            if str(srefs.feeds_stream_hidden_selector.get() or "false") != val:
-                srefs.feeds_stream_hidden_selector.set(val)
-        if save and hasattr(self, "save_app_settings"):
-            self.save_app_settings()
+    # ── Управление боковыми панелями, настройками и бейджем ────────────
 
     def apply_feeds_scheduler_settings(self) -> None:
         """Применяет актуальные настройки автообновления и интервала к FeedSchedulerManager."""
@@ -199,10 +181,6 @@ class FeedsController(ContextAwareController):
 
     def on_feeds_setting_changed(self, key: str, value: Any) -> None:
         """Обработчик изменений настроек Периодики на странице «Настройки»."""
-        if key == "feeds_stream_hidden":
-            flag = str(value).strip().lower() == "true"
-            self.set_feeds_stream_hidden(flag, save=True)
-            return
         self.app_settings[key] = str(value)
         if hasattr(self, "save_app_settings"):
             self.save_app_settings()
@@ -210,8 +188,34 @@ class FeedsController(ContextAwareController):
         if hasattr(self, "apply_settings_filter_and_visibility"):
             self.apply_settings_filter_and_visibility()
 
-    def toggle_feeds_stream(self) -> None:
-        self.set_feeds_stream_hidden(not self.is_feeds_stream_hidden())
+    def _sync_feeds_left_toggle_button(self) -> None:
+        fv = self._feeds_view()
+        if fv is None:
+            return
+        left_collapsed = str(self.app_settings.get("feeds_left_panel_collapsed", "false")).strip().lower() == "true"
+        fv.btn_feeds_toggle_left.set_icon_name("sidebar_expand" if left_collapsed else "sidebar_collapse")
+        fv.btn_feeds_toggle_left.setToolTip(
+            tr("feeds.tip_expand_sources") if left_collapsed else tr("feeds.tip_collapse_sources")
+        )
+
+    def update_feeds_nav_badge(self) -> None:
+        """Обновляет счётчик непрочитанных/активных статей на кнопке «Периодика» в боковой панели."""
+        nav_btns = getattr(self, "nav_buttons", None)
+        if not isinstance(nav_btns, dict):
+            return
+        btn = nav_btns.get(PAGE_FEEDS_INDEX)
+        if btn is None or not hasattr(btn, "set_badge_count"):
+            return
+        store = self._get_store()
+        if store is None:
+            btn.set_badge_count(0)
+            return
+        try:
+            counts = store.count_web_feed_items_by_state()
+            active_count = int(counts.get("inbox", 0)) + int(counts.get("digest_queue", 0))
+        except Exception:
+            active_count = 0
+        btn.set_badge_count(active_count)
 
     def _apply_feeds_panel_states(self) -> None:
         fv = self._feeds_view()
@@ -219,12 +223,9 @@ class FeedsController(ContextAwareController):
             return
         left_collapsed = str(self.app_settings.get("feeds_left_panel_collapsed", "false")).strip().lower() == "true"
         right_collapsed = str(self.app_settings.get("feeds_right_panel_collapsed", "false")).strip().lower() == "true"
-        stream_hidden = self.is_feeds_stream_hidden()
         fv.feeds_left_panel.setVisible(not left_collapsed)
         fv.feeds_right_panel.setVisible(not right_collapsed)
-        fv.feeds_stream_panel.setVisible(not stream_hidden)
-        fv.btn_feeds_show_stream.setVisible(stream_hidden)
-        fv.btn_feeds_hide_stream.setVisible(not stream_hidden)
+        self._sync_feeds_left_toggle_button()
 
     # ── Отрисовка и обновление UI ───────────────────────────────────────
 
@@ -239,6 +240,7 @@ class FeedsController(ContextAwareController):
         self._refresh_digest_queue()
         self._refresh_recipes_list()
         self._refresh_runs_list()
+        self.update_feeds_nav_badge()
 
     def _refresh_buckets_counts(self) -> None:
         fv = self._feeds_view()
@@ -364,11 +366,15 @@ class FeedsController(ContextAwareController):
         finally:
             fv.feeds_items_list.blockSignals(False)
 
+        fv.feeds_stream_count_badge.set_count(len(items))
         if not items:
             fv.lbl_feeds_stream_status.setText(tr("feeds.stream_empty"))
+            fv.lbl_feeds_stream_status.setVisible(True)
         else:
-            fv.lbl_feeds_stream_status.setText(f"{len(items)}")
+            fv.lbl_feeds_stream_status.setText("")
+            fv.lbl_feeds_stream_status.setVisible(False)
         self.feeds_update_item_actions()
+        self.update_feeds_nav_badge()
 
     def _current_stream_item(self) -> WebFeedItem | None:
         fv = self._feeds_view()
@@ -391,7 +397,6 @@ class FeedsController(ContextAwareController):
         has_item = item is not None
         fv.btn_feeds_item_queue.setEnabled(has_item)
         fv.btn_feeds_item_read.setEnabled(has_item)
-        fv.btn_feeds_item_star.setEnabled(has_item)
         fv.btn_feeds_item_archive.setEnabled(has_item)
         fv.btn_feeds_item_converter.setEnabled(bool(item and item.local_fb2_path and os.path.isfile(item.local_fb2_path)))
         fv.btn_feeds_item_open.setEnabled(bool(item and item.url))
@@ -413,7 +418,11 @@ class FeedsController(ContextAwareController):
             lw = QListWidgetItem(it.title)
             lw.setData(Qt.ItemDataRole.UserRole, it.id)
             fv.feeds_queue_list.addItem(lw)
+        queued_cnt = len(queued)
         has_queued = bool(queued)
+        fv.btn_feeds_build_digest.set_badge_count(queued_cnt)
+        fv.btn_feeds_build_send.set_badge_count(queued_cnt)
+        fv.btn_feeds_clear_queue.set_badge_count(queued_cnt)
         fv.btn_feeds_build_digest.setEnabled(has_queued)
         fv.btn_feeds_build_send.setEnabled(has_queued)
         fv.btn_feeds_clear_queue.setEnabled(has_queued)
@@ -516,6 +525,7 @@ class FeedsController(ContextAwareController):
             return
         fv = self._feeds_view()
         if fv is not None:
+            fv.lbl_feeds_stream_status.setVisible(True)
             fv.lbl_feeds_stream_status.setText(tr("feeds.status_refreshing"))
         worker = FeedRefreshWorker(store, feed_id=feed_id, parent=self._qt_parent())
         self._feed_refresh_worker = worker
@@ -640,9 +650,6 @@ class FeedsController(ContextAwareController):
         store.set_web_feed_items_state([item.id], "delivered")
         self.refresh_feeds_view()
 
-    def feeds_toggle_selected_item_starred(self) -> None:
-        self.feeds_toggle_selected_item_queued()
-
     def feeds_archive_selected_item(self) -> None:
         store = self._get_store()
         item = self._current_stream_item()
@@ -719,6 +726,7 @@ class FeedsController(ContextAwareController):
         )
         fv = self._feeds_view()
         if fv is not None:
+            fv.lbl_feeds_stream_status.setVisible(True)
             fv.lbl_feeds_stream_status.setText(tr("feeds.status_building"))
         worker = DigestBuildWorker(
             store,
