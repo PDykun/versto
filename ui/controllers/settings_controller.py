@@ -16,7 +16,7 @@ from core.config import sync_settings_from_fbc_config as sync_fbc_config
 from core.config import update_fbc_config_file as write_fbc_config
 from core.device_sync import check_directory_access  # noqa: F401 — точка патчинга tests/test_mtp_browser.py
 from core.i18n import tr
-from core.logger import get_log_file_path, get_logger, set_debug_logging
+from core.logger import debug_event, get_log_file_path, get_logger, sanitize_debug_value, set_debug_logging
 from core.migration_meta import write_migration_meta
 from core.settings_services import (
     apply_device_profile_to_settings,
@@ -103,6 +103,17 @@ class SettingsController(
 
     def _set_setting(self, key, value, *, update_fbc=True, refresh_preview=False, debounce=False):
         """Унифицированное обновление параметра настроек с сохранением и синхронизацией config.yaml."""
+        if logger.isEnabledFor(10):
+            old_val = self.app_settings.get(key)
+            debug_event(
+                logger,
+                "settings.change",
+                key=str(key),
+                old=sanitize_debug_value(str(key), old_val),
+                new=sanitize_debug_value(str(key), value),
+                update_fbc=update_fbc,
+                debounce=debounce,
+            )
         self.app_settings[key] = value
         if debounce:
             self._schedule_settings_save(update_fbc_config=update_fbc)

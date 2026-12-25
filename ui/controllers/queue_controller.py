@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -30,7 +31,7 @@ from core.fb2_processor import (
 )
 from core.feeds.migration import record_clipper_event_in_feed_store
 from core.i18n import tr
-from core.logger import get_logger
+from core.logger import debug_event, get_logger
 from core.models import QueueBookItem
 from core.queue_models import normalize_book_overrides
 from core.queue_services import (
@@ -897,6 +898,15 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             show_themed_message(self._qt_parent(), tr("common.warning"), tr("common.busy_workers_warning"), "warning")
             return
         self._import_had_rows = _cv(self).table.rowCount() > 0
+        self._import_started_t0 = time.perf_counter()
+        self._import_source_kind = "library"
+        debug_event(
+            logger,
+            "queue.import.handoff",
+            source="library",
+            entries=len(items),
+            existing=len(self.files_data),
+        )
         runner.run_import(
             [],
             collect_existing_source_keys(self.files_data),
@@ -913,6 +923,15 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             self.enqueue_import_paths(filepaths)
             return
         self._import_had_rows = _cv(self).table.rowCount() > 0
+        self._import_started_t0 = time.perf_counter()
+        self._import_source_kind = "files"
+        debug_event(
+            logger,
+            "queue.import.start",
+            source="files",
+            paths=len(filepaths),
+            existing=len(self.files_data),
+        )
         runner.run_import(list(filepaths), collect_existing_source_keys(self.files_data), self._on_import_finished)
 
     def _cancel_import_worker(self):
@@ -952,6 +971,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         if getattr(self, "_closing", False):
             return
 
+        ui_t0 = time.perf_counter()
         first_new_row = None
         if imported_items:
             prepared, self._next_item_id = prepare_imported_entries(imported_items, self.files_data, self._next_item_id)
@@ -963,6 +983,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         self.update_header_status()
         self._refresh_filename_builder_preview()
         self._sync_lan_server_if_running()
+        ui_update_ms = (time.perf_counter() - ui_t0) * 1000.0
 
         pending_send = getattr(self, "_pending_web_article_send_paths", None)
         if pending_send and imported_items and not cancelled:
@@ -977,6 +998,25 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
         skipped = list(skipped_items or [])
         logger.info("Импорт книг завершён: добавлено=%d, пропущено=%d, отменено=%s", len(imported_items), len(skipped), cancelled)
+        if logger.isEnabledFor(10):
+            imp_t0 = getattr(self, "_import_started_t0", 0.0)
+            src_kind = getattr(self, "_import_source_kind", "files")
+            import_ms = ((ui_t0 - imp_t0) * 1000.0) if imp_t0 else None
+            resolve_ms = getattr(self, "_last_library_resolve_ms", None) if src_kind == "library" else None
+            pipe_t0 = getattr(self, "_last_library_pipeline_t0", 0.0) if src_kind == "library" else imp_t0
+            total_ms = ((time.perf_counter() - pipe_t0) * 1000.0) if pipe_t0 else None
+            debug_event(
+                logger,
+                "queue.import.pipeline_summary",
+                source=src_kind,
+                status="cancel" if cancelled else "ok",
+                imported=len(imported_items),
+                skipped=len(skipped),
+                resolve_ms=resolve_ms,
+                import_ms=import_ms,
+                ui_update_ms=ui_update_ms,
+                total_ms=total_ms,
+            )
 
         if skipped and not cancelled:
             max_shown = 10

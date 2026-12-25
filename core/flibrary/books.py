@@ -10,7 +10,7 @@ import zipfile
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.fb2_processor import extract_cover_from_fb2, parse_metadata
+from core.fb2_processor import _parse_fb2_root, extract_cover_from_fb2, parse_metadata
 from core.flibrary import sevenzip
 from core.flibrary.extras import (
     has_flibrary_reviews_additional_index,
@@ -20,6 +20,7 @@ from core.flibrary.extras import (
     read_flibrary_review_summary,
 )
 from core.flibrary.sidecars import (
+    FlibrarySidecarZipCache,
     extract_referenced_binary_ids,
     read_flibrary_cover,
     read_flibrary_images,
@@ -28,6 +29,7 @@ from core.flibrary.sidecars import (
 from core.flibrary.sources import (
     FlibraryExtraSourceInfo,
     _build_flibrary_search_roots,
+    has_any_flibrary_7z_archives,
     resolve_flibrary_archive_path,
     resolve_flibrary_extra_sources,
 )
@@ -38,7 +40,7 @@ from core.inpx_parser import (
     load_book_preview_details,
     resolve_book_source,
 )
-from core.logger import get_logger
+from core.logger import get_logger, trace_action
 from core.online_libraries.models import (
     FLIBRARY_EXTRA_ANNOTATIONS,
     FLIBRARY_EXTRA_COMPILATIONS,
@@ -65,6 +67,39 @@ def load_flibrary_preview_details(
     cancel_event=None,
 ) -> dict[str, Any]:
     """Извлекает обложку (из covers/*.zip) и аннотацию (из annotations.* или .7z) для панели превью."""
+    file_stem = str(book_row.get("file") or "").strip() if isinstance(book_row, dict) else ""
+    ext = str(book_row.get("ext") or "fb2").strip().lstrip(".").lower() or "fb2" if isinstance(book_row, dict) else "fb2"
+    with trace_action(logger, "flibrary.preview", file=file_stem, ext=ext, inpx=inpx_path) as tr:
+        res = _load_flibrary_preview_details_impl(
+            inpx_path,
+            book_row,
+            seven_zip_path=seven_zip_path,
+            books_dir=books_dir,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+            cancel_event=cancel_event,
+        )
+        if tr.enabled:
+            tr.set(
+                status="cancel" if (cancel_event is not None and cancel_event.is_set()) else ("ok" if res.get("found") else "skip"),
+                path=res.get("path") or None,
+                has_annotation=bool(res.get("annotation")),
+                cover_bytes=len(res["cover_bytes"]) if res.get("cover_bytes") else 0,
+                reviews=len(res.get("reviews") or []),
+            )
+        return res
+
+
+def _load_flibrary_preview_details_impl(
+    inpx_path: str,
+    book_row: dict[str, Any],
+    *,
+    seven_zip_path: str = "",
+    books_dir: str = "",
+    extra_sources: dict[str, str] | None = None,
+    extra_sources_disabled: tuple[str, ...] | list[str] | set[str] | None = None,
+    cancel_event=None,
+) -> dict[str, Any]:
     result: dict[str, Any] = {
         "found": False,
         "path": "",
@@ -254,11 +289,12 @@ def load_flibrary_preview_details(
                 cancel_event=cancel_event,
             )
             if xml_bytes:
+                root = _parse_fb2_root(xml_bytes)
                 if not result["annotation"]:
-                    meta = parse_metadata(xml_bytes)
+                    meta = parse_metadata(xml_bytes, root=root)
                     result["annotation"] = (meta.get("annotation") or "").strip()
                 if not result["cover_bytes"]:
-                    emb_bytes, emb_mime = extract_cover_from_fb2(xml_bytes)
+                    emb_bytes, emb_mime = extract_cover_from_fb2(xml_bytes, root=root)
                     if emb_bytes:
                         result["cover_bytes"] = emb_bytes
                         result["cover_mime"] = emb_mime
@@ -278,39 +314,51 @@ def prune_flibrary_cache(
     """Очищает устаревшие материализованные .fb2 из кэша по LRU (mtime), возвращая число удалённых."""
     if not cache_dir or not os.path.isdir(cache_dir):
         return 0
-    entries: list[tuple[float, int, str]] = []
-    total_size = 0
-    try:
-        for name in os.listdir(cache_dir):
-            full = os.path.join(cache_dir, name)
-            if not os.path.isfile(full) or not name.lower().endswith(".fb2"):
-                continue
+    with trace_action(logger, "flibrary.cache.prune", cache_dir=cache_dir, max_files=max_files, max_bytes=max_bytes) as tr:
+        entries: list[tuple[float, int, str]] = []
+        total_size = 0
+        try:
+            for name in os.listdir(cache_dir):
+                full = os.path.join(cache_dir, name)
+                if not os.path.isfile(full) or not name.lower().endswith(".fb2"):
+                    continue
+                try:
+                    st = os.stat(full)
+                    entries.append((st.st_mtime, st.st_size, full))
+                    total_size += st.st_size
+                except OSError:
+                    continue
+        except OSError:
+            tr.set(status="skip", reason="listdir_error")
+            return 0
+
+        if len(entries) <= max_files and total_size <= max_bytes:
+            tr.set(status="skip", scanned=len(entries), total_bytes=total_size, removed=0)
+            return 0
+
+        entries.sort(key=lambda item: item[0])  # самые старые первыми
+        removed = 0
+        removed_bytes = 0
+        remaining_files = len(entries)
+        for _mtime, fsize, fpath in entries:
+            if remaining_files <= max_files and total_size <= max_bytes:
+                break
             try:
-                st = os.stat(full)
-                entries.append((st.st_mtime, st.st_size, full))
-                total_size += st.st_size
+                os.remove(fpath)
+                removed += 1
+                removed_bytes += fsize
+                remaining_files -= 1
+                total_size -= fsize
             except OSError:
                 continue
-    except OSError:
-        return 0
-
-    if len(entries) <= max_files and total_size <= max_bytes:
-        return 0
-
-    entries.sort(key=lambda item: item[0])  # самые старые первыми
-    removed = 0
-    remaining_files = len(entries)
-    for _mtime, fsize, fpath in entries:
-        if remaining_files <= max_files and total_size <= max_bytes:
-            break
-        try:
-            os.remove(fpath)
-            removed += 1
-            remaining_files -= 1
-            total_size -= fsize
-        except OSError:
-            continue
-    return removed
+        tr.set(
+            scanned=len(entries),
+            removed=removed,
+            removed_bytes=removed_bytes,
+            remaining_files=remaining_files,
+            remaining_bytes=total_size,
+        )
+        return removed
 
 
 def materialize_flibrary_book(
@@ -325,91 +373,121 @@ def materialize_flibrary_book(
     cancel_event=None,
     search_roots: list[tuple[str, str]] | None = None,
     archive_cache: dict[tuple[str, str], tuple[str | None, str]] | None = None,
+    dir_index: dict[str, set[str] | None] | None = None,
+    preextracted_xml: bytes | None = None,
+    sidecar_cache: FlibrarySidecarZipCache | None = None,
+    prune_cache: bool = True,
 ) -> dict[str, Any] | None:
     """Собирает полноценный .fb2 (XML + обложка + картинки с декодированием JXL) в кэш и возвращает запись импорта."""
-    archive_path, archive_stem = resolve_flibrary_archive_path(
-        inpx_path,
-        book_row,
-        books_dir=books_dir,
-        search_roots=search_roots,
-        archive_cache=archive_cache,
-    )
-    if not archive_path:
-        return None
-
     file_stem = str(book_row.get("file") or "").strip()
     ext = str(book_row.get("ext") or "fb2").strip().lstrip(".").lower() or "fb2"
-    if not file_stem or ext != "fb2":
-        return None
+    with trace_action(
+        logger,
+        "flibrary.materialize",
+        file=file_stem,
+        ext=ext,
+        preextracted=preextracted_xml is not None,
+    ) as tr:
+        archive_path, archive_stem = resolve_flibrary_archive_path(
+            inpx_path,
+            book_row,
+            books_dir=books_dir,
+            search_roots=search_roots,
+            archive_cache=archive_cache,
+            dir_index=dir_index,
+        )
+        if not archive_path:
+            tr.set(status="skip", reason="archive_not_found")
+            return None
+        if not file_stem or ext != "fb2":
+            tr.set(status="skip", reason="unsupported_ext", archive=archive_path)
+            return None
+        tr.step("resolve_archive", archive=archive_path)
 
-    entry_name = f"{file_stem}.{ext}"
-    xml_bytes = sevenzip.extract_entry_from_7z(
-        archive_path,
-        entry_name,
-        seven_zip_path=seven_zip_path,
-        cancel_event=cancel_event,
-    )
-    if not xml_bytes:
-        return None
+        entry_name = f"{file_stem}.{ext}"
+        if preextracted_xml is not None:
+            xml_bytes: bytes | None = preextracted_xml
+            tr.step("xml_source", mode="preextracted", xml_bytes=len(xml_bytes))
+        else:
+            xml_bytes = sevenzip.extract_entry_from_7z(
+                archive_path,
+                entry_name,
+                seven_zip_path=seven_zip_path,
+                cancel_event=cancel_event,
+            )
+            tr.step("extract_7z", mode="single", xml_bytes=len(xml_bytes) if xml_bytes else 0)
+        if not xml_bytes:
+            tr.set(status="skip", reason="empty_xml")
+            return None
 
-    refs = extract_referenced_binary_ids(xml_bytes)
-    cov_bytes, cov_mime = read_flibrary_cover(
-        inpx_path,
-        archive_stem,
-        file_stem,
-        archive_path=archive_path,
-        books_dir=books_dir,
-        extra_sources=extra_sources,
-        extra_sources_disabled=extra_sources_disabled,
-    )
-    cover_tuple = (cov_bytes, cov_mime) if cov_bytes else None
+        refs = extract_referenced_binary_ids(xml_bytes)
+        tr.step("scan_refs", refs_count=len(refs))
 
-    needed_images = {r for r in refs if r.lower() != "cover"}
-    images_map = read_flibrary_images(
-        inpx_path,
-        archive_stem,
-        file_stem,
-        needed_images,
-        archive_path=archive_path,
-        books_dir=books_dir,
-        extra_sources=extra_sources,
-        extra_sources_disabled=extra_sources_disabled,
-    )
+        cov_bytes, cov_mime = read_flibrary_cover(
+            inpx_path,
+            archive_stem,
+            file_stem,
+            archive_path=archive_path,
+            books_dir=books_dir,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+            sidecar_cache=sidecar_cache,
+        )
+        cover_tuple = (cov_bytes, cov_mime) if cov_bytes else None
+        tr.step("sidecar_cover", found=bool(cov_bytes), cover_bytes=len(cov_bytes) if cov_bytes else 0)
 
-    rebuilt_xml = reconstruct_fb2_with_binaries(
-        xml_bytes,
-        cover_data=cover_tuple,
-        images_map=images_map,
-    )
+        needed_images = {r for r in refs if r.lower() != "cover"}
+        images_map = read_flibrary_images(
+            inpx_path,
+            archive_stem,
+            file_stem,
+            needed_images,
+            archive_path=archive_path,
+            books_dir=books_dir,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+            sidecar_cache=sidecar_cache,
+        )
+        tr.step("sidecar_images", requested=len(needed_images), loaded=len(images_map))
 
-    os.makedirs(cache_dir, exist_ok=True)
-    key_raw = f"{os.path.abspath(archive_path)}::{entry_name}".encode("utf-8", errors="replace")
-    digest = hashlib.sha1(key_raw).hexdigest()[:16]
-    safe_stem = _SAFE_STEM_RE.sub("_", file_stem).strip("_")[:48] or "book"
-    target_path = os.path.abspath(os.path.join(cache_dir, f"{digest}_{safe_stem}.fb2"))
+        rebuilt_xml = reconstruct_fb2_with_binaries(
+            xml_bytes,
+            cover_data=cover_tuple,
+            images_map=images_map,
+        )
+        tr.step("reconstruct_fb2", out_bytes=len(rebuilt_xml))
 
-    fd, tmp_path = tempfile.mkstemp(prefix=".fbc_fl7z_", suffix=".fb2", dir=cache_dir)
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(rebuilt_xml)
-        atomic_replace(tmp_path, target_path)
-    except Exception:
-        if os.path.exists(tmp_path):
-            try:
-                os.remove(tmp_path)
-            except OSError:
-                pass
-        raise
+        os.makedirs(cache_dir, exist_ok=True)
+        key_raw = f"{os.path.abspath(archive_path)}::{entry_name}".encode("utf-8", errors="replace")
+        digest = hashlib.sha1(key_raw).hexdigest()[:16]
+        safe_stem = _SAFE_STEM_RE.sub("_", file_stem).strip("_")[:48] or "book"
+        target_path = os.path.abspath(os.path.join(cache_dir, f"{digest}_{safe_stem}.fb2"))
 
-    prune_flibrary_cache(cache_dir)
+        fd, tmp_path = tempfile.mkstemp(prefix=".fbc_fl7z_", suffix=".fb2", dir=cache_dir)
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(rebuilt_xml)
+            atomic_replace(tmp_path, target_path)
+        except Exception:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            raise
+        tr.step("atomic_write", target=target_path, bytes=len(rebuilt_xml))
 
-    return {
-        "path": target_path,
-        "archive_entry": None,
-        "display_name": f"{os.path.basename(archive_path)} / {entry_name}",
-        "from_library": True,
-        "library_meta": build_inpx_library_meta(book_row),
-    }
+        if prune_cache:
+            prune_flibrary_cache(cache_dir)
+
+        tr.set(archive=archive_path, target=target_path, bytes=len(rebuilt_xml))
+        return {
+            "path": target_path,
+            "archive_entry": None,
+            "display_name": f"{os.path.basename(archive_path)} / {entry_name}",
+            "from_library": True,
+            "library_meta": build_inpx_library_meta(book_row),
+        }
 
 
 def resolve_flibrary_book_sources(
@@ -423,62 +501,172 @@ def resolve_flibrary_book_sources(
     extra_sources_disabled: tuple[str, ...] | list[str] | set[str] | None = None,
     cancel_event=None,
     progress_callback=None,
+    verify_zip_entry: bool = True,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Пакетно материализует выбранные книги сжатой коллекции в кэш для конвертера/ридера."""
     resolved: list[dict[str, Any]] = []
     missing: list[str] = []
     flibrary_roots = _build_flibrary_search_roots(inpx_path, books_dir=books_dir)
+    dir_index: dict[str, set[str] | None] = {}
     archive_cache: dict[tuple[str, str], tuple[str | None, str]] = {}
     inpx_roots = _build_inpx_search_roots(inpx_path, books_dir=books_dir)
     path_cache: dict[str, bool] = {}
     zip_cache: dict[str, Any] = {}
     rows = list(book_rows or [])
     total = len(rows)
-    for idx, book in enumerate(rows, 1):
-        if cancel_event is not None and cancel_event.is_set():
-            break
-        if progress_callback is not None:
-            label = (
-                (book.get("title") if isinstance(book, dict) else "")
-                or (book.get("file") if isinstance(book, dict) else "")
-                or "?"
+    if not rows:
+        return resolved, missing
+
+    with trace_action(
+        logger,
+        "flibrary.resolve_sources",
+        books=total,
+        inpx=inpx_path,
+        books_dir=books_dir or None,
+        cache_dir=cache_dir,
+        verify_zip_entry=verify_zip_entry,
+    ) as tr:
+        has_7z = has_any_flibrary_7z_archives(flibrary_roots, dir_index=dir_index)
+        tr.step("probe_7z", has_7z=has_7z, roots=len(flibrary_roots))
+        row_7z_keys: list[tuple[str, str] | None] = [None] * total
+        preextracted_map: dict[tuple[str, str], bytes] = {}
+        if has_7z:
+            # Предварительно определяем .7z-архивы и группируем multi-book архивы для пакетного извлечения.
+            grouped_7z: dict[str, list[str]] = {}
+            for i, book in enumerate(rows):
+                if cancel_event is not None and cancel_event.is_set():
+                    tr.set(status="cancel", resolved=len(resolved), missing=len(missing))
+                    return resolved, missing
+                archive_path, _archive_stem = resolve_flibrary_archive_path(
+                    inpx_path,
+                    book,
+                    books_dir=books_dir,
+                    search_roots=flibrary_roots,
+                    archive_cache=archive_cache,
+                    dir_index=dir_index,
+                )
+                file_stem = str(book.get("file") or "").strip() if isinstance(book, dict) else ""
+                ext = (
+                    (str(book.get("ext") or "fb2").strip().lstrip(".").lower() or "fb2")
+                    if isinstance(book, dict)
+                    else "fb2"
+                )
+                if archive_path and file_stem and ext == "fb2":
+                    entry_name = f"{file_stem}.{ext}"
+                    row_7z_keys[i] = (archive_path, entry_name)
+                    grouped_7z.setdefault(archive_path, []).append(entry_name)
+
+            batch_archives = sum(1 for v in grouped_7z.values() if len(v) >= 2)
+            tr.step(
+                "group_7z",
+                archives_7z=len(grouped_7z),
+                batch_archives=batch_archives,
+                single_archives=len(grouped_7z) - batch_archives,
             )
-            progress_callback(idx, total, label)
-        try:
-            entry = materialize_flibrary_book(
-                inpx_path,
-                book,
-                cache_dir,
-                seven_zip_path=seven_zip_path,
-                books_dir=books_dir,
-                extra_sources=extra_sources,
-                extra_sources_disabled=extra_sources_disabled,
-                cancel_event=cancel_event,
-                search_roots=flibrary_roots,
-                archive_cache=archive_cache,
-            )
-        except Exception as exc:
-            logger.warning("Не удалось извлечь книгу из FLibrary 7z (%s): %s", book.get("file"), exc)
-            entry = None
-        if cancel_event is not None and cancel_event.is_set():
-            break
-        if entry is None:
-            entry = resolve_book_source(
-                inpx_path,
-                book,
-                zip_cache=zip_cache,
-                books_dir=books_dir,
-                search_roots=inpx_roots,
-                path_cache=path_cache,
-            )
-        if entry is not None:
-            resolved.append(entry)
-        else:
-            missing.append(
-                (book.get("title") if isinstance(book, dict) else "")
-                or (book.get("file") if isinstance(book, dict) else "")
-                or "?"
-            )
+
+            for archive_path, entry_names in grouped_7z.items():
+                if cancel_event is not None and cancel_event.is_set():
+                    tr.set(status="cancel", resolved=len(resolved), missing=len(missing))
+                    return resolved, missing
+                if len(entry_names) < 2:
+                    continue
+                try:
+                    extracted_batch = sevenzip.extract_entries_from_7z_batch(
+                        archive_path,
+                        entry_names,
+                        seven_zip_path=seven_zip_path,
+                        cancel_event=cancel_event,
+                    )
+                    for ename, data in extracted_batch.items():
+                        if data:
+                            preextracted_map[(archive_path, ename)] = data
+                except Exception as exc:
+                    logger.debug("Пакетное извлечение .7z %s не удалось, фолбэк поштучно: %s", archive_path, exc)
+            if batch_archives:
+                tr.step("batch_extract_7z", preextracted=len(preextracted_map))
+
+        materialized_any = False
+        materialized_count = 0
+        inpx_zip_count = 0
+        cancelled = False
+        with FlibrarySidecarZipCache() as sidecar_cache:
+            for idx, book in enumerate(rows, 1):
+                if cancel_event is not None and cancel_event.is_set():
+                    cancelled = True
+                    break
+                if progress_callback is not None:
+                    label = (
+                        (book.get("title") if isinstance(book, dict) else "")
+                        or (book.get("file") if isinstance(book, dict) else "")
+                        or "?"
+                    )
+                    progress_callback(idx, total, label)
+                key_7z = row_7z_keys[idx - 1]
+                pre_xml = preextracted_map.get(key_7z) if key_7z is not None else None
+                try:
+                    entry = materialize_flibrary_book(
+                        inpx_path,
+                        book,
+                        cache_dir,
+                        seven_zip_path=seven_zip_path,
+                        books_dir=books_dir,
+                        extra_sources=extra_sources,
+                        extra_sources_disabled=extra_sources_disabled,
+                        cancel_event=cancel_event,
+                        search_roots=flibrary_roots,
+                        archive_cache=archive_cache,
+                        dir_index=dir_index,
+                        preextracted_xml=pre_xml,
+                        sidecar_cache=sidecar_cache,
+                        prune_cache=False,
+                    )
+                    if entry is not None:
+                        materialized_any = True
+                        materialized_count += 1
+                except Exception as exc:
+                    logger.warning("Не удалось извлечь книгу из FLibrary 7z (%s): %s", book.get("file"), exc)
+                    entry = None
+                if cancel_event is not None and cancel_event.is_set():
+                    cancelled = True
+                    break
+                if entry is None:
+                    entry = resolve_book_source(
+                        inpx_path,
+                        book,
+                        zip_cache=zip_cache,
+                        books_dir=books_dir,
+                        search_roots=inpx_roots,
+                        path_cache=path_cache,
+                        dir_index=dir_index,
+                        verify_zip_entry=verify_zip_entry,
+                    )
+                    if entry is not None:
+                        inpx_zip_count += 1
+                if entry is not None:
+                    resolved.append(entry)
+                else:
+                    missing.append(
+                        (book.get("title") if isinstance(book, dict) else "")
+                        or (book.get("file") if isinstance(book, dict) else "")
+                        or "?"
+                    )
+        tr.step(
+            "materialize_and_resolve",
+            resolved=len(resolved),
+            missing=len(missing),
+            materialized_7z=materialized_count,
+            resolved_inpx_zip=inpx_zip_count,
+        )
+        if materialized_any:
+            removed = prune_flibrary_cache(cache_dir)
+            tr.step("prune_cache", removed=removed)
+        tr.set(
+            status="cancel" if cancelled else "ok",
+            resolved=len(resolved),
+            missing=len(missing),
+            materialized_7z=materialized_count,
+            resolved_inpx_zip=inpx_zip_count,
+        )
     return resolved, missing
 
 

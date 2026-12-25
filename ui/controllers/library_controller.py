@@ -6,6 +6,7 @@ import os
 import shutil
 import sqlite3
 import threading
+import time
 from urllib.parse import unquote
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
@@ -22,7 +23,7 @@ from core.flibrary_7z import (
 )
 from core.i18n import tr
 from core.inpx_library import load_book_preview_details, resolve_book_sources
-from core.logger import get_logger
+from core.logger import debug_event, get_logger
 from core.online_libraries import DEFAULT_PATH_TEMPLATE
 from core.online_libraries.models import FLIBRARY_EXTRA_COMPILATIONS
 from core.online_libraries.services import (
@@ -904,6 +905,13 @@ class LibraryController(
         is_7z = is_inpx_7z_source(active_src)
         seven_zip_path = str(active_src.seven_zip_path or "") if active_src is not None else ""
         books_dir = self._get_active_inpx_books_dir()
+        debug_event(
+            logger,
+            "library.preview.request",
+            source_type="flibrary_7z" if is_7z else "inpx",
+            file=book.get("file") if isinstance(book, dict) else None,
+            title=book.get("title") if isinstance(book, dict) else None,
+        )
         extra_sources = dict(getattr(active_src, "extra_sources", {}) or {}) if active_src is not None else {}
         extra_disabled = tuple(getattr(active_src, "extra_sources_disabled", ()) or ()) if active_src is not None else ()
 
@@ -1070,6 +1078,7 @@ class LibraryController(
                 extra_sources_disabled=tuple(getattr(active_src, "extra_sources_disabled", ()) or ()),
                 cancel_event=cancel_event,
                 progress_callback=progress_callback,
+                verify_zip_entry=False,
             )
         return resolve_book_sources(
             inpx_path,
@@ -1077,6 +1086,7 @@ class LibraryController(
             books_dir=books_dir,
             cancel_event=cancel_event,
             progress_callback=progress_callback,
+            verify_zip_entry=False,
         )
 
     def _cleanup_library_resolve_progress(self, dlg=None, timer=None, bridge=None):
@@ -1108,7 +1118,7 @@ class LibraryController(
                 pass
         if bridge is not None:
             try:
-                bridge.disconnect()
+                bridge.progress.disconnect()
             except (TypeError, RuntimeError):
                 pass
             try:
@@ -1116,9 +1126,34 @@ class LibraryController(
             except RuntimeError:
                 pass
 
+    def _cancel_library_preview(self):
+        timer = getattr(self, "_lib_preview_timer", None)
+        if timer is not None:
+            try:
+                if timer.isActive():
+                    timer.stop()
+            except RuntimeError:
+                pass
+        try:
+            self._get_library_task_runner().invalidate_channel("preview")
+        except Exception as exc:
+            logger.debug("Не удалось отменить фоновое превью библиотеки: %s", exc)
+
     def _run_library_resolve_books(self, inpx_path, rows, on_resolved):
+        LibraryController._cancel_library_preview(self)
         LibraryController._cleanup_library_resolve_progress(self)
         cancel_ev = threading.Event()
+        resolve_t0 = time.perf_counter()
+        self._last_library_pipeline_t0 = resolve_t0
+        self._last_library_resolve_ms = 0.0
+        active_src = self._get_active_inpx_source()
+        debug_event(
+            logger,
+            "library.resolve.start",
+            source_type="flibrary_7z" if is_inpx_7z_source(active_src) else "inpx",
+            books=len(rows),
+            inpx=inpx_path,
+        )
         status_text = tr("library.status_resolving_books", count=len(rows))
         if self._libv("lbl_lib_results_info") is not None:
             self._libv("lbl_lib_results_info").setText(status_text)
@@ -1173,13 +1208,17 @@ class LibraryController(
         def _work(p=inpx_path, b=rows, ce=cancel_ev, pcb=progress_cb):
             return self._resolve_active_library_books(p, b, cancel_event=ce, progress_callback=pcb)
 
-        def _on_done(res, err, ce=cancel_ev, d=dlg, tm=dlg_timer, br=bridge):
+        def _on_done(res, err, ce=cancel_ev, d=dlg, tm=dlg_timer, br=bridge, t0=resolve_t0):
             self._cleanup_library_resolve_progress(dlg=d, timer=tm, bridge=br)
+            resolve_ms = (time.perf_counter() - t0) * 1000.0
+            self._last_library_resolve_ms = resolve_ms
             if ce.is_set():
+                debug_event(logger, "library.resolve.done", status="cancel", books=len(rows), resolve_ms=resolve_ms)
                 if self._libv("lbl_lib_results_info") is not None:
                     self._libv("lbl_lib_results_info").setText(tr("library.status_resolve_cancelled"))
                 return
             if err is not None:
+                debug_event(logger, "library.resolve.done", status="error", books=len(rows), resolve_ms=resolve_ms, error=str(err))
                 logger.error("Ошибка поиска файлов библиотеки: %s", err)
                 if self._libv("lbl_lib_results_info") is not None:
                     self._libv("lbl_lib_results_info").setText("")
@@ -1190,7 +1229,17 @@ class LibraryController(
                     "error",
                 )
                 return
-            on_resolved(*(res or ([], [])))
+            resolved_list, missing_list = res or ([], [])
+            debug_event(
+                logger,
+                "library.resolve.done",
+                status="ok",
+                books=len(rows),
+                resolved=len(resolved_list),
+                missing=len(missing_list),
+                resolve_ms=resolve_ms,
+            )
+            on_resolved(resolved_list, missing_list)
 
         started = self._run_library_bg_query("_lib_resolve_req_id", _work, _on_done, cancel_event=cancel_ev)
         if started is False:
@@ -1210,6 +1259,15 @@ class LibraryController(
         rows = list(book_rows or [])
         if not rows:
             return
+        active_src = self._get_active_inpx_source()
+        debug_event(
+            logger,
+            "library.action.select",
+            mode="reader",
+            source_type="flibrary_7z" if is_inpx_7z_source(active_src) else "inpx",
+            selected=len(rows),
+            inpx=inpx_path,
+        )
         LibraryController._run_library_resolve_books(self, inpx_path, rows, self._start_library_books_to_reader)
 
     def _start_library_books_to_reader(self, resolved, missing):
@@ -1282,6 +1340,15 @@ class LibraryController(
         rows = list(book_rows or [])
         if not rows:
             return
+        active_src = self._get_active_inpx_source()
+        debug_event(
+            logger,
+            "library.action.select",
+            mode="converter",
+            source_type="flibrary_7z" if is_inpx_7z_source(active_src) else "inpx",
+            selected=len(rows),
+            inpx=inpx_path,
+        )
         LibraryController._run_library_resolve_books(self, inpx_path, rows, self._finish_send_library_books_to_converter)
 
     def _notify_library_info(self, title, text):

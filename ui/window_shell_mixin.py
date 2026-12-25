@@ -24,7 +24,7 @@ from core.config import UI_MODE_BASIC, UI_MODE_STUDIO, is_basic_ui_mode, normali
 from core.css_preview import VALID_FONT_EXTENSIONS
 from core.fb2.xml_io import SUPPORTED_BOOK_EXTENSIONS
 from core.i18n import LOCALE, get_theme_choices, tr
-from core.logger import get_logger
+from core.logger import debug_event, get_logger, trace_action
 from core.shell_services import (
     TASK_STATUS_DONE,
     BackgroundTaskRegistry,
@@ -117,76 +117,78 @@ class MainWindowShellMixin:
             return
         self._applying_theme = True
         try:
-            mapped_choice = LEGACY_THEME_MAP.get(theme_choice, theme_choice)
-            if mapped_choice in ("Auto", "Авто"):
-                self.app_settings["theme_mode"] = "auto"
-                mapped_choice = self.app_settings.get("theme_family", "Modern")
+            with trace_action(logger, "ui.theme", choice=theme_choice, save=bool(save)) as tr_act:
+                mapped_choice = LEGACY_THEME_MAP.get(theme_choice, theme_choice)
+                if mapped_choice in ("Auto", "Авто"):
+                    self.app_settings["theme_mode"] = "auto"
+                    mapped_choice = self.app_settings.get("theme_family", "Modern")
 
-            valid_keys = {val for _, val in get_theme_choices()}
-            if mapped_choice not in valid_keys:
-                mapped_choice = "Modern"
+                valid_keys = {val for _, val in get_theme_choices()}
+                if mapped_choice not in valid_keys:
+                    mapped_choice = "Modern"
 
-            self.app_settings["theme"] = mapped_choice
-            self.app_settings["theme_family"] = mapped_choice
-            family = mapped_choice
+                self.app_settings["theme"] = mapped_choice
+                self.app_settings["theme_family"] = mapped_choice
+                family = mapped_choice
 
-            mode_setting = str(self.app_settings.get("theme_mode", "auto")).lower()
-            if mode_setting not in ("auto", "light", "dark"):
-                mode_setting = "auto"
-                self.app_settings["theme_mode"] = "auto"
+                mode_setting = str(self.app_settings.get("theme_mode", "auto")).lower()
+                if mode_setting not in ("auto", "light", "dark"):
+                    mode_setting = "auto"
+                    self.app_settings["theme_mode"] = "auto"
 
-            if save:
-                self.save_app_settings()
+                if save:
+                    self.save_app_settings()
 
-            settings_view = getattr(getattr(self, "views", None), "settings", None)
-            theme_sel = getattr(settings_view, "theme_selector", None) if settings_view is not None else None
-            if theme_sel is not None and theme_sel.get() != mapped_choice:
-                theme_sel.set(mapped_choice)
+                settings_view = getattr(getattr(self, "views", None), "settings", None)
+                theme_sel = getattr(settings_view, "theme_selector", None) if settings_view is not None else None
+                if theme_sel is not None and theme_sel.get() != mapped_choice:
+                    theme_sel.set(mapped_choice)
 
-            eff_family, eff_mode = resolve_theme_family_and_mode(
-                mapped_choice,
-                family,
-                mode_setting,
-            )
+                eff_family, eff_mode = resolve_theme_family_and_mode(
+                    mapped_choice,
+                    family,
+                    mode_setting,
+                )
 
-            if hasattr(self, "theme_toggle"):
-                self.theme_toggle.set_mode(mode_setting)
+                if hasattr(self, "theme_toggle"):
+                    self.theme_toggle.set_mode(mode_setting)
 
-            qss = build_theme_qss(mapped_choice, eff_family, mode_setting)
-            qss_unchanged = (
-                qss == getattr(self, "_current_qss", None)
-                and eff_mode == getattr(self, "_current_eff_mode", None)
-            )
-            if not qss_unchanged:
-                pal = build_qpalette_from_qss(qss, eff_mode)
+                qss = build_theme_qss(mapped_choice, eff_family, mode_setting)
+                qss_unchanged = (
+                    qss == getattr(self, "_current_qss", None)
+                    and eff_mode == getattr(self, "_current_eff_mode", None)
+                )
+                if not qss_unchanged:
+                    pal = build_qpalette_from_qss(qss, eff_mode)
 
-                if animate and self.isVisible():
-                    start_window_crossfade(self)
+                    if animate and self.isVisible():
+                        start_window_crossfade(self)
 
-                app_inst = QApplication.instance()
-                if app_inst:
-                    app_inst.setPalette(pal)
-                    app_inst.setStyleSheet(qss)
-                self.setPalette(pal)
-                self.setStyleSheet(qss)
-                self._current_qss = qss
-                self._current_eff_mode = eff_mode
-                self._current_theme_tokens = parse_theme_tokens_from_qss(qss, eff_mode)
-                refresh_widget_halos(self, qss, eff_mode)
-                if sys.platform == "win32":
-                    apply_windows_immersive_dark_mode(self, eff_mode == "dark")
-                if hasattr(self, "_refresh_reader_highlights_everywhere"):
-                    self._refresh_reader_highlights_everywhere()
-                if hasattr(self, "_refresh_reader_folder_tree_icons"):
-                    self._refresh_reader_folder_tree_icons()
-                if hasattr(self, "_sync_library_source_combos"):
-                    self._sync_library_source_combos()
-                cur_lib_book = getattr(self, "_lib_current_book", None)
-                if cur_lib_book is not None and hasattr(self, "_render_book_details_html"):
-                    self._render_book_details_html(
-                        cur_lib_book,
-                        details=getattr(self, "_lib_current_book_details", None),
-                    )
+                    app_inst = QApplication.instance()
+                    if app_inst:
+                        app_inst.setPalette(pal)
+                        app_inst.setStyleSheet(qss)
+                    self.setPalette(pal)
+                    self.setStyleSheet(qss)
+                    self._current_qss = qss
+                    self._current_eff_mode = eff_mode
+                    self._current_theme_tokens = parse_theme_tokens_from_qss(qss, eff_mode)
+                    refresh_widget_halos(self, qss, eff_mode)
+                    if sys.platform == "win32":
+                        apply_windows_immersive_dark_mode(self, eff_mode == "dark")
+                    if hasattr(self, "_refresh_reader_highlights_everywhere"):
+                        self._refresh_reader_highlights_everywhere()
+                    if hasattr(self, "_refresh_reader_folder_tree_icons"):
+                        self._refresh_reader_folder_tree_icons()
+                    if hasattr(self, "_sync_library_source_combos"):
+                        self._sync_library_source_combos()
+                    cur_lib_book = getattr(self, "_lib_current_book", None)
+                    if cur_lib_book is not None and hasattr(self, "_render_book_details_html"):
+                        self._render_book_details_html(
+                            cur_lib_book,
+                            details=getattr(self, "_lib_current_book_details", None),
+                        )
+                tr_act.set(family=eff_family, mode=eff_mode, changed=not qss_unchanged)
         finally:
             self._applying_theme = False
 
@@ -334,6 +336,7 @@ class MainWindowShellMixin:
         """Мгновенно и неразрушительно переключает режим интерфейса («Базовый» / «Студия»)."""
         prev_mode = normalize_ui_mode(self.app_settings.get("ui_mode", UI_MODE_STUDIO))
         target_mode = normalize_ui_mode(mode)
+        debug_event(logger, "ui.mode", prev=prev_mode, target=target_mode, save=bool(save))
         self.app_settings["ui_mode"] = target_mode
         if save and hasattr(self, "save_app_settings"):
             self.save_app_settings()
@@ -510,34 +513,35 @@ class MainWindowShellMixin:
         self._pending_language_save = False
         self._stop_pending_language_timer()
         self._applying_language = True
-        try:
-            LOCALE.set_language(target_lang)
-            self.app_settings["language"] = LOCALE.lang_code
-            if save:
-                self.save_app_settings()
+        with trace_action(logger, "ui.language", target=target_lang, deferred=bool(_from_deferred)):
+            try:
+                LOCALE.set_language(target_lang)
+                self.app_settings["language"] = LOCALE.lang_code
+                if save:
+                    self.save_app_settings()
 
-            snap = capture_ui_state(self)
-            self._save_ui_layout_state()
-            self.setWindowTitle(f"{self.app_name} v{self.app_version}")
-            self.setup_menubar()
-            self.create_widgets()
-            self._update_undo_redo_ui()
-            restore_ui_state(self, snap)
-            self._repopulate_table_from_files_data(
-                snap.converter_selected_id,
-                checked_ids=snap.converter_checked_ids,
-            )
-            restore_converter_scroll(self, snap)
-            self.load_and_parse_css_to_gui()
-            self.apply_theme(self.app_settings.get("theme", "Modern"), save=False)
-            self.switch_page(snap.active_page)
-            self.refresh_preview()
-            if hasattr(self, "refresh_tray_menu"):
-                self.refresh_tray_menu()
-            if _from_deferred:
-                self.show_toast(tr("settings.toast_language_applied"), kind="success", timeout_ms=4500)
-        finally:
-            self._applying_language = False
+                snap = capture_ui_state(self)
+                self._save_ui_layout_state()
+                self.setWindowTitle(f"{self.app_name} v{self.app_version}")
+                self.setup_menubar()
+                self.create_widgets()
+                self._update_undo_redo_ui()
+                restore_ui_state(self, snap)
+                self._repopulate_table_from_files_data(
+                    snap.converter_selected_id,
+                    checked_ids=snap.converter_checked_ids,
+                )
+                restore_converter_scroll(self, snap)
+                self.load_and_parse_css_to_gui()
+                self.apply_theme(self.app_settings.get("theme", "Modern"), save=False)
+                self.switch_page(snap.active_page)
+                self.refresh_preview()
+                if hasattr(self, "refresh_tray_menu"):
+                    self.refresh_tray_menu()
+                if _from_deferred:
+                    self.show_toast(tr("settings.toast_language_applied"), kind="success", timeout_ms=4500)
+            finally:
+                self._applying_language = False
 
     def _show_startup_migration_toast(self):
         report = getattr(self, "_startup_migration_report", None)
@@ -688,6 +692,7 @@ class MainWindowShellMixin:
             paths.append(p)
         font_paths = [p for p in paths if os.path.isfile(p) and p.lower().endswith(VALID_FONT_EXTENSIONS)]
         book_paths = [p for p in paths if p not in font_paths]
+        debug_event(logger, "ui.drop", books=len(book_paths), fonts=len(font_paths), urls=len(dropped_urls))
         if font_paths:
             self._install_font_files(font_paths)
         if book_paths:
@@ -1180,6 +1185,7 @@ class MainWindowShellMixin:
             conv_view.converter_inspector.sync_batch_settings()
 
     def switch_page(self, idx):
+        debug_event(logger, "ui.page_switch", page_idx=idx)
         rail = getattr(self, "activity_rail", None)
         if rail is not None:
             rail.set_active_page(idx)

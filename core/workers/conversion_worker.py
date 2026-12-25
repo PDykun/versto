@@ -25,7 +25,7 @@ from core.fb2_processor import (
 )
 from core.fb2_processor import convert_book_file as _default_convert_book_file
 from core.i18n import tr
-from core.logger import get_logger
+from core.logger import get_logger, trace_action
 from core.models import QueueBookItem
 
 logger = get_logger("workers")
@@ -119,6 +119,34 @@ class ConversionWorker(QThread):
         return max(1, min(workers, total))
 
     def _convert_single_item(self, idx: int, data: QueueBookItem, batch_resources: Any = None):
+        source_label = data.get("display_name") or os.path.basename(data.get("path") or "")
+        with trace_action(
+            logger,
+            "convert.item",
+            idx=idx,
+            file=source_label,
+            format=self.selected_format,
+            path=data.get("path"),
+            archive_entry=data.get("archive_entry"),
+        ) as tr:
+            res = self._convert_single_item_impl(idx, data, batch_resources=batch_resources)
+            if tr.enabled:
+                _r_idx, _iid, _lbl, out_files, err, was_cancel, _emailed = res
+                out_bytes = 0
+                for of in (out_files or ()):
+                    try:
+                        out_bytes += os.path.getsize(of)
+                    except OSError:
+                        pass
+                tr.set(
+                    status="cancel" if was_cancel else ("error" if err else "ok"),
+                    outputs=len(out_files or ()),
+                    out_bytes=out_bytes,
+                    error=str(err) if err else None,
+                )
+            return res
+
+    def _convert_single_item_impl(self, idx: int, data: QueueBookItem, batch_resources: Any = None):
         item_id = data.get("item_id", "")
         original_path = data["path"]
         source_label = data.get("display_name") or os.path.basename(original_path)

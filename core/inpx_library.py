@@ -33,7 +33,7 @@ from core.inpx_queries import (
     _InpxQueryMixin,
     _prefix_range_clause,
 )
-from core.logger import get_logger
+from core.logger import get_logger, trace_action
 from core.sqlite_utils import has_fts5_support as _has_fts5_support
 from core.zip_security import ZipReadBudget, validate_zip_entries_count
 
@@ -351,92 +351,119 @@ class InpxLibraryIndex(_InpxQueryMixin):
         use_fts5 = False
         compilations_count = 0
 
-        try:
-            with zipfile.ZipFile(abs_inpx, "r") as zf:
-                infos = validate_zip_entries_count(zf)
-                budget = ZipReadBudget(
-                    max_total_bytes=MAX_INPX_TOTAL_UNCOMPRESSED_BYTES,
-                    max_entry_bytes=MAX_INPX_ENTRY_BYTES,
-                )
-                fields = _parse_structure_info(zf, budget=budget)
-                field_idx = {name: i for i, name in enumerate(fields)}
-                collection_name, version_str = _parse_collection_and_version(zf, budget=budget)
-                if not collection_name:
-                    collection_name = os.path.splitext(os.path.basename(abs_inpx))[0]
-
-                inp_entries = [
-                    info for info in infos
-                    if not info.is_dir() and info.filename.lower().endswith(".inp")
-                ]
-
-                conn = sqlite3.connect(tmp_db, timeout=10.0)
-                try:
-                    _init_inpx_temp_schema(conn)
-                    (
-                        total_books,
-                        author_map,
-                        series_map,
-                        genre_map,
-                        lang_map,
-                        book_lookup,
-                        book_titles,
-                    ) = _parse_and_insert_inp_entries(
-                        zf,
-                        conn,
-                        inp_entries,
-                        field_idx,
-                        budget=budget,
-                        collect_lookup=bool(abs_comp),
-                        progress_callback=progress_callback,
-                        cancel_event=cancel_event,
+        with trace_action(
+            logger,
+            "inpx.build_index",
+            inpx=abs_inpx,
+            inpx_bytes=st.st_size,
+            compilations=abs_comp or None,
+        ) as tr:
+            try:
+                with zipfile.ZipFile(abs_inpx, "r") as zf:
+                    infos = validate_zip_entries_count(zf)
+                    budget = ZipReadBudget(
+                        max_total_bytes=MAX_INPX_TOTAL_UNCOMPRESSED_BYTES,
+                        max_entry_bytes=MAX_INPX_ENTRY_BYTES,
                     )
-                    _insert_inpx_summary_tables(conn, author_map, series_map, genre_map, lang_map)
-                    if abs_comp:
-                        compilations_count = _import_inpx_compilations(
-                            conn,
-                            abs_comp,
+                    fields = _parse_structure_info(zf, budget=budget)
+                    field_idx = {name: i for i, name in enumerate(fields)}
+                    collection_name, version_str = _parse_collection_and_version(zf, budget=budget)
+                    if not collection_name:
+                        collection_name = os.path.splitext(os.path.basename(abs_inpx))[0]
+
+                    inp_entries = [
+                        info for info in infos
+                        if not info.is_dir() and info.filename.lower().endswith(".inp")
+                    ]
+                    tr.step("open_inpx", inp_files=len(inp_entries), collection=collection_name)
+
+                    conn = sqlite3.connect(tmp_db, timeout=10.0)
+                    try:
+                        _init_inpx_temp_schema(conn)
+                        tr.step("init_schema")
+                        (
+                            total_books,
+                            author_map,
+                            series_map,
+                            genre_map,
+                            lang_map,
                             book_lookup,
                             book_titles,
-                            seven_zip_path=seven_zip_path,
+                        ) = _parse_and_insert_inp_entries(
+                            zf,
+                            conn,
+                            inp_entries,
+                            field_idx,
+                            budget=budget,
+                            collect_lookup=bool(abs_comp),
+                            progress_callback=progress_callback,
                             cancel_event=cancel_event,
                         )
-                    use_fts5 = _finalize_inpx_indexes_and_meta(
-                        conn,
-                        abs_inpx=abs_inpx,
-                        st=st,
-                        collection_name=collection_name,
-                        version_str=version_str,
-                        total_books=total_books,
-                        abs_comp=abs_comp,
-                        comp_st=comp_st,
-                        compilations_count=compilations_count,
-                        cancel_event=cancel_event,
-                    )
-                finally:
-                    conn.close()
+                        tr.step(
+                            "parse_inp",
+                            books=total_books,
+                            authors=len(author_map),
+                            series=len(series_map),
+                            genres=len(genre_map),
+                        )
+                        _insert_inpx_summary_tables(conn, author_map, series_map, genre_map, lang_map)
+                        tr.step("summary_tables")
+                        if abs_comp:
+                            compilations_count = _import_inpx_compilations(
+                                conn,
+                                abs_comp,
+                                book_lookup,
+                                book_titles,
+                                seven_zip_path=seven_zip_path,
+                                cancel_event=cancel_event,
+                            )
+                            tr.step("compilations", count=compilations_count)
+                        use_fts5 = _finalize_inpx_indexes_and_meta(
+                            conn,
+                            abs_inpx=abs_inpx,
+                            st=st,
+                            collection_name=collection_name,
+                            version_str=version_str,
+                            total_books=total_books,
+                            abs_comp=abs_comp,
+                            comp_st=comp_st,
+                            compilations_count=compilations_count,
+                            cancel_event=cancel_event,
+                        )
+                        tr.step("finalize_indexes", has_fts5=use_fts5)
+                    finally:
+                        conn.close()
 
-            with self._swap_coord.exclusive_swap():
-                self.close()
-                atomic_replace(tmp_db, self.db_path)
-            logger.info(
-                "Индекс INPX построен: %s (книг FB2: %d, авторов: %d, серий: %d, сборников: %d, FTS5=%s)",
-                abs_inpx, total_books, len(author_map), len(series_map), compilations_count, use_fts5,
-            )
-            return {
-                "inpx_path": abs_inpx,
-                "collection_name": collection_name,
-                "version": version_str,
-                "total_books": total_books,
-                "compilations_count": compilations_count,
-                "has_fts5": use_fts5,
-            }
-        except Exception:
-            if os.path.exists(tmp_db):
-                try:
-                    os.remove(tmp_db)
-                except OSError:
-                    pass
-            raise
+                with self._swap_coord.exclusive_swap():
+                    self.close()
+                    atomic_replace(tmp_db, self.db_path)
+                tr.step("swap_db", db=self.db_path)
+                tr.set(
+                    books=total_books,
+                    authors=len(author_map),
+                    series=len(series_map),
+                    compilations=compilations_count,
+                    has_fts5=use_fts5,
+                )
+                logger.info(
+                    "Индекс INPX построен: %s (книг FB2: %d, авторов: %d, серий: %d, сборников: %d, FTS5=%s)",
+                    abs_inpx, total_books, len(author_map), len(series_map), compilations_count, use_fts5,
+                )
+                return {
+                    "inpx_path": abs_inpx,
+                    "collection_name": collection_name,
+                    "version": version_str,
+                    "total_books": total_books,
+                    "compilations_count": compilations_count,
+                    "has_fts5": use_fts5,
+                }
+            except Exception:
+                if os.path.exists(tmp_db):
+                    try:
+                        os.remove(tmp_db)
+                    except OSError:
+                        pass
+                raise
 
 
 def _init_inpx_temp_schema(conn):

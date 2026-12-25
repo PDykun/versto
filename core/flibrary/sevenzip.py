@@ -17,7 +17,7 @@ from core.fs_utils import (
     subprocess_process_group_kwargs,
     terminate_process_tree,
 )
-from core.logger import get_logger
+from core.logger import format_bytes_speed, get_logger, mask_command_for_debug, trace_action
 
 logger = get_logger("flibrary_7z")
 
@@ -178,6 +178,22 @@ def _validate_7z_entry_name(entry_name: str) -> str:
     return norm
 
 
+_SCC_SUPPORT_LOCK = threading.Lock()
+_SCC_SUPPORT_CACHE: dict[str, bool] = {}
+
+
+def _get_exe_supports_scc(exe: str) -> bool:
+    norm = os.path.normcase(os.path.abspath(exe))
+    with _SCC_SUPPORT_LOCK:
+        return _SCC_SUPPORT_CACHE.get(norm, True)
+
+
+def _set_exe_supports_scc(exe: str, supported: bool) -> None:
+    norm = os.path.normcase(os.path.abspath(exe))
+    with _SCC_SUPPORT_LOCK:
+        _SCC_SUPPORT_CACHE[norm] = bool(supported)
+
+
 def extract_entry_from_7z(
     archive_path: str,
     entry_name: str,
@@ -201,11 +217,50 @@ def extract_entry_from_7z(
             "либо укажите путь к нему в настройках библиотеки."
         )
 
+    archive_size = 0
+    if logger.isEnabledFor(10):
+        try:
+            archive_size = os.path.getsize(prepare_windows_io_path(archive_path))
+        except OSError:
+            archive_size = 0
+
+    with trace_action(
+        logger,
+        "archive.7z.extract_single",
+        archive=archive_path,
+        format="7z",
+        mode="single",
+        entry=safe_entry,
+        archive_bytes=archive_size,
+    ) as tr:
+        return _extract_entry_from_7z_impl(
+            archive_path,
+            safe_entry,
+            exe,
+            max_bytes=max_bytes,
+            timeout_sec=timeout_sec,
+            cancel_event=cancel_event,
+            tr=tr,
+        )
+
+
+def _extract_entry_from_7z_impl(
+    archive_path: str,
+    safe_entry: str,
+    exe: str,
+    *,
+    max_bytes: int,
+    timeout_sec: float,
+    cancel_event,
+    tr,
+) -> bytes:
     def _run_extract(use_scc: bool) -> tuple[int, bytes, bytes, bool]:
         cmd = [exe, "e", "-so", "-bd", "-y"]
         if use_scc:
             cmd.append("-sccUTF-8")
         cmd.extend(["--", os.path.abspath(archive_path), safe_entry])
+        if tr.enabled:
+            tr.step("spawn", cmd=mask_command_for_debug(cmd), use_scc=use_scc)
         proc = subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL,
@@ -287,23 +342,220 @@ def extract_entry_from_7z(
             t_err.join(timeout=2.0)
         return int(proc.returncode or 0), b"".join(out_chunks), b"".join(err_chunks), bool(out_state["overflow"])
 
-    rc, out_raw, err_raw, overflow = _run_extract(use_scc=True)
+    use_scc = _get_exe_supports_scc(exe)
+    rc, out_raw, err_raw, overflow = _run_extract(use_scc=use_scc)
     if overflow:
+        tr.set(status="error", rc=rc, overflow=True)
         raise Flibrary7zError(f"Файл {safe_entry} превышает допустимый лимит размера ({max_bytes} байт).")
     if rc != 0:
         err_text = decode_cli_output(err_raw).strip()
-        if "-scc" in err_text.lower() or "incorrect command line" in err_text.lower():
+        if use_scc and ("-scc" in err_text.lower() or "incorrect command line" in err_text.lower()):
+            _set_exe_supports_scc(exe, False)
             rc, out_raw, err_raw, overflow = _run_extract(use_scc=False)
             if overflow:
+                tr.set(status="error", rc=rc, overflow=True)
                 raise Flibrary7zError(f"Файл {safe_entry} превышает допустимый лимит размера ({max_bytes} байт).")
             if rc == 0:
+                if tr.enabled:
+                    tr.set(rc=rc, bytes=len(out_raw), speed=format_bytes_speed(len(out_raw), tr.elapsed_ms()))
                 return out_raw
             err_text = decode_cli_output(err_raw).strip()
+        tr.set(status="error", rc=rc)
         raise Flibrary7zError(
             f"Ошибка 7z (код {rc}) при чтении {safe_entry}: {err_text or 'нет подробностей'}"
         )
 
+    if tr.enabled:
+        tr.set(rc=rc, bytes=len(out_raw), speed=format_bytes_speed(len(out_raw), tr.elapsed_ms()))
     return out_raw
+
+
+def extract_entries_from_7z_batch(
+    archive_path: str,
+    entry_names: list[str],
+    *,
+    seven_zip_path: str = "",
+    max_entry_bytes: int = MAX_7Z_ENTRY_BYTES,
+    max_total_bytes: int = 512 * 1024 * 1024,
+    timeout_sec: float = DEFAULT_7Z_TIMEOUT_SEC * 3,
+    cancel_event=None,
+) -> dict[str, bytes]:
+    """Пакетно извлекает несколько записей из одного .7z за один вызов CLI (ускоряет solid-архивы)."""
+    import tempfile
+
+    if cancel_event is not None and cancel_event.is_set():
+        return {}
+    if not archive_path or not entry_names or not os.path.isfile(prepare_windows_io_path(archive_path)):
+        return {}
+    exe = find_7z_executable(seven_zip_path)
+    if not exe:
+        return {}
+
+    safe_entries: list[str] = []
+    seen_safe: set[str] = set()
+    for name in entry_names:
+        try:
+            safe = _validate_7z_entry_name(name)
+        except ValueError:
+            continue
+        if safe not in seen_safe:
+            seen_safe.add(safe)
+            safe_entries.append(safe)
+    if not safe_entries:
+        return {}
+
+    archive_size = 0
+    if logger.isEnabledFor(10):
+        try:
+            archive_size = os.path.getsize(prepare_windows_io_path(archive_path))
+        except OSError:
+            archive_size = 0
+
+    extracted: dict[str, bytes] = {}
+    total_read = 0
+    chunk_size = 64
+
+    with trace_action(
+        logger,
+        "archive.7z.extract_batch",
+        archive=archive_path,
+        format="7z",
+        mode="batch",
+        requested=len(entry_names),
+        valid_entries=len(safe_entries),
+        archive_bytes=archive_size,
+    ) as tr:
+        cancelled = False
+        for offset in range(0, len(safe_entries), chunk_size):
+            if cancel_event is not None and cancel_event.is_set():
+                cancelled = True
+                break
+            batch = safe_entries[offset : offset + chunk_size]
+            chunk_t0 = time.perf_counter()
+            with tempfile.TemporaryDirectory(prefix="fbc_fl7z_batch_") as tmp_dir:
+                tmp_real = os.path.realpath(tmp_dir)
+
+                def _run_batch(
+                    use_scc: bool,
+                    _batch: list[str] = batch,
+                    _tmp: str = tmp_dir,
+                    _offset: int = offset,
+                ) -> tuple[int, bytes]:
+                    cmd = [exe, "x", "-bd", "-y", f"-o{_tmp}"]
+                    if use_scc:
+                        cmd.append("-sccUTF-8")
+                    cmd.extend(["--", os.path.abspath(archive_path), *_batch])
+                    if tr.enabled:
+                        tr.step(
+                            "spawn",
+                            offset=_offset,
+                            chunk_count=len(_batch),
+                            cmd=mask_command_for_debug(cmd),
+                            use_scc=use_scc,
+                        )
+                    proc = subprocess.Popen(
+                        cmd,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.PIPE,
+                        **subprocess_process_group_kwargs(),
+                    )
+                    err_chunks: list[bytes] = []
+
+                    def _drain_err(_proc=proc, _err_chunks=err_chunks) -> None:
+                        stream = _proc.stderr
+                        if stream is None:
+                            return
+                        try:
+                            total_e = 0
+                            while True:
+                                ch = stream.read(16384)
+                                if not ch:
+                                    break
+                                if total_e < 65536:
+                                    _err_chunks.append(ch)
+                                    total_e += len(ch)
+                        except (OSError, ValueError):
+                            pass
+                        finally:
+                            try:
+                                stream.close()
+                            except (OSError, ValueError):
+                                pass
+
+                    t_err = threading.Thread(target=_drain_err, daemon=True)
+                    t_err.start()
+                    deadline = time.monotonic() + max(5.0, float(timeout_sec))
+                    try:
+                        while proc.poll() is None:
+                            if cancel_event is not None and cancel_event.is_set():
+                                terminate_process_tree(proc, timeout=2.0)
+                                return -1, b""
+                            if time.monotonic() >= deadline:
+                                terminate_process_tree(proc, timeout=2.0)
+                                return -1, b"timeout"
+                            time.sleep(0.02)
+                    finally:
+                        terminate_process_tree(proc, timeout=2.0)
+                        t_err.join(timeout=2.0)
+                    return int(proc.returncode or 0), b"".join(err_chunks)
+
+                use_scc = _get_exe_supports_scc(exe)
+                rc, err_raw = _run_batch(use_scc=use_scc)
+                if cancel_event is not None and cancel_event.is_set():
+                    cancelled = True
+                    break
+                if rc != 0 and use_scc:
+                    err_low = decode_cli_output(err_raw).lower()
+                    if "-scc" in err_low or "incorrect command line" in err_low:
+                        _set_exe_supports_scc(exe, False)
+                        rc, err_raw = _run_batch(use_scc=False)
+                if rc != 0:
+                    tr.step("chunk_error", offset=offset, rc=rc)
+                    continue
+
+                chunk_bytes = 0
+                chunk_ok = 0
+                for entry in batch:
+                    cand = os.path.join(tmp_dir, *entry.split("/"))
+                    if os.path.islink(cand) or not os.path.isfile(cand):
+                        continue
+                    try:
+                        cand_real = os.path.realpath(cand)
+                        if os.path.commonpath([tmp_real, cand_real]) != tmp_real:
+                            continue
+                        fsize = os.path.getsize(cand_real)
+                        if fsize <= 0 or fsize > max_entry_bytes or (total_read + fsize) > max_total_bytes:
+                            continue
+                        with open(cand_real, "rb") as fh:
+                            data = fh.read(max_entry_bytes + 1)
+                        if len(data) <= max_entry_bytes:
+                            extracted[entry] = data
+                            total_read += len(data)
+                            chunk_bytes += len(data)
+                            chunk_ok += 1
+                    except (OSError, ValueError):
+                        continue
+                if tr.enabled:
+                    chunk_ms = (time.perf_counter() - chunk_t0) * 1000.0
+                    tr.step(
+                        "chunk_done",
+                        duration_ms=chunk_ms,
+                        offset=offset,
+                        rc=rc,
+                        extracted=chunk_ok,
+                        bytes=chunk_bytes,
+                        speed=format_bytes_speed(chunk_bytes, chunk_ms),
+                    )
+        if tr.enabled:
+            tr.set(
+                status="cancel" if cancelled else "ok",
+                extracted=len(extracted),
+                bytes=total_read,
+                speed=format_bytes_speed(total_read, tr.elapsed_ms()),
+            )
+
+    return extracted
 
 
 def list_7z_entries(
@@ -382,12 +634,14 @@ def list_7z_entries(
         return int(p.returncode or 0), b"".join(out_chunks), b"".join(err_chunks)
 
     try:
-        rc, out_raw, err_raw = _run_list(use_scc=True)
+        use_scc = _get_exe_supports_scc(exe)
+        rc, out_raw, err_raw = _run_list(use_scc=use_scc)
         if cancel_event is not None and cancel_event.is_set():
             return []
-        if rc != 0:
+        if rc != 0 and use_scc:
             err_low = decode_cli_output(err_raw).lower()
             if "-scc" in err_low or "incorrect command line" in err_low:
+                _set_exe_supports_scc(exe, False)
                 rc, out_raw, err_raw = _run_list(use_scc=False)
     except Exception as exc:
         logger.debug("Не удалось получить список файлов .7z (%s): %s", archive_path, exc)

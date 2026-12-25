@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import os
 import re
+import time
 import zipfile
+from collections import OrderedDict
 
 from core.flibrary.sevenzip import decode_jxl_if_needed
 from core.flibrary.sources import _build_flibrary_search_roots, _is_within_dir
 from core.fs_utils import prepare_windows_io_path
-from core.logger import get_logger
+from core.logger import debug_event, get_logger
 from core.online_libraries.models import (
     FLIBRARY_EXTRA_COVERS_DIR,
     FLIBRARY_EXTRA_IMAGES_DIR,
@@ -91,6 +94,151 @@ def _find_sidecar_zip(
     return None
 
 
+class FlibrarySidecarZipCache:
+    """LRU-кэш открытых sidecar-архивов (covers/*.zip, images/*.zip) на время пакетной операции."""
+
+    def __init__(self, max_open: int = 8) -> None:
+        self._max_open = max(1, int(max_open))
+        self._path_cache: dict[tuple[str, str, str], str | None] = {}
+        self._open_zips: OrderedDict[tuple[str, str], tuple[zipfile.ZipFile, object]] = OrderedDict()
+
+    def __enter__(self) -> FlibrarySidecarZipCache:
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+    def close(self) -> None:
+        for zf, _idx in self._open_zips.values():
+            with contextlib.suppress(Exception):
+                zf.close()
+        self._open_zips.clear()
+
+    def resolve_zip_path(
+        self,
+        inpx_path: str,
+        archive_path: str | None,
+        subdir: str,
+        archive_stem: str,
+        *,
+        books_dir: str = "",
+        extra_sources: dict[str, str] | None = None,
+        extra_sources_disabled: tuple[str, ...] | list[str] | set[str] | None = None,
+    ) -> str | None:
+        arch_dir = os.path.dirname(os.path.abspath(archive_path)) if archive_path else ""
+        key = (subdir, archive_stem, os.path.normcase(arch_dir))
+        if key in self._path_cache:
+            return self._path_cache[key]
+        found = _find_sidecar_zip(
+            inpx_path,
+            archive_path,
+            subdir,
+            archive_stem,
+            books_dir=books_dir,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+        )
+        self._path_cache[key] = found
+        return found
+
+    def get_cover_zip(
+        self, zip_path: str
+    ) -> tuple[
+        zipfile.ZipFile,
+        tuple[
+            dict[str, zipfile.ZipInfo],
+            dict[str, zipfile.ZipInfo],
+            dict[str, zipfile.ZipInfo],
+            dict[str, zipfile.ZipInfo],
+        ],
+    ]:
+        norm_key = ("covers", os.path.normcase(os.path.abspath(zip_path)))
+        cached = self._open_zips.get(norm_key)
+        if cached is not None:
+            self._open_zips.move_to_end(norm_key)
+            return cached[0], cached[1]  # type: ignore[return-value]
+        t0 = time.perf_counter() if logger.isEnabledFor(10) else 0.0
+        zf = zipfile.ZipFile(prepare_windows_io_path(zip_path), "r")
+        try:
+            infos = validate_zip_entries_count(zf, max_entries=DEFAULT_MAX_ZIP_ENTRIES * 4)
+            exact_low: dict[str, zipfile.ZipInfo] = {}
+            base_low: dict[str, zipfile.ZipInfo] = {}
+            noext_low: dict[str, zipfile.ZipInfo] = {}
+            first_dot_low: dict[str, zipfile.ZipInfo] = {}
+            for info in infos:
+                if info.is_dir():
+                    continue
+                name = info.filename.replace("\\", "/").lstrip("/")
+                name_low = name.lower()
+                exact_low.setdefault(name_low, info)
+                b_low = os.path.basename(name).lower()
+                base_low.setdefault(b_low, info)
+                noext_low.setdefault(os.path.splitext(b_low)[0], info)
+                if "." in b_low:
+                    first_dot_low.setdefault(b_low.split(".", 1)[0], info)
+            index = (exact_low, base_low, noext_low, first_dot_low)
+        except Exception:
+            zf.close()
+            raise
+        if t0:
+            debug_event(
+                logger,
+                "flibrary.sidecar_zip.open",
+                kind="covers",
+                archive=zip_path,
+                entries=len(infos),
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+        self._store_open(norm_key, zf, index)
+        return zf, index
+
+    def get_images_zip(
+        self, zip_path: str
+    ) -> tuple[zipfile.ZipFile, tuple[dict[str, dict[str, zipfile.ZipInfo]], list[zipfile.ZipInfo]]]:
+        norm_key = ("images", os.path.normcase(os.path.abspath(zip_path)))
+        cached = self._open_zips.get(norm_key)
+        if cached is not None:
+            self._open_zips.move_to_end(norm_key)
+            return cached[0], cached[1]  # type: ignore[return-value]
+        t0 = time.perf_counter() if logger.isEnabledFor(10) else 0.0
+        zf = zipfile.ZipFile(prepare_windows_io_path(zip_path), "r")
+        try:
+            infos = validate_zip_entries_count(zf, max_entries=DEFAULT_MAX_ZIP_ENTRIES * 8)
+            by_book: dict[str, dict[str, zipfile.ZipInfo]] = {}
+            for info in infos:
+                if info.is_dir():
+                    continue
+                norm = info.filename.replace("\\", "/").lstrip("/")
+                if "/" not in norm:
+                    continue
+                head, rel = norm.split("/", 1)
+                bucket = by_book.setdefault(head.lower(), {})
+                bucket.setdefault(rel.lower(), info)
+            index = (by_book, infos)
+        except Exception:
+            zf.close()
+            raise
+        if t0:
+            debug_event(
+                logger,
+                "flibrary.sidecar_zip.open",
+                kind="images",
+                archive=zip_path,
+                entries=len(infos),
+                books=len(by_book),
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+        self._store_open(norm_key, zf, index)
+        return zf, index
+
+    def _store_open(self, key: tuple[str, str], zf: zipfile.ZipFile, index: object) -> None:
+        while len(self._open_zips) >= self._max_open:
+            _old_key, (old_zf, _old_idx) = self._open_zips.popitem(last=False)
+            with contextlib.suppress(Exception):
+                old_zf.close()
+        self._open_zips[key] = (zf, index)
+
+
 def read_flibrary_cover(
     inpx_path: str,
     archive_stem: str,
@@ -100,38 +248,64 @@ def read_flibrary_cover(
     books_dir: str = "",
     extra_sources: dict[str, str] | None = None,
     extra_sources_disabled: tuple[str, ...] | list[str] | set[str] | None = None,
+    sidecar_cache: FlibrarySidecarZipCache | None = None,
 ) -> tuple[bytes | None, str]:
     """Читает и при необходимости декодирует обложку книги из ``covers/<archive_stem>.zip``."""
-    zip_path = _find_sidecar_zip(
-        inpx_path,
-        archive_path,
-        "covers",
-        archive_stem,
-        books_dir=books_dir,
-        extra_sources=extra_sources,
-        extra_sources_disabled=extra_sources_disabled,
-    )
-    if not zip_path or not book_stem:
+    if not book_stem:
+        return (None, "")
+    if sidecar_cache is not None:
+        zip_path = sidecar_cache.resolve_zip_path(
+            inpx_path,
+            archive_path,
+            "covers",
+            archive_stem,
+            books_dir=books_dir,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+        )
+    else:
+        zip_path = _find_sidecar_zip(
+            inpx_path,
+            archive_path,
+            "covers",
+            archive_stem,
+            books_dir=books_dir,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+        )
+    if not zip_path:
         return (None, "")
     try:
-        with zipfile.ZipFile(prepare_windows_io_path(zip_path), "r") as zf:
-            infos = validate_zip_entries_count(zf, max_entries=DEFAULT_MAX_ZIP_ENTRIES * 4)
-            target_info = None
-            stem_low = book_stem.lower()
-            for info in infos:
-                if info.is_dir():
-                    continue
-                name = info.filename.replace("\\", "/").lstrip("/")
-                if name == book_stem or name.lower() == stem_low:
-                    target_info = info
-                    break
-                base_name = os.path.basename(name)
-                if base_name.lower() == stem_low or base_name.lower().startswith(stem_low + "."):
-                    target_info = info
-                    break
+        stem_low = book_stem.lower()
+        if sidecar_cache is not None:
+            zf, (exact_low, base_low, noext_low, first_dot_low) = sidecar_cache.get_cover_zip(zip_path)
+            target_info = (
+                exact_low.get(stem_low)
+                or base_low.get(stem_low)
+                or noext_low.get(stem_low)
+                or first_dot_low.get(stem_low)
+            )
             if target_info is None:
                 return (None, "")
             raw = read_zip_entry_streaming(zf, target_info, max_bytes=MAX_SIDECAR_IMAGE_BYTES)
+        else:
+            with zipfile.ZipFile(prepare_windows_io_path(zip_path), "r") as zf:
+                infos = validate_zip_entries_count(zf, max_entries=DEFAULT_MAX_ZIP_ENTRIES * 4)
+                target_info = None
+                for info in infos:
+                    if info.is_dir():
+                        continue
+                    name = info.filename.replace("\\", "/").lstrip("/")
+                    if name == book_stem or name.lower() == stem_low:
+                        target_info = info
+                        break
+                    base_name = os.path.basename(name)
+                    if base_name.lower() == stem_low or base_name.lower().startswith(stem_low + "."):
+                        target_info = info
+                        break
+                if target_info is None:
+                    return (None, "")
+                raw = read_zip_entry_streaming(zf, target_info, max_bytes=MAX_SIDECAR_IMAGE_BYTES)
         if not raw:
             return (None, "")
         decoded, mime = decode_jxl_if_needed(raw)
@@ -153,20 +327,32 @@ def read_flibrary_images(
     books_dir: str = "",
     extra_sources: dict[str, str] | None = None,
     extra_sources_disabled: tuple[str, ...] | list[str] | set[str] | None = None,
+    sidecar_cache: FlibrarySidecarZipCache | None = None,
 ) -> dict[str, tuple[bytes, str]]:
     """Читает иллюстрации книги из ``images/<archive_stem>.zip`` (записи ``<book_stem>/<id>``)."""
     result: dict[str, tuple[bytes, str]] = {}
     if not needed_ids or not book_stem:
         return result
-    zip_path = _find_sidecar_zip(
-        inpx_path,
-        archive_path,
-        "images",
-        archive_stem,
-        books_dir=books_dir,
-        extra_sources=extra_sources,
-        extra_sources_disabled=extra_sources_disabled,
-    )
+    if sidecar_cache is not None:
+        zip_path = sidecar_cache.resolve_zip_path(
+            inpx_path,
+            archive_path,
+            "images",
+            archive_stem,
+            books_dir=books_dir,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+        )
+    else:
+        zip_path = _find_sidecar_zip(
+            inpx_path,
+            archive_path,
+            "images",
+            archive_stem,
+            books_dir=books_dir,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+        )
     if not zip_path:
         return result
 
@@ -179,31 +365,77 @@ def read_flibrary_images(
     )
 
     try:
-        with zipfile.ZipFile(prepare_windows_io_path(zip_path), "r") as zf:
-            infos = validate_zip_entries_count(zf, max_entries=DEFAULT_MAX_ZIP_ENTRIES * 8)
-            for info in infos:
-                if info.is_dir():
-                    continue
-                norm = info.filename.replace("\\", "/").lstrip("/")
-                if not norm.lower().startswith(prefix_low):
-                    continue
-                rel_id = norm[len(prefix) :]
-                orig_id = needed_low.get(rel_id.lower())
-                if orig_id is None:
-                    continue
-                raw = read_zip_entry_streaming(
-                    zf,
-                    info,
-                    max_bytes=MAX_SIDECAR_IMAGE_BYTES,
-                    budget=budget,
-                )
-                if not raw:
-                    continue
-                decoded, mime = decode_jxl_if_needed(raw)
-                if decoded:
-                    result[orig_id] = (decoded, mime or "application/octet-stream")
-                if len(result) >= len(needed_ids):
-                    break
+        if sidecar_cache is not None:
+            zf, (by_book, infos) = sidecar_cache.get_images_zip(zip_path)
+            if "/" not in book_stem:
+                bucket = by_book.get(book_stem.lower())
+                if not bucket:
+                    return result
+                for rel_low, orig_id in needed_low.items():
+                    info = bucket.get(rel_low)
+                    if info is None:
+                        continue
+                    raw = read_zip_entry_streaming(
+                        zf,
+                        info,
+                        max_bytes=MAX_SIDECAR_IMAGE_BYTES,
+                        budget=budget,
+                    )
+                    if not raw:
+                        continue
+                    decoded, mime = decode_jxl_if_needed(raw)
+                    if decoded:
+                        result[orig_id] = (decoded, mime or "application/octet-stream")
+            else:
+                for info in infos:
+                    if info.is_dir():
+                        continue
+                    norm = info.filename.replace("\\", "/").lstrip("/")
+                    if not norm.lower().startswith(prefix_low):
+                        continue
+                    rel_id = norm[len(prefix) :]
+                    orig_id = needed_low.get(rel_id.lower())
+                    if orig_id is None:
+                        continue
+                    raw = read_zip_entry_streaming(
+                        zf,
+                        info,
+                        max_bytes=MAX_SIDECAR_IMAGE_BYTES,
+                        budget=budget,
+                    )
+                    if not raw:
+                        continue
+                    decoded, mime = decode_jxl_if_needed(raw)
+                    if decoded:
+                        result[orig_id] = (decoded, mime or "application/octet-stream")
+                    if len(result) >= len(needed_ids):
+                        break
+        else:
+            with zipfile.ZipFile(prepare_windows_io_path(zip_path), "r") as zf:
+                infos = validate_zip_entries_count(zf, max_entries=DEFAULT_MAX_ZIP_ENTRIES * 8)
+                for info in infos:
+                    if info.is_dir():
+                        continue
+                    norm = info.filename.replace("\\", "/").lstrip("/")
+                    if not norm.lower().startswith(prefix_low):
+                        continue
+                    rel_id = norm[len(prefix) :]
+                    orig_id = needed_low.get(rel_id.lower())
+                    if orig_id is None:
+                        continue
+                    raw = read_zip_entry_streaming(
+                        zf,
+                        info,
+                        max_bytes=MAX_SIDECAR_IMAGE_BYTES,
+                        budget=budget,
+                    )
+                    if not raw:
+                        continue
+                    decoded, mime = decode_jxl_if_needed(raw)
+                    if decoded:
+                        result[orig_id] = (decoded, mime or "application/octet-stream")
+                    if len(result) >= len(needed_ids):
+                        break
     except Exception as exc:
         logger.debug("Не удалось прочитать изображения %s из %s: %s", book_stem, zip_path, exc)
     return result

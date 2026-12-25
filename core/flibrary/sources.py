@@ -10,6 +10,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.fs_utils import prepare_windows_io_path
+from core.logger import debug_event, get_logger
+
+logger = get_logger("flibrary_sources")
 from core.online_libraries.models import (
     FLIBRARY_EXTRA_ANNOTATIONS,
     FLIBRARY_EXTRA_COMPILATIONS,
@@ -70,6 +73,48 @@ def _build_flibrary_search_roots(inpx_path: str, books_dir: str = "") -> list[tu
     return roots
 
 
+def _get_flibrary_dir_files(dir_path: str, dir_index: dict[str, dict[str, str]]) -> dict[str, str]:
+    norm_dir = os.path.normcase(os.path.abspath(dir_path))
+    cached = dir_index.get(norm_dir)
+    if cached is not None:
+        return cached
+    t0 = time.perf_counter() if logger.isEnabledFor(10) else 0.0
+    entries: dict[str, str] = {}
+    ok = True
+    try:
+        with os.scandir(dir_path) as it:
+            for de in it:
+                entries[de.name.lower()] = de.name
+    except OSError:
+        ok = False
+        entries = {}
+    dir_index[norm_dir] = entries
+    if t0:
+        debug_event(
+            logger,
+            "flibrary.dir_scan",
+            dir=dir_path,
+            exists=ok,
+            entries=len(entries),
+            duration_ms=(time.perf_counter() - t0) * 1000.0,
+        )
+    return entries
+
+
+def has_any_flibrary_7z_archives(
+    search_roots: list[tuple[str, str]],
+    dir_index: dict[str, dict[str, str]],
+) -> bool:
+    """Проверяет по dir_index, есть ли хотя бы один .7z-архив в корнях/подпапках коллекции."""
+    for base_dir, _root_real in search_roots:
+        for sub in ("", "fb2", "arch", "archives", "books"):
+            target_dir = os.path.join(base_dir, sub) if sub else base_dir
+            files = _get_flibrary_dir_files(target_dir, dir_index)
+            if any(name.endswith(".7z") for name in files):
+                return True
+    return False
+
+
 def resolve_flibrary_archive_path(
     inpx_path: str,
     book_row: dict[str, Any],
@@ -77,6 +122,7 @@ def resolve_flibrary_archive_path(
     books_dir: str = "",
     search_roots: list[tuple[str, str]] | None = None,
     archive_cache: dict[tuple[str, str], tuple[str | None, str]] | None = None,
+    dir_index: dict[str, dict[str, str]] | None = None,
 ) -> tuple[str | None, str]:
     """Находит путь к .7z архиву коллекции и возвращает ``(archive_path, archive_stem)``."""
     if not inpx_path or not isinstance(book_row, dict):
@@ -112,6 +158,10 @@ def resolve_flibrary_archive_path(
                 if norm in checked:
                     continue
                 checked.add(norm)
+                if dir_index is not None:
+                    parent_dir = os.path.dirname(cand)
+                    if os.path.basename(cand).lower() not in _get_flibrary_dir_files(parent_dir, dir_index):
+                        continue
                 if os.path.isfile(prepare_windows_io_path(cand)) and _is_within_dir(root_real, cand):
                     found_stem = os.path.splitext(os.path.basename(cand))[0]
                     res = (os.path.abspath(cand), found_stem)
@@ -221,8 +271,10 @@ def resolve_flibrary_extra_sources(
             cached = _EXTRA_SOURCES_CACHE.get(cache_key)
             if cached is not None and (now - cached[0]) <= _EXTRA_SOURCES_CACHE_TTL_SEC:
                 _EXTRA_SOURCES_CACHE.move_to_end(cache_key)
+                debug_event(logger, "flibrary.extra_sources", cache="hit", inpx=inpx_path)
                 return dict(cached[1])
 
+    t0 = time.perf_counter() if logger.isEnabledFor(10) else 0.0
     search_roots = _build_flibrary_search_roots(inpx_path, books_dir=books_dir)
     inpx_stem = os.path.splitext(os.path.basename(inpx_path))[0].strip() if inpx_path else ""
 
@@ -276,4 +328,13 @@ def resolve_flibrary_extra_sources(
         while len(_EXTRA_SOURCES_CACHE) > _EXTRA_SOURCES_CACHE_MAX:
             _EXTRA_SOURCES_CACHE.popitem(last=False)
 
+    if t0:
+        debug_event(
+            logger,
+            "flibrary.extra_sources",
+            cache="miss",
+            inpx=inpx_path,
+            duration_ms=(time.perf_counter() - t0) * 1000.0,
+            modes={k: v.mode for k, v in resolved.items()},
+        )
     return resolved

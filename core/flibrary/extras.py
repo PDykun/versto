@@ -20,7 +20,7 @@ from core.flibrary.sources import (
     resolve_flibrary_extra_sources,
 )
 from core.fs_utils import prepare_windows_io_path
-from core.logger import get_logger
+from core.logger import get_logger, trace_action
 from core.online_libraries.models import (
     FLIBRARY_EXTRA_ANNOTATIONS,
     FLIBRARY_EXTRA_REVIEWS_DIR,
@@ -262,6 +262,36 @@ def read_flibrary_annotation(
     """Читает аннотацию книги из ``annotations.7z`` / ``annotations.zip`` (с LRU-кэшем по папке)."""
     if not archive_stem or not book_stem:
         return ""
+    with trace_action(logger, "flibrary.extras.annotation", archive_stem=archive_stem, file=book_stem) as tr:
+        res = _read_flibrary_annotation_impl(
+            inpx_path,
+            archive_stem,
+            book_stem,
+            ext=ext,
+            books_dir=books_dir,
+            seven_zip_path=seven_zip_path,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+            resolved_extras=resolved_extras,
+            cancel_event=cancel_event,
+        )
+        tr.set(found=bool(res), chars=len(res))
+        return res
+
+
+def _read_flibrary_annotation_impl(
+    inpx_path: str,
+    archive_stem: str,
+    book_stem: str,
+    *,
+    ext: str = "fb2",
+    books_dir: str = "",
+    seven_zip_path: str = "",
+    extra_sources: dict[str, str] | None = None,
+    extra_sources_disabled: tuple[str, ...] | list[str] | set[str] | None = None,
+    resolved_extras: dict[str, FlibraryExtraSourceInfo] | None = None,
+    cancel_event=None,
+) -> str:
     extras = (
         resolved_extras
         if resolved_extras is not None
@@ -621,6 +651,38 @@ def read_flibrary_book_reviews(
     """Читает полные тексты читательских отзывов из помесячных архивов ``reviews/YYYYMM.7z`` / ``.zip``."""
     if not book_stem:
         return []
+    with trace_action(logger, "flibrary.extras.reviews", archive_stem=archive_stem, file=book_stem) as tr:
+        res = _read_flibrary_book_reviews_impl(
+            inpx_path,
+            archive_stem,
+            book_stem,
+            ext=ext,
+            folder=folder,
+            books_dir=books_dir,
+            seven_zip_path=seven_zip_path,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+            resolved_extras=resolved_extras,
+            cancel_event=cancel_event,
+        )
+        tr.set(count=len(res))
+        return res
+
+
+def _read_flibrary_book_reviews_impl(
+    inpx_path: str,
+    archive_stem: str,
+    book_stem: str,
+    *,
+    ext: str = "fb2",
+    folder: str = "",
+    books_dir: str = "",
+    seven_zip_path: str = "",
+    extra_sources: dict[str, str] | None = None,
+    extra_sources_disabled: tuple[str, ...] | list[str] | set[str] | None = None,
+    resolved_extras: dict[str, FlibraryExtraSourceInfo] | None = None,
+    cancel_event=None,
+) -> list[dict[str, str]]:
     extras = (
         resolved_extras
         if resolved_extras is not None

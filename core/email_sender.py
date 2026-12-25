@@ -7,7 +7,7 @@ import time
 from email.message import EmailMessage
 
 from core.i18n import tr
-from core.logger import get_logger
+from core.logger import get_logger, trace_action
 from core.updater import _build_ssl_context
 
 logger = get_logger("email_sender")
@@ -336,62 +336,79 @@ def send_converted_files_via_email(
         else:
             time.sleep(delay_sec)
 
-    try:
-        for idx, batch in enumerate(batches, start=1):
-            if cancel_event is not None and cancel_event.is_set():
-                raise EmailCancelledError("Email sending cancelled")
-            subj = f"{base_subject} ({idx}/{total_batches})" if total_batches > 1 else base_subject
-            msg = _build_email_message(email_from, email_to, subj, batch, app_name, app_version)
-            if progress_callback:
-                pct = 50 + int(45 * (idx - 1) / max(1, total_batches))
-                progress_callback(pct, tr("converter.progress_email_send", email=email_to))
-
-            max_attempts = len(_SMTP_RETRY_DELAYS) + 1
-            for attempt in range(max_attempts):
+    with trace_action(
+        logger,
+        "email.send",
+        host=smtp_host,
+        port=smtp_port,
+        security=smtp_sec,
+        files=len(file_paths),
+        batches=total_batches,
+        to=email_to,
+    ) as tr_mail:
+        try:
+            for idx, batch in enumerate(batches, start=1):
                 if cancel_event is not None and cancel_event.is_set():
+                    tr_mail.cancel()
                     raise EmailCancelledError("Email sending cancelled")
-                try:
-                    if server is None:
-                        _open_session()
+                subj = f"{base_subject} ({idx}/{total_batches})" if total_batches > 1 else base_subject
+                msg = _build_email_message(email_from, email_to, subj, batch, app_name, app_version)
+                if progress_callback:
+                    pct = 50 + int(45 * (idx - 1) / max(1, total_batches))
+                    progress_callback(pct, tr("converter.progress_email_send", email=email_to))
+
+                max_attempts = len(_SMTP_RETRY_DELAYS) + 1
+                for attempt in range(max_attempts):
                     if cancel_event is not None and cancel_event.is_set():
+                        tr_mail.cancel()
                         raise EmailCancelledError("Email sending cancelled")
-                    _run_with_cancel_watcher(
-                        cancel_event,
-                        _abort_active,
-                        lambda m=msg: server.send_message(m),
-                        cancel_msg="Email sending cancelled",
-                    )
-                    sent_files.extend(batch)
-                    break
-                except EmailCancelledError:
-                    raise
-                except Exception as exc:
-                    active_server_ref[0] = None
-                    _close_session()
-                    if cancel_event is not None and cancel_event.is_set():
-                        raise EmailCancelledError("Email sending cancelled") from None
-                    if _is_retryable_smtp_error(exc) and attempt < len(_SMTP_RETRY_DELAYS):
-                        delay = _SMTP_RETRY_DELAYS[attempt]
-                        logger.warning(
-                            "Временный сбой SMTP на батче %d/%d (%s), повтор через %.1fs",
-                            idx,
-                            total_batches,
-                            exc,
-                            delay,
+                    try:
+                        if server is None:
+                            _open_session()
+                        if cancel_event is not None and cancel_event.is_set():
+                            tr_mail.cancel()
+                            raise EmailCancelledError("Email sending cancelled")
+                        _run_with_cancel_watcher(
+                            cancel_event,
+                            _abort_active,
+                            lambda m=msg: server.send_message(m),
+                            cancel_msg="Email sending cancelled",
                         )
-                        _wait_retry_delay(delay)
-                        continue
-                    if sent_files:
-                        remaining = [fp for b in batches[idx - 1 :] for fp in b]
-                        raise EmailPartialDeliveryError(
-                            f"Отправлено файлов: {len(sent_files)}, не доставлено: {len(remaining)} ({exc})",
-                            sent_files=sent_files,
-                            remaining_files=remaining,
-                            original_error=exc,
-                        ) from exc
-                    raise
-    finally:
-        _close_session()
+                        sent_files.extend(batch)
+                        tr_mail.step("batch_sent", batch=idx, files=len(batch))
+                        break
+                    except EmailCancelledError:
+                        tr_mail.cancel()
+                        raise
+                    except Exception as exc:
+                        active_server_ref[0] = None
+                        _close_session()
+                        if cancel_event is not None and cancel_event.is_set():
+                            tr_mail.cancel()
+                            raise EmailCancelledError("Email sending cancelled") from None
+                        if _is_retryable_smtp_error(exc) and attempt < len(_SMTP_RETRY_DELAYS):
+                            delay = _SMTP_RETRY_DELAYS[attempt]
+                            logger.warning(
+                                "Временный сбой SMTP на батче %d/%d (%s), повтор через %.1fs",
+                                idx,
+                                total_batches,
+                                exc,
+                                delay,
+                            )
+                            _wait_retry_delay(delay)
+                            continue
+                        if sent_files:
+                            remaining = [fp for b in batches[idx - 1 :] for fp in b]
+                            raise EmailPartialDeliveryError(
+                                f"Отправлено файлов: {len(sent_files)}, не доставлено: {len(remaining)} ({exc})",
+                                sent_files=sent_files,
+                                remaining_files=remaining,
+                                original_error=exc,
+                            ) from exc
+                        raise
+            tr_mail.set(sent=len(sent_files))
+        finally:
+            _close_session()
 
     if progress_callback:
         progress_callback(100, tr("converter.progress_email_done"))

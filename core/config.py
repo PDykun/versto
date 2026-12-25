@@ -117,7 +117,7 @@ from core.fb2cng_yaml_config import (
 from core.fs_utils import atomic_replace as atomic_replace
 from core.fs_utils import atomic_write_text as atomic_write_text
 from core.i18n import LOCALE, get_theme_choices
-from core.logger import get_logger
+from core.logger import get_logger, trace_action
 from core.metadata_lookup import get_default_enabled_providers
 
 KEYRING_SMTP_ACCOUNT = "smtp_password"
@@ -460,6 +460,11 @@ def get_ai_secret_value(app_settings, field_name, env_var=""):
 
 
 def save_app_settings(settings_path, app_settings):
+    with trace_action(logger, "settings.save", path=settings_path, keys=len(app_settings or {})):
+        return _save_app_settings_impl(settings_path, app_settings)
+
+
+def _save_app_settings_impl(settings_path, app_settings):
     global _LAST_PLAINTEXT_SECRET_FIELDS
     data_to_save = dict(app_settings)
     unsaved_fields = []
@@ -573,6 +578,13 @@ def _backup_corrupt_settings_file(settings_path: str) -> str:
 
 
 def load_app_settings(settings_path, app_settings):
+    with trace_action(logger, "settings.load", path=settings_path) as tr:
+        res = _load_app_settings_impl(settings_path, app_settings)
+        tr.set(keys=len(app_settings or {}))
+        return res
+
+
+def _load_app_settings_impl(settings_path, app_settings):
     if os.path.exists(settings_path):
         try:
             with open(settings_path, encoding="utf-8-sig") as f:

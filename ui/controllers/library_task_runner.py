@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -12,8 +13,11 @@ from PyQt6.QtCore import QObject, QTimer
 from PyQt6.QtWidgets import QWidget
 
 from core.i18n import tr
+from core.logger import debug_event, get_logger, trace_action
 from core.workers import BackgroundTaskWorker, FileImportWorker, InpxIndexWorker, stop_qthread_safely
 from ui.dialogs import ImportProgressDialog
+
+logger = get_logger("library")
 
 _CHANNEL_REQ_ATTRS: dict[str, str] = {
     "left": "_lib_left_req_id",
@@ -122,8 +126,27 @@ class LibraryTaskRunner:
         if is_preview:
             self._host._lib_preview_worker = worker
 
-        def _handle(res: Any, err: Exception | None, rid: int = req_id, req_attr: str = attr) -> None:
-            if self.is_closing() or rid != getattr(self._host, req_attr, 0):
+        t_started = time.perf_counter()
+        debug_event(logger, "worker.library.start", channel=channel, req_id=req_id)
+
+        def _handle(
+            res: Any,
+            err: Exception | None,
+            rid: int = req_id,
+            req_attr: str = attr,
+            t0: float = t_started,
+            ch: str = channel,
+        ) -> None:
+            stale = self.is_closing() or rid != getattr(self._host, req_attr, 0)
+            debug_event(
+                logger,
+                "worker.library.done",
+                channel=ch,
+                req_id=rid,
+                status="stale" if stale else ("error" if err is not None else "ok"),
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+            )
+            if stale:
                 return
             on_done(res, err)
 
@@ -183,10 +206,11 @@ class LibraryTaskRunner:
             workers.append(single_preview)
 
         total_ms = max(0, int(timeout_ms))
-        deadline = time.monotonic() + float(total_ms) / 1000.0
-        for worker in workers:
-            rem_ms = min(total_ms, max(0, math.ceil((deadline - time.monotonic()) * 1000.0)))
-            stop_qthread_safely(worker, timeout_ms=rem_ms, label="library_worker")
+        with trace_action(logger, "worker.library.drain", workers=len(workers), timeout_ms=total_ms):
+            deadline = time.monotonic() + float(total_ms) / 1000.0
+            for worker in workers:
+                rem_ms = min(total_ms, max(0, math.ceil((deadline - time.monotonic()) * 1000.0)))
+                stop_qthread_safely(worker, timeout_ms=rem_ms, label="library_worker")
 
     def start_indexing(
         self,
@@ -287,6 +311,7 @@ class LibraryTaskRunner:
         """Безопасно отменяет активный InpxIndexWorker."""
         worker = getattr(self._host, "_inpx_index_worker", None)
         if worker is not None:
+            debug_event(logger, "worker.library.cancel", kind="inpx_index")
             try:
                 worker.cancel()
             except RuntimeError:
@@ -307,7 +332,14 @@ class LibraryTaskRunner:
         dlg: ImportProgressDialog | None = None
         dlg_timer: QTimer | None = None
         if parent_w is not None:
-            dlg = ImportProgressDialog(parent_w)
+            initial_status: str | None = None
+            if explicit_entries:
+                first_item = explicit_entries[0] if isinstance(explicit_entries[0], dict) else {}
+                first_name = str(
+                    first_item.get("display_name") or os.path.basename(str(first_item.get("path") or ""))
+                )
+                initial_status = tr("converter.import_progress", cur=0, total=len(explicit_entries), name=first_name)
+            dlg = ImportProgressDialog(parent_w, initial_status=initial_status)
             self._host._import_progress_dlg = dlg
 
         worker = FileImportWorker(
@@ -381,6 +413,7 @@ class LibraryTaskRunner:
         """Безопасно прерывает активный FileImportWorker."""
         worker = getattr(self._host, "_import_worker", None)
         if worker is not None:
+            debug_event(logger, "worker.library.cancel", kind="file_import")
             try:
                 worker.requestInterruption()
             except RuntimeError:

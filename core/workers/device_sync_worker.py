@@ -9,7 +9,7 @@ from PyQt6.QtCore import QThread, pyqtSignal
 
 from core.fb2_processor import ConversionCancelledError
 from core.i18n import tr
-from core.logger import get_logger
+from core.logger import get_logger, trace_action
 
 logger = get_logger("workers")
 
@@ -86,6 +86,20 @@ class DeviceSyncWorker(QThread):
         return _cb
 
     def run(self):
+        with trace_action(
+            logger,
+            "worker.device_sync",
+            mode=self.mode,
+            source_dir=self.source_dir,
+            target_dir=self.target_dir,
+            explicit_files=len(self.explicit_files or ()),
+            dry_run=self.dry_run,
+        ) as tr:
+            self._run_impl()
+            if tr.enabled and self._cancel_event.is_set():
+                tr.set(status="cancel")
+
+    def _run_impl(self):
         from core.device_sync import (
             DevicePermissionError,
             resolve_usb_reader_target,

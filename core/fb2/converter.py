@@ -179,23 +179,34 @@ def patch_epub_title_classes(epub_path, style_params, meta=None):
 
 def _run_cancellable_process(cmd, cwd, cancel_event=None, on_output_line=None, timeout_sec=None):
     """Запускает внешний процесс через Popen и немедленно завершает его при отмене или превышении timeout_sec."""
+    from core.logger import mask_command_for_debug, trace_action
+
     eff_timeout = float(timeout_sec) if (timeout_sec is not None and float(timeout_sec) > 0) else None
-    res = run_cancellable_process(
-        cmd,
+    with trace_action(
+        logger,
+        "convert.exec",
+        cmd=mask_command_for_debug(cmd),
         cwd=cwd,
-        cancel_event=cancel_event,
-        cancel_exc=ConversionCancelledError,
-        cancel_message="Conversion cancelled",
-        timeout=eff_timeout,
-        on_output_line=on_output_line,
-        decode_output=True,
-        terminate_timeout=1.5,
-        popen_fn=subprocess.Popen,
-        terminate_fn=terminate_process_tree,
-    )
-    if res.returncode != 0:
-        raise subprocess.CalledProcessError(res.returncode, cmd, output=res.stdout, stderr=res.stderr)
-    return res.stdout, res.stderr
+        timeout_sec=eff_timeout,
+    ) as tr:
+        res = run_cancellable_process(
+            cmd,
+            cwd=cwd,
+            cancel_event=cancel_event,
+            cancel_exc=ConversionCancelledError,
+            cancel_message="Conversion cancelled",
+            timeout=eff_timeout,
+            on_output_line=on_output_line,
+            decode_output=True,
+            terminate_timeout=1.5,
+            popen_fn=subprocess.Popen,
+            terminate_fn=terminate_process_tree,
+        )
+        tr.set(rc=res.returncode)
+        if res.returncode != 0:
+            tr.set(status="error")
+            raise subprocess.CalledProcessError(res.returncode, cmd, output=res.stdout, stderr=res.stderr)
+        return res.stdout, res.stderr
 
 
 def _save_debug_report_if_present(tmp_work_dir, dest_dir, data):
@@ -339,7 +350,10 @@ class BatchResourceContext:
 
     def cleanup(self) -> None:
         if self.tmp_root and os.path.isdir(self.tmp_root):
-            shutil.rmtree(self.tmp_root, ignore_errors=True)
+            from core.logger import trace_action
+
+            with trace_action(logger, "cleanup.batch_resources", target=self.tmp_root):
+                shutil.rmtree(self.tmp_root, ignore_errors=True)
 
     def __enter__(self) -> "BatchResourceContext":
         return self

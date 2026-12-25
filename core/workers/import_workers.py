@@ -2,9 +2,9 @@
 
 import copy
 import os
+import sys
 import threading
 import time
-from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from PyQt6.QtCore import QThread, pyqtSignal
@@ -22,7 +22,7 @@ from core.fb2_processor import (
     parse_metadata,
     quick_check_fb2,
 )
-from core.logger import get_logger
+from core.logger import debug_event, get_logger, trace_action
 
 logger = get_logger("workers")
 
@@ -33,6 +33,25 @@ _PROGRESS_BATCH_INTERVAL_S = 0.1
 
 def _import_max_workers() -> int:
     return max(1, min(4, os.cpu_count() or 2))
+
+
+def _is_network_or_external_path(path: str) -> bool:
+    """Определяет сетевые (SMB/AFP/NFS/UNC) и внешние тома, где параллельные потоки вызывают thrashing HDD."""
+    raw = str(path or "").strip()
+    if not raw:
+        return False
+    if raw.startswith(("\\\\", "//")):
+        return True
+    abs_p = os.path.abspath(raw)
+    if sys.platform == "darwin":
+        return abs_p.startswith(("/Volumes/", "/Network/"))
+    if os.name != "nt":
+        return abs_p.startswith(("/mnt/", "/media/", "/run/media/", "/net/"))
+    return False
+
+
+def _has_network_or_external_paths(paths) -> bool:
+    return any(_is_network_or_external_path(p) for p in paths if p)
 
 
 class FileImportWorker(QThread):
@@ -70,6 +89,7 @@ class FileImportWorker(QThread):
     ):
         from core.fb2.xml_io import _parse_fb2_root_with_validity
 
+        t0 = time.perf_counter() if logger.isEnabledFor(10) else 0.0
         root, xml_valid_strict = _parse_fb2_root_with_validity(xml_bytes)
         file_meta = parse_metadata(xml_bytes, root=root)
         lib_meta_copy = copy.deepcopy(library_meta) if isinstance(library_meta, dict) and library_meta else None
@@ -112,6 +132,18 @@ class FileImportWorker(QThread):
         }
         if src_fmt == "PDF":
             entry["is_comic"] = False
+        if t0:
+            debug_event(
+                logger,
+                "import.parse_book",
+                file=display_name,
+                format=src_fmt,
+                xml_bytes=len(xml_bytes),
+                cover_bytes=len(cover_bytes) if cover_bytes else 0,
+                meta_source=meta_source,
+                warnings=len(warnings),
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
         return entry
 
     def _build_comic_book_entry(
@@ -166,7 +198,16 @@ class FileImportWorker(QThread):
     def _run_explicit_entries(self, seen_keys: set[str], is_comic_source_file):
         import zipfile
 
+        from core.fb2.common import MAX_FB2_XML_BYTES
         from core.fb2.xml_io import _read_zip_entry_limited
+        from core.zip_security import (
+            ZIP_BUFFERED_READ_SIZE,
+            _can_use_fast_zip_read,
+            get_cached_zip_dir,
+            is_real_zipfile_class,
+            read_zip_entry_from_fp,
+            store_cached_zip_dir,
+        )
 
         total = len(self.explicit_entries)
         cancelled = False
@@ -191,26 +232,106 @@ class FileImportWorker(QThread):
                 self.progress.emit(total, total, "")
             return [], [], cancelled
 
-        worker_count = min(_import_max_workers(), len(tasks))
-        per_thread_max_zips = max(1, MAX_OPEN_ZIPS // worker_count)
+        # Группируем задачи по ZIP-архиву: каждый архив открывается ровно 1 раз в одном потоке,
+        # пик открытых дескрипторов <= worker_count (<= MAX_OPEN_ZIPS), без LRU-вытеснения.
+        zip_groups_map: dict[str, tuple[str, list[tuple[int, dict, str, str | None, str, str]]]] = {}
+        zip_units: list[tuple[str, tuple[str, tuple[str, list[tuple[int, dict, str, str | None, str, str]]]]]] = []
+        single_units: list[tuple[str, object]] = []
+        for t in tasks:
+            _idx, _item, path, archive_entry, _display_name, _source_key = t
+            if archive_entry is not None and path:
+                norm_path = os.path.normcase(os.path.abspath(path))
+                grp = zip_groups_map.get(norm_path)
+                if grp is None:
+                    grp = (path, [])
+                    zip_groups_map[norm_path] = grp
+                    zip_units.append((norm_path, ("zip", grp)))
+                grp[1].append(t)
+            else:
+                single_units.append(("single", t))
 
-        tls = threading.local()
-        all_zip_caches: list[OrderedDict] = []
-        cache_lock = threading.Lock()
+        # Сортируем ZIP-архивы по имени для последовательного доступа к дискам; порядок книг восстановится по idx
+        zip_units.sort(key=lambda pair: pair[0])
+        work_units: list[tuple[str, object]] = [u for _, u in zip_units] + single_units
 
-        def _get_thread_zips() -> OrderedDict:
-            zmap = getattr(tls, "open_zips", None)
-            if zmap is None:
-                zmap = OrderedDict()
-                tls.open_zips = zmap
-                with cache_lock:
-                    all_zip_caches.append(zmap)
-            return zmap
+        is_network_batch = _has_network_or_external_paths(t[2] for t in tasks)
+        if is_network_batch:
+            worker_count = 1
+        else:
+            worker_count = min(_import_max_workers(), MAX_OPEN_ZIPS, len(work_units))
 
-        def _process_explicit(task):
+        debug_event(
+            logger,
+            "import.explicit.plan",
+            requested=total,
+            tasks=len(tasks),
+            dedup_skipped=skipped_pre,
+            zip_archives=len(zip_units),
+            single_files=len(single_units),
+            is_network=is_network_batch,
+            workers=worker_count,
+        )
+        archive_open_counts: dict[str, int] = {}
+        archive_open_lock = threading.Lock()
+
+        # Немедленно уведомляем UI до открытия первого архива, чтобы снять статус «Поиск файлов...»
+        first_display_name = tasks[0][4]
+        self.progress.emit(skipped_pre, total, first_display_name)
+
+        progress_lock = threading.Lock()
+        prog_state = {
+            "completed": skipped_pre,
+            "since_emit": 0,
+            "last_emit": time.monotonic(),
+        }
+
+        def _report_progress(display_name: str, *, increment: bool = True, force: bool = False) -> None:
+            emit_args = None
+            with progress_lock:
+                if increment:
+                    prog_state["completed"] += 1
+                    prog_state["since_emit"] += 1
+                now = time.monotonic()
+                if (
+                    force
+                    or prog_state["since_emit"] >= _PROGRESS_BATCH_COUNT
+                    or (now - prog_state["last_emit"]) >= _PROGRESS_BATCH_INTERVAL_S
+                    or prog_state["completed"] >= total
+                ):
+                    emit_args = (prog_state["completed"], total, display_name)
+                    prog_state["since_emit"] = 0
+                    prog_state["last_emit"] = now
+            if emit_args is not None:
+                self.progress.emit(*emit_args)
+
+        def _finalize_fb2_bytes(
+            idx: int,
+            item: dict,
+            path: str,
+            resolved_entry: str | None,
+            display_name: str,
+            source_key: str,
+            xml_bytes: bytes | None,
+            err_detail: str,
+        ) -> tuple[int, dict | None, dict | None]:
+            if not xml_bytes:
+                return idx, None, {"name": display_name, "reason": "parse_error", "detail": err_detail}
+            eff_source_key = f"{path}::{resolved_entry}" if resolved_entry else source_key
+            entry = self._build_book_entry(
+                path,
+                resolved_entry,
+                eff_source_key,
+                display_name,
+                xml_bytes,
+                from_library=bool(item.get("from_library", False)),
+                library_meta=item.get("library_meta"),
+            )
+            return idx, entry, None
+
+        def _process_single(task):
             idx, item, path, archive_entry, display_name, source_key = task
             if self.isInterruptionRequested():
-                return idx, display_name, None, None, True
+                return [(idx, None, None)], True
             if archive_entry is None and is_comic_source_file(path, pdf_mode=self.pdf_import_mode):
                 try:
                     entry = self._build_comic_book_entry(
@@ -220,95 +341,241 @@ class FileImportWorker(QThread):
                         from_library=bool(item.get("from_library", False)),
                         library_meta=item.get("library_meta"),
                     )
-                    return idx, display_name, entry, None, False
+                    _report_progress(display_name)
+                    return [(idx, entry, None)], False
                 except Exception as e:
                     logger.warning("Не удалось импортировать комикс %s: %s", display_name, e)
-                    return idx, display_name, None, {"name": display_name, "reason": "parse_error", "detail": str(e)}, False
+                    _report_progress(display_name)
+                    return [(idx, None, {"name": display_name, "reason": "parse_error", "detail": str(e)})], False
 
-            xml_bytes = None
-            err_detail = ""
-            if archive_entry is not None and path and os.path.isfile(path):
+            xml_bytes = load_book_xml(path, archive_entry)
+            rec = _finalize_fb2_bytes(idx, item, path, archive_entry, display_name, source_key, xml_bytes, "")
+            _report_progress(display_name)
+            return [rec], False
+
+        def _process_zip_group(zip_path: str, group_tasks):
+            norm_zp = os.path.normcase(os.path.abspath(zip_path))
+            with archive_open_lock:
+                open_count = archive_open_counts.get(norm_zp, 0) + 1
+                archive_open_counts[norm_zp] = open_count
+            archive_bytes = 0
+            if logger.isEnabledFor(10):
                 try:
-                    open_zips = _get_thread_zips()
-                    zf = open_zips.get(path)
-                    if zf is not None:
-                        open_zips.move_to_end(path)
-                    else:
-                        while len(open_zips) >= per_thread_max_zips:
-                            _, old_zf = open_zips.popitem(last=False)
-                            try:
-                                old_zf.close()
-                            except (OSError, ValueError):
-                                pass
-                        zf = zipfile.ZipFile(path, "r")
-                        open_zips[path] = zf
-                    xml_bytes = _read_zip_entry_limited(zf, archive_entry)
-                    if xml_bytes and str(archive_entry).lower().endswith(".fb3"):
-                        from core.fb3_importer import fb3_bytes_to_fb2_bytes
+                    archive_bytes = os.path.getsize(zip_path)
+                except OSError:
+                    archive_bytes = 0
+            with trace_action(
+                logger,
+                "import.zip_group",
+                archive=zip_path,
+                format="zip",
+                entries=len(group_tasks),
+                archive_bytes=archive_bytes,
+                open_count=open_count,
+                reopened=open_count > 1,
+            ) as ztr:
+                res_out, was_cancelled = _process_zip_group_impl(zip_path, group_tasks, ztr)
+                if ztr.enabled:
+                    ok_cnt = sum(1 for _i, e, _s in res_out if e is not None)
+                    fail_cnt = sum(1 for _i, _e, s in res_out if s is not None)
+                    ztr.set(
+                        status="cancel" if was_cancelled else "ok",
+                        imported=ok_cnt,
+                        failed=fail_cnt,
+                    )
+                return res_out, was_cancelled
 
-                        xml_bytes = fb3_bytes_to_fb2_bytes(xml_bytes, source_name=os.path.basename(archive_entry))
+        def _process_zip_group_impl(zip_path: str, group_tasks, ztr):
+            out: list[tuple[int, dict | None, dict | None]] = []
+            if self.isInterruptionRequested():
+                return out, True
+            if not os.path.isfile(zip_path):
+                for idx, _item, _p, _ae, display_name, _sk in group_tasks:
+                    out.append((idx, None, {"name": display_name, "reason": "parse_error", "detail": "File not found"}))
+                    _report_progress(display_name)
+                return out, False
+
+            if group_tasks:
+                _report_progress(group_tasks[0][4], increment=False, force=is_network_batch)
+
+            real_zf = is_real_zipfile_class()
+            cached_dir = get_cached_zip_dir(zip_path) if real_zf else None
+            ztr.step("cd_lookup", cd_cache="hit" if cached_dir is not None else "miss", mode="fast_fp" if cached_dir is not None else "zipfile")
+            if cached_dir is not None:
+                # Быстрый путь (cache hit Central Directory): открываем файл напрямую с буфером 1 MiB
+                # и читаем книги строго по возрастанию header_offset без повторного парсинга каталога ZIP.
+                resolved_items: list[tuple[int, tuple, object | None, str | None]] = []
+                for task in group_tasks:
+                    _idx, _item, _p, archive_entry, _dn, _sk = task
+                    meta = cached_dir.get(archive_entry)
+                    if meta is None:
+                        meta = cached_dir.get_by_basename_lower(archive_entry)
+                    if meta is not None:
+                        resolved_items.append((meta.header_offset, task, meta, meta.filename))
+                    else:
+                        resolved_items.append((1 << 62, task, None, archive_entry))
+                resolved_items.sort(key=lambda r: r[0])
+
+                fallback_zf = None
+                try:
+                    with open(zip_path, "rb", buffering=ZIP_BUFFERED_READ_SIZE) as fp:
+                        for _offset, task, meta, resolved_entry in resolved_items:
+                            if self.isInterruptionRequested():
+                                return out, True
+                            idx, item, path, archive_entry, display_name, source_key = task
+                            xml_bytes = None
+                            err_detail = ""
+                            try:
+                                if meta is None:
+                                    raise KeyError(
+                                        f"There is no item named {archive_entry!r} in the archive"
+                                    )
+                                if _can_use_fast_zip_read(meta, MAX_FB2_XML_BYTES):
+                                    xml_bytes = read_zip_entry_from_fp(fp, meta, max_bytes=MAX_FB2_XML_BYTES)
+                                else:
+                                    if fallback_zf is None:
+                                        fallback_zf = zipfile.ZipFile(zip_path, "r")
+                                    xml_bytes = _read_zip_entry_limited(fallback_zf, resolved_entry)
+                                if xml_bytes and str(resolved_entry).lower().endswith(".fb3"):
+                                    from core.fb3_importer import fb3_bytes_to_fb2_bytes
+
+                                    xml_bytes = fb3_bytes_to_fb2_bytes(
+                                        xml_bytes, source_name=os.path.basename(resolved_entry)
+                                    )
+                            except Exception as e:
+                                logger.warning(
+                                    "Не удалось прочитать исходный FB2 %s (%s): %s", path, archive_entry, e
+                                )
+                                xml_bytes = None
+                                err_detail = str(e)
+
+                            out.append(
+                                _finalize_fb2_bytes(
+                                    idx, item, path, resolved_entry, display_name, source_key, xml_bytes, err_detail
+                                )
+                            )
+                            _report_progress(display_name)
                 except Exception as e:
-                    logger.warning("Не удалось прочитать исходный FB2 %s (%s): %s", path, archive_entry, e)
-                    xml_bytes = None
-                    err_detail = str(e)
-            else:
-                xml_bytes = load_book_xml(path, archive_entry)
-            if not xml_bytes:
-                return idx, display_name, None, {"name": display_name, "reason": "parse_error", "detail": err_detail}, False
-            entry = self._build_book_entry(
-                path,
-                archive_entry,
-                source_key,
-                display_name,
-                xml_bytes,
-                from_library=bool(item.get("from_library", False)),
-                library_meta=item.get("library_meta"),
-            )
-            return idx, display_name, entry, None, False
+                    logger.warning("Не удалось открыть ZIP-архив %s: %s", zip_path, e)
+                    done_indices = {rec[0] for rec in out}
+                    for idx, _item, _p, _ae, display_name, _sk in group_tasks:
+                        if idx not in done_indices:
+                            out.append((idx, None, {"name": display_name, "reason": "parse_error", "detail": str(e)}))
+                            _report_progress(display_name)
+                finally:
+                    if fallback_zf is not None:
+                        try:
+                            fallback_zf.close()
+                        except Exception as close_err:
+                            logger.debug("Не удалось закрыть резервный ZIP %s: %s", zip_path, close_err)
+                return out, False
+
+            by_base_low: dict[str, zipfile.ZipInfo] | None = None
+            try:
+                with zipfile.ZipFile(zip_path, "r") as zf:
+                    if real_zf:
+                        store_cached_zip_dir(zip_path, zf)
+
+                    # Резолвим ZipInfo и сортируем по header_offset для последовательного чтения с диска
+                    ordered_tasks: list[tuple[int, tuple, zipfile.ZipInfo | None, str | None]] = []
+                    for task in group_tasks:
+                        _idx, _item, _p, archive_entry, _dn, _sk = task
+                        member_info = None
+                        resolved_entry = archive_entry
+                        try:
+                            member_info = zf.getinfo(archive_entry)
+                        except KeyError:
+                            if by_base_low is None:
+                                by_base_low = {}
+                                for info in zf.infolist():
+                                    if info.is_dir():
+                                        continue
+                                    low = os.path.basename(info.filename.replace("\\", "/")).lower()
+                                    by_base_low.setdefault(low, info)
+                            target_low = os.path.basename(str(archive_entry).replace("\\", "/")).lower()
+                            member_info = by_base_low.get(target_low)
+                            if member_info is not None:
+                                resolved_entry = member_info.filename
+                        offset = int(member_info.header_offset) if member_info is not None else (1 << 62)
+                        ordered_tasks.append((offset, task, member_info, resolved_entry))
+
+                    ordered_tasks.sort(key=lambda r: r[0])
+
+                    for _offset, task, member_info, resolved_entry in ordered_tasks:
+                        if self.isInterruptionRequested():
+                            return out, True
+                        idx, item, path, archive_entry, display_name, source_key = task
+                        xml_bytes = None
+                        err_detail = ""
+                        try:
+                            if member_info is None:
+                                raise KeyError(f"There is no item named {archive_entry!r} in the archive")
+                            xml_bytes = _read_zip_entry_limited(zf, member_info)
+                            if xml_bytes and str(resolved_entry).lower().endswith(".fb3"):
+                                from core.fb3_importer import fb3_bytes_to_fb2_bytes
+
+                                xml_bytes = fb3_bytes_to_fb2_bytes(
+                                    xml_bytes, source_name=os.path.basename(resolved_entry)
+                                )
+                        except Exception as e:
+                            logger.warning("Не удалось прочитать исходный FB2 %s (%s): %s", path, archive_entry, e)
+                            xml_bytes = None
+                            err_detail = str(e)
+
+                        out.append(
+                            _finalize_fb2_bytes(
+                                idx, item, path, resolved_entry, display_name, source_key, xml_bytes, err_detail
+                            )
+                        )
+                        _report_progress(display_name)
+            except Exception as e:
+                logger.warning("Не удалось открыть ZIP-архив %s: %s", zip_path, e)
+                done_indices = {rec[0] for rec in out}
+                for idx, _item, _p, _ae, display_name, _sk in group_tasks:
+                    if idx not in done_indices:
+                        out.append((idx, None, {"name": display_name, "reason": "parse_error", "detail": str(e)}))
+                        _report_progress(display_name)
+            return out, False
+
+        def _process_unit(unit):
+            kind, payload = unit
+            if kind == "zip":
+                zip_path, group_tasks = payload
+                return _process_zip_group(zip_path, group_tasks)
+            return _process_single(payload)
 
         results_by_idx: dict[int, tuple[dict | None, dict | None]] = {}
-        completed = skipped_pre
-        since_emit = 0
-        last_emit = time.monotonic()
-        last_name = ""
-
-        executor = ThreadPoolExecutor(max_workers=worker_count)
-        try:
-            futures = [executor.submit(_process_explicit, t) for t in tasks]
-            for fut in as_completed(futures):
+        if worker_count <= 1:
+            for u in work_units:
                 if self.isInterruptionRequested():
                     cancelled = True
-                    for pending in futures:
-                        pending.cancel()
                     break
-                idx, display_name, entry, skip_rec, was_cancelled = fut.result()
+                unit_results, was_cancelled = _process_unit(u)
+                for idx, entry, skip_rec in unit_results:
+                    results_by_idx[idx] = (entry, skip_rec)
                 if was_cancelled:
                     cancelled = True
-                    for pending in futures:
-                        pending.cancel()
                     break
-                results_by_idx[idx] = (entry, skip_rec)
-                completed += 1
-                since_emit += 1
-                last_name = display_name
-                now = time.monotonic()
-                if (
-                    since_emit >= _PROGRESS_BATCH_COUNT
-                    or (now - last_emit) >= _PROGRESS_BATCH_INTERVAL_S
-                    or completed >= total
-                ):
-                    self.progress.emit(completed, total, last_name)
-                    since_emit = 0
-                    last_emit = now
-        finally:
-            executor.shutdown(wait=True, cancel_futures=True)
-            for zmap in all_zip_caches:
-                for zf in zmap.values():
-                    try:
-                        zf.close()
-                    except (OSError, ValueError):
-                        pass
-                zmap.clear()
+        else:
+            executor = ThreadPoolExecutor(max_workers=worker_count)
+            try:
+                futures = [executor.submit(_process_unit, u) for u in work_units]
+                for fut in as_completed(futures):
+                    if self.isInterruptionRequested():
+                        cancelled = True
+                        for pending in futures:
+                            pending.cancel()
+                        break
+                    unit_results, was_cancelled = fut.result()
+                    for idx, entry, skip_rec in unit_results:
+                        results_by_idx[idx] = (entry, skip_rec)
+                    if was_cancelled:
+                        cancelled = True
+                        for pending in futures:
+                            pending.cancel()
+                        break
+            finally:
+                executor.shutdown(wait=True, cancel_futures=True)
 
         imported: list[dict] = []
         skipped: list[dict] = []
@@ -325,7 +592,9 @@ class FileImportWorker(QThread):
         from core.fb3_importer import Fb3DrmError
         from core.mobi_importer import MobiDrmError
 
-        resolved_paths = collect_book_paths(self.filepaths)
+        resolved_paths = collect_book_paths(self.filepaths, cancel_check=self.isInterruptionRequested)
+        if self.isInterruptionRequested():
+            return [], [], True
         total = len(resolved_paths)
         cancelled = False
 
@@ -348,6 +617,9 @@ class FileImportWorker(QThread):
             if total > 0 and skipped_pre > 0 and not cancelled:
                 self.progress.emit(total, total, "")
             return [], [], cancelled
+
+        # Немедленно переключаем UI со статуса сканирования на фактический прогресс импорта
+        self.progress.emit(skipped_pre, total, os.path.basename(tasks[0][1]))
 
         def _process_path(task: tuple[int, str]):
             idx, path = task
@@ -412,20 +684,19 @@ class FileImportWorker(QThread):
         last_emit = time.monotonic()
         last_name = ""
 
-        executor = ThreadPoolExecutor(max_workers=min(_import_max_workers(), len(tasks)))
-        try:
-            futures = [executor.submit(_process_path, t) for t in tasks]
-            for fut in as_completed(futures):
+        worker_count = (
+            1
+            if _has_network_or_external_paths(t[1] for t in tasks)
+            else min(_import_max_workers(), len(tasks))
+        )
+        if worker_count <= 1:
+            for t in tasks:
                 if self.isInterruptionRequested():
                     cancelled = True
-                    for pending in futures:
-                        pending.cancel()
                     break
-                idx, base_name, local_entries, local_skipped, local_cancelled = fut.result()
+                idx, base_name, local_entries, local_skipped, local_cancelled = _process_path(t)
                 if local_cancelled:
                     cancelled = True
-                    for pending in futures:
-                        pending.cancel()
                     break
                 results_by_idx[idx] = (local_entries, local_skipped)
                 completed += 1
@@ -440,8 +711,37 @@ class FileImportWorker(QThread):
                     self.progress.emit(completed, total, last_name)
                     since_emit = 0
                     last_emit = now
-        finally:
-            executor.shutdown(wait=True, cancel_futures=True)
+        else:
+            executor = ThreadPoolExecutor(max_workers=worker_count)
+            try:
+                futures = [executor.submit(_process_path, t) for t in tasks]
+                for fut in as_completed(futures):
+                    if self.isInterruptionRequested():
+                        cancelled = True
+                        for pending in futures:
+                            pending.cancel()
+                        break
+                    idx, base_name, local_entries, local_skipped, local_cancelled = fut.result()
+                    if local_cancelled:
+                        cancelled = True
+                        for pending in futures:
+                            pending.cancel()
+                        break
+                    results_by_idx[idx] = (local_entries, local_skipped)
+                    completed += 1
+                    since_emit += 1
+                    last_name = base_name
+                    now = time.monotonic()
+                    if (
+                        since_emit >= _PROGRESS_BATCH_COUNT
+                        or (now - last_emit) >= _PROGRESS_BATCH_INTERVAL_S
+                        or completed >= total
+                    ):
+                        self.progress.emit(completed, total, last_name)
+                        since_emit = 0
+                        last_emit = now
+            finally:
+                executor.shutdown(wait=True, cancel_futures=True)
 
         imported: list[dict] = []
         skipped: list[dict] = []
@@ -460,10 +760,25 @@ class FileImportWorker(QThread):
         seen_keys = set(self.existing_keys)
         from core.pdf_text_importer import is_comic_source_file
 
-        if self.explicit_entries:
-            imported, skipped, cancelled = self._run_explicit_entries(seen_keys, is_comic_source_file)
-        else:
-            imported, skipped, cancelled = self._run_filepaths(seen_keys, is_comic_source_file)
+        mode = "explicit" if self.explicit_entries else "filepaths"
+        requested = len(self.explicit_entries) if self.explicit_entries else len(self.filepaths)
+        with trace_action(
+            logger,
+            "worker.file_import",
+            mode=mode,
+            requested=requested,
+            existing_keys=len(self.existing_keys),
+            policy=self.library_metadata_policy,
+        ) as tr:
+            if self.explicit_entries:
+                imported, skipped, cancelled = self._run_explicit_entries(seen_keys, is_comic_source_file)
+            else:
+                imported, skipped, cancelled = self._run_filepaths(seen_keys, is_comic_source_file)
+            tr.set(
+                status="cancel" if cancelled else "ok",
+                imported=len(imported),
+                skipped=len(skipped),
+            )
 
         self.skipped_files = list(skipped)
         self.finished_import.emit(imported, cancelled, skipped)
@@ -491,21 +806,25 @@ class InpxIndexWorker(QThread):
         from core.inpx_library import InpxLibraryIndex
 
         index = None
-        try:
-            index = InpxLibraryIndex(self.db_path)
-            info = index.build_index(
-                self.inpx_path,
-                progress_callback=lambda cur, tot, name: self.progress.emit(cur, tot, name),
-                cancel_event=self._cancel_event,
-                compilations_path=self.compilations_path,
-                seven_zip_path=self.seven_zip_path,
-            )
-            self.finished_index.emit(True, info, False)
-        except InterruptedError:
-            self.finished_index.emit(False, "", True)
-        except Exception as e:
-            logger.exception("Ошибка индексации INPX (%s): %s", self.inpx_path, e)
-            self.finished_index.emit(False, str(e), False)
-        finally:
-            if index is not None:
-                index.close()
+        with trace_action(logger, "worker.inpx_index", inpx=self.inpx_path, db=self.db_path) as tr:
+            try:
+                index = InpxLibraryIndex(self.db_path)
+                info = index.build_index(
+                    self.inpx_path,
+                    progress_callback=lambda cur, tot, name: self.progress.emit(cur, tot, name),
+                    cancel_event=self._cancel_event,
+                    compilations_path=self.compilations_path,
+                    seven_zip_path=self.seven_zip_path,
+                )
+                tr.set(books=info.get("total_books", 0) if isinstance(info, dict) else 0)
+                self.finished_index.emit(True, info, False)
+            except InterruptedError:
+                tr.set(status="cancel")
+                self.finished_index.emit(False, "", True)
+            except Exception as e:
+                tr.set(status="error", error=str(e))
+                logger.exception("Ошибка индексации INPX (%s): %s", self.inpx_path, e)
+                self.finished_index.emit(False, str(e), False)
+            finally:
+                if index is not None:
+                    index.close()

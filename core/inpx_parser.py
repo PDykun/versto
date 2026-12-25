@@ -3,11 +3,12 @@
 import os
 import re
 import threading
+import time
 import zipfile
 from collections import OrderedDict
 
 from core.fb2_processor import extract_cover_from_fb2, load_book_xml, parse_metadata
-from core.logger import get_logger
+from core.logger import debug_event, get_logger, trace_action
 from core.zip_security import (
     iter_zip_entry_lines_streaming,
     read_zip_entry_streaming,
@@ -148,8 +149,44 @@ _PREVIEW_ZIP_CACHE_LOCK = threading.Lock()
 _PREVIEW_ZIP_ENTRY_CACHE: OrderedDict[tuple[str, int, int], tuple[set[str], dict[str, str]]] = OrderedDict()
 
 
-def _get_zip_entry_lookup(zip_path, zip_cache=None, *, use_preview_lru=False):
-    """Возвращает кортеж (exact_names_set, base_lower_to_name) для ZIP-архива с опциональным кэшем."""
+def _get_dir_files_index(dir_path, dir_index):
+    """Возвращает {name_lower: exact_name} для файлов в dir_path с однократным os.scandir на пакет."""
+    if not dir_path:
+        return {}
+    norm_dir = os.path.normcase(os.path.abspath(dir_path))
+    if isinstance(dir_index, dict) and norm_dir in dir_index:
+        return dir_index[norm_dir]
+    t0 = time.perf_counter() if logger.isEnabledFor(10) else 0.0
+    entries = {}
+    ok = True
+    try:
+        with os.scandir(dir_path) as it:
+            for de in it:
+                entries[de.name.lower()] = de.name
+    except OSError:
+        ok = False
+        entries = {}
+    if isinstance(dir_index, dict):
+        dir_index[norm_dir] = entries
+    if t0:
+        debug_event(
+            logger,
+            "inpx.dir_scan",
+            dir=dir_path,
+            exists=ok,
+            entries=len(entries),
+            duration_ms=(time.perf_counter() - t0) * 1000.0,
+        )
+    return entries
+
+
+def _get_zip_entry_lookup(zip_path, zip_cache=None, *, use_preview_lru=False, open_zip_out=None):
+    """Возвращает кортеж (exact_names_set, base_lower_to_name) для ZIP-архива с опциональным кэшем.
+
+    Если передан ``open_zip_out`` (dict), при свежем открытии ``ZipFile`` объект сохраняется
+    в ``open_zip_out["zf"]`` (и путь в ``open_zip_out["path"]``), и вызывающий код обязан
+    закрыть его в ``finally``.
+    """
     norm_key = os.path.normcase(os.path.abspath(zip_path))
     if isinstance(zip_cache, dict) and norm_key in zip_cache:
         return zip_cache[norm_key]
@@ -168,20 +205,50 @@ def _get_zip_entry_lookup(zip_path, zip_cache=None, *, use_preview_lru=False):
                     _PREVIEW_ZIP_ENTRY_CACHE.move_to_end(lru_key)
                     if isinstance(zip_cache, dict):
                         zip_cache[norm_key] = cached
+                    debug_event(logger, "inpx.zip_lookup", archive=zip_path, cache="preview_lru_hit", entries=len(cached[0]))
                     return cached
 
+    t0 = time.perf_counter() if logger.isEnabledFor(10) else 0.0
+    zf = None
+    handed_off = False
     try:
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            names = zf.namelist()
+        zf = zipfile.ZipFile(zip_path, "r")
+        names = zf.namelist()
         exact = set(names)
         by_base_low = {}
         for name in names:
             low = os.path.basename(name.replace("\\", "/")).lower()
             by_base_low.setdefault(low, name)
         lookup = (exact, by_base_low)
+        if isinstance(open_zip_out, dict):
+            prev_zf = open_zip_out.get("zf")
+            if prev_zf is not None:
+                try:
+                    prev_zf.close()
+                except OSError:
+                    pass
+            open_zip_out["zf"] = zf
+            open_zip_out["path"] = zip_path
+            handed_off = True
+        if t0:
+            debug_event(
+                logger,
+                "inpx.zip_lookup",
+                archive=zip_path,
+                cache="miss",
+                entries=len(names),
+                handed_off=handed_off,
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
     except (OSError, zipfile.BadZipFile) as e:
         logger.debug("Не удалось прочитать ZIP-архив библиотеки %s: %s", zip_path, e)
         lookup = (set(), {})
+    finally:
+        if zf is not None and not handed_off:
+            try:
+                zf.close()
+            except OSError:
+                pass
     if isinstance(zip_cache, dict):
         zip_cache[norm_key] = lookup
     if lru_key is not None and lookup[0]:
@@ -193,10 +260,15 @@ def _get_zip_entry_lookup(zip_path, zip_cache=None, *, use_preview_lru=False):
     return lookup
 
 
-def _find_zip_entry_name(zip_path, file_stem, ext, zip_cache=None, *, use_preview_lru=False):
+def _find_zip_entry_name(zip_path, file_stem, ext, zip_cache=None, *, use_preview_lru=False, open_zip_out=None):
     """Возвращает точное имя записи внутри ZIP-архива (<file>.<ext> или совпадение без учёта регистра)."""
     target = f"{file_stem}.{ext}" if ext else file_stem
-    exact, by_base_low = _get_zip_entry_lookup(zip_path, zip_cache=zip_cache, use_preview_lru=use_preview_lru)
+    exact, by_base_low = _get_zip_entry_lookup(
+        zip_path,
+        zip_cache=zip_cache,
+        use_preview_lru=use_preview_lru,
+        open_zip_out=open_zip_out,
+    )
     if target in exact:
         return target
     hit = by_base_low.get(target.lower())
@@ -243,7 +315,13 @@ def _build_inpx_search_roots(inpx_path, books_dir=""):
     return roots
 
 
-def _cached_is_valid_file(cand, root_real, path_cache):
+def _cached_is_valid_file(cand, root_real, path_cache, dir_index=None):
+    if dir_index is not None:
+        parent_dir = os.path.dirname(cand)
+        base_low = os.path.basename(cand).lower()
+        dir_files = _get_dir_files_index(parent_dir, dir_index)
+        if base_low not in dir_files:
+            return False
     if path_cache is None:
         return os.path.isfile(cand) and _is_within_dir(root_real, cand)
     norm = os.path.normcase(os.path.abspath(cand))
@@ -263,7 +341,10 @@ def resolve_book_source(
     *,
     search_roots=None,
     path_cache=None,
+    dir_index=None,
     use_preview_lru=False,
+    verify_zip_entry=True,
+    open_zip_out=None,
 ):
     """
     Находит физический путь к книге из записи INPX:
@@ -311,13 +392,24 @@ def resolve_book_source(
                 if norm in checked_zips:
                     continue
                 checked_zips.add(norm)
-                if _cached_is_valid_file(cand, root_real, path_cache):
+                if _cached_is_valid_file(cand, root_real, path_cache, dir_index=dir_index):
+                    if not verify_zip_entry:
+                        entry_name = f"{file_stem}.{ext}" if ext else file_stem
+                        return {
+                            "path": cand,
+                            "archive_entry": entry_name,
+                            "archive_entry_unverified": True,
+                            "display_name": f"{os.path.basename(cand)} / {entry_name}",
+                            "from_library": True,
+                            "library_meta": library_meta,
+                        }
                     entry = _find_zip_entry_name(
                         cand,
                         file_stem,
                         ext,
                         zip_cache=zip_cache,
                         use_preview_lru=use_preview_lru,
+                        open_zip_out=open_zip_out,
                     )
                     if entry:
                         entry_name = os.path.basename(entry.replace("\\", "/"))
@@ -342,7 +434,7 @@ def resolve_book_source(
             plain_candidates.append(os.path.join(base_dir, sub, filename))
 
         for cand in plain_candidates:
-            if _cached_is_valid_file(cand, root_real, path_cache):
+            if _cached_is_valid_file(cand, root_real, path_cache, dir_index=dir_index):
                 return {
                     "path": cand,
                     "archive_entry": None,
@@ -354,131 +446,220 @@ def resolve_book_source(
     return None
 
 
-def resolve_book_sources(inpx_path, book_rows, books_dir="", *, cancel_event=None, progress_callback=None):
-    """Пакетно находит источники для списка книг INPX, переиспользуя индекс записей ZIP-архивов."""
-    search_roots = _build_inpx_search_roots(inpx_path, books_dir=books_dir)
-    path_cache = {}
-    zip_cache = {}
-    resolved = []
-    missing = []
+def resolve_book_sources(
+    inpx_path,
+    book_rows,
+    books_dir="",
+    *,
+    cancel_event=None,
+    progress_callback=None,
+    verify_zip_entry=True,
+):
+    """Пакетно находит источники для списка книг INPX, переиспользуя индекс директорий и ZIP-архивов."""
     rows = list(book_rows or [])
     total = len(rows)
-    for idx, book in enumerate(rows, 1):
-        if cancel_event is not None and cancel_event.is_set():
-            break
-        if progress_callback is not None:
-            label = (
-                (book.get("title") if isinstance(book, dict) else "")
-                or (book.get("file") if isinstance(book, dict) else "")
-                or "?"
+    with trace_action(
+        logger,
+        "inpx.resolve_sources",
+        books=total,
+        inpx=inpx_path,
+        books_dir=books_dir or None,
+        verify_zip_entry=verify_zip_entry,
+    ) as tr:
+        search_roots = _build_inpx_search_roots(inpx_path, books_dir=books_dir)
+        path_cache = {}
+        dir_index = {}
+        zip_cache = {}
+        resolved = []
+        missing = []
+        cancelled = False
+        for idx, book in enumerate(rows, 1):
+            if cancel_event is not None and cancel_event.is_set():
+                cancelled = True
+                break
+            if progress_callback is not None:
+                label = (
+                    (book.get("title") if isinstance(book, dict) else "")
+                    or (book.get("file") if isinstance(book, dict) else "")
+                    or "?"
+                )
+                progress_callback(idx, total, label)
+            src = resolve_book_source(
+                inpx_path,
+                book,
+                zip_cache=zip_cache,
+                books_dir=books_dir,
+                search_roots=search_roots,
+                path_cache=path_cache,
+                dir_index=dir_index,
+                verify_zip_entry=verify_zip_entry,
             )
-            progress_callback(idx, total, label)
-        src = resolve_book_source(
-            inpx_path,
-            book,
-            zip_cache=zip_cache,
-            books_dir=books_dir,
-            search_roots=search_roots,
-            path_cache=path_cache,
-        )
-        if src is not None:
-            resolved.append(src)
-        else:
-            missing.append(
-                (book.get("title") if isinstance(book, dict) else "")
-                or (book.get("file") if isinstance(book, dict) else "")
-                or "?"
+            if src is not None:
+                resolved.append(src)
+            else:
+                missing.append(
+                    (book.get("title") if isinstance(book, dict) else "")
+                    or (book.get("file") if isinstance(book, dict) else "")
+                    or "?"
+                )
+        if tr.enabled:
+            unique_archives = len({s["path"] for s in resolved if s.get("archive_entry")})
+            plain_files = sum(1 for s in resolved if not s.get("archive_entry"))
+            tr.set(
+                status="cancel" if cancelled else "ok",
+                resolved=len(resolved),
+                missing=len(missing),
+                unique_archives=unique_archives,
+                plain_files=plain_files,
+                dirs_scanned=len(dir_index),
+                zip_cd_opened=len(zip_cache),
             )
     return resolved, missing
 
 
 def load_book_preview_details(inpx_path, book_row, books_dir=""):
     """Извлекает аннотацию, обложку и физический путь к файлу/архиву для панели предпросмотра библиотеки."""
-    src = resolve_book_source(inpx_path, book_row, books_dir=books_dir, use_preview_lru=True)
-    result = {
-        "found": False,
-        "path": "",
-        "archive_entry": None,
-        "archive_size": 0,
-        "annotation": "",
-        "cover_bytes": None,
-        "cover_mime": None,
-    }
-    if not src:
-        return result
-    result["found"] = True
-    result["path"] = src["path"]
-    result["archive_entry"] = src["archive_entry"]
+    file_stem = str(book_row.get("file") or "").strip() if isinstance(book_row, dict) else ""
+    with trace_action(logger, "inpx.preview", file=file_stem, inpx=inpx_path) as tr:
+        res = _load_book_preview_details_impl(inpx_path, book_row, books_dir=books_dir)
+        if tr.enabled:
+            tr.set(
+                status="ok" if res.get("found") else "skip",
+                path=res.get("path") or None,
+                archive_entry=res.get("archive_entry"),
+                has_annotation=bool(res.get("annotation")),
+                cover_bytes=len(res["cover_bytes"]) if res.get("cover_bytes") else 0,
+            )
+        return res
+
+
+def _load_book_preview_details_impl(inpx_path, book_row, books_dir=""):
+    from core.fb2.xml_io import _parse_fb2_root
+
+    open_zip_out = {}
     try:
-        result["archive_size"] = os.path.getsize(src["path"])
-    except OSError:
-        result["archive_size"] = 0
+        src = resolve_book_source(
+            inpx_path,
+            book_row,
+            books_dir=books_dir,
+            use_preview_lru=True,
+            open_zip_out=open_zip_out,
+        )
+        result = {
+            "found": False,
+            "path": "",
+            "archive_entry": None,
+            "archive_size": 0,
+            "annotation": "",
+            "cover_bytes": None,
+            "cover_mime": None,
+        }
+        if not src:
+            return result
+        result["found"] = True
+        result["path"] = src["path"]
+        result["archive_entry"] = src["archive_entry"]
+        try:
+            result["archive_size"] = os.path.getsize(src["path"])
+        except OSError:
+            result["archive_size"] = 0
 
-    ext = str(book_row.get("ext") or "").strip().lstrip(".").lower()
-    src_name = str(src.get("archive_entry") or src.get("path") or "").lower()
-    is_comic = ext in ("cbz", "cbr") or src_name.endswith((".cbz", ".cbr"))
-    is_fb3 = ext == "fb3" or src_name.endswith(".fb3")
+        ext = str(book_row.get("ext") or "").strip().lstrip(".").lower()
+        src_name = str(src.get("archive_entry") or src.get("path") or "").lower()
+        is_comic = ext in ("cbz", "cbr") or src_name.endswith((".cbz", ".cbr"))
+        is_fb3 = ext == "fb3" or src_name.endswith(".fb3")
 
-    try:
-        if is_comic:
-            from core.comic_importer import MAX_COMIC_ARCHIVE_TOTAL_BYTES, inspect_comic
+        reused_zf = (
+            open_zip_out.get("zf")
+            if open_zip_out.get("zf") is not None and open_zip_out.get("path") == src["path"]
+            else None
+        )
 
-            if src["archive_entry"] is None:
-                info = inspect_comic(src["path"])
-            else:
-                import tempfile
+        try:
+            if is_comic:
+                from core.comic_importer import MAX_COMIC_ARCHIVE_TOTAL_BYTES, inspect_comic
 
-                comic_ext = ".cbr" if src_name.endswith(".cbr") else ".cbz"
-                tmp_path = None
-                try:
-                    with zipfile.ZipFile(src["path"], "r") as zf:
-                        raw_comic = read_zip_entry_streaming(
-                            zf,
-                            zf.getinfo(src["archive_entry"]),
-                            max_bytes=MAX_COMIC_ARCHIVE_TOTAL_BYTES,
-                        )
-                    fd, tmp_path = tempfile.mkstemp(prefix="fbc_inpx_comic_", suffix=comic_ext)
-                    os.close(fd)
-                    with open(tmp_path, "wb") as fh:
-                        fh.write(raw_comic)
-                    info = inspect_comic(tmp_path)
-                finally:
-                    if tmp_path and os.path.exists(tmp_path):
-                        try:
-                            os.remove(tmp_path)
-                        except OSError:
-                            pass
-            meta = info.get("meta") or {}
-            result["annotation"] = (meta.get("annotation") or "").strip()
-            result["cover_bytes"] = info.get("cover_bytes")
-            result["cover_mime"] = info.get("cover_mime")
-        elif is_fb3:
-            from core.epub_xml_utils import _MAX_TOTAL_UNCOMPRESSED_BYTES
-            from core.fb3_importer import extract_fb3_metadata_and_cover
+                if src["archive_entry"] is None:
+                    info = inspect_comic(src["path"])
+                else:
+                    import tempfile
 
-            if src["archive_entry"] is None:
-                meta, cover_bytes, cover_mime = extract_fb3_metadata_and_cover(src["path"])
-            else:
-                with zipfile.ZipFile(src["path"], "r") as zf:
-                    raw_fb3 = read_zip_entry_streaming(
-                        zf,
-                        zf.getinfo(src["archive_entry"]),
-                        max_bytes=_MAX_TOTAL_UNCOMPRESSED_BYTES,
-                    )
-                meta, cover_bytes, cover_mime = extract_fb3_metadata_and_cover(
-                    raw_fb3, source_name=src["archive_entry"]
-                )
-            result["annotation"] = (meta.get("annotation") or "").strip()
-            result["cover_bytes"] = cover_bytes
-            result["cover_mime"] = cover_mime
-        else:
-            xml_bytes = load_book_xml(src["path"], src["archive_entry"])
-            if xml_bytes:
-                meta = parse_metadata(xml_bytes)
+                    comic_ext = ".cbr" if src_name.endswith(".cbr") else ".cbz"
+                    tmp_path = None
+                    try:
+                        if reused_zf is not None:
+                            raw_comic = read_zip_entry_streaming(
+                                reused_zf,
+                                reused_zf.getinfo(src["archive_entry"]),
+                                max_bytes=MAX_COMIC_ARCHIVE_TOTAL_BYTES,
+                            )
+                        else:
+                            with zipfile.ZipFile(src["path"], "r") as zf:
+                                raw_comic = read_zip_entry_streaming(
+                                    zf,
+                                    zf.getinfo(src["archive_entry"]),
+                                    max_bytes=MAX_COMIC_ARCHIVE_TOTAL_BYTES,
+                                )
+                        fd, tmp_path = tempfile.mkstemp(prefix="fbc_inpx_comic_", suffix=comic_ext)
+                        os.close(fd)
+                        with open(tmp_path, "wb") as fh:
+                            fh.write(raw_comic)
+                        info = inspect_comic(tmp_path)
+                    finally:
+                        if tmp_path and os.path.exists(tmp_path):
+                            try:
+                                os.remove(tmp_path)
+                            except OSError:
+                                pass
+                meta = info.get("meta") or {}
                 result["annotation"] = (meta.get("annotation") or "").strip()
-                cover_bytes, cover_mime = extract_cover_from_fb2(xml_bytes)
+                result["cover_bytes"] = info.get("cover_bytes")
+                result["cover_mime"] = info.get("cover_mime")
+            elif is_fb3:
+                from core.epub_xml_utils import _MAX_TOTAL_UNCOMPRESSED_BYTES
+                from core.fb3_importer import extract_fb3_metadata_and_cover
+
+                if src["archive_entry"] is None:
+                    meta, cover_bytes, cover_mime = extract_fb3_metadata_and_cover(src["path"])
+                else:
+                    if reused_zf is not None:
+                        raw_fb3 = read_zip_entry_streaming(
+                            reused_zf,
+                            reused_zf.getinfo(src["archive_entry"]),
+                            max_bytes=_MAX_TOTAL_UNCOMPRESSED_BYTES,
+                        )
+                    else:
+                        with zipfile.ZipFile(src["path"], "r") as zf:
+                            raw_fb3 = read_zip_entry_streaming(
+                                zf,
+                                zf.getinfo(src["archive_entry"]),
+                                max_bytes=_MAX_TOTAL_UNCOMPRESSED_BYTES,
+                            )
+                    meta, cover_bytes, cover_mime = extract_fb3_metadata_and_cover(
+                        raw_fb3, source_name=src["archive_entry"]
+                    )
+                result["annotation"] = (meta.get("annotation") or "").strip()
                 result["cover_bytes"] = cover_bytes
                 result["cover_mime"] = cover_mime
-    except Exception as e:
-        logger.debug("Не удалось извлечь аннотацию/обложку для %s: %s", src.get("display_name"), e)
-    return result
+            else:
+                if reused_zf is not None:
+                    xml_bytes = load_book_xml(src["path"], src["archive_entry"], zf=reused_zf)
+                else:
+                    xml_bytes = load_book_xml(src["path"], src["archive_entry"])
+                if xml_bytes:
+                    root = _parse_fb2_root(xml_bytes)
+                    meta = parse_metadata(xml_bytes, root=root)
+                    result["annotation"] = (meta.get("annotation") or "").strip()
+                    cover_bytes, cover_mime = extract_cover_from_fb2(xml_bytes, root=root)
+                    result["cover_bytes"] = cover_bytes
+                    result["cover_mime"] = cover_mime
+        except Exception as e:
+            logger.debug("Не удалось извлечь аннотацию/обложку для %s: %s", src.get("display_name"), e)
+        return result
+    finally:
+        held_zf = open_zip_out.get("zf")
+        if held_zf is not None:
+            try:
+                held_zf.close()
+            except OSError:
+                pass

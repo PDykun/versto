@@ -14,6 +14,7 @@ import signal
 import sys
 import tempfile
 import threading
+import time
 
 if os.name == "nt":
     os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
@@ -45,7 +46,7 @@ from core.fb2_processor import (
 from core.fb2cng_manager import FBC_TARGET_VERSION, ensure_fbc_available, resolve_local_fbc
 from core.fs_utils import atomic_write_bytes
 from core.i18n import LOCALE, init_locale
-from core.logger import get_logger, init_logging, set_debug_logging
+from core.logger import debug_event, get_logger, init_logging, set_debug_logging
 from core.pdf_text_importer import is_comic_source_file
 from core.version import __app_name__, __build__, __version__
 from core.watch_folder import (
@@ -1050,7 +1051,15 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    t0 = time.perf_counter()
+    rc = int(args.func(args))
+    debug_event(
+        logger,
+        f"cli.{args.command}",
+        rc=rc,
+        duration_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+    )
+    return rc
 
 
 if __name__ == "__main__":

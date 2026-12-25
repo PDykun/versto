@@ -13,6 +13,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 import unicodedata
 
 from core.fs_utils import (
@@ -21,7 +22,7 @@ from core.fs_utils import (
     prepare_windows_io_path,
     split_ebook_ext,
 )
-from core.logger import get_logger
+from core.logger import debug_event, format_bytes_speed, get_logger, trace_action
 
 logger = get_logger("device_sync")
 
@@ -175,6 +176,16 @@ def sync_folder_to_mounted_device(
 
     copied: list[str] = []
     skipped: list[str] = []
+    total_copied_bytes = 0
+    t_sync_start = time.perf_counter()
+    debug_event(
+        logger,
+        "sync.folder.start",
+        src=source_dir or "",
+        dst=target_dir,
+        files=len(candidate_files),
+        dry_run=bool(dry_run),
+    )
     synced_dst_paths: list[str] = []
     dst_meta_map: dict[str, dict] = {}
     src_meta_map = book_metadata_map or {}
@@ -224,8 +235,15 @@ def sync_folder_to_mounted_device(
             except OSError:
                 pass
         if not dry_run:
+            t_cp = time.perf_counter()
+            sc_count = 0
             try:
                 shutil.copy2(io_src, io_dst)
+                try:
+                    cp_bytes = os.path.getsize(io_dst)
+                except OSError:
+                    cp_bytes = 0
+                total_copied_bytes += cp_bytes
                 for sc_src in _companion_sidecar_paths(src_fp):
                     sc_ext = os.path.splitext(sc_src)[1]
                     sc_dst = os.path.join(target_dir, f"{dst_stem}{sc_ext}")
@@ -233,8 +251,20 @@ def sync_folder_to_mounted_device(
                         prepare_windows_io_path(sc_src),
                         prepare_windows_io_path(sc_dst),
                     )
+                    sc_count += 1
             except PermissionError as e:
                 raise DevicePermissionError(os.path.abspath(src_fp)) from e
+            cp_sec = time.perf_counter() - t_cp
+            debug_event(
+                logger,
+                "copy.book",
+                src=src_fp,
+                dst=dst_fp,
+                bytes=cp_bytes,
+                sidecars=sc_count,
+                duration_ms=round(cp_sec * 1000.0, 2),
+                speed=format_bytes_speed(cp_bytes, cp_sec),
+            )
         copied.append(fname)
         synced_dst_paths.append(dst_fp)
         src_m = src_meta_map.get(src_fp) or src_meta_map.get(os.path.normcase(src_fp)) or src_meta_map.get(orig_fname)
@@ -260,6 +290,16 @@ def sync_folder_to_mounted_device(
             logger.warning("Не удалось обновить KoboReader.sqlite (%s): %s", target_dir, e)
             kobo_db_res = {"applied": False, "error": str(e)}
 
+    sync_sec = time.perf_counter() - t_sync_start
+    debug_event(
+        logger,
+        "sync.folder.done",
+        copied=len(copied),
+        skipped=len(skipped),
+        bytes=total_copied_bytes,
+        duration_ms=round(sync_sec * 1000.0, 2),
+        speed=format_bytes_speed(total_copied_bytes, sync_sec),
+    )
     return {"copied": copied, "skipped": skipped, "dry_run": bool(dry_run), "kobo_db": kobo_db_res}
 
 
@@ -287,7 +327,7 @@ def sync_books_to_mtp_device(
     skipped: list[str] = []
     total = len(candidate_files)
 
-    with factory() as mtp:
+    with trace_action(logger, "sync.mtp", dst=norm_target, files=total, dry_run=bool(dry_run)) as tr_mtp, factory() as mtp:
         if cancel_event is not None and cancel_event.is_set():
             raise MtpCancelledError("Отправка на MTP-ридер отменена.")
 
@@ -343,6 +383,7 @@ def sync_books_to_mtp_device(
             copied.append(fname)
             if progress_callback is not None:
                 progress_callback(idx, total, fname)
+        tr_mtp.set(copied=len(copied), skipped=len(skipped))
 
     return {"copied": copied, "skipped": skipped, "dry_run": bool(dry_run), "no_books": False}
 

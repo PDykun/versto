@@ -322,6 +322,208 @@ class TestDebugLogging(unittest.TestCase):
         self.assertIn("X-Versto-Clipper-Token: [REDACTED]", masked)
         self.assertIn("x-versto-clipper-token=[REDACTED]", masked)
 
+    def test_standard_mode_constants_unchanged_and_debug_rotation_expanded(self):
+        self.assertEqual(log_mod._STD_MAX_BYTES, 2 * 1024 * 1024)
+        self.assertEqual(log_mod._STD_BACKUP_COUNT, 3)
+        self.assertGreaterEqual(log_mod._DEBUG_MAX_BYTES, 25 * 1024 * 1024)
+        self.assertGreaterEqual(log_mod._DEBUG_BACKUP_COUNT, 10)
+
+    def test_trace_action_and_debug_event_noop_in_standard_info_mode(self):
+        captured: list[logging.LogRecord] = []
+
+        class _Cap(logging.Handler):
+            def emit(self, record):
+                captured.append(record)
+
+        root = logging.getLogger("versto")
+        root.setLevel(logging.INFO)
+        handler = _Cap()
+        root.addHandler(handler)
+        try:
+            test_logger = log_mod.get_logger("trace_test_info")
+            with log_mod.trace_action(test_logger, "demo.op", count=5) as tr_act:
+                self.assertIs(tr_act, log_mod._NOOP_TRACE)
+                tr_act.step("inner", rows=10)
+                tr_act.set(items=5)
+            log_mod.debug_event(test_logger, "demo.ev", key="val")
+        finally:
+            root.removeHandler(handler)
+
+        self.assertEqual(captured, [])
+
+    def test_trace_action_emits_start_step_end_and_preserves_caller_in_debug_mode(self):
+        records: list[tuple[logging.LogRecord, str]] = []
+
+        class _Cap(logging.Handler):
+            def emit(self, record):
+                records.append((record, self.format(record)))
+
+        root = logging.getLogger("versto")
+        handler = _Cap()
+        handler.setFormatter(log_mod._HomePathMaskFormatter(log_mod._DEBUG_FORMAT, datefmt=log_mod._STD_DATEFMT))
+        root.addHandler(handler)
+        try:
+            with patch.dict(os.environ, {"VERSTO_DISABLE_FILE_LOG": "1", "FBC_GUI_DISABLE_FILE_LOG": ""}):
+                log_mod.set_debug_logging(True)
+                test_logger = log_mod.get_logger("trace_test_dbg")
+                with log_mod.trace_action(test_logger, "demo.pipeline", count=3) as tr_act:
+                    tr_act.step("load", rows=3)
+                    tr_act.set(ok=3)
+                with log_mod.trace_action(test_logger, "demo.skip") as tr_skip:
+                    tr_skip.skip(reason="cached")
+                with log_mod.trace_action(test_logger, "demo.cancel") as tr_cancel:
+                    tr_cancel.cancel(reason="user")
+                try:
+                    with log_mod.trace_action(test_logger, "demo.err"):
+                        raise ValueError("boom")
+                except ValueError:
+                    pass
+        finally:
+            root.removeHandler(handler)
+
+        trace_lines = [txt for _rec, txt in records if "[TRACE:" in txt]
+        self.assertTrue(any("[TRACE:START] demo.pipeline" in line for line in trace_lines))
+        self.assertTrue(any("[TRACE:STEP] demo.pipeline.load" in line and "stage_ms=" in line for line in trace_lines))
+        self.assertTrue(
+            any(
+                "[TRACE:END] demo.pipeline" in line and "status=ok" in line and "duration_ms=" in line
+                for line in trace_lines
+            )
+        )
+        self.assertTrue(any("[TRACE:END] demo.skip" in line and "status=skip" in line for line in trace_lines))
+        self.assertTrue(any("[TRACE:END] demo.cancel" in line and "status=cancel" in line for line in trace_lines))
+        self.assertTrue(
+            any(
+                "[TRACE:END] demo.err" in line and "status=error" in line and "error_type=ValueError" in line
+                for line in trace_lines
+            )
+        )
+        pipeline_recs = [rec for rec, txt in records if "[TRACE:START] demo.pipeline" in txt]
+        self.assertEqual(len(pipeline_recs), 1)
+        self.assertIn("test_logger.py", pipeline_recs[0].filename)
+
+    def test_debug_masking_redacts_secrets_commands_and_home_paths(self):
+        home = os.path.expanduser("~")
+        self.assertEqual(log_mod.sanitize_debug_value("smtp_password", "my-secret-pass"), "[REDACTED]")
+        self.assertEqual(log_mod.sanitize_debug_value("ai_api_key", "sk-1234567890"), "[REDACTED]")
+        self.assertEqual(log_mod.sanitize_debug_value("auth_token", "tok-abcdef"), "[REDACTED]")
+        pem = "-----BEGIN PRIVATE KEY-----\nABCDEF123456\n-----END PRIVATE KEY-----"
+        self.assertNotIn("ABCDEF123456", log_mod.redact_sensitive_text(pem))
+
+        cmd = [
+            "/usr/local/bin/7z",
+            "e",
+            "-pTopSecret123",
+            "--token=abc999",
+            os.path.join(home, "Books", "archive.7z"),
+        ]
+        masked_cmd = log_mod.mask_command_for_debug(cmd)
+        self.assertNotIn("TopSecret123", masked_cmd)
+        self.assertNotIn("abc999", masked_cmd)
+        if len(home) > 3:
+            self.assertNotIn(home, masked_cmd)
+            self.assertIn("~", masked_cmd)
+
+    def test_end_to_end_debug_tracing_library_copy_cleanup_and_settings(self):
+        import zipfile
+
+        from core.device_sync import sync_folder_to_mounted_device
+        from core.fb2.xml_io import load_book_xml
+        from core.flibrary.books import prune_flibrary_cache
+        from core.inpx_parser import resolve_book_sources
+        from ui.controllers.settings_controller import SettingsController
+
+        fb2_xml = (
+            b'<?xml version="1.0" encoding="utf-8"?>'
+            b'<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">'
+            b"<description><title-info><book-title>Trace Book</book-title>"
+            b"<author><first-name>Ivan</first-name><last-name>Test</last-name></author>"
+            b"</title-info></description><body><section><p>Hello</p></section></body></FictionBook>"
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            zip_path = os.path.join(tmp, "fb2-001.zip")
+            with zipfile.ZipFile(zip_path, "w") as zf:
+                zf.writestr("101.fb2", fb2_xml)
+            inpx_path = os.path.join(tmp, "lib.inpx")
+            with open(inpx_path, "wb") as f:
+                f.write(b"stub")
+
+            src_dir = os.path.join(tmp, "src_books")
+            dst_dir = os.path.join(tmp, "reader_books")
+            cache_dir = os.path.join(tmp, "flibrary_cache")
+            os.makedirs(src_dir)
+            os.makedirs(dst_dir)
+            os.makedirs(cache_dir)
+            epub_path = os.path.join(src_dir, "demo.epub")
+            with open(epub_path, "wb") as f:
+                f.write(b"PK\x03\x04demo-epub-content")
+            old_cache_file = os.path.join(cache_dir, "old.fb2")
+            with open(old_cache_file, "wb") as f:
+                f.write(b"x" * 1024)
+
+            class _FakeHost:
+                def __init__(self):
+                    self.host = self
+                    self.settings_path = os.path.join(tmp, "settings.json")
+                    self.app_settings = {"smtp_password": "", "output_format": "epub3"}
+                    self.saved = 0
+
+                def save_app_settings(self):
+                    self.saved += 1
+
+            captured: list[tuple[int, str]] = []
+
+            class _Cap(logging.Handler):
+                def emit(self, record):
+                    captured.append((record.levelno, self.format(record)))
+
+            root = logging.getLogger("versto")
+            handler = _Cap()
+            handler.setFormatter(log_mod._HomePathMaskFormatter("%(levelname)s %(name)s %(message)s"))
+            root.addHandler(handler)
+            try:
+                # 1. В стандартном INFO-режиме нет ни одной [TRACE:*]-записи
+                with patch.dict(os.environ, {"VERSTO_DISABLE_FILE_LOG": "1", "FBC_GUI_DISABLE_FILE_LOG": ""}):
+                    log_mod.set_debug_logging(False)
+                    captured.clear()
+                    resolve_book_sources(inpx_path, [{"file": "101", "ext": "fb2", "folder": "fb2-001.zip"}])
+                    load_book_xml(zip_path, "101.fb2")
+                    sync_folder_to_mounted_device(src_dir, dst_dir, kobo_db_enabled=False)
+                    prune_flibrary_cache(cache_dir, max_bytes=10)
+                    host = _FakeHost()
+                    ctrl = SettingsController(host)
+                    ctrl._set_setting("smtp_password", "UltraSecretPassword123", update_fbc=False)
+                    self.assertFalse(any("[TRACE:" in msg for _, msg in captured))
+
+                # 2. В Debug-режиме фиксируются все ключевые этапы и маскируются секреты
+                with patch.dict(os.environ, {"VERSTO_DISABLE_FILE_LOG": "1", "FBC_GUI_DISABLE_FILE_LOG": ""}):
+                    log_mod.set_debug_logging(True)
+                    captured.clear()
+                    os.remove(os.path.join(dst_dir, "demo.epub"))
+                    with open(old_cache_file, "wb") as f:
+                        f.write(b"y" * 2048)
+
+                    resolve_book_sources(inpx_path, [{"file": "101", "ext": "fb2", "folder": "fb2-001.zip"}])
+                    load_book_xml(zip_path, "101.fb2")
+                    sync_folder_to_mounted_device(src_dir, dst_dir, kobo_db_enabled=False)
+                    prune_flibrary_cache(cache_dir, max_bytes=10)
+                    ctrl._set_setting("smtp_password", "UltraSecretPassword123", update_fbc=False)
+                    ctrl._set_setting("output_format", "kfx", update_fbc=False)
+            finally:
+                root.removeHandler(handler)
+
+            joined = "\n".join(msg for _, msg in captured)
+            self.assertIn("inpx.resolve_sources", joined)
+            self.assertIn("file.read_book", joined)
+            self.assertIn("sync.folder.start", joined)
+            self.assertIn("copy.book", joined)
+            self.assertIn("sync.folder.done", joined)
+            self.assertIn("flibrary.cache.prune", joined)
+            self.assertIn("settings.change", joined)
+            self.assertIn("duration_ms=", joined)
+            self.assertNotIn("UltraSecretPassword123", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

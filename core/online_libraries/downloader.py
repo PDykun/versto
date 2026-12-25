@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
 from core.fs_utils import atomic_replace, prepare_windows_io_path
-from core.logger import get_logger
+from core.logger import get_logger, trace_action
 from core.online_libraries.base import (
     DrmRestrictedError,
     OnlineLibraryError,
@@ -427,6 +427,37 @@ class OnlineLibraryDownloadManager:
         total_count = len(book_list)
         if total_count == 0:
             return DownloadSummary()
+        with trace_action(
+            logger,
+            "online_library.download_books",
+            books=total_count,
+            storage_root=self.storage_root,
+            source=getattr(self.provider, "source_id", None),
+        ) as tr:
+            summary = self._download_books_impl(
+                book_list,
+                progress_callback=progress_callback,
+                item_callback=item_callback,
+                cancel_event=cancel_event,
+            )
+            if tr.enabled:
+                tr.set(
+                    status="cancel" if summary.cancelled else "ok",
+                    downloaded=summary.downloaded,
+                    skipped=summary.skipped,
+                    failed=summary.failed,
+                )
+            return summary
+
+    def _download_books_impl(
+        self,
+        book_list: list[RemoteBook],
+        *,
+        progress_callback: Callable[[int, int, int, int, str], None] | None = None,
+        item_callback: Callable[[DownloadTask], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> DownloadSummary:
+        total_count = len(book_list)
 
         os.makedirs(self.storage_root, exist_ok=True)
         tasks_by_idx: dict[int, DownloadTask] = {}

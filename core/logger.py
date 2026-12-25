@@ -10,8 +10,9 @@ import tempfile
 import threading
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from logging.handlers import RotatingFileHandler
+from typing import Any
 
 _LOG_FILE_PATH = ""
 _LOGGING_INITIALIZED = False
@@ -40,8 +41,8 @@ _DEBUG_FORMAT = (
 )
 _STD_MAX_BYTES = 2 * 1024 * 1024
 _STD_BACKUP_COUNT = 3
-_DEBUG_MAX_BYTES = 10 * 1024 * 1024
-_DEBUG_BACKUP_COUNT = 5
+_DEBUG_MAX_BYTES = 25 * 1024 * 1024
+_DEBUG_BACKUP_COUNT = 10
 
 
 def _get_home_path_variants():
@@ -68,6 +69,7 @@ _SECRET_PATTERNS = (
     (re.compile(r"(?i)(X-Versto-Clipper-Token\s*[:=]\s*)[^\s,;\"']+"), r"\1[REDACTED]"),
     (_URL_USERINFO_RE, r"\1[REDACTED]\2"),
     (_LAN_TOKEN_PATH_RE, r"\1[REDACTED]"),
+    (re.compile(r"(?is)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----"), "[REDACTED_PRIVATE_KEY]"),
     (re.compile(r"(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|session[_-]?id|sid|password|passwd|secret|token|key)\s*[=:]\s*[\"']?)[^\s&;,\"'\}\]\)]+"), r"\1[REDACTED]"),
     (re.compile(r"\b(?:sk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,})"), "[REDACTED]"),
     (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[REDACTED_EMAIL]"),
@@ -646,3 +648,281 @@ def get_logger(name="app"):
 def get_log_file_path():
     """Возвращает путь к текущему файлу журнала."""
     return _LOG_FILE_PATH
+
+
+_SENSITIVE_KEY_TOKENS = (
+    "password",
+    "passwd",
+    "passphrase",
+    "secret",
+    "token",
+    "api_key",
+    "apikey",
+    "access_key",
+    "private_key",
+    "cookie",
+    "authorization",
+    "auth_header",
+    "session_id",
+    "credentials",
+    "smtp_pass",
+    "smtp_user",
+)
+
+_CMD_SECRET_FLAGS = frozenset({
+    "-p",
+    "--password",
+    "--passwd",
+    "--token",
+    "--api-key",
+    "--apikey",
+    "--secret",
+    "--cookie",
+    "--auth",
+    "--authorization",
+})
+
+
+def is_sensitive_key(key: str) -> bool:
+    """Возвращает True, если имя параметра/настройки может содержать секрет или учётные данные."""
+    norm = str(key or "").strip().lower().replace("-", "_")
+    if not norm:
+        return False
+    return any(tok in norm for tok in _SENSITIVE_KEY_TOKENS)
+
+
+def sanitize_debug_value(key: str, value: Any, *, max_len: int = 240) -> str:
+    """Безопасно форматирует значение поля для Debug-трассировки с маскированием секретов и путей."""
+    if is_sensitive_key(key):
+        return "[REDACTED]"
+    if value is None:
+        return "None"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return f"{value:.2f}"
+    if isinstance(value, (list, tuple, set)):
+        items = list(value)
+        if len(items) > 8:
+            preview = ", ".join(sanitize_debug_value("", x, max_len=60) for x in items[:5])
+            return f"[{preview}, ... (+{len(items) - 5} more, total={len(items)})]"
+        return "[" + ", ".join(sanitize_debug_value("", x, max_len=80) for x in items) + "]"
+    if isinstance(value, dict):
+        parts = []
+        for idx, (k, v) in enumerate(value.items()):
+            if idx >= 10:
+                parts.append(f"...(+{len(value) - idx})")
+                break
+            parts.append(f"{k}={sanitize_debug_value(str(k), v, max_len=80)}")
+        return "{" + ", ".join(parts) + "}"
+    text = str(value).replace("\r", " ").replace("\n", " ")
+    text = redact_sensitive_text(text)
+    if max_len > 0 and len(text) > max_len:
+        text = f"{text[:max_len]}…(len={len(text)})"
+    return text
+
+
+def format_debug_fields(**fields: Any) -> str:
+    """Форматирует словарь полей в компактную строку `k=v` для Debug-трассировки."""
+    if not fields:
+        return ""
+    parts = []
+    for key, val in fields.items():
+        if val is None:
+            continue
+        parts.append(f"{key}={sanitize_debug_value(key, val)}")
+    return " ".join(parts)
+
+
+def format_bytes_speed(num_bytes: int, elapsed_ms: float) -> str:
+    """Форматирует скорость обработки/извлечения данных в МБ/с."""
+    if num_bytes <= 0 or elapsed_ms <= 0.0:
+        return "0.00MB/s"
+    mb_per_sec = (float(num_bytes) / (1024.0 * 1024.0)) / (float(elapsed_ms) / 1000.0)
+    return f"{mb_per_sec:.2f}MB/s"
+
+
+def mask_command_for_debug(cmd: Sequence[str] | str) -> str:
+    """Форматирует команду запуска внешнего процесса для Debug-лога с маскированием секретов и путей."""
+    if isinstance(cmd, str):
+        return redact_sensitive_text(cmd)
+    masked_parts: list[str] = []
+    mask_next = False
+    for raw_arg in cmd:
+        arg = str(raw_arg)
+        low = arg.lower()
+        if mask_next:
+            masked_parts.append("[REDACTED]")
+            mask_next = False
+            continue
+        if low in _CMD_SECRET_FLAGS:
+            masked_parts.append(arg)
+            mask_next = True
+            continue
+        if low.startswith("-p") and len(arg) > 2:
+            masked_parts.append("-p[REDACTED]")
+            continue
+        if "=" in arg:
+            flag_name, _, _ = arg.partition("=")
+            if is_sensitive_key(flag_name.lstrip("-")):
+                masked_parts.append(f"{flag_name}=[REDACTED]")
+                continue
+        masked_parts.append(redact_sensitive_text(arg))
+    return " ".join(masked_parts)
+
+
+def debug_event(log: logging.Logger, action: str, **fields: Any) -> None:
+    """Пишет одноразовое диагностическое событие (нулевой оверхед при отключённом DEBUG)."""
+    if not log.isEnabledFor(logging.DEBUG):
+        return
+    extra = format_debug_fields(**fields)
+    if extra:
+        log.debug("[TRACE:EVENT] %s %s", action, extra, stacklevel=2)
+    else:
+        log.debug("[TRACE:EVENT] %s", action, stacklevel=2)
+
+
+class _NoopTrace:
+    """Заглушка контекст-менеджера трассировки с нулевым оверхедом при уровне выше DEBUG."""
+
+    __slots__ = ()
+    enabled = False
+
+    def __enter__(self) -> "_NoopTrace":
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> bool:
+        return False
+
+    def step(self, stage: str, *, duration_ms: float | None = None, **fields: Any) -> None:
+        return None
+
+    def set(self, **fields: Any) -> None:
+        return None
+
+    def set_status(self, status: str) -> None:
+        return None
+
+    def skip(self, **fields: Any) -> None:
+        return None
+
+    def cancel(self, **fields: Any) -> None:
+        return None
+
+    def elapsed_ms(self) -> float:
+        return 0.0
+
+
+_NOOP_TRACE = _NoopTrace()
+
+
+class _ActiveTrace:
+    """Активный контекст-менеджер трассировки с замерами времени в миллисекундах."""
+
+    __slots__ = ("_log", "_action", "_start_fields", "_end_fields", "_status", "_t0", "_last_t")
+    enabled = True
+
+    def __init__(self, log: logging.Logger, action: str, start_fields: dict[str, Any]):
+        self._log = log
+        self._action = action
+        self._start_fields = start_fields
+        self._end_fields: dict[str, Any] = {}
+        self._status = "ok"
+        self._t0 = 0.0
+        self._last_t = 0.0
+
+    def __enter__(self) -> "_ActiveTrace":
+        now = time.perf_counter()
+        self._t0 = now
+        self._last_t = now
+        extra = format_debug_fields(**self._start_fields)
+        if extra:
+            self._log.debug("[TRACE:START] %s %s", self._action, extra, stacklevel=2)
+        else:
+            self._log.debug("[TRACE:START] %s", self._action, stacklevel=2)
+        return self
+
+    def step(self, stage: str, *, duration_ms: float | None = None, **fields: Any) -> None:
+        now = time.perf_counter()
+        step_ms = duration_ms if duration_ms is not None else (now - self._last_t) * 1000.0
+        total_ms = (now - self._t0) * 1000.0
+        self._last_t = now
+        extra = format_debug_fields(**fields)
+        if extra:
+            self._log.debug(
+                "[TRACE:STEP] %s.%s stage_ms=%.2f elapsed_ms=%.2f %s",
+                self._action,
+                stage,
+                step_ms,
+                total_ms,
+                extra,
+                stacklevel=2,
+            )
+        else:
+            self._log.debug(
+                "[TRACE:STEP] %s.%s stage_ms=%.2f elapsed_ms=%.2f",
+                self._action,
+                stage,
+                step_ms,
+                total_ms,
+                stacklevel=2,
+            )
+
+    def set(self, **fields: Any) -> None:
+        for key, val in fields.items():
+            if key == "status" and val is not None:
+                self._status = str(val)
+            else:
+                self._end_fields[key] = val
+
+    def set_status(self, status: str) -> None:
+        self._status = str(status or "ok")
+
+    def skip(self, **fields: Any) -> None:
+        self._status = "skip"
+        if fields:
+            self.set(**fields)
+
+    def cancel(self, **fields: Any) -> None:
+        self._status = "cancel"
+        if fields:
+            self.set(**fields)
+
+    def elapsed_ms(self) -> float:
+        return (time.perf_counter() - self._t0) * 1000.0
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> bool:
+        total_ms = (time.perf_counter() - self._t0) * 1000.0
+        if exc_type is not None:
+            if self._status != "cancel":
+                self._status = "error"
+            self._end_fields.setdefault("error_type", exc_type.__name__)
+            self._end_fields.setdefault("error", str(exc_val))
+        extra = format_debug_fields(**self._end_fields)
+        if extra:
+            self._log.debug(
+                "[TRACE:END] %s status=%s duration_ms=%.2f %s",
+                self._action,
+                self._status,
+                total_ms,
+                extra,
+                stacklevel=2,
+            )
+        else:
+            self._log.debug(
+                "[TRACE:END] %s status=%s duration_ms=%.2f",
+                self._action,
+                self._status,
+                total_ms,
+                stacklevel=2,
+            )
+        return False
+
+
+def trace_action(log: logging.Logger, action: str, **start_fields: Any) -> _NoopTrace | _ActiveTrace:
+    """Возвращает контекст-менеджер трассировки действия (нулевой оверхед при уровне выше DEBUG)."""
+    if not log.isEnabledFor(logging.DEBUG):
+        return _NOOP_TRACE
+    return _ActiveTrace(log, action, start_fields)

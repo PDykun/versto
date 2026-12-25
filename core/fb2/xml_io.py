@@ -29,7 +29,7 @@ from core.xml_security import XmlSecurityError, check_xml_prolog_safe
 from core.zip_security import (
     ZipReadBudget,
     ZipSecurityError,
-    read_zip_entry_streaming,
+    read_zip_entry_fast,
     validate_zip_entries_count,
 )
 
@@ -47,8 +47,8 @@ _ATTR_CTYPE_RE = re.compile(r'content-type\s*=\s*["\']([^"\']+)["\']', re.IGNORE
 
 
 def _read_zip_entry_limited(zf, member_name, max_bytes=MAX_FB2_XML_BYTES, budget=None):
-    """Безопасно потоково читает запись из ZIP-архива с защитой от zip-бомб и поддельных заголовков."""
-    return read_zip_entry_streaming(zf, member_name, max_bytes=max_bytes, budget=budget)
+    """Безопасно читает запись из ZIP-архива с защитой от zip-бомб и поддельных заголовков."""
+    return read_zip_entry_fast(zf, member_name, max_bytes=max_bytes, budget=budget)
 
 
 def _win_io_path(filepath):
@@ -125,8 +125,17 @@ def detect_source_format(filepath, archive_entry=None):
     return ""
 
 
-def collect_book_paths(paths):
+def collect_book_paths(paths, *, cancel_check=None):
     """Рекурсивно собирает пути к .fb2, .zip и .epub файлам из списка файлов и папок."""
+    from core.logger import trace_action
+
+    with trace_action(logger, "import.collect_paths", inputs=len(paths or ())) as tr:
+        res = _collect_book_paths_impl(paths, cancel_check=cancel_check)
+        tr.set(found=len(res), status="cancel" if (cancel_check is not None and cancel_check()) else "ok")
+        return res
+
+
+def _collect_book_paths_impl(paths, *, cancel_check=None):
     collected = []
     seen = set()
 
@@ -138,13 +147,19 @@ def collect_book_paths(paths):
             collected.append(clean_fp)
 
     for raw_path in paths:
+        if cancel_check is not None and cancel_check():
+            return collected
         if not raw_path:
             continue
         io_raw = _win_io_path(raw_path)
         if os.path.isdir(io_raw):
             for root_dir, dirs, files in os.walk(io_raw):
+                if cancel_check is not None and cancel_check():
+                    return collected
                 dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d != '__MACOSX')
                 for fname in sorted(files):
+                    if cancel_check is not None and cancel_check():
+                        return collected
                     if fname.startswith('._'):
                         continue
                     if fname.lower().endswith(SUPPORTED_BOOK_EXTENSIONS):
@@ -372,15 +387,34 @@ def extract_all_fb2_from_file(filepath):
     return [(sk, dn, xb) for sk, _ae, dn, xb in iter_fb2_from_file(filepath)]
 
 
-def load_book_xml(filepath, archive_entry=None):
+def load_book_xml(filepath, archive_entry=None, *, zf=None):
     """Лениво загружает сырые байты FB2 с диска, из ZIP-архива или преобразует FB3/EPUB/документы в FB2."""
+    from core.logger import trace_action
+
+    with trace_action(
+        logger,
+        "file.read_book",
+        path=filepath,
+        archive_entry=archive_entry,
+        reused_zf=zf is not None,
+    ) as tr:
+        data = _load_book_xml_impl(filepath, archive_entry=archive_entry, zf=zf)
+        if tr.enabled:
+            tr.set(status="ok" if data else "skip", bytes=len(data) if data else 0)
+        return data
+
+
+def _load_book_xml_impl(filepath, archive_entry=None, *, zf=None):
     io_path = _win_io_path(filepath) if filepath else ""
-    if not filepath or not os.path.isfile(io_path):
+    if not filepath or (zf is None and not os.path.isfile(io_path)):
         return None
     try:
         if archive_entry is not None:
-            with zipfile.ZipFile(io_path, 'r') as z:
-                raw = _read_zip_entry_limited(z, archive_entry)
+            if zf is not None:
+                raw = _read_zip_entry_limited(zf, archive_entry)
+            else:
+                with zipfile.ZipFile(io_path, 'r') as z:
+                    raw = _read_zip_entry_limited(z, archive_entry)
             if raw and str(archive_entry).lower().endswith('.fb3'):
                 from core.fb3_importer import fb3_bytes_to_fb2_bytes
                 return fb3_bytes_to_fb2_bytes(raw, source_name=os.path.basename(archive_entry))
@@ -540,15 +574,23 @@ def _has_disallowed_xml_declarations(raw_bytes):
     if not raw_bytes:
         return False
     raw = raw_bytes if isinstance(raw_bytes, (bytes, bytearray)) else str(raw_bytes).encode("utf-8", errors="ignore")
-    decoded = None
+    raw_bytes_obj = bytes(raw) if isinstance(raw, bytearray) else raw
     try:
-        decoded = _decode_fb2_text(raw)
-    except Exception as e:
-        logger.debug("Fallback-декодирование FB2 при проверке пролога не удалось: %s", e)
-    try:
-        check_xml_prolog_safe(raw, stop_at_root=True, decoded_text=decoded)
+        check_xml_prolog_safe(raw_bytes_obj, stop_at_root=True, raise_on_expat_error=True)
+        return False
     except XmlSecurityError:
         return True
+    except Exception:
+        # Резервное декодирование только при ExpatError на повреждённом прологе;
+        # ограничиваемся префиксом, чтобы не сканировать мегабайты base64 в <binary>.
+        try:
+            head_limit = 512 * 1024
+            head_raw = bytes(raw[:head_limit])
+            decoded_low = _decode_fb2_text(head_raw).lower()
+            if "<!doctype" in decoded_low or "<!entity" in decoded_low:
+                return True
+        except Exception as e:
+            logger.debug("Fallback-декодирование FB2 при проверке пролога не удалось: %s", e)
     return False
 
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -9,8 +11,11 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QWidget
 
 from core.i18n import tr
+from core.logger import debug_event, get_logger
 from core.workers import BackgroundTaskWorker, FileImportWorker, ProgressTaskWorker
 from ui.dialogs import ImportProgressDialog, show_themed_message
+
+logger = get_logger("queue")
 
 
 class QueueTaskRunner:
@@ -64,10 +69,23 @@ class QueueTaskRunner:
         parent_w = self._parent_widget()
         worker = BackgroundTaskWorker(work, parent=parent_w)
         self._host._bg_task_worker = worker
+        t_started = time.perf_counter()
+        debug_event(logger, "worker.queue_bg.start")
 
-        def _handle_done(result: Any, error: Exception | None, w: BackgroundTaskWorker = worker) -> None:
+        def _handle_done(
+            result: Any,
+            error: Exception | None,
+            w: BackgroundTaskWorker = worker,
+            t0: float = t_started,
+        ) -> None:
             if getattr(self._host, "_bg_task_worker", None) is w:
                 self._host._bg_task_worker = None
+            debug_event(
+                logger,
+                "worker.queue_bg.done",
+                status="error" if error is not None else "ok",
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+            )
             if self.is_closing():
                 return
             on_done(result, error)
@@ -239,7 +257,14 @@ class QueueTaskRunner:
             return False
 
         parent_w = self._parent_widget()
-        dlg = ImportProgressDialog(parent_w)
+        initial_status: str | None = None
+        if explicit_entries:
+            first_item = explicit_entries[0] if isinstance(explicit_entries[0], dict) else {}
+            first_name = str(
+                first_item.get("display_name") or os.path.basename(str(first_item.get("path") or ""))
+            )
+            initial_status = tr("converter.import_progress", cur=0, total=len(explicit_entries), name=first_name)
+        dlg = ImportProgressDialog(parent_w, initial_status=initial_status)
         self._host._import_progress_dlg = dlg
 
         worker_kwargs: dict[str, Any] = {
@@ -257,8 +282,8 @@ class QueueTaskRunner:
             self._host.begin_bg_task(
                 import_task_id,
                 tr("shell.bg_task_import"),
-                detail=tr("converter.import_scanning"),
-                progress=-1.0,
+                detail=initial_status or tr("converter.import_scanning"),
+                progress=0.0 if explicit_entries else -1.0,
                 cancel_callback=self.cancel_import,
             )
         if hasattr(self._host, "update_bg_task"):
@@ -297,6 +322,7 @@ class QueueTaskRunner:
         """Безопасно запрашивает прерывание активного FileImportWorker."""
         worker = getattr(self._host, "_import_worker", None)
         if worker is not None:
+            debug_event(logger, "worker.queue_import.cancel")
             try:
                 worker.requestInterruption()
             except RuntimeError:

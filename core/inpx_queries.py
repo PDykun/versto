@@ -1,9 +1,10 @@
 """Read-only запросы навигации и поиска по SQLite-индексу библиотеки INPX."""
 
+import functools
 import os
 import sqlite3
 
-from core.logger import get_logger
+from core.logger import get_logger, trace_action
 from core.sqlite_utils import (
     build_fts_match_expr as _build_fts_match_expr,
 )
@@ -46,9 +47,27 @@ def _prefix_range_clause(col_name, prefix_low, where_list, params_list):
     params_list.extend([p, hi])
 
 
+def _trace_sqlite_query(name):
+    def _decorator(fn):
+        @functools.wraps(fn)
+        def _wrapper(self, *args, **kwargs):
+            if not logger.isEnabledFor(10):
+                return fn(self, *args, **kwargs)
+            with trace_action(logger, f"inpx.sqlite.{name}") as tr:
+                res = fn(self, *args, **kwargs)
+                if isinstance(res, (list, tuple, dict, set)):
+                    tr.set(rows=len(res))
+                else:
+                    tr.set(found=bool(res))
+                return res
+        return _wrapper
+    return _decorator
+
+
 class _InpxQueryMixin:
     """Миксин read-only запросов каталога и FTS5/LIKE-поиска для InpxLibraryIndex."""
 
+    @_trace_sqlite_query("list_languages")
     def list_languages(self, hide_deleted=True, limit=MAX_INPX_LANGUAGES):
         """Возвращает список языков, присутствующих в библиотеке, по убыванию числа книг (мгновенно из lang_summary)."""
         if not os.path.isfile(self.db_path):
@@ -62,6 +81,7 @@ class _InpxQueryMixin:
             ).fetchall()
             return [r["lang"] for r in rows]
 
+    @_trace_sqlite_query("list_authors")
     def list_authors(self, prefix="", filter_text="", lang="all", hide_deleted=True, limit=1500, offset=0):
         """Возвращает список уникальных авторов с количеством книг для левой панели и OPDS."""
         if not os.path.isfile(self.db_path):
@@ -112,6 +132,7 @@ class _InpxQueryMixin:
             rows = conn.execute(sql, [lang_f] + params + [lim, off]).fetchall()
             return [{"id": r["id"], "name": r["name"], "count": int(r["cnt"])} for r in rows]
 
+    @_trace_sqlite_query("list_series")
     def list_series(self, prefix="", filter_text="", lang="all", hide_deleted=True, limit=1500, offset=0):
         """Возвращает список уникальных серий с количеством книг для левой панели и OPDS."""
         if not os.path.isfile(self.db_path):
@@ -158,6 +179,7 @@ class _InpxQueryMixin:
             rows = conn.execute(sql, params + [lim, off]).fetchall()
             return [{"name": r["name"], "count": int(r["cnt"])} for r in rows]
 
+    @_trace_sqlite_query("list_genres")
     def list_genres(self, lang="all", hide_deleted=True):
         """Возвращает список жанров с количеством книг."""
         if not os.path.isfile(self.db_path):
@@ -188,6 +210,7 @@ class _InpxQueryMixin:
             rows = conn.execute(sql, params).fetchall()
             return [{"code": r["code"], "count": int(r["cnt"])} for r in rows]
 
+    @_trace_sqlite_query("get_books_by_author")
     def get_books_by_author(self, author_id, lang="all", hide_deleted=True, limit=500, offset=0):
         """Возвращает все книги выбранного автора (включая соавторство)."""
         if not author_id or not os.path.isfile(self.db_path):
@@ -212,6 +235,7 @@ class _InpxQueryMixin:
             rows = conn.execute(sql, params + [int(limit or 500), off]).fetchall()
             return [dict(r) for r in rows]
 
+    @_trace_sqlite_query("get_books_by_series")
     def get_books_by_series(self, series_name, lang="all", hide_deleted=True, limit=500, offset=0):
         """Возвращает все книги выбранной серии."""
         ser_low = str(series_name or "").strip().lower()
@@ -236,6 +260,7 @@ class _InpxQueryMixin:
             rows = conn.execute(sql, params + [int(limit or 500), off]).fetchall()
             return [dict(r) for r in rows]
 
+    @_trace_sqlite_query("get_books_by_genre")
     def get_books_by_genre(self, genre_code, lang="all", hide_deleted=True, limit=500, offset=0):
         """Возвращает книги выбранного жанра."""
         g = str(genre_code or "").strip().lower()
@@ -265,6 +290,7 @@ class _InpxQueryMixin:
             ).fetchall()
             return {"items": [dict(r) for r in rows], "total": int(total), "truncated": int(total) > (off + len(rows))}
 
+    @_trace_sqlite_query("search_advanced")
     def search_advanced(self, title="", author="", series="", genre="", lang="all", hide_deleted=True, limit=500):
         """Многополевой поиск для вкладки «Поиск». При пустых полях возвращает пустой результат."""
         if not os.path.isfile(self.db_path):
@@ -344,6 +370,7 @@ class _InpxQueryMixin:
             ).fetchall()
             return {"items": [dict(r) for r in rows], "total": int(total), "truncated": int(total) > len(rows)}
 
+    @_trace_sqlite_query("search")
     def search(self, query="", field="all", lang="all", hide_deleted=True, limit=300, offset=0):
         """Универсальный поиск книг в SQLite FTS5 индексе (с фолбэком на LIKE и поддержкой offset)."""
         if not os.path.isfile(self.db_path):
@@ -427,6 +454,7 @@ class _InpxQueryMixin:
                 "truncated": int(total) > (off + len(rows)),
             }
 
+    @_trace_sqlite_query("get_series_books")
     def get_series_books(self, series_name, author_hint="", hide_deleted=True, limit=500):
         """Возвращает все книги указанной серии (с опциональным уточнением автора), отсортированные по номеру."""
         ser_low = str(series_name or "").strip().lower()
@@ -453,6 +481,7 @@ class _InpxQueryMixin:
             ).fetchall()
             return [dict(r) for r in rows]
 
+    @_trace_sqlite_query("get_books_by_libids")
     def get_books_by_libids(self, libids):
         """Пакетно возвращает метаданные книг по списку LIBID (для экспорта CSV и стыковки с user_state.db)."""
         if not os.path.isfile(self.db_path) or not libids:
@@ -479,6 +508,7 @@ class _InpxQueryMixin:
             logger.debug("Не удалось получить книги по libid: %s", e)
         return result
 
+    @_trace_sqlite_query("get_book_by_id")
     def get_book_by_id(self, book_id):
         """Возвращает запись книги по первичному ключу books.id (для OPDS-скачивания и обложек)."""
         if not book_id or not os.path.isfile(self.db_path):
@@ -525,6 +555,7 @@ class _InpxQueryMixin:
         except sqlite3.Error:
             return False
 
+    @_trace_sqlite_query("list_compilations")
     def list_compilations(self, filter_text="", lang="all", hide_deleted=True, limit=1500, offset=0):
         """Возвращает список сборников с количеством входящих произведений."""
         if not os.path.isfile(self.db_path):
@@ -567,6 +598,7 @@ class _InpxQueryMixin:
             logger.debug("Не удалось загрузить список сборников: %s", e)
             return []
 
+    @_trace_sqlite_query("get_books_by_compilation")
     def get_books_by_compilation(self, compilation_id, lang="all", hide_deleted=True, limit=500):
         """Возвращает книги-произведения, входящие в указанный сборник, в порядке part_no."""
         if not compilation_id or not os.path.isfile(self.db_path):

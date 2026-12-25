@@ -1,0 +1,552 @@
+"""Регрессионные тесты производительности пайплайна Библиотека → Конвертер/Превью/FLibrary."""
+
+from __future__ import annotations
+
+import base64
+import os
+import tempfile
+import threading
+import unittest
+import zipfile
+from unittest.mock import MagicMock, patch
+
+from PyQt6.QtWidgets import QApplication
+
+from core.fb2.xml_io import _has_disallowed_xml_declarations
+from core.flibrary import books as flib_books
+from core.flibrary import sidecars as flib_sidecars
+from core.inpx_parser import (
+    load_book_preview_details,
+    resolve_book_sources,
+)
+from core.workers.import_workers import MAX_OPEN_ZIPS, FileImportWorker
+from ui.controllers.library_controller import LibraryController
+
+
+def _make_fb2_bytes(title: str, annotation: str = "Тестовая аннотация", with_cover: bool = False) -> bytes:
+    cover_block = ""
+    binary_block = ""
+    if with_cover:
+        # Валидный 1x1 PNG
+        png_b64 = (
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+            "+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        )
+        cover_block = '<coverpage><image l:href="#cover.png"/></coverpage>'
+        binary_block = f'<binary id="cover.png" content-type="image/png">{png_b64}</binary>'
+    xml = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" '
+        'xmlns:l="http://www.w3.org/1999/xlink">'
+        "<description><title-info>"
+        "<author><first-name>Иван</first-name><last-name>Тестов</last-name></author>"
+        f"<book-title>{title}</book-title>"
+        f"<annotation><p>{annotation}</p></annotation>"
+        f"{cover_block}"
+        "</title-info></description>"
+        "<body><section><p>Текст книги</p></section></body>"
+        f"{binary_block}"
+        "</FictionBook>"
+    )
+    return xml.encode("utf-8")
+
+
+class TestLibraryPerfPipeline(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication([])
+
+    def test_interleaved_30_books_10_zips_zero_resolve_opens_and_single_import_open_per_zip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            inpx_path = os.path.join(tmp_dir, "lib.inpx")
+            with open(inpx_path, "wb"):
+                pass
+
+            # 10 ZIP-архивов по 3 книги, перемешанные в порядке выбора (interleaved)
+            zip_names = [f"fb2-{i:03d}.zip" for i in range(10)]
+            for z_idx, z_name in enumerate(zip_names):
+                z_path = os.path.join(tmp_dir, z_name)
+                with zipfile.ZipFile(z_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                    for b_idx in range(3):
+                        book_num = z_idx * 10 + b_idx
+                        zf.writestr(f"{book_num}.fb2", _make_fb2_bytes(f"Book {book_num}"))
+
+            rows: list[dict[str, str]] = []
+            expected_titles: list[str] = []
+            for b_idx in range(3):
+                for z_idx, z_name in enumerate(zip_names):
+                    book_num = z_idx * 10 + b_idx
+                    title = f"Book {book_num}"
+                    expected_titles.append(title)
+                    rows.append(
+                        {
+                            "title": title,
+                            "file": str(book_num),
+                            "ext": "fb2",
+                            "folder": z_name,
+                        }
+                    )
+
+            # Этап 1: resolve_book_sources(..., verify_zip_entry=False) НЕ должен открывать ни одного ZIP
+            real_zipfile = zipfile.ZipFile
+            resolve_opens: list[str] = []
+
+            def _spy_resolve_zip(file, *args, **kwargs):
+                resolve_opens.append(str(file))
+                return real_zipfile(file, *args, **kwargs)
+
+            with patch("zipfile.ZipFile", side_effect=_spy_resolve_zip):
+                resolved, missing = resolve_book_sources(inpx_path, rows, verify_zip_entry=False)
+
+            self.assertEqual(missing, [])
+            self.assertEqual(len(resolved), 30)
+            self.assertEqual(resolve_opens, [], "verify_zip_entry=False не должен открывать ZIP-архивы")
+
+            # Этап 2: FileImportWorker должен открыть каждый из 10 ZIP ровно 1 раз (не 30!)
+            lock = threading.Lock()
+            open_now = 0
+            peak_open = 0
+            opened_paths: list[str] = []
+
+            class _TrackingZipFile(real_zipfile):
+                def __init__(self, file, *args, **kwargs):
+                    nonlocal open_now, peak_open
+                    super().__init__(file, *args, **kwargs)
+                    with lock:
+                        opened_paths.append(os.path.normcase(os.path.abspath(str(file))))
+                        open_now += 1
+                        if open_now > peak_open:
+                            peak_open = open_now
+
+                def close(self):
+                    nonlocal open_now
+                    was_open = self.fp is not None
+                    super().close()
+                    if was_open:
+                        with lock:
+                            open_now -= 1
+
+            worker = FileImportWorker(
+                [],
+                existing_keys=set(),
+                explicit_entries=resolved,
+            )
+            imported: list[dict] = []
+            worker.finished_import.connect(lambda books, _cancelled, _skipped: imported.extend(books))
+
+            with patch("zipfile.ZipFile", _TrackingZipFile):
+                worker.run()
+
+            self.assertEqual(len(imported), 30)
+            self.assertEqual([b["meta"]["title"] for b in imported], expected_titles)
+            self.assertEqual(len(opened_paths), 10, "Каждый из 10 ZIP должен быть открыт строго 1 раз")
+            self.assertEqual(len(set(opened_paths)), 10)
+            self.assertEqual(open_now, 0, "Все ZIP-хэндлы должны быть закрыты после импорта")
+            self.assertLessEqual(peak_open, 4)
+            self.assertLessEqual(peak_open, MAX_OPEN_ZIPS)
+
+    def test_import_worker_case_insensitive_and_nested_entry_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            zip_path = os.path.join(tmp_dir, "nested.zip")
+            with zipfile.ZipFile(zip_path, "w") as zf:
+                zf.writestr("sub/dir/101.FB2", _make_fb2_bytes("Nested Case Book"))
+
+            explicit = [
+                {
+                    "path": zip_path,
+                    "archive_entry": "101.fb2",
+                    "display_name": "nested.zip / 101.fb2",
+                    "from_library": True,
+                }
+            ]
+            worker = FileImportWorker([], existing_keys=set(), explicit_entries=explicit)
+            imported: list[dict] = []
+            worker.finished_import.connect(lambda books, _cancelled, _skipped: imported.extend(books))
+            worker.run()
+
+            self.assertEqual(len(imported), 1)
+            self.assertEqual(imported[0]["meta"]["title"], "Nested Case Book")
+            self.assertEqual(imported[0]["archive_entry"], "sub/dir/101.FB2")
+
+    def test_xml_prolog_check_skips_full_decode_on_valid_fb2_and_blocks_xxe(self) -> None:
+        big_binary = base64.b64encode(b"x" * 200_000).decode("ascii")
+        valid_fb2 = (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">'
+            "<description><title-info><book-title>OK</book-title></title-info></description>"
+            f'<body><section><p>Hi</p></section></body><binary id="b1" content-type="image/jpeg">{big_binary}</binary>'
+            "</FictionBook>"
+        ).encode()
+
+        with patch("core.fb2.xml_io._decode_fb2_text") as mock_decode:
+            self.assertFalse(_has_disallowed_xml_declarations(valid_fb2))
+            mock_decode.assert_not_called()
+
+        xxe_utf8 = (
+            b'<?xml version="1.0" encoding="utf-8"?>'
+            b'<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+            b"<FictionBook/>"
+        )
+        self.assertTrue(_has_disallowed_xml_declarations(xxe_utf8))
+
+        xxe_utf16 = (
+            '<?xml version="1.0" encoding="utf-16"?>'
+            '<!DOCTYPE foo [<!ENTITY xxe "boom">]>'
+            "<FictionBook/>"
+        ).encode("utf-16")
+        self.assertTrue(_has_disallowed_xml_declarations(xxe_utf16))
+
+    def test_preview_cold_zip_opens_zip_once_and_parses_xml_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            inpx_path = os.path.join(tmp_dir, "lib.inpx")
+            with open(inpx_path, "wb"):
+                pass
+            zip_path = os.path.join(tmp_dir, "arch1.zip")
+            with zipfile.ZipFile(zip_path, "w") as zf:
+                zf.writestr("42.fb2", _make_fb2_bytes("Preview Book", "Аннотация превью", with_cover=True))
+
+            row = {"file": "42", "ext": "fb2", "folder": "arch1.zip", "title": "Preview Book"}
+            real_zipfile = zipfile.ZipFile
+            open_count = 0
+
+            def _spy_zip(file, *args, **kwargs):
+                nonlocal open_count
+                open_count += 1
+                return real_zipfile(file, *args, **kwargs)
+
+            from core.fb2_processor import _parse_fb2_root as real_parse_root
+
+            with (
+                patch("zipfile.ZipFile", side_effect=_spy_zip),
+                patch("core.fb2.xml_io._parse_fb2_root", side_effect=real_parse_root) as spy_parse_root,
+            ):
+                details = load_book_preview_details(inpx_path, row)
+
+            self.assertTrue(details["found"])
+            self.assertEqual(details["annotation"], "Аннотация превью")
+            self.assertIsNotNone(details["cover_bytes"])
+            self.assertEqual(open_count, 1, "Холодное превью ZIP должно открывать ZipFile ровно 1 раз")
+            self.assertEqual(spy_parse_root.call_count, 1, "FB2 XML должен парситься 1 раз (не 2)")
+
+    def test_flibrary_preview_parses_fb2_xml_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            inpx_path = os.path.join(tmp_dir, "lib.inpx")
+            with open(inpx_path, "wb"):
+                pass
+            arch_7z = os.path.join(tmp_dir, "vol1.7z")
+            with open(arch_7z, "wb") as fh:
+                fh.write(b"7z")
+
+            fb2_bytes = _make_fb2_bytes("7z Preview", "Аннотация 7z", with_cover=True)
+            row = {"file": "77", "ext": "fb2", "folder": "vol1.7z", "title": "7z Preview"}
+
+            from core.fb2_processor import _parse_fb2_root as real_parse_root
+
+            with (
+                patch.object(flib_books.sevenzip, "extract_entry_from_7z", return_value=fb2_bytes),
+                patch("core.flibrary.books._parse_fb2_root", side_effect=real_parse_root) as spy_parse,
+            ):
+                details = flib_books.load_flibrary_preview_details(inpx_path, row)
+
+            self.assertTrue(details["found"])
+            self.assertEqual(details["annotation"], "Аннотация 7z")
+            self.assertIsNotNone(details["cover_bytes"])
+            self.assertEqual(spy_parse.call_count, 1)
+
+    def test_flibrary_7z_batch_extraction_sidecar_cache_and_single_prune(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            inpx_path = os.path.join(tmp_dir, "lib.inpx")
+            with open(inpx_path, "wb"):
+                pass
+            arch_7z = os.path.join(tmp_dir, "pack.7z")
+            with open(arch_7z, "wb") as fh:
+                fh.write(b"7z")
+
+            covers_dir = os.path.join(tmp_dir, "covers")
+            os.makedirs(covers_dir, exist_ok=True)
+            covers_zip = os.path.join(covers_dir, "pack.zip")
+            fake_jpg = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+            with zipfile.ZipFile(covers_zip, "w") as zf:
+                for bid in ("1", "2", "3"):
+                    zf.writestr(f"{bid}.jpg", fake_jpg)
+
+            rows = [
+                {"file": "1", "ext": "fb2", "folder": "pack.7z", "title": "Book 1"},
+                {"file": "2", "ext": "fb2", "folder": "pack.7z", "title": "Book 2"},
+                {"file": "3", "ext": "fb2", "folder": "pack.7z", "title": "Book 3"},
+            ]
+            batch_payload = {
+                "1.fb2": _make_fb2_bytes("Book 1"),
+                "2.fb2": _make_fb2_bytes("Book 2"),
+                "3.fb2": _make_fb2_bytes("Book 3"),
+            }
+            cache_dir = os.path.join(tmp_dir, "cache")
+
+            real_zipfile = zipfile.ZipFile
+            sidecar_opens: list[str] = []
+
+            def _spy_sidecar_zip(file, *args, **kwargs):
+                sidecar_opens.append(str(file))
+                return real_zipfile(file, *args, **kwargs)
+
+            with (
+                patch.object(
+                    flib_books.sevenzip, "extract_entries_from_7z_batch", return_value=batch_payload
+                ) as spy_batch,
+                patch.object(flib_books.sevenzip, "extract_entry_from_7z") as spy_single,
+                patch.object(flib_books, "prune_flibrary_cache", wraps=flib_books.prune_flibrary_cache) as spy_prune,
+                patch.object(flib_sidecars.zipfile, "ZipFile", side_effect=_spy_sidecar_zip),
+            ):
+                resolved, missing = flib_books.resolve_flibrary_book_sources(inpx_path, rows, cache_dir)
+
+            self.assertEqual(missing, [])
+            self.assertEqual(len(resolved), 3)
+            spy_batch.assert_called_once()
+            spy_single.assert_not_called()
+            self.assertEqual(len(sidecar_opens), 1, "covers/pack.zip должен открываться ровно 1 раз на батч")
+            self.assertEqual(spy_prune.call_count, 1, "prune_flibrary_cache должен вызываться 1 раз на батч")
+
+    def test_cleanup_library_resolve_progress_disconnects_signal_not_qobject(self) -> None:
+        host = MagicMock()
+        bridge = MagicMock()
+
+        LibraryController._cleanup_library_resolve_progress(host, bridge=bridge)
+
+        bridge.progress.disconnect.assert_called_once()
+        bridge.disconnect.assert_not_called()
+        bridge.deleteLater.assert_called_once()
+
+    def test_network_path_uses_single_sequential_worker(self) -> None:
+        from core.workers.import_workers import _is_network_or_external_path
+
+        self.assertTrue(_is_network_or_external_path("\\\\nas\\books\\lib.zip"))
+        self.assertTrue(_is_network_or_external_path("//nas/books/lib.zip"))
+        self.assertFalse(_is_network_or_external_path("/tmp/local_book.zip"))
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            entries = []
+            for i in range(4):
+                zp = os.path.join(tmp_dir, f"net_{i:02d}.zip")
+                with zipfile.ZipFile(zp, "w") as zf:
+                    zf.writestr(f"book_{i}.fb2", _make_fb2_bytes(f"Net Book {i}"))
+                entries.append({"path": zp, "archive_entry": f"book_{i}.fb2", "display_name": f"book_{i}.fb2"})
+
+            worker = FileImportWorker([], explicit_entries=entries)
+            imported: list[dict] = []
+            worker.finished_import.connect(lambda books, _c, _s: imported.extend(books))
+
+            with (
+                patch("core.workers.import_workers._is_network_or_external_path", return_value=True),
+                patch(
+                    "core.workers.import_workers.ThreadPoolExecutor",
+                    side_effect=AssertionError("На сетевых томах не должен запускаться ThreadPoolExecutor"),
+                ),
+            ):
+                worker.run()
+
+            self.assertEqual([b["meta"]["title"] for b in imported], [f"Net Book {i}" for i in range(4)])
+
+    def test_explicit_import_emits_initial_progress_before_first_zip_open(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            zp = os.path.join(tmp_dir, "first.zip")
+            with zipfile.ZipFile(zp, "w") as zf:
+                zf.writestr("1.fb2", _make_fb2_bytes("First Book"))
+
+            entries = [{"path": zp, "archive_entry": "1.fb2", "display_name": "First Book.fb2"}]
+            worker = FileImportWorker([], explicit_entries=entries)
+            events: list[tuple[str, object]] = []
+            worker.progress.connect(lambda c, t, n: events.append(("progress", (c, t, n))))
+
+            real_zipfile = zipfile.ZipFile
+
+            def _spy_zip(file, *args, **kwargs):
+                events.append(("zip_open", str(file)))
+                return real_zipfile(file, *args, **kwargs)
+
+            with patch("zipfile.ZipFile", side_effect=_spy_zip):
+                worker.run()
+
+            self.assertGreaterEqual(len(events), 2)
+            self.assertEqual(events[0][0], "progress", "Первый сигнал progress должен приходить ДО открытия ZIP")
+            self.assertEqual(events[0][1], (0, 1, "First Book.fb2"))
+
+    def test_zip_group_reads_in_ascending_header_offset_order_and_preserves_output_order(self) -> None:
+        from core.zip_security import clear_zip_cd_cache, read_zip_entry_from_fp
+
+        clear_zip_cd_cache()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            zp = os.path.join(tmp_dir, "ordered.zip")
+            names = [f"b_{i}.fb2" for i in range(5)]
+            with zipfile.ZipFile(zp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for i, name in enumerate(names):
+                    zf.writestr(name, _make_fb2_bytes(f"Book {i}"))
+
+            # Передаём в обратном порядке, чтобы проверить сортировку чтения по header_offset
+            entries = [
+                {"path": zp, "archive_entry": name, "display_name": name}
+                for name in reversed(names)
+            ]
+            read_order: list[str] = []
+
+            def _spy_read_fp(fp, info, *args, **kwargs):
+                read_order.append(info.filename)
+                return read_zip_entry_from_fp(fp, info, *args, **kwargs)
+
+            worker = FileImportWorker([], explicit_entries=entries)
+            imported: list[dict] = []
+            worker.finished_import.connect(lambda books, _c, _s: imported.extend(books))
+
+            with patch("core.zip_security.read_zip_entry_from_fp", side_effect=_spy_read_fp):
+                worker.run()
+
+            self.assertEqual(read_order, names, "Чтение из ZIP должно идти по возрастанию header_offset")
+            self.assertEqual(
+                [b["meta"]["title"] for b in imported],
+                [f"Book {i}" for i in reversed(range(5))],
+                "Выходной порядок книг должен строго сохранять исходный порядок выбора",
+            )
+
+    def test_zip_cd_cache_reuses_cached_directory_and_enforces_security(self) -> None:
+        from core.zip_security import (
+            ZipSecurityError,
+            clear_zip_cd_cache,
+            get_cached_zip_dir,
+            read_zip_entry_fast,
+        )
+
+        clear_zip_cd_cache()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            zp = os.path.join(tmp_dir, "cached.zip")
+            with zipfile.ZipFile(zp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("10.fb2", _make_fb2_bytes("Cached Book 10", with_cover=True))
+                zf.writestr("11.fb2", _make_fb2_bytes("Stored Book 11"), compress_type=zipfile.ZIP_STORED)
+
+            entries = [
+                {"path": zp, "archive_entry": "10.fb2", "display_name": "10.fb2"},
+                {"path": zp, "archive_entry": "11.fb2", "display_name": "11.fb2"},
+            ]
+
+            # Прогон 1 (холодный): заполняет CD-кэш
+            w1 = FileImportWorker([], explicit_entries=entries)
+            imp1: list[dict] = []
+            w1.finished_import.connect(lambda books, _c, _s: imp1.extend(books))
+            w1.run()
+            self.assertEqual([b["meta"]["title"] for b in imp1], ["Cached Book 10", "Stored Book 11"])
+            self.assertIsNotNone(get_cached_zip_dir(zp))
+
+            # Прогон 2 (тёплый): использует CD-кэш без повторного store_cached_zip_dir
+            w2 = FileImportWorker([], explicit_entries=entries)
+            imp2: list[dict] = []
+            w2.finished_import.connect(lambda books, _c, _s: imp2.extend(books))
+            with patch(
+                "core.zip_security.store_cached_zip_dir",
+                side_effect=AssertionError("Повторный импорт должен использовать кэш Central Directory"),
+            ):
+                w2.run()
+            self.assertEqual([b["meta"]["title"] for b in imp2], ["Cached Book 10", "Stored Book 11"])
+
+            # Проверка безопасности read_zip_entry_fast: неверный CRC и zip-бомба отклоняются
+            with zipfile.ZipFile(zp, "r") as zf:
+                info = zf.getinfo("10.fb2")
+                info.CRC ^= 0x12345678
+                with self.assertRaises(zipfile.BadZipFile):
+                    read_zip_entry_fast(zf, info)
+
+            bomb_zp = os.path.join(tmp_dir, "bomb.zip")
+            with zipfile.ZipFile(bomb_zp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("bomb.fb2", b"\x00" * (2 * 1024 * 1024))
+            with zipfile.ZipFile(bomb_zp, "r") as zf:
+                with self.assertRaises(ZipSecurityError):
+                    read_zip_entry_fast(zf, "bomb.fb2", max_compression_ratio=200.0)
+
+    def test_collect_book_paths_supports_cancellation(self) -> None:
+        from core.fb2.xml_io import collect_book_paths
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for i in range(5):
+                with open(os.path.join(tmp_dir, f"b{i}.fb2"), "wb") as fh:
+                    fh.write(b"<FictionBook/>")
+
+            checks = 0
+
+            def _cancel_after_two() -> bool:
+                nonlocal checks
+                checks += 1
+                return checks > 3
+
+            found = collect_book_paths([tmp_dir], cancel_check=_cancel_after_two)
+            self.assertLess(len(found), 5)
+
+    def test_run_library_resolve_books_cancels_active_preview(self) -> None:
+        host = MagicMock()
+        timer = MagicMock()
+        timer.isActive.return_value = True
+        host._lib_preview_timer = timer
+        runner = MagicMock()
+        runner.run_latest_query.return_value = False
+        host._get_library_task_runner.return_value = runner
+        host._libv.return_value = None
+        host._qt_parent.return_value = None
+        host._run_library_bg_query.return_value = False
+
+        LibraryController._run_library_resolve_books(host, "/tmp/lib.inpx", [{"file": "1"}], lambda *_: None)
+
+        timer.stop.assert_called_once()
+        runner.invalidate_channel.assert_called_with("preview")
+
+    def test_task_runners_pass_non_scanning_initial_status_for_explicit_entries(self) -> None:
+        from PyQt6.QtWidgets import QWidget
+
+        from core.i18n import LOCALE, init_locale, tr
+        from ui.controllers.library_task_runner import LibraryTaskRunner
+        from ui.controllers.queue_task_runner import QueueTaskRunner
+
+        locales_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "locales")
+        init_locale(locales_dir, locales_dir)
+        LOCALE.set_language("ru")
+        entries = [{"path": "/tmp/a.zip", "archive_entry": "1.fb2", "display_name": "Book Alpha.fb2"}]
+
+        class _FakeHost(QWidget):
+            def __init__(self):
+                super().__init__()
+                self._closing = False
+                self._import_worker = None
+                self.app_settings = {}
+                self.bg_calls = []
+
+            def begin_bg_task(self, *args, **kwargs):
+                self.bg_calls.append((args, kwargs))
+
+        host = _FakeHost()
+        scanning_text = tr("converter.import_scanning")
+        try:
+            with (
+                patch("ui.controllers.queue_task_runner.FileImportWorker") as mock_fw,
+                patch("ui.controllers.queue_task_runner.ImportProgressDialog") as mock_dlg,
+            ):
+                mock_fw.return_value.isRunning.return_value = False
+                q_runner = QueueTaskRunner(host)
+                q_runner.run_import([], set(), lambda *_: None, explicit_entries=entries)
+                init_status = mock_dlg.call_args.kwargs.get("initial_status")
+                self.assertIsNotNone(init_status)
+                self.assertNotEqual(init_status, scanning_text)
+                self.assertIn("Book Alpha.fb2", init_status)
+                self.assertNotEqual(host.bg_calls[0][1].get("detail"), scanning_text)
+
+            with (
+                patch("ui.controllers.library_task_runner.FileImportWorker") as mock_fw2,
+                patch("ui.controllers.library_task_runner.ImportProgressDialog") as mock_dlg2,
+            ):
+                mock_fw2.return_value.isRunning.return_value = False
+                l_runner = LibraryTaskRunner(host)
+                l_runner.start_import_for_reader(entries, library_metadata_policy="prefer_file", on_loaded=lambda *_: None)
+                init_status2 = mock_dlg2.call_args.kwargs.get("initial_status")
+                self.assertIsNotNone(init_status2)
+                self.assertNotEqual(init_status2, scanning_text)
+                self.assertIn("Book Alpha.fb2", init_status2)
+        finally:
+            host.deleteLater()
+
+
+if __name__ == "__main__":
+    unittest.main()
