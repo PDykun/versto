@@ -456,6 +456,12 @@ All personal reading data is stored in an independent SQLite database **`user_st
   - on books: **Reading Status → …**, **Shelves → …**, and **Quotes & Notes...** (with a count badge for saved highlights);
   - on series: **Mark entire series as Read** (asks for confirmation when a series has more than 20 books), **Add unread series volumes to Converter** (queues only books whose status is neither *Read* nor *Dropped*), and **Clear series statuses**.
 
+### Smart Shelves (Rule-Based Dynamic Shelves)
+In addition to manual shelves, Versto supports **Smart Shelves** stored in `user_state.db` (schema v3, included in JSON backups) that dynamically gather books across all connected sources (INPX, local folders, Web Clipper, online libraries) using custom rules:
+- **Built-in presets & rule builder:** open **Library → `…` menu → Smart Shelves…** to create a shelf from scratch or start from presets (*Unread in Series*, *Comics Not on Reader*, *Short Articles < 15 min*, *With Highlights*, *Top Rated 4–5★*, etc.). Combine **AND / OR** conditions on reading status, rating, progress, highlights, notes, series, author, genre, language, format, media type, reading time, manual shelves, source, and **On reader** status, with live match preview and custom sorting.
+- **Offline "Not on Reader" matching:** whenever a reader is scanned or books are deleted/restored on it, Versto persists a device inventory snapshot (`device_inventory`) in `user_state.db`. While the reader is connected, smart shelves use live device keys (*Live*); when disconnected, they seamlessly fall back to the last saved snapshot (*Snapshot*).
+- **Local UI, OPDS & Web Shelf:** smart shelves appear in the Library source rail and source dropdown (with inline filtering and batch Send to Converter / Send to Reader actions), and are automatically exposed in the built-in OPDS server under **`/opds/shelves`** (`✦ <Name>`, `/opds/shelves/smart/<id>`) and as filter pills on the Web Shelf (**`/libraries?smart=<id>`**).
+
 ### Quotes, Notes & Obsidian / Markdown Export
 Highlights and annotations pulled from e-readers (Kobo, Kindle, PocketBook, KOReader via **Pull Progress**) or added manually are stored in `user_state.db` linked to each book:
 - Open **Quotes & Notes...** from a book's context menu to browse, edit, filter, or remove individual highlights and notes.
