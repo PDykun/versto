@@ -407,6 +407,14 @@ class _LanOpdsHandlerMixin:
                     "link_type": MIME_ACQ,
                     "summary": tr("lan_server.web_books_count", count=cnt),
                 })
+            for sm in owner.user_state_store.list_smart_shelves():
+                nav_items.append({
+                    "id": f"urn:versto:opds:shelves:smart:{sm.id}",
+                    "title": f"✦ {sm.name}",
+                    "href": f"{prefix}/opds/shelves/smart/{sm.id}",
+                    "link_type": MIME_ACQ,
+                    "summary": tr("lan_server.opds_smart_shelf_summary"),
+                })
             body = render_navigation_feed(
                 prefix,
                 feed_id="urn:versto:opds:shelves",
@@ -461,6 +469,35 @@ class _LanOpdsHandlerMixin:
                 prefix,
                 feed_id=f"urn:versto:opds:shelves:shelf:{sid}:p{page}",
                 title=sh.name,
+                books=slice_books,
+                self_href=self._opds_page_href(base, page),
+                prev_href=self._opds_page_href(base, page - 1) if page > 1 else "",
+                next_href=self._opds_page_href(base, page + 1) if has_next else "",
+                convert_format=conv_fmt,
+                can_convert=can_convert,
+                app_name=owner.app_name,
+            )
+            self._send_bytes(HTTPStatus.OK, body, MIME_ACQ, extra_headers={"Cache-Control": "no-store"}, head_only=head_only)
+            return True
+
+        if len(opds_segments) == 3 and opds_segments[1] == "smart" and opds_segments[2].isdigit():
+            if owner.user_state_store is None:
+                self._send_error_text(HTTPStatus.NOT_FOUND, "Reading tracker unavailable", head_only=head_only)
+                return True
+            sid = int(opds_segments[2])
+            sm = owner.user_state_store.get_smart_shelf(sid)
+            if sm is None:
+                self._send_error_text(HTTPStatus.NOT_FOUND, "Smart shelf not found", head_only=head_only)
+                return True
+            result = owner.evaluate_smart_shelf_for_server(sm)
+            all_books = owner.smart_shelf_items_to_opds_books(result)
+            slice_books = all_books[offset : offset + page_size]
+            has_next = (offset + len(slice_books)) < len(all_books)
+            base = f"{prefix}/opds/shelves/smart/{sid}"
+            body = render_inpx_acquisition_feed(
+                prefix,
+                feed_id=f"urn:versto:opds:shelves:smart:{sid}:p{page}",
+                title=sm.name,
                 books=slice_books,
                 self_href=self._opds_page_href(base, page),
                 prev_href=self._opds_page_href(base, page - 1) if page > 1 else "",

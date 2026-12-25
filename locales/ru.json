@@ -2214,6 +2214,7 @@
     "opds_section_genres_desc": "Разделы библиотеки по жанрам",
     "opds_section_shelves": "Мои полки и статусы",
     "opds_section_shelves_desc": "Трекер чтения и пользовательские полки",
+    "opds_smart_shelf_summary": "Умная полка (динамические правила)",
     "chk_keep_background": "Оставить работать в фоне после закрытия окна",
     "btn_stop_server": "Остановить сервер",
     "btn_minimize_bg": "Свернуть в фон",

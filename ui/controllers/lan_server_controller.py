@@ -567,6 +567,11 @@ class LanServerController(ContextAwareController):
             filename_tokens=self.app_settings.get("filename_tokens"),
             app_filename_mode=str(self.app_settings.get("filename_mode", "default") or "default"),
             on_transfer=self._on_lan_transfer_event,
+            live_reader_keys_provider=(
+                self.build_smart_shelf_live_reader_keys
+                if hasattr(self, "build_smart_shelf_live_reader_keys")
+                else None
+            ),
             **clipper_kwargs,
         )
         srv.update_queue_snapshot(books)

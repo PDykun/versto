@@ -661,6 +661,8 @@ def render_libraries_html(
     items: list[tuple[int, object]],
     *,
     sources: list[tuple[str, str, int]],
+    smart_shelves: list[tuple[int, str]] | None = None,
+    selected_smart_shelf_id: int | None = None,
     total_all: int,
     total_filtered: int,
     selected_source_id: str = "",
@@ -686,9 +688,11 @@ def render_libraries_html(
 
     source_names = {sid: sname for sid, sname, _cnt in sources}
 
-    def _lib_href(*, src: str = "", q: str = "", pg: int = 1) -> str:
+    def _lib_href(*, src: str = "", smart: int | None = None, q: str = "", pg: int = 1) -> str:
         params: dict[str, str] = {}
-        if src:
+        if smart is not None:
+            params["smart"] = str(int(smart))
+        elif src:
             params["source"] = src
         if q:
             params["q"] = q
@@ -707,27 +711,36 @@ def render_libraries_html(
         "</nav>"
     )
 
+    smart_list = list(smart_shelves or ())
     pills: list[str] = []
-    all_cls = "pill pill-active" if not selected_source_id else "pill"
+    all_cls = "pill pill-active" if (not selected_source_id and selected_smart_shelf_id is None) else "pill"
     all_lbl = html.escape(tr("lan_server.web_libraries_all", count=total_all), quote=True)
     pills.append(f'<a class="{all_cls}" href="{html.escape(_lib_href(q=query), quote=True)}">{all_lbl}</a>')
     for sid, sname, scnt in sources:
-        p_cls = "pill pill-active" if sid == selected_source_id else "pill"
+        p_cls = "pill pill-active" if (selected_smart_shelf_id is None and sid == selected_source_id) else "pill"
         p_lbl = html.escape(f"{sname} ({scnt})", quote=True)
         pills.append(f'<a class="{p_cls}" href="{html.escape(_lib_href(src=sid, q=query), quote=True)}">{p_lbl}</a>')
-    pills_html = f'<div class="pills">{"".join(pills)}</div>' if len(sources) > 1 else ""
+    for sm_id, sm_name in smart_list:
+        p_cls = "pill pill-active" if (selected_smart_shelf_id is not None and int(sm_id) == int(selected_smart_shelf_id)) else "pill"
+        p_lbl = html.escape(f"✦ {sm_name}", quote=True)
+        pills.append(f'<a class="{p_cls}" href="{html.escape(_lib_href(smart=sm_id, q=query), quote=True)}">{p_lbl}</a>')
+    pills_html = f'<div class="pills">{"".join(pills)}</div>' if (len(sources) > 1 or bool(smart_list)) else ""
 
     hidden_src = (
-        f'<input type="hidden" name="source" value="{html.escape(selected_source_id, quote=True)}">'
-        if selected_source_id
-        else ""
+        f'<input type="hidden" name="smart" value="{int(selected_smart_shelf_id)}">'
+        if selected_smart_shelf_id is not None
+        else (
+            f'<input type="hidden" name="source" value="{html.escape(selected_source_id, quote=True)}">'
+            if selected_source_id
+            else ""
+        )
     )
     search_ph = html.escape(tr("lan_server.web_libraries_search_placeholder"), quote=True)
     search_btn = html.escape(tr("lan_server.web_libraries_search_btn"), quote=True)
     reset_html = ""
     if query:
         reset_lbl = html.escape(tr("lan_server.web_libraries_reset_btn"), quote=True)
-        reset_html = f'<a class="btn btn-secondary" href="{html.escape(_lib_href(src=selected_source_id), quote=True)}">{reset_lbl}</a>'
+        reset_html = f'<a class="btn btn-secondary" href="{html.escape(_lib_href(src=selected_source_id, smart=selected_smart_shelf_id), quote=True)}">{reset_lbl}</a>'
     search_html = (
         f'<form class="search-bar" method="GET" action="{prefix}/libraries">'
         f"{hidden_src}"
@@ -839,13 +852,13 @@ def render_libraries_html(
     pager_html = ""
     if total_pages > 1:
         prev_html = (
-            f'<a class="btn btn-secondary" href="{html.escape(_lib_href(src=selected_source_id, q=query, pg=page - 1), quote=True)}">'
+            f'<a class="btn btn-secondary" href="{html.escape(_lib_href(src=selected_source_id, smart=selected_smart_shelf_id, q=query, pg=page - 1), quote=True)}">'
             f"{html.escape(tr('lan_server.web_page_prev'), quote=True)}</a>"
             if page > 1
             else "<span></span>"
         )
         next_html = (
-            f'<a class="btn btn-secondary" href="{html.escape(_lib_href(src=selected_source_id, q=query, pg=page + 1), quote=True)}">'
+            f'<a class="btn btn-secondary" href="{html.escape(_lib_href(src=selected_source_id, smart=selected_smart_shelf_id, q=query, pg=page + 1), quote=True)}">'
             f"{html.escape(tr('lan_server.web_page_next'), quote=True)}</a>"
             if page < total_pages
             else "<span></span>"

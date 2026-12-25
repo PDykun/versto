@@ -186,6 +186,7 @@ class LanDeliveryServer:
         on_cloud_book_downloaded=None,
         filename_tokens=None,
         app_filename_mode: str = "",
+        live_reader_keys_provider=None,
     ) -> None:
         self.app_name = app_name
         self.app_version = app_version
@@ -209,6 +210,7 @@ class LanDeliveryServer:
         self.inpx_books_dir = str(inpx_books_dir or "").strip()
         self.user_state_store = user_state_store
         self.online_catalog_index = online_catalog_index
+        self._live_reader_keys_provider = live_reader_keys_provider
         self._local_folder_sources: list = list(local_folder_sources or [])
         self._local_sources_by_id: dict[str, object] = {
             str(getattr(src, "source_id", "")): src
@@ -1140,6 +1142,61 @@ class LanDeliveryServer:
         rows.sort(key=lambda r: (str(r.get("author") or "").lower(), str(r.get("title") or "").lower()))
         return rows
 
+    def _get_live_reader_keys(self) -> frozenset[str] | None:
+        provider = self._live_reader_keys_provider
+        if not callable(provider):
+            return None
+        try:
+            keys = provider()
+        except Exception as exc:
+            logger.debug("LAN-сервер: не удалось получить live-ключи ридера: %s", exc)
+            return None
+        if keys is None:
+            return None
+        return frozenset(str(k) for k in keys if k)
+
+    def evaluate_smart_shelf_for_server(self, shelf):
+        """Вычисляет умную полку в контексте доступных LAN-серверу каталогов и инвентаря ридера."""
+        from core.smart_shelves import evaluate_smart_shelf
+
+        return evaluate_smart_shelf(
+            shelf,
+            self.user_state_store,
+            inpx_index=self.inpx_index if self.has_inpx else None,
+            online_catalog_index=self.online_catalog_index if self.has_downloaded_libraries else None,
+            source_configs=self._local_folder_sources,
+            live_reader_keys=self._get_live_reader_keys(),
+            include_cloud_online=self.on_demand_download,
+        )
+
+    def smart_shelf_items_to_opds_books(self, result) -> list[dict]:
+        """Преобразует элементы вычисленной умной полки в список записей для OPDS-фида."""
+        from core.online_libraries.models import get_book_local_files
+
+        rows: list[dict] = []
+        for item in getattr(result, "items", ()) or ():
+            if item.source_kind == "inpx" and isinstance(item.inpx_row, dict):
+                if self.has_inpx:
+                    rows.append(item.inpx_row)
+                continue
+            if item.remote_book is not None and item.local_rowid is not None:
+                if item.source_id not in self._local_sources_by_id:
+                    continue
+                book = item.remote_book
+                has_local = bool(
+                    str(getattr(book, "local_path", "") or "").strip()
+                    or get_book_local_files(book, verify_exists=False)
+                )
+                if not has_local and not (self.on_demand_download and not getattr(book, "is_drm_only", False)):
+                    continue
+                rows.append({
+                    "_local_rowid": int(item.local_rowid),
+                    "_remote_book": book,
+                    "author": book.author_display,
+                    "title": book.title,
+                })
+        return rows
+
     def render_queue_html(self) -> bytes:
         """Формирует лёгкую HTML-страницу с очередью конвертера (оптимизирована для браузеров e-ink)."""
         has_libs = self.has_downloaded_libraries
@@ -1154,22 +1211,63 @@ class LanDeliveryServer:
             libraries_books_count=total_libs,
         )
 
-    def render_libraries_html(self, *, source_id: str = "", query: str = "", page: int = 1) -> bytes:
+    def render_libraries_html(
+        self,
+        *,
+        source_id: str = "",
+        smart_shelf_id: int | None = None,
+        query: str = "",
+        page: int = 1,
+    ) -> bytes:
         """Формирует HTML-страницу скачанных книг всех подключённых библиотек для веб-полки."""
-        from core.online_libraries.models import MEDIA_TYPE_COMIC, MEDIA_TYPE_TEXT
+        from core.online_libraries.models import MEDIA_TYPE_COMIC, MEDIA_TYPE_TEXT, get_book_local_files
 
         entries, total_all = self.get_downloaded_libraries_counts()
         page_size = self.opds_page_size
         eff_page = max(1, int(page or 1))
         offset = (eff_page - 1) * page_size
         clean_q = str(query or "").strip()
-        clean_sid = str(source_id or "").strip()
+        clean_sid = str(source_id or "").strip() if smart_shelf_id is None else ""
         st_filter = "available" if self.on_demand_download else "downloaded"
+
+        smart_shelves_list: list[tuple[int, str]] = []
+        selected_smart_obj = None
+        if self.user_state_store is not None:
+            try:
+                for sh in self.user_state_store.list_smart_shelves():
+                    smart_shelves_list.append((int(sh.id), str(sh.name)))
+                    if smart_shelf_id is not None and int(sh.id) == int(smart_shelf_id):
+                        selected_smart_obj = sh
+            except Exception as exc:
+                logger.debug("LAN-сервер: не удалось получить список умных полок: %s", exc)
 
         items: list[tuple[int, object]] = []
         total_filtered = 0
         if self.has_downloaded_libraries:
-            if clean_sid:
+            if selected_smart_obj is not None:
+                res = self.evaluate_smart_shelf_for_server(selected_smart_obj)
+                q_low = clean_q.lower()
+                matched: list[tuple[int, object]] = []
+                for it in res.items:
+                    if it.remote_book is None or it.local_rowid is None:
+                        continue
+                    if it.source_id not in self._local_sources_by_id:
+                        continue
+                    book = it.remote_book
+                    has_local = bool(
+                        str(getattr(book, "local_path", "") or "").strip()
+                        or get_book_local_files(book, verify_exists=False)
+                    )
+                    if not has_local and not (self.on_demand_download and not getattr(book, "is_drm_only", False)):
+                        continue
+                    if q_low:
+                        hay = f"{it.title} {it.author} {it.series}".lower()
+                        if q_low not in hay:
+                            continue
+                    matched.append((int(it.local_rowid), book))
+                total_filtered = len(matched)
+                items = matched[offset : offset + page_size]
+            elif clean_sid:
                 src = self.get_local_folder_source(clean_sid)
                 if src is not None:
                     mtypes = tuple(getattr(src, "include_media_types", ()) or (MEDIA_TYPE_TEXT, MEDIA_TYPE_COMIC))
@@ -1198,6 +1296,8 @@ class LanDeliveryServer:
         return _render_libraries_html(
             items,
             sources=entries,
+            smart_shelves=smart_shelves_list,
+            selected_smart_shelf_id=int(selected_smart_obj.id) if selected_smart_obj is not None else None,
             total_all=total_all,
             total_filtered=total_filtered,
             selected_source_id=clean_sid,

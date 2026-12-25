@@ -326,13 +326,29 @@ class _LanRequestHandler(_LanClipperHandlerMixin, _LanKosyncHandlerMixin, _LanOp
             if segments == ["libraries"]:
                 qs = urllib.parse.parse_qs(parsed_url.query)
                 src_id = str((qs.get("source") or [""])[0]).strip()
-                if src_id and owner.get_local_folder_source(src_id) is None:
+                smart_raw = str((qs.get("smart") or [""])[0]).strip()
+                smart_id: int | None = None
+                if smart_raw:
+                    if not smart_raw.isdigit() or owner.user_state_store is None:
+                        self._send_error_text(HTTPStatus.NOT_FOUND, "Smart shelf not found", head_only=head_only)
+                        return
+                    smart_id = int(smart_raw)
+                    if owner.user_state_store.get_smart_shelf(smart_id) is None:
+                        self._send_error_text(HTTPStatus.NOT_FOUND, "Smart shelf not found", head_only=head_only)
+                        return
+                    src_id = ""
+                elif src_id and owner.get_local_folder_source(src_id) is None:
                     self._send_error_text(HTTPStatus.NOT_FOUND, "Library not found", head_only=head_only)
                     return
                 q_text = str((qs.get("q") or [""])[0]).strip()
                 page_raw = str((qs.get("page") or ["1"])[0]).strip()
                 page = max(1, int(page_raw)) if page_raw.isdigit() else 1
-                body = owner.render_libraries_html(source_id=src_id, query=q_text, page=page)
+                body = owner.render_libraries_html(
+                    source_id=src_id,
+                    smart_shelf_id=smart_id,
+                    query=q_text,
+                    page=page,
+                )
                 self._send_bytes(
                     HTTPStatus.OK,
                     body,
