@@ -500,50 +500,96 @@ class QueueTableMenusMixin(ContextAwareController):
             ):
                 self._hydrate_lazy_library_book_async(item_id, data)
 
+    def _apply_hydrated_library_data(self, item_id, file_meta, cov_bytes, cov_mime):
+        """Применяет фоново загруженные метаданные и обложку к ленивой книге очереди и обновляет карточки/инспектор."""
+        from core.fb2_processor import copy_meta_dict
+
+        live = self.files_data.get(item_id) if hasattr(self, "files_data") else None
+        if live is None:
+            return
+        live["lazy_cover_pending"] = False
+        if isinstance(file_meta, dict) and file_meta:
+            if live.get("orig_meta") is None:
+                live["orig_meta"] = copy_meta_dict(file_meta)
+            live_meta = live.get("meta")
+            baseline_meta = live.get("baseline_meta")
+            if isinstance(live_meta, dict):
+                if not isinstance(baseline_meta, dict):
+                    baseline_meta = {}
+                    live["baseline_meta"] = baseline_meta
+                for key in (
+                    "annotation",
+                    "publisher",
+                    "isbn",
+                    "translator_last",
+                    "translator_first",
+                    "translator_middle",
+                    "first",
+                    "last",
+                    "mid",
+                    "series",
+                    "num",
+                    "title",
+                    "lang",
+                ):
+                    file_val = str(file_meta.get(key) or "").strip()
+                    if not file_val:
+                        continue
+                    if not str(live_meta.get(key) or "").strip() and not str(baseline_meta.get(key) or "").strip():
+                        live_meta[key] = file_meta[key]
+                        baseline_meta[key] = file_meta[key]
+                        if key == "annotation":
+                            rich = bool(file_meta.get("annotation_has_rich_xml", False))
+                            live_meta["annotation_has_rich_xml"] = rich
+                            baseline_meta["annotation_has_rich_xml"] = rich
+                if not live_meta.get("genres") and not baseline_meta.get("genres") and file_meta.get("genres"):
+                    live_meta["genres"] = list(file_meta["genres"])
+                    baseline_meta["genres"] = list(file_meta["genres"])
+                if not live_meta.get("extra_translators_count") and file_meta.get("extra_translators_count"):
+                    cnt = int(file_meta.get("extra_translators_count") or 0)
+                    live_meta["extra_translators_count"] = cnt
+                    baseline_meta["extra_translators_count"] = cnt
+        live["orig_cover_bytes"] = cov_bytes
+        live["orig_cover_mime"] = cov_mime
+        if not live.get("cover_modified", False):
+            live["cover_bytes"] = cov_bytes
+            live["cover_mime"] = cov_mime
+
+        cv = _cv(self)
+        cards_model = getattr(cv, "converter_cards_model", None) if cv is not None else None
+        if cards_model is not None and hasattr(cards_model, "notify_item_changed"):
+            cards_model.notify_item_changed(item_id)
+
+        cur_rows = self._get_selected_visible_rows() or self._get_active_visible_rows()
+        if cur_rows and cv is not None and getattr(cv, "table", None) is not None:
+            selected_ids = []
+            for r in cur_rows:
+                it = cv.table.item(r, 0)
+                if it is not None:
+                    selected_ids.append(it.data(Qt.ItemDataRole.UserRole))
+            if selected_ids and selected_ids[0] == item_id:
+                self.render_cover_preview(live.get("cover_bytes"), bool(live.get("cover_modified", False)))
+            if item_id in selected_ids and getattr(cv, "converter_inspector", None) is not None:
+                cv.converter_inspector.sync_selection(self._get_active_visible_rows() or cur_rows)
+
+    def _enqueue_lazy_hydration(self, items, *, priority_item_id=None):
+        """Ставит ленивые книги очереди в единый последовательный воркер гидратации."""
+        if not items or not hasattr(self, "_get_queue_task_runner"):
+            return None
+        return self._get_queue_task_runner().enqueue_lazy_hydration(
+            items,
+            self._apply_hydrated_library_data,
+            priority_item_id=priority_item_id,
+        )
+
     def _hydrate_lazy_library_book_async(self, item_id, data):
-        """Подгружает обложку и исходные метаданные (orig_meta) из архива по требованию при выборе строки."""
+        """Приоритизирует подгрузку обложки и метаданных выбранной ленивой книги в едином воркере."""
         path = str(data.get("path") or "")
         archive_entry = data.get("archive_entry")
         if not path:
             data["lazy_cover_pending"] = False
             return
-
-        def _load(p=path, ae=archive_entry):
-            from core.fb2.xml_io import _parse_fb2_root
-            from core.fb2_processor import extract_cover_from_fb2, load_book_xml, parse_metadata
-
-            xml_bytes = load_book_xml(p, ae)
-            if not xml_bytes:
-                return None, None, None
-            root = _parse_fb2_root(xml_bytes)
-            file_meta = parse_metadata(xml_bytes, root=root)
-            cov_bytes, cov_mime = extract_cover_from_fb2(xml_bytes, root=root)
-            return file_meta, cov_bytes, cov_mime
-
-        def _done(res, err, iid=item_id):
-            from core.fb2_processor import copy_meta_dict
-
-            live = self.files_data.get(iid) if hasattr(self, "files_data") else None
-            if live is None:
-                return
-            live["lazy_cover_pending"] = False
-            if err is not None or not res:
-                return
-            file_meta, cov_bytes, cov_mime = res
-            if isinstance(file_meta, dict) and file_meta and live.get("orig_meta") is None:
-                live["orig_meta"] = copy_meta_dict(file_meta)
-            live["orig_cover_bytes"] = cov_bytes
-            live["orig_cover_mime"] = cov_mime
-            if not live.get("cover_modified", False):
-                live["cover_bytes"] = cov_bytes
-                live["cover_mime"] = cov_mime
-            cur_rows = self._get_selected_visible_rows() or self._get_active_visible_rows()
-            if cur_rows and _cv(self) is not None and getattr(_cv(self), "table", None) is not None:
-                it0 = _cv(self).table.item(cur_rows[0], 0)
-                if it0 is not None and it0.data(Qt.ItemDataRole.UserRole) == iid:
-                    self.render_cover_preview(live.get("cover_bytes"), bool(live.get("cover_modified", False)))
-
-        self._get_queue_task_runner().run_latest_bg("queue_cover", _load, _done)
+        self._enqueue_lazy_hydration([(item_id, path, archive_entry)], priority_item_id=item_id)
 
     def on_table_selection_changed(self):
         selected_rows = self._get_selected_visible_rows()

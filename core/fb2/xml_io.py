@@ -27,9 +27,16 @@ from core.fs_utils import (
 )
 from core.xml_security import XmlSecurityError, check_xml_prolog_safe
 from core.zip_security import (
+    ZIP_BUFFERED_READ_SIZE,
     ZipReadBudget,
     ZipSecurityError,
+    _can_use_fast_zip_read,
+    get_cached_zip_dir,
+    is_real_zipfile_class,
+    open_zipfile_buffered,
     read_zip_entry_fast,
+    read_zip_entry_from_fp,
+    store_cached_zip_dir,
     validate_zip_entries_count,
 )
 
@@ -46,9 +53,15 @@ _ATTR_ID_RE = re.compile(r'\bid\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
 _ATTR_CTYPE_RE = re.compile(r'content-type\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
 
 
-def _read_zip_entry_limited(zf, member_name, max_bytes=MAX_FB2_XML_BYTES, budget=None):
+def _read_zip_entry_limited(zf, member_name, max_bytes=MAX_FB2_XML_BYTES, budget=None, *, cancel_event=None):
     """Безопасно читает запись из ZIP-архива с защитой от zip-бомб и поддельных заголовков."""
-    return read_zip_entry_fast(zf, member_name, max_bytes=max_bytes, budget=budget)
+    return read_zip_entry_fast(
+        zf,
+        member_name,
+        max_bytes=max_bytes,
+        budget=budget,
+        cancel_event=cancel_event,
+    )
 
 
 def _win_io_path(filepath):
@@ -387,7 +400,7 @@ def extract_all_fb2_from_file(filepath):
     return [(sk, dn, xb) for sk, _ae, dn, xb in iter_fb2_from_file(filepath)]
 
 
-def load_book_xml(filepath, archive_entry=None, *, zf=None):
+def load_book_xml(filepath, archive_entry=None, *, zf=None, cancel_event=None):
     """Лениво загружает сырые байты FB2 с диска, из ZIP-архива или преобразует FB3/EPUB/документы в FB2."""
     from core.logger import trace_action
 
@@ -398,23 +411,56 @@ def load_book_xml(filepath, archive_entry=None, *, zf=None):
         archive_entry=archive_entry,
         reused_zf=zf is not None,
     ) as tr:
-        data = _load_book_xml_impl(filepath, archive_entry=archive_entry, zf=zf)
+        data = _load_book_xml_impl(filepath, archive_entry=archive_entry, zf=zf, cancel_event=cancel_event)
         if tr.enabled:
             tr.set(status="ok" if data else "skip", bytes=len(data) if data else 0)
         return data
 
 
-def _load_book_xml_impl(filepath, archive_entry=None, *, zf=None):
+def _load_book_xml_impl(filepath, archive_entry=None, *, zf=None, cancel_event=None):
     io_path = _win_io_path(filepath) if filepath else ""
     if not filepath or (zf is None and not os.path.isfile(io_path)):
         return None
     try:
         if archive_entry is not None:
             if zf is not None:
-                raw = _read_zip_entry_limited(zf, archive_entry)
+                raw = _read_zip_entry_limited(zf, archive_entry, cancel_event=cancel_event)
             else:
-                with zipfile.ZipFile(io_path, 'r') as z:
-                    raw = _read_zip_entry_limited(z, archive_entry)
+                real_zf = is_real_zipfile_class()
+                cached_dir = get_cached_zip_dir(io_path) if real_zf else None
+                raw = None
+                if cached_dir is not None:
+                    meta = cached_dir.get(archive_entry)
+                    if meta is None:
+                        meta = cached_dir.get_by_basename_lower(archive_entry)
+                    if meta is None:
+                        raise KeyError(f"There is no item named {archive_entry!r} in the archive")
+                    if _can_use_fast_zip_read(meta, MAX_FB2_XML_BYTES):
+                        with open(io_path, "rb", buffering=ZIP_BUFFERED_READ_SIZE) as fp:
+                            raw = read_zip_entry_from_fp(
+                                fp,
+                                meta,
+                                max_bytes=MAX_FB2_XML_BYTES,
+                                cancel_event=cancel_event,
+                            )
+                if raw is None:
+                    with open_zipfile_buffered(io_path) as z:
+                        if real_zf:
+                            store_cached_zip_dir(io_path, z)
+                        member_info = None
+                        try:
+                            member_info = z.getinfo(archive_entry)
+                        except KeyError:
+                            target_low = os.path.basename(str(archive_entry).replace("\\", "/")).lower()
+                            for info in z.infolist():
+                                if info.is_dir():
+                                    continue
+                                if os.path.basename(info.filename.replace("\\", "/")).lower() == target_low:
+                                    member_info = info
+                                    break
+                        if member_info is None:
+                            raise KeyError(f"There is no item named {archive_entry!r} in the archive")
+                        raw = _read_zip_entry_limited(z, member_info, cancel_event=cancel_event)
             if raw and str(archive_entry).lower().endswith('.fb3'):
                 from core.fb3_importer import fb3_bytes_to_fb2_bytes
                 return fb3_bytes_to_fb2_bytes(raw, source_name=os.path.basename(archive_entry))
@@ -447,6 +493,8 @@ def _load_book_xml_impl(filepath, archive_entry=None, *, zf=None):
         if low.endswith('.zip'):
             return extract_fb2_xml(filepath)
         return _read_plain_file_limited(filepath)
+    except InterruptedError:
+        raise
     except Exception as e:
         logger.warning("Не удалось прочитать исходную книгу %s (%s): %s", filepath, archive_entry or "", e)
         return None

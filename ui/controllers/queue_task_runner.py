@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import QWidget
 
 from core.i18n import tr
 from core.logger import debug_event, get_logger
-from core.workers import BackgroundTaskWorker, FileImportWorker, ProgressTaskWorker
+from core.workers import BackgroundTaskWorker, FileImportWorker, ProgressTaskWorker, QueueHydrationWorker
 from ui.dialogs import ImportProgressDialog, show_themed_message
 
 logger = get_logger("queue")
@@ -240,6 +240,45 @@ class QueueTaskRunner:
 
         worker.finished_task.connect(_handle_done)
         worker.finished.connect(worker.deleteLater)
+        worker.start()
+        return worker
+
+    def enqueue_lazy_hydration(
+        self,
+        items: list[tuple[str, str, str | None]],
+        on_item_hydrated: Callable[[str, Any, Any, Any], None],
+        *,
+        priority_item_id: str | None = None,
+    ) -> QueueHydrationWorker | None:
+        """Последовательно подгружает обложки и метаданные ленивых книг очереди без конкуренции за диск/SMB."""
+        if self.is_closing() or not items:
+            return None
+        existing = getattr(self._host, "_hydration_worker", None)
+        if (
+            existing is not None
+            and self._is_worker_running(existing)
+            and existing.enqueue(items, priority_item_id=priority_item_id)
+        ):
+            return existing
+        worker = QueueHydrationWorker(
+            items,
+            priority_item_id=priority_item_id,
+            parent=self._parent_widget(),
+        )
+        self._host._hydration_worker = worker
+
+        def _handle_hydrated(item_id: str, file_meta: Any, cov_bytes: Any, cov_mime: Any) -> None:
+            if self.is_closing():
+                return
+            on_item_hydrated(item_id, file_meta, cov_bytes, cov_mime)
+
+        def _handle_finished(w: QueueHydrationWorker = worker) -> None:
+            if getattr(self._host, "_hydration_worker", None) is w:
+                self._host._hydration_worker = None
+            w.deleteLater()
+
+        worker.item_hydrated.connect(_handle_hydrated)
+        worker.finished.connect(_handle_finished)
         worker.start()
         return worker
 

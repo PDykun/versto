@@ -30,6 +30,7 @@ _CHANNEL_REQ_ATTRS: dict[str, str] = {
 }
 
 _PREVIEW_CHANNELS = frozenset({"preview", "_lib_preview_req_id"})
+_MAX_CONCURRENT_PREVIEW_WORKERS = 2
 
 
 class LibraryTaskRunner:
@@ -101,11 +102,19 @@ class LibraryTaskRunner:
             setattr(self._host, attr, registry)
         return registry
 
-    def _has_active_preview_worker(self) -> bool:
-        if self._is_worker_running(getattr(self._host, "_lib_preview_worker", None)):
-            return True
+    def _active_preview_worker_count(self) -> int:
+        seen: set[int] = set()
+        count = 0
+        single = getattr(self._host, "_lib_preview_worker", None)
+        if single is not None and self._is_worker_running(single):
+            seen.add(id(single))
+            count += 1
         reg = getattr(self._host, "_lib_preview_workers", None) or ()
-        return any(self._is_worker_running(w) for w in list(reg))
+        for w in list(reg):
+            if id(w) not in seen and self._is_worker_running(w):
+                seen.add(id(w))
+                count += 1
+        return count
 
     def _launch_query_worker(
         self,
@@ -170,7 +179,11 @@ class LibraryTaskRunner:
                 w.deleteLater()
             except RuntimeError:
                 pass
-            if preview_flag and self._pending_preview is not None and not self._has_active_preview_worker():
+            if (
+                preview_flag
+                and self._pending_preview is not None
+                and self._active_preview_worker_count() < _MAX_CONCURRENT_PREVIEW_WORKERS
+            ):
                 pending = self._pending_preview
                 self._pending_preview = None
                 p_ch, p_work, p_on_done, p_allow, p_ev, p_rid = pending
@@ -205,8 +218,9 @@ class LibraryTaskRunner:
     ) -> bool:
         """Запускает фоновую задачу по схеме latest-wins с защитой от _closing и reentrancy.
 
-        Канал ``preview`` сериализуется (не более одного активного воркера одновременно),
-        чтобы при быстром пролистывании списка книг не накапливались конкурирующие I/O-потоки.
+        Для канала ``preview`` допускается до ``_MAX_CONCURRENT_PREVIEW_WORKERS`` (2) активных воркеров,
+        чтобы один медленный холодный архив на SMB не блокировал переключение на другую книгу,
+        а дальнейшие быстрые клики схлопывались в ``_pending_preview`` без шторма потоков.
         """
         if self.is_closing():
             return False
@@ -218,7 +232,7 @@ class LibraryTaskRunner:
         if cancel_event is not None:
             self._channel_cancel_events[attr] = cancel_event
         is_preview = channel in _PREVIEW_CHANNELS
-        if is_preview and self._has_active_preview_worker():
+        if is_preview and self._active_preview_worker_count() >= _MAX_CONCURRENT_PREVIEW_WORKERS:
             self._pending_preview = (channel, work, on_done, allow_during_indexing, cancel_event, req_id)
             debug_event(logger, "worker.library.preview_queued", channel=channel, req_id=req_id)
             return True

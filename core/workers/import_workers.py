@@ -932,3 +932,137 @@ class InpxIndexWorker(QThread):
             finally:
                 if index is not None:
                     index.close()
+
+
+class QueueHydrationWorker(QThread):
+    """Единый последовательный фоновый воркер подгрузки обложек и полных метаданных для ленивых книг очереди."""
+
+    item_hydrated = pyqtSignal(str, object, object, object)
+
+    def __init__(self, items=None, *, priority_item_id=None, parent=None):
+        super().__init__(parent)
+        self._lock = threading.Lock()
+        self._cancel_event = threading.Event()
+        self._pending: dict[str, tuple[str, str | None]] = {}
+        self._order: list[str] = []
+        self._priority_id: str | None = None
+        self._last_path: str = ""
+        self._exited = False
+        if items:
+            self.enqueue(items, priority_item_id=priority_item_id)
+
+    def cancel(self):
+        self._cancel_event.set()
+        self.requestInterruption()
+
+    def enqueue(self, items, *, priority_item_id=None) -> bool:
+        """Добавляет книги в очередь гидратации и при необходимости повышает приоритет выбранной строки."""
+        with self._lock:
+            if self._exited or self._cancel_event.is_set():
+                return False
+            for item_id, path, archive_entry in items or ():
+                if not item_id or not path:
+                    continue
+                if item_id not in self._pending:
+                    self._order.append(item_id)
+                self._pending[item_id] = (str(path), archive_entry)
+            if priority_item_id and priority_item_id in self._pending:
+                self._priority_id = priority_item_id
+            return True
+
+    def prioritize(self, item_id: str) -> None:
+        """Переводит указанную книгу в начало очереди гидратации."""
+        with self._lock:
+            if item_id and item_id in self._pending:
+                self._priority_id = item_id
+
+    def _pop_next(self) -> tuple[str, str, str | None] | None:
+        with self._lock:
+            if self._cancel_event.is_set() or self.isInterruptionRequested():
+                self._exited = True
+                return None
+            if self._priority_id and self._priority_id in self._pending:
+                iid = self._priority_id
+                self._priority_id = None
+                path, ae = self._pending.pop(iid)
+                self._last_path = path
+                return iid, path, ae
+            self._priority_id = None
+            if self._last_path:
+                same_archive = [
+                    (iid, rec[0], rec[1])
+                    for iid in self._order
+                    if (rec := self._pending.get(iid)) is not None and rec[0] == self._last_path
+                ]
+                if same_archive:
+                    chosen_iid = same_archive[0][0]
+                    if len(same_archive) > 1:
+                        from core.zip_security import get_cached_zip_dir, is_real_zipfile_class
+
+                        cached_cd = get_cached_zip_dir(self._last_path) if is_real_zipfile_class() else None
+                        if cached_cd is not None:
+                            best_offset = 1 << 62
+                            for cand_iid, _cand_path, cand_ae in same_archive:
+                                if not cand_ae:
+                                    continue
+                                meta = cached_cd.get(cand_ae) or cached_cd.get_by_basename_lower(cand_ae)
+                                offset = int(meta.header_offset) if meta is not None else (1 << 62)
+                                if offset < best_offset:
+                                    best_offset = offset
+                                    chosen_iid = cand_iid
+                    rec = self._pending.pop(chosen_iid)
+                    return chosen_iid, rec[0], rec[1]
+            while self._order:
+                iid = self._order.pop(0)
+                rec = self._pending.pop(iid, None)
+                if rec is not None:
+                    self._last_path = rec[0]
+                    return iid, rec[0], rec[1]
+            self._exited = True
+            return None
+
+    def run(self):
+        from core.fb2.xml_io import _parse_fb2_root
+
+        processed = 0
+        t_all = time.perf_counter() if logger.isEnabledFor(10) else 0.0
+        while True:
+            nxt = self._pop_next()
+            if nxt is None:
+                break
+            item_id, path, archive_entry = nxt
+            t0 = time.perf_counter() if logger.isEnabledFor(10) else 0.0
+            file_meta = None
+            cov_bytes = None
+            cov_mime = None
+            try:
+                xml_bytes = load_book_xml(path, archive_entry)
+                if xml_bytes:
+                    root = _parse_fb2_root(xml_bytes)
+                    file_meta = parse_metadata(xml_bytes, root=root)
+                    cov_bytes, cov_mime = extract_cover_from_fb2(xml_bytes, root=root)
+            except Exception as e:
+                logger.debug("Ошибка фоновой гидратации книги %s (%s): %s", item_id, archive_entry or path, e)
+            processed += 1
+            if t0:
+                debug_event(
+                    logger,
+                    "worker.queue_hydration.item",
+                    item_id=item_id,
+                    archive=path,
+                    entry=archive_entry,
+                    has_meta=bool(file_meta),
+                    cover_bytes=len(cov_bytes) if cov_bytes else 0,
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            if self._cancel_event.is_set() or self.isInterruptionRequested():
+                break
+            self.item_hydrated.emit(item_id, file_meta, cov_bytes, cov_mime)
+        if t_all and processed > 0:
+            debug_event(
+                logger,
+                "worker.queue_hydration.done",
+                processed=processed,
+                cancelled=self._cancel_event.is_set() or self.isInterruptionRequested(),
+                duration_ms=(time.perf_counter() - t_all) * 1000.0,
+            )

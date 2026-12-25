@@ -891,7 +891,7 @@ class LibraryController(
         is_net = _is_network_or_external_path(self._get_active_inpx_path()) or _is_network_or_external_path(
             self._get_active_inpx_books_dir()
         )
-        timer.start(350 if is_net else 120)
+        timer.start(150 if is_net else 120)
 
     def _flush_book_details_load(self):
         book = getattr(self, "_lib_pending_preview_book", None)
@@ -927,7 +927,7 @@ class LibraryController(
         index = self._get_library_index()
         book_id = book.get("id")
         book_copy = dict(book)
-        cancel_ev = threading.Event() if is_7z else None
+        cancel_ev = threading.Event()
 
         def _load_details(
             p=inpx_path,
@@ -952,7 +952,7 @@ class LibraryController(
                     cancel_event=ce,
                 )
             else:
-                res = load_book_preview_details(p, b, books_dir=bd)
+                res = load_book_preview_details(p, b, books_dir=bd, cancel_event=ce)
             if isinstance(res, dict) and bid is not None:
                 try:
                     comp_info = idx.get_book_compilation_info(bid)

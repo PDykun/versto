@@ -175,7 +175,12 @@ def _load_flibrary_preview_details_impl(
         if cancel_event is not None and cancel_event.is_set():
             return result
         # Фолбэк для коллекций, где книги упакованы в .zip (или лежат распакованными), а не в .7z
-        zip_details = load_book_preview_details(inpx_path, book_row, books_dir=books_dir)
+        zip_details = load_book_preview_details(
+            inpx_path,
+            book_row,
+            books_dir=books_dir,
+            cancel_event=cancel_event,
+        )
         if cancel_event is not None and cancel_event.is_set():
             return zip_details
         if zip_details.get("found"):

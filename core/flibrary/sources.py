@@ -108,13 +108,21 @@ def _get_flibrary_dir_files(dir_path: str, dir_index: dict[str, dict[str, str]])
     return entries
 
 
+_EXTRA_7Z_EXACT_NAMES = frozenset({"annotations.7z", "compilations.7z"})
+_EXTRA_7Z_SUFFIXES = ("-annotations.7z", "_annotations.7z", "-compilations.7z", "_compilations.7z")
+
+
+def _is_flibrary_extra_7z_name(name_lower: str) -> bool:
+    return name_lower in _EXTRA_7Z_EXACT_NAMES or name_lower.endswith(_EXTRA_7Z_SUFFIXES)
+
+
 def has_any_flibrary_7z_archives(
     search_roots: list[tuple[str, str]],
     dir_index: dict[str, dict[str, str]],
     *,
     use_cache: bool = True,
 ) -> bool:
-    """Проверяет по dir_index (с 30s TTL-кэшем), есть ли хотя бы один .7z-архив в корнях/подпапках коллекции."""
+    """Проверяет по dir_index (с 30s TTL-кэшем), есть ли хотя бы один книжный .7z-архив в корнях/подпапках коллекции."""
     cache_key = tuple(os.path.normcase(os.path.abspath(base_dir)) for base_dir, _ in search_roots)
     now = time.monotonic()
     if use_cache and cache_key:
@@ -129,7 +137,7 @@ def has_any_flibrary_7z_archives(
         for sub in ("", "fb2", "arch", "archives", "books"):
             target_dir = os.path.join(base_dir, sub) if sub else base_dir
             files = _get_flibrary_dir_files(target_dir, dir_index)
-            if any(name.endswith(".7z") for name in files):
+            if any(name.endswith(".7z") and not _is_flibrary_extra_7z_name(name) for name in files):
                 found = True
                 break
         if found:

@@ -2,8 +2,11 @@
 
 import io
 import os
+import random
 import struct
 import tempfile
+import threading
+import time
 import unittest
 import zipfile
 from unittest.mock import patch
@@ -16,6 +19,8 @@ from core.zip_security import (
     ZipReadBudget,
     ZipSecurityError,
     iter_zip_entry_lines_streaming,
+    read_zip_entry_fast,
+    read_zip_entry_from_fp,
     read_zip_entry_streaming,
 )
 
@@ -363,6 +368,106 @@ class TestZipSecurityAndHuffBounds(unittest.TestCase):
             with zipfile.ZipFile(dup_epub, "r") as zf:
                 extra_payloads = [zf.read(info) for info in zf.infolist() if info.filename == "extra.txt"]
             self.assertEqual(extra_payloads, [b"ALPHA", b"BETA"])
+
+    @staticmethod
+    def _build_zip_with_trailing_bytes(entry_name: str, payload: bytes, trailing: bytes) -> bytes:
+        """Создаёт ZIP с ZIP_DEFLATED-записью и дописанными trailing bytes в теле записи (как в архивах Флибусты)."""
+        raw_buf = io.BytesIO()
+        with zipfile.ZipFile(raw_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(entry_name, payload)
+        raw = bytearray(raw_buf.getvalue())
+
+        # Local File Header в смещении 0: compress_size находится по смещению 18
+        assert raw[0:4] == b"PK\x03\x04"
+        orig_csize = struct.unpack_from("<I", raw, 18)[0]
+        fname_len, extra_len = struct.unpack_from("<HH", raw, 26)
+        data_end = 30 + fname_len + extra_len + orig_csize
+
+        cd_offset = raw.find(b"PK\x01\x02", data_end)
+        eocd_offset = raw.rfind(b"PK\x05\x06")
+        assert cd_offset == data_end and eocd_offset > cd_offset
+
+        extra_n = len(trailing)
+        new_csize = orig_csize + extra_n
+
+        # Вставляем trailing bytes сразу после deflate-потока и обновляем размеры/смещения в LFH, CD и EOCD
+        patched = bytearray(raw[:data_end]) + bytearray(trailing) + bytearray(raw[data_end:])
+        struct.pack_into("<I", patched, 18, new_csize)
+        new_cd_offset = cd_offset + extra_n
+        struct.pack_into("<I", patched, new_cd_offset + 20, new_csize)
+        new_eocd_offset = eocd_offset + extra_n
+        struct.pack_into("<I", patched, new_eocd_offset + 16, new_cd_offset)
+        return bytes(patched)
+
+    def test_deflated_entry_with_trailing_bytes_reads_fast_without_hang(self):
+        """ZIP_DEFLATED > 128 KiB с trailing bytes после deflate-потока не зацикливается и проходит CRC32."""
+        rng = random.Random(2026)
+        cases = [
+            ("768413.fb2", rng.randbytes(192 * 1024 + 777), b"\x00"),
+            ("141934.fb2", rng.randbytes(192 * 1024 + 333), bytes(range(1, 17))),
+            ("exact_128k.fb2", rng.randbytes(128 * 1024), b"\xde\xad\xbe\xef"),
+        ]
+        for name, payload, trailing in cases:
+            with self.subTest(name=name, trailing_len=len(trailing)):
+                zip_bytes = self._build_zip_with_trailing_bytes(name, payload, trailing)
+                with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+                    info = zf.getinfo(name)
+                    t0 = time.perf_counter()
+                    out_fast = read_zip_entry_fast(zf, info)
+                    elapsed_fast = time.perf_counter() - t0
+                    self.assertEqual(out_fast, payload)
+                    self.assertLess(elapsed_fast, 2.0)
+
+                    t1 = time.perf_counter()
+                    out_fp = read_zip_entry_from_fp(zf.fp, info)
+                    elapsed_fp = time.perf_counter() - t1
+                    self.assertEqual(out_fp, payload)
+                    self.assertLess(elapsed_fp, 2.0)
+
+    def test_read_zip_entry_cancel_event_raises_interrupted_error(self):
+        """Выставленный cancel_event прерывает read_zip_entry_from_fp, read_zip_entry_fast и load_book_xml."""
+        payload = random.Random(99).randbytes(256 * 1024)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("book.fb2", payload)
+        zip_bytes = buf.getvalue()
+
+        # 1. Заранее выставленный cancel_event
+        cancelled = threading.Event()
+        cancelled.set()
+        with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+            info = zf.getinfo("book.fb2")
+            with self.assertRaises(InterruptedError):
+                read_zip_entry_from_fp(zf.fp, info, cancel_event=cancelled)
+            with self.assertRaises(InterruptedError):
+                read_zip_entry_fast(zf, info, cancel_event=cancelled)
+
+        # 2. Прерывание посередине многочанковой распаковки (на 2-м чанке)
+        class _CancelAfterTwoChecks:
+            def __init__(self) -> None:
+                self.checks = 0
+
+            def is_set(self) -> bool:
+                self.checks += 1
+                return self.checks >= 3
+
+        mid_cancel = _CancelAfterTwoChecks()
+        with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+            info = zf.getinfo("book.fb2")
+            with self.assertRaises(InterruptedError):
+                read_zip_entry_from_fp(zf.fp, info, chunk_size=65536, cancel_event=mid_cancel)  # type: ignore[arg-type]
+            self.assertGreaterEqual(mid_cancel.checks, 3)
+
+        # 3. Проброс cancel_event через load_book_xml (и путь с zf, и путь с диском)
+        with tempfile.TemporaryDirectory() as td:
+            zip_path = os.path.join(td, "books.zip")
+            with open(zip_path, "wb") as f:
+                f.write(zip_bytes)
+            with self.assertRaises(InterruptedError):
+                xml_io_mod.load_book_xml(zip_path, "book.fb2", cancel_event=cancelled)
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                with self.assertRaises(InterruptedError):
+                    xml_io_mod.load_book_xml(zip_path, "book.fb2", zf=zf, cancel_event=cancelled)
 
 
 if __name__ == "__main__":

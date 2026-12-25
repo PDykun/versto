@@ -276,6 +276,7 @@ class MainWindowLifecycleMixin:
         worker_names = names or (
             "_convert_worker",
             "_import_worker",
+            "_hydration_worker",
             "_inpx_index_worker",
             "_lib_preview_worker",
             "_online_lib_sync_worker",

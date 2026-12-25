@@ -314,8 +314,11 @@ def read_zip_entry_streaming(
     max_compression_ratio: float | None = DEFAULT_MAX_COMPRESSION_RATIO,
     min_ratio_check_bytes: int = DEFAULT_MIN_RATIO_CHECK_BYTES,
     chunk_size: int = DEFAULT_ZIP_CHUNK_SIZE,
+    cancel_event: threading.Event | None = None,
 ) -> bytes:
     """Потоково читает ZIP-запись чанками, контролируя фактические байты, бюджет архива и степень сжатия."""
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("ZIP read cancelled")
     info = member if isinstance(member, zipfile.ZipInfo) else zf.getinfo(member)
     if max_bytes is not None:
         entry_limit = int(max_bytes)
@@ -334,6 +337,8 @@ def read_zip_entry_streaming(
     entry_bytes = 0
     with zf.open(info, "r") as fh:
         while True:
+            if cancel_event is not None and cancel_event.is_set():
+                raise InterruptedError("ZIP read cancelled")
             remaining_entry = entry_limit - entry_bytes
             read_sz = min(eff_chunk, remaining_entry + 1)
             if budget is not None:
@@ -464,12 +469,15 @@ def read_zip_entry_from_fp(
     min_ratio_check_bytes: int = DEFAULT_MIN_RATIO_CHECK_BYTES,
     chunk_size: int = DEFAULT_ZIP_CHUNK_SIZE,
     lock: threading.Lock | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> bytes:
     """Читает запись ZIP за 1 seek + 1 contiguous read с полной проверкой лимитов, ratio, бюджета и CRC32.
 
     Устраняет накладные расходы Python zipfile._SharedFile (seek перед каждым 4 КБ read),
     что критично при работе с большими архивами по SMB/NAS и HDD.
     """
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("ZIP read cancelled")
     if max_bytes is not None:
         entry_limit = int(max_bytes)
     elif budget is not None:
@@ -582,14 +590,23 @@ def read_zip_entry_from_fp(
     pending: bytes | memoryview = compressed
     first_pass = True
     while first_pass or pending:
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("ZIP read cancelled")
         first_pass = False
+        prev_pending_len = len(pending)
         chunk = decomp.decompress(pending, _next_read_sz())
         _consume_chunk(chunk)
+        if decomp.eof:
+            break
         pending = decomp.unconsumed_tail
+        if not chunk and len(pending) >= prev_pending_len:
+            break
         if not pending and not chunk:
             break
 
     while True:
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("ZIP read cancelled")
         chunk = decomp.flush(_next_read_sz())
         if not chunk:
             break
@@ -610,6 +627,7 @@ def read_zip_entry_fast(
     max_compression_ratio: float | None = DEFAULT_MAX_COMPRESSION_RATIO,
     min_ratio_check_bytes: int = DEFAULT_MIN_RATIO_CHECK_BYTES,
     chunk_size: int = DEFAULT_ZIP_CHUNK_SIZE,
+    cancel_event: threading.Event | None = None,
 ) -> bytes:
     """Быстрое чтение записи из открытого ZipFile за 1 seek + 1 read с фоллбэком на read_zip_entry_streaming."""
     t0 = time.perf_counter() if logger.isEnabledFor(10) else 0.0
@@ -638,6 +656,7 @@ def read_zip_entry_fast(
             min_ratio_check_bytes=min_ratio_check_bytes,
             chunk_size=chunk_size,
             lock=getattr(zf, "_lock", None),
+            cancel_event=cancel_event,
         )
     else:
         data = read_zip_entry_streaming(
@@ -648,6 +667,7 @@ def read_zip_entry_fast(
             max_compression_ratio=max_compression_ratio,
             min_ratio_check_bytes=min_ratio_check_bytes,
             chunk_size=chunk_size,
+            cancel_event=cancel_event,
         )
     if t0:
         elapsed_ms = (time.perf_counter() - t0) * 1000.0

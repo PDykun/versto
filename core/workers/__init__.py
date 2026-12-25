@@ -35,7 +35,7 @@ from core.workers.feed_workers import (
     FeedRefreshWorker,
     FeedSchedulerManager,
 )
-from core.workers.import_workers import FileImportWorker, InpxIndexWorker
+from core.workers.import_workers import FileImportWorker, InpxIndexWorker, QueueHydrationWorker
 from core.workers.ipc_manager import SingleInstanceManager
 from core.workers.reader_monitor_worker import ReaderDeviceMonitor
 from core.workers.updater_workers import UpdateCheckWorker, UpdateDownloadWorker
@@ -333,6 +333,7 @@ __all__ = [
     "MetadataLookupWorker",
     "ProgressTaskWorker",
     "QLocalServer",
+    "QueueHydrationWorker",
     "QLocalSocket",
     "ReaderDeviceMonitor",
     "SingleInstanceManager",

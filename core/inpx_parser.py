@@ -10,10 +10,13 @@ from collections import OrderedDict
 from core.fb2_processor import extract_cover_from_fb2, load_book_xml, parse_metadata
 from core.logger import debug_event, get_logger, trace_action
 from core.zip_security import (
+    get_cached_zip_dir,
+    is_real_zipfile_class,
     iter_zip_entry_lines_streaming,
     open_zipfile_buffered,
     open_zipfile_buffered_pair,
     read_zip_entry_streaming,
+    store_cached_zip_dir,
 )
 
 logger = get_logger("inpx_library")
@@ -210,12 +213,35 @@ def _get_zip_entry_lookup(zip_path, zip_cache=None, *, use_preview_lru=False, op
                     debug_event(logger, "inpx.zip_lookup", archive=zip_path, cache="preview_lru_hit", entries=len(cached[0]))
                     return cached
 
+    real_zf = is_real_zipfile_class()
+    if real_zf:
+        cached_cd = get_cached_zip_dir(zip_path)
+        if cached_cd is not None:
+            exact = set(cached_cd.by_name.keys())
+            by_base_low = {}
+            for name in cached_cd.by_name:
+                low = os.path.basename(name.replace("\\", "/")).lower()
+                by_base_low.setdefault(low, name)
+            lookup = (exact, by_base_low)
+            if isinstance(zip_cache, dict):
+                zip_cache[norm_key] = lookup
+            if lru_key is not None and exact:
+                with _PREVIEW_ZIP_CACHE_LOCK:
+                    _PREVIEW_ZIP_ENTRY_CACHE[lru_key] = lookup
+                    _PREVIEW_ZIP_ENTRY_CACHE.move_to_end(lru_key)
+                    while len(_PREVIEW_ZIP_ENTRY_CACHE) > _PREVIEW_ZIP_CACHE_MAX:
+                        _PREVIEW_ZIP_ENTRY_CACHE.popitem(last=False)
+            debug_event(logger, "inpx.zip_lookup", archive=zip_path, cache="cd_cache_hit", entries=len(exact))
+            return lookup
+
     t0 = time.perf_counter() if logger.isEnabledFor(10) else 0.0
     zf = None
     fp = None
     handed_off = False
     try:
         zf, fp = open_zipfile_buffered_pair(zip_path)
+        if real_zf:
+            store_cached_zip_dir(zip_path, zf)
         names = zf.namelist()
         exact = set(names)
         by_base_low = {}
@@ -533,14 +559,14 @@ def resolve_book_sources(
     return resolved, missing
 
 
-def load_book_preview_details(inpx_path, book_row, books_dir=""):
+def load_book_preview_details(inpx_path, book_row, books_dir="", *, cancel_event=None):
     """Извлекает аннотацию, обложку и физический путь к файлу/архиву для панели предпросмотра библиотеки."""
     file_stem = str(book_row.get("file") or "").strip() if isinstance(book_row, dict) else ""
     with trace_action(logger, "inpx.preview", file=file_stem, inpx=inpx_path) as tr:
-        res = _load_book_preview_details_impl(inpx_path, book_row, books_dir=books_dir)
+        res = _load_book_preview_details_impl(inpx_path, book_row, books_dir=books_dir, cancel_event=cancel_event)
         if tr.enabled:
             tr.set(
-                status="ok" if res.get("found") else "skip",
+                status="cancel" if (cancel_event is not None and cancel_event.is_set()) else ("ok" if res.get("found") else "skip"),
                 path=res.get("path") or None,
                 archive_entry=res.get("archive_entry"),
                 has_annotation=bool(res.get("annotation")),
@@ -549,8 +575,20 @@ def load_book_preview_details(inpx_path, book_row, books_dir=""):
         return res
 
 
-def _load_book_preview_details_impl(inpx_path, book_row, books_dir=""):
+def _load_book_preview_details_impl(inpx_path, book_row, books_dir="", *, cancel_event=None):
     from core.fb2.xml_io import _parse_fb2_root
+
+    result = {
+        "found": False,
+        "path": "",
+        "archive_entry": None,
+        "archive_size": 0,
+        "annotation": "",
+        "cover_bytes": None,
+        "cover_mime": None,
+    }
+    if cancel_event is not None and cancel_event.is_set():
+        return result
 
     open_zip_out = {}
     try:
@@ -561,16 +599,7 @@ def _load_book_preview_details_impl(inpx_path, book_row, books_dir=""):
             use_preview_lru=True,
             open_zip_out=open_zip_out,
         )
-        result = {
-            "found": False,
-            "path": "",
-            "archive_entry": None,
-            "archive_size": 0,
-            "annotation": "",
-            "cover_bytes": None,
-            "cover_mime": None,
-        }
-        if not src:
+        if not src or (cancel_event is not None and cancel_event.is_set()):
             return result
         result["found"] = True
         result["path"] = src["path"]
@@ -658,14 +687,18 @@ def _load_book_preview_details_impl(inpx_path, book_row, books_dir=""):
                 result["cover_bytes"] = cover_bytes
                 result["cover_mime"] = cover_mime
             else:
+                if cancel_event is not None and cancel_event.is_set():
+                    return result
                 if reused_zf is not None:
                     xml_bytes = load_book_xml(src["path"], src["archive_entry"], zf=reused_zf)
                 else:
                     xml_bytes = load_book_xml(src["path"], src["archive_entry"])
-                if xml_bytes:
+                if xml_bytes and not (cancel_event is not None and cancel_event.is_set()):
                     root = _parse_fb2_root(xml_bytes)
                     meta = parse_metadata(xml_bytes, root=root)
                     result["annotation"] = (meta.get("annotation") or "").strip()
+                    if cancel_event is not None and cancel_event.is_set():
+                        return result
                     cover_bytes, cover_mime = extract_cover_from_fb2(xml_bytes, root=root)
                     result["cover_bytes"] = cover_bytes
                     result["cover_mime"] = cover_mime

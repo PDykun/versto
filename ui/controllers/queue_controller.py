@@ -91,6 +91,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
     """Тонкий фасад очереди конвертера: связывает таблицу, сервисы, раннер задач и диалоги."""
 
     _HOST_SYNC_ATTRS: frozenset[str] = frozenset({
+        "_hydration_worker",
         "_import_dlg_timer",
         "_import_had_rows",
         "_import_progress_dlg",
@@ -975,11 +976,28 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
 
         ui_t0 = time.perf_counter()
         first_new_row = None
+        prepared = []
         if imported_items:
             prepared, self._next_item_id = prepare_imported_entries(imported_items, self.files_data, self._next_item_id)
             first_new_row = self._append_imported_entries_to_table(prepared)
         if first_new_row is not None and not getattr(self, "_import_had_rows", False) and _cv(self).table.rowCount() > 0:
             _cv(self).table.selectRow(0)
+        if prepared and hasattr(self, "_enqueue_lazy_hydration"):
+            lazy_targets = [
+                (iid, str(data.get("path") or ""), data.get("archive_entry"))
+                for iid, data in prepared
+                if data.get("lazy_cover_pending") and data.get("path")
+            ]
+            if lazy_targets:
+                priority_iid = lazy_targets[0][0]
+                sel_rows = self._get_selected_visible_rows() if hasattr(self, "_get_selected_visible_rows") else []
+                if sel_rows and _cv(self) is not None and getattr(_cv(self), "table", None) is not None:
+                    it_sel = _cv(self).table.item(sel_rows[0], 0)
+                    if it_sel is not None:
+                        sel_iid = it_sel.data(Qt.ItemDataRole.UserRole)
+                        if any(t[0] == sel_iid for t in lazy_targets):
+                            priority_iid = sel_iid
+                self._enqueue_lazy_hydration(lazy_targets, priority_item_id=priority_iid)
         self._refresh_duplicates_state()
         self.apply_table_filter()
         self.update_header_status()

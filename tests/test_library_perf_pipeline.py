@@ -665,19 +665,21 @@ class TestLibraryPerfPipeline(unittest.TestCase):
                 lambda res, _err: delivered.append(res),
             )
 
-        # Пока воркер #1 активен, запросы #2..#4 не запускают новые потоки, а схлопываются в последний (#4)
-        self.assertEqual(len(started_workers), 1)
-        started_workers[0].finish()
-        # После завершения #1 автоматически стартует только последний (#4), минуя #2 и #3
+        # При лимите _MAX_CONCURRENT_PREVIEW_WORKERS=2 запросы #1 и #2 запускаются сразу (без блокировки
+        # медленным архивом #1), а #3 и #4 схлопываются в последний (#4)
         self.assertEqual(len(started_workers), 2)
+        started_workers[0].finish()
+        # После завершения #1 освобождается слот и автоматически стартует последний (#4), минуя #3
+        self.assertEqual(len(started_workers), 3)
         started_workers[1].finish()
-        self.assertEqual(executed, [1, 4])
+        started_workers[2].finish()
+        self.assertEqual(executed, [1, 2, 4])
         self.assertEqual(delivered, [4])
 
     def test_flibrary_preview_cancel_event_skips_annotation_after_zip_preview(self) -> None:
         cancel_ev = threading.Event()
 
-        def _fake_zip_preview(_inpx, _row, books_dir=""):
+        def _fake_zip_preview(_inpx, _row, books_dir="", cancel_event=None):
             cancel_ev.set()
             return {
                 "found": True,
@@ -726,6 +728,213 @@ class TestLibraryPerfPipeline(unittest.TestCase):
             ):
                 self.assertFalse(flib_sources.has_any_flibrary_7z_archives(roots, {}))
             flib_sources.clear_flibrary_extra_sources_cache()
+
+    def test_preview_warm_zip_reuses_cd_cache_without_reopening_zipfile(self) -> None:
+        from core.zip_security import clear_zip_cd_cache
+
+        clear_zip_cd_cache()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            inpx_path = os.path.join(tmp_dir, "lib.inpx")
+            with open(inpx_path, "wb"):
+                pass
+            zip_path = os.path.join(tmp_dir, "warm.zip")
+            with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("1.fb2", _make_fb2_bytes("Book One", "Аннотация 1", with_cover=True))
+                zf.writestr("2.fb2", _make_fb2_bytes("Book Two", "Аннотация 2", with_cover=True))
+
+            # Холодное превью первой книги прогревает _ZIP_CD_CACHE
+            r1 = load_book_preview_details(
+                inpx_path, {"file": "1", "ext": "fb2", "folder": "warm.zip", "title": "Book One"}
+            )
+            self.assertTrue(r1["found"])
+            self.assertEqual(r1["annotation"], "Аннотация 1")
+            self.assertIsNotNone(r1["cover_bytes"])
+
+            # Превью второй книги из того же архива НЕ должно переоткрывать ZIP через open_zipfile_buffered
+            with (
+                patch(
+                    "core.zip_security.open_zipfile_buffered",
+                    side_effect=AssertionError("Тёплое превью должно читать через _ZIP_CD_CACHE без open_zipfile_buffered"),
+                ),
+                patch(
+                    "core.zip_security.store_cached_zip_dir",
+                    side_effect=AssertionError("Тёплое превью не должно повторно парсить Central Directory"),
+                ),
+            ):
+                r2 = load_book_preview_details(
+                    inpx_path, {"file": "2", "ext": "fb2", "folder": "warm.zip", "title": "Book Two"}
+                )
+            self.assertTrue(r2["found"])
+            self.assertEqual(r2["annotation"], "Аннотация 2")
+            self.assertIsNotNone(r2["cover_bytes"])
+
+            # Отменённый cancel_event должен прерывать превью до I/O
+            ev = threading.Event()
+            ev.set()
+            r_cancel = load_book_preview_details(
+                inpx_path, {"file": "2", "ext": "fb2", "folder": "warm.zip"}, cancel_event=ev
+            )
+            self.assertFalse(r_cancel["found"])
+
+    def test_has_any_flibrary_7z_archives_ignores_extra_7z_files(self) -> None:
+        from core.flibrary import sources as flib_sources
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for extra_name in (
+                "annotations.7z",
+                "compilations.7z",
+                "lib-annotations.7z",
+                "lib_compilations.7z",
+            ):
+                with open(os.path.join(tmp_dir, extra_name), "wb") as fh:
+                    fh.write(b"7z")
+
+            flib_sources.clear_flibrary_extra_sources_cache()
+            roots = [(tmp_dir, os.path.realpath(tmp_dir))]
+            self.assertFalse(
+                flib_sources.has_any_flibrary_7z_archives(roots, {}),
+                "Служебные annotations.7z / compilations.7z не должны включать режим has_7z",
+            )
+
+            with open(os.path.join(tmp_dir, "fb2-001.7z"), "wb") as fh:
+                fh.write(b"7z")
+            flib_sources.clear_flibrary_extra_sources_cache()
+            self.assertTrue(flib_sources.has_any_flibrary_7z_archives(roots, {}))
+            flib_sources.clear_flibrary_extra_sources_cache()
+
+    def test_queue_hydration_worker_prioritizes_selected_and_groups_by_archive(self) -> None:
+        from core.workers.import_workers import QueueHydrationWorker
+        from core.zip_security import clear_zip_cd_cache
+
+        clear_zip_cd_cache()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            z_a = os.path.join(tmp_dir, "a.zip")
+            z_b = os.path.join(tmp_dir, "b.zip")
+            with zipfile.ZipFile(z_a, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("1.fb2", _make_fb2_bytes("Book A1", "Аннотация A1", with_cover=True))
+                zf.writestr("2.fb2", _make_fb2_bytes("Book A2", "Аннотация A2", with_cover=True))
+                zf.writestr("3.fb2", _make_fb2_bytes("Book A3", "Аннотация A3", with_cover=True))
+            with zipfile.ZipFile(z_b, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("9.fb2", _make_fb2_bytes("Book B9", "Аннотация B9", with_cover=True))
+
+            # Специально подаём записи a.zip в обратном порядке (3, 2, 1), чтобы проверить
+            # сортировку по возрастанию header_offset после прогрева _ZIP_CD_CACHE на первой записи (id_a3).
+            items = [
+                ("id_a3", z_a, "3.fb2"),
+                ("id_b9", z_b, "9.fb2"),
+                ("id_a2", z_a, "2.fb2"),
+                ("id_a1", z_a, "1.fb2"),
+            ]
+            worker = QueueHydrationWorker(items, priority_item_id="id_b9")
+            hydrated: list[tuple[str, dict | None, bytes | None, str | None]] = []
+            worker.item_hydrated.connect(lambda iid, fm, cb, cm: hydrated.append((iid, fm, cb, cm)))
+
+            worker.run()
+
+            # Сначала выбранный id_b9, затем первый элемент a.zip (id_a3 прогревает CD-кэш),
+            # а оставшиеся записи a.zip идут строго по возрастанию header_offset: id_a1 -> id_a2
+            self.assertEqual([h[0] for h in hydrated], ["id_b9", "id_a3", "id_a1", "id_a2"])
+            by_id = {h[0]: h for h in hydrated}
+            self.assertEqual(by_id["id_a1"][1]["annotation"], "Аннотация A1")
+            self.assertEqual(by_id["id_a2"][1]["annotation"], "Аннотация A2")
+            self.assertEqual(by_id["id_a3"][1]["annotation"], "Аннотация A3")
+            self.assertEqual(by_id["id_b9"][1]["annotation"], "Аннотация B9")
+            for iid in ("id_a1", "id_a2", "id_a3", "id_b9"):
+                self.assertIsNotNone(by_id[iid][2])
+
+    def test_apply_hydrated_library_data_populates_meta_notifies_cards_and_syncs_inspector(self) -> None:
+        from PyQt6.QtCore import Qt
+
+        from ui.controllers.queue_table_menus import QueueTableMenusMixin
+
+        host = MagicMock()
+        host.files_data = {
+            "id1": {
+                "meta": {
+                    "title": "Catalog Title",
+                    "first": "Иван",
+                    "last": "Иванов",
+                    "mid": "",
+                    "series": "",
+                    "num": "",
+                    "genres": ["sf"],
+                    "lang": "ru",
+                    "annotation": "",
+                    "annotation_has_rich_xml": False,
+                    "publisher": "",
+                    "isbn": "",
+                },
+                "baseline_meta": {
+                    "title": "Catalog Title",
+                    "first": "Иван",
+                    "last": "Иванов",
+                    "mid": "",
+                    "series": "",
+                    "num": "",
+                    "genres": ["sf"],
+                    "lang": "ru",
+                    "annotation": "",
+                    "annotation_has_rich_xml": False,
+                    "publisher": "",
+                    "isbn": "",
+                },
+                "orig_meta": None,
+                "cover_bytes": None,
+                "cover_mime": None,
+                "cover_modified": False,
+                "lazy_cover_pending": True,
+            },
+            "id2": {
+                "meta": {"title": "Second Book", "annotation": ""},
+                "baseline_meta": {"title": "Second Book", "annotation": ""},
+                "orig_meta": None,
+                "cover_bytes": None,
+                "cover_mime": None,
+                "cover_modified": False,
+                "lazy_cover_pending": True,
+            },
+        }
+        table_item = MagicMock()
+        table_item.data.side_effect = lambda role: "id1" if role == Qt.ItemDataRole.UserRole else None
+        host.views.converter.table.item.return_value = table_item
+        host._get_selected_visible_rows.return_value = [0]
+        host._get_active_visible_rows.return_value = [0]
+
+        file_meta_1 = {
+            "title": "XML Title Should Not Overwrite Catalog",
+            "annotation": "Полная аннотация из FB2",
+            "annotation_has_rich_xml": True,
+            "publisher": "Издательство",
+            "isbn": "978-5-00000-000-1",
+            "series": "Из файла",
+        }
+        QueueTableMenusMixin._apply_hydrated_library_data(host, "id1", file_meta_1, b"pngdata", "image/png")
+
+        d1 = host.files_data["id1"]
+        self.assertFalse(d1["lazy_cover_pending"])
+        self.assertEqual(d1["meta"]["title"], "Catalog Title")
+        self.assertEqual(d1["meta"]["annotation"], "Полная аннотация из FB2")
+        self.assertTrue(d1["meta"]["annotation_has_rich_xml"])
+        self.assertEqual(d1["meta"]["publisher"], "Издательство")
+        self.assertEqual(d1["meta"]["isbn"], "978-5-00000-000-1")
+        self.assertEqual(d1["meta"]["series"], "Из файла")
+        self.assertEqual(d1["cover_bytes"], b"pngdata")
+        self.assertEqual(d1["orig_meta"]["title"], "XML Title Should Not Overwrite Catalog")
+        host.views.converter.converter_cards_model.notify_item_changed.assert_called_with("id1")
+        host.render_cover_preview.assert_called_once_with(b"pngdata", False)
+        host.views.converter.converter_inspector.sync_selection.assert_called_once_with([0])
+
+        # Невыделенная строка id2 также сохраняет обложку и уведомляет модель карточек (не отбрасывается!)
+        host.render_cover_preview.reset_mock()
+        host.views.converter.converter_inspector.sync_selection.reset_mock()
+        QueueTableMenusMixin._apply_hydrated_library_data(
+            host, "id2", {"annotation": "Аннотация 2"}, b"jpgdata", "image/jpeg"
+        )
+        self.assertEqual(host.files_data["id2"]["cover_bytes"], b"jpgdata")
+        self.assertEqual(host.files_data["id2"]["meta"]["annotation"], "Аннотация 2")
+        host.views.converter.converter_cards_model.notify_item_changed.assert_called_with("id2")
+        host.render_cover_preview.assert_not_called()
+        host.views.converter.converter_inspector.sync_selection.assert_not_called()
 
 
 if __name__ == "__main__":
