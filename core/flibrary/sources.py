@@ -28,11 +28,18 @@ _EXTRA_SOURCES_CACHE_MAX = 32
 _EXTRA_SOURCES_CACHE_LOCK = threading.Lock()
 _EXTRA_SOURCES_CACHE: OrderedDict[tuple[Any, ...], tuple[float, dict[str, FlibraryExtraSourceInfo]]] = OrderedDict()
 
+_HAS_7Z_CACHE_TTL_SEC = 30.0
+_HAS_7Z_CACHE_MAX = 32
+_HAS_7Z_CACHE_LOCK = threading.Lock()
+_HAS_7Z_CACHE: OrderedDict[tuple[str, ...], tuple[float, bool]] = OrderedDict()
+
 
 def clear_flibrary_extra_sources_cache() -> None:
-    """Очищает TTL-кэш разрешённых дополнительных источников FLibrary."""
+    """Очищает TTL-кэши дополнительных источников и проверки .7z-архивов FLibrary."""
     with _EXTRA_SOURCES_CACHE_LOCK:
         _EXTRA_SOURCES_CACHE.clear()
+    with _HAS_7Z_CACHE_LOCK:
+        _HAS_7Z_CACHE.clear()
 
 
 def _is_within_dir(root_real: str, candidate_path: str) -> bool:
@@ -104,15 +111,36 @@ def _get_flibrary_dir_files(dir_path: str, dir_index: dict[str, dict[str, str]])
 def has_any_flibrary_7z_archives(
     search_roots: list[tuple[str, str]],
     dir_index: dict[str, dict[str, str]],
+    *,
+    use_cache: bool = True,
 ) -> bool:
-    """Проверяет по dir_index, есть ли хотя бы один .7z-архив в корнях/подпапках коллекции."""
+    """Проверяет по dir_index (с 30s TTL-кэшем), есть ли хотя бы один .7z-архив в корнях/подпапках коллекции."""
+    cache_key = tuple(os.path.normcase(os.path.abspath(base_dir)) for base_dir, _ in search_roots)
+    now = time.monotonic()
+    if use_cache and cache_key:
+        with _HAS_7Z_CACHE_LOCK:
+            cached = _HAS_7Z_CACHE.get(cache_key)
+            if cached is not None and (now - cached[0]) <= _HAS_7Z_CACHE_TTL_SEC:
+                _HAS_7Z_CACHE.move_to_end(cache_key)
+                debug_event(logger, "flibrary.probe_7z", cache="hit", has_7z=cached[1], roots=len(cache_key))
+                return cached[1]
+    found = False
     for base_dir, _root_real in search_roots:
         for sub in ("", "fb2", "arch", "archives", "books"):
             target_dir = os.path.join(base_dir, sub) if sub else base_dir
             files = _get_flibrary_dir_files(target_dir, dir_index)
             if any(name.endswith(".7z") for name in files):
-                return True
-    return False
+                found = True
+                break
+        if found:
+            break
+    if cache_key:
+        with _HAS_7Z_CACHE_LOCK:
+            _HAS_7Z_CACHE[cache_key] = (now, found)
+            _HAS_7Z_CACHE.move_to_end(cache_key)
+            while len(_HAS_7Z_CACHE) > _HAS_7Z_CACHE_MAX:
+                _HAS_7Z_CACHE.popitem(last=False)
+    return found
 
 
 def resolve_flibrary_archive_path(

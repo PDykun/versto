@@ -876,6 +876,8 @@ class LibraryController(
         return shelf
 
     def _schedule_book_details_load(self, book):
+        from core.workers.import_workers import _is_network_or_external_path
+
         self._lib_pending_preview_book = dict(book)
         if self._libv("lib_book_cover") is not None:
             self._libv("lib_book_cover").setPixmap(QPixmap())
@@ -886,7 +888,10 @@ class LibraryController(
             timer.setSingleShot(True)
             timer.timeout.connect(self._flush_book_details_load)
             self._lib_preview_timer = timer
-        timer.start(120)
+        is_net = _is_network_or_external_path(self._get_active_inpx_path()) or _is_network_or_external_path(
+            self._get_active_inpx_books_dir()
+        )
+        timer.start(350 if is_net else 120)
 
     def _flush_book_details_load(self):
         book = getattr(self, "_lib_pending_preview_book", None)

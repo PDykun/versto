@@ -492,6 +492,58 @@ class QueueTableMenusMixin(ContextAwareController):
             self.render_cover_preview(data.get("cover_bytes"), modified)
             if (_cv(self) is not None and getattr(_cv(self), "converter_inspector", None) is not None):
                 _cv(self).converter_inspector.relayout_cover_buttons()
+            if (
+                data.get("lazy_cover_pending")
+                and not modified
+                and not data.get("cover_bytes")
+                and hasattr(self, "_get_queue_task_runner")
+            ):
+                self._hydrate_lazy_library_book_async(item_id, data)
+
+    def _hydrate_lazy_library_book_async(self, item_id, data):
+        """Подгружает обложку и исходные метаданные (orig_meta) из архива по требованию при выборе строки."""
+        path = str(data.get("path") or "")
+        archive_entry = data.get("archive_entry")
+        if not path:
+            data["lazy_cover_pending"] = False
+            return
+
+        def _load(p=path, ae=archive_entry):
+            from core.fb2.xml_io import _parse_fb2_root
+            from core.fb2_processor import extract_cover_from_fb2, load_book_xml, parse_metadata
+
+            xml_bytes = load_book_xml(p, ae)
+            if not xml_bytes:
+                return None, None, None
+            root = _parse_fb2_root(xml_bytes)
+            file_meta = parse_metadata(xml_bytes, root=root)
+            cov_bytes, cov_mime = extract_cover_from_fb2(xml_bytes, root=root)
+            return file_meta, cov_bytes, cov_mime
+
+        def _done(res, err, iid=item_id):
+            from core.fb2_processor import copy_meta_dict
+
+            live = self.files_data.get(iid) if hasattr(self, "files_data") else None
+            if live is None:
+                return
+            live["lazy_cover_pending"] = False
+            if err is not None or not res:
+                return
+            file_meta, cov_bytes, cov_mime = res
+            if isinstance(file_meta, dict) and file_meta and live.get("orig_meta") is None:
+                live["orig_meta"] = copy_meta_dict(file_meta)
+            live["orig_cover_bytes"] = cov_bytes
+            live["orig_cover_mime"] = cov_mime
+            if not live.get("cover_modified", False):
+                live["cover_bytes"] = cov_bytes
+                live["cover_mime"] = cov_mime
+            cur_rows = self._get_selected_visible_rows() or self._get_active_visible_rows()
+            if cur_rows and _cv(self) is not None and getattr(_cv(self), "table", None) is not None:
+                it0 = _cv(self).table.item(cur_rows[0], 0)
+                if it0 is not None and it0.data(Qt.ItemDataRole.UserRole) == iid:
+                    self.render_cover_preview(live.get("cover_bytes"), bool(live.get("cover_modified", False)))
+
+        self._get_queue_task_runner().run_latest_bg("queue_cover", _load, _done)
 
     def on_table_selection_changed(self):
         selected_rows = self._get_selected_visible_rows()

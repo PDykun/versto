@@ -251,6 +251,7 @@ class QueueTaskRunner:
         *,
         explicit_entries: list[dict[str, Any]] | None = None,
         library_metadata_policy: str | None = None,
+        lazy_library_import: bool = False,
     ) -> bool:
         """Запускает FileImportWorker с отложенным диалогом прогресса и защитой reentrancy."""
         if self.is_closing() or self.is_import_running():
@@ -275,6 +276,8 @@ class QueueTaskRunner:
             worker_kwargs["explicit_entries"] = explicit_entries
         if library_metadata_policy is not None:
             worker_kwargs["library_metadata_policy"] = library_metadata_policy
+        if lazy_library_import:
+            worker_kwargs["lazy_library_import"] = True
         worker = FileImportWorker(list(filepaths), existing_keys, **worker_kwargs)
         self._host._import_worker = worker
         import_task_id = "queue_import"

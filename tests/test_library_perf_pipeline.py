@@ -547,6 +547,186 @@ class TestLibraryPerfPipeline(unittest.TestCase):
         finally:
             host.deleteLater()
 
+    def test_lazy_library_import_skips_zip_open_and_supports_file_priority_fallback(self) -> None:
+        from core.queue_services import can_reload_meta_from_file
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            entries = []
+            for i in range(3):
+                zp = os.path.join(tmp_dir, f"lib_{i}.zip")
+                with zipfile.ZipFile(zp, "w") as zf:
+                    zf.writestr(f"{i}.fb2", _make_fb2_bytes(f"XML Title {i}", with_cover=True))
+                entries.append(
+                    {
+                        "path": zp,
+                        "archive_entry": f"{i}.fb2",
+                        "display_name": f"lib_{i}.zip / {i}.fb2",
+                        "from_library": True,
+                        "library_meta": {
+                            "author": "Иванов Иван",
+                            "title": f"Catalog Title {i}",
+                            "series": "Цикл",
+                            "num": str(i + 1),
+                            "genres": ["sf"],
+                            "lang": "ru",
+                            "author_order": "last_first",
+                        },
+                    }
+                )
+
+            # library_priority + lazy_library_import=True: ZERO ZIP opens during import
+            worker = FileImportWorker(
+                [],
+                existing_keys=set(),
+                explicit_entries=entries,
+                library_metadata_policy="library_priority",
+                lazy_library_import=True,
+            )
+            imported: list[dict] = []
+            worker.finished_import.connect(lambda books, _c, _s: imported.extend(books))
+            with patch(
+                "zipfile.ZipFile",
+                side_effect=AssertionError("Ленивый импорт не должен открывать ZIP-архивы"),
+            ):
+                worker.run()
+
+            self.assertEqual(len(imported), 3)
+            self.assertEqual([b["meta"]["title"] for b in imported], [f"Catalog Title {i}" for i in range(3)])
+            for item in imported:
+                self.assertIsNone(item["orig_meta"])
+                self.assertTrue(item["lazy_cover_pending"])
+                self.assertEqual(item["meta_source"], "library")
+                self.assertEqual(item["baseline_meta"], item["meta"])
+            self.assertTrue(can_reload_meta_from_file({"k0": imported[0]}, ["k0"]))
+
+            # file_priority: MUST still open ZIPs even if lazy_library_import=True
+            worker_fp = FileImportWorker(
+                [],
+                existing_keys=set(),
+                explicit_entries=entries[:1],
+                library_metadata_policy="file_priority",
+                lazy_library_import=True,
+            )
+            imported_fp: list[dict] = []
+            worker_fp.finished_import.connect(lambda books, _c, _s: imported_fp.extend(books))
+            worker_fp.run()
+            self.assertEqual(len(imported_fp), 1)
+            self.assertEqual(imported_fp[0]["meta"]["title"], "XML Title 0")
+            self.assertIsNotNone(imported_fp[0]["orig_meta"])
+            self.assertIsNotNone(imported_fp[0]["cover_bytes"])
+
+    def test_library_task_runner_serializes_preview_workers_and_coalesces_latest(self) -> None:
+        from ui.controllers.library_task_runner import LibraryTaskRunner
+
+        class _FakeWorker:
+            def __init__(self, work, parent=None, cancel_event=None):
+                self._work = work
+                self._running = False
+                self._done_cbs = []
+                self._fin_cbs = []
+                self.finished_task = MagicMock()
+                self.finished_task.connect = self._done_cbs.append
+                self.finished = MagicMock()
+                self.finished.connect = self._fin_cbs.append
+
+            def isRunning(self):
+                return self._running
+
+            def start(self):
+                self._running = True
+                started_workers.append(self)
+
+            def finish(self):
+                res = self._work()
+                self._running = False
+                for cb in list(self._done_cbs):
+                    cb(res, None)
+                for cb in list(self._fin_cbs):
+                    cb()
+
+            def deleteLater(self):
+                pass
+
+        started_workers: list[_FakeWorker] = []
+        executed: list[int] = []
+        delivered: list[int] = []
+        host = MagicMock()
+        host._closing = False
+        host._inpx_index_worker = None
+        host._lib_preview_worker = None
+        host._lib_preview_workers = set()
+        host._lib_preview_req_id = 0
+
+        runner = LibraryTaskRunner(host, bg_worker_factory=lambda: _FakeWorker)
+        for i in range(1, 5):
+            runner.run_latest_query(
+                "preview",
+                lambda idx=i: (executed.append(idx) or idx),
+                lambda res, _err: delivered.append(res),
+            )
+
+        # Пока воркер #1 активен, запросы #2..#4 не запускают новые потоки, а схлопываются в последний (#4)
+        self.assertEqual(len(started_workers), 1)
+        started_workers[0].finish()
+        # После завершения #1 автоматически стартует только последний (#4), минуя #2 и #3
+        self.assertEqual(len(started_workers), 2)
+        started_workers[1].finish()
+        self.assertEqual(executed, [1, 4])
+        self.assertEqual(delivered, [4])
+
+    def test_flibrary_preview_cancel_event_skips_annotation_after_zip_preview(self) -> None:
+        cancel_ev = threading.Event()
+
+        def _fake_zip_preview(_inpx, _row, books_dir=""):
+            cancel_ev.set()
+            return {
+                "found": True,
+                "path": "/tmp/books.zip",
+                "archive_entry": "1.fb2",
+                "archive_size": 100,
+                "annotation": "",
+                "cover_bytes": b"img",
+                "cover_mime": "image/jpeg",
+            }
+
+        with (
+            patch("core.flibrary.books.resolve_flibrary_extra_sources", return_value={}),
+            patch("core.flibrary.books.resolve_flibrary_archive_path", return_value=(None, "books")),
+            patch("core.flibrary.books.load_book_preview_details", side_effect=_fake_zip_preview),
+            patch("core.flibrary.books.read_flibrary_annotation") as mock_ann,
+            patch("core.flibrary.books.read_flibrary_review_summary") as mock_rev,
+        ):
+            res = flib_books.load_flibrary_preview_details(
+                "/tmp/lib.inpx",
+                {"file": "1", "ext": "fb2", "folder": "books.zip"},
+                cancel_event=cancel_ev,
+            )
+
+        self.assertTrue(res["found"])
+        mock_ann.assert_not_called()
+        mock_rev.assert_not_called()
+
+    def test_open_zipfile_buffered_and_has_any_7z_ttl_cache(self) -> None:
+        from core.flibrary import sources as flib_sources
+        from core.zip_security import open_zipfile_buffered
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            zp = os.path.join(tmp_dir, "buf.zip")
+            with zipfile.ZipFile(zp, "w") as zf:
+                zf.writestr("hello.txt", b"world")
+            with open_zipfile_buffered(zp) as zf:
+                self.assertEqual(zf.read("hello.txt"), b"world")
+
+            flib_sources.clear_flibrary_extra_sources_cache()
+            roots = [(tmp_dir, os.path.realpath(tmp_dir))]
+            self.assertFalse(flib_sources.has_any_flibrary_7z_archives(roots, {}))
+            with patch(
+                "core.flibrary.sources.os.scandir",
+                side_effect=AssertionError("Повторный вызов has_any_flibrary_7z_archives должен идти из TTL-кэша"),
+            ):
+                self.assertFalse(flib_sources.has_any_flibrary_7z_archives(roots, {}))
+            flib_sources.clear_flibrary_extra_sources_cache()
+
 
 if __name__ == "__main__":
     unittest.main()

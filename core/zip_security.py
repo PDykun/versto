@@ -13,7 +13,9 @@ import zipfile
 import zlib
 from collections import OrderedDict
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Any
 
 from core.logger import debug_event, format_bytes_speed, get_logger
 
@@ -94,6 +96,52 @@ _ZIP_CD_CACHE: OrderedDict[tuple[str, int, int], _CachedZipDir] = OrderedDict()
 def is_real_zipfile_class() -> bool:
     """Возвращает True, если zipfile.ZipFile не подменён в тестах."""
     return zipfile.ZipFile is _REAL_ZIPFILE_CLS
+
+
+def open_zipfile_buffered_pair(
+    zip_path: str,
+    *,
+    buffering: int = ZIP_BUFFERED_READ_SIZE,
+) -> tuple[zipfile.ZipFile, Any]:
+    """Открывает ZipFile поверх буферизованного (1 MiB) файлового потока и возвращает (zf, fp).
+
+    Снижает число мелких SMB/NAS round-trips при чтении Central Directory больших ZIP-архивов.
+    Вызывающий код обязан закрыть и zf, и fp (если fp не None).
+    При подменённом в тестах zipfile.ZipFile возвращает (zipfile.ZipFile(zip_path, 'r'), None).
+    """
+    if not is_real_zipfile_class():
+        return zipfile.ZipFile(zip_path, "r"), None
+    fp = open(zip_path, "rb", buffering=int(buffering or ZIP_BUFFERED_READ_SIZE))
+    try:
+        zf = zipfile.ZipFile(fp, "r")
+    except Exception:
+        try:
+            fp.close()
+        except OSError:
+            pass
+        raise
+    return zf, fp
+
+
+@contextmanager
+def open_zipfile_buffered(
+    zip_path: str,
+    *,
+    buffering: int = ZIP_BUFFERED_READ_SIZE,
+) -> Iterator[zipfile.ZipFile]:
+    """Контекстный менеджер для чтения ZIP-архива поверх буферизованного файлового потока (1 MiB)."""
+    zf, fp = open_zipfile_buffered_pair(zip_path, buffering=buffering)
+    try:
+        yield zf
+    finally:
+        try:
+            zf.close()
+        finally:
+            if fp is not None:
+                try:
+                    fp.close()
+                except OSError:
+                    pass
 
 
 def clear_zip_cd_cache() -> None:

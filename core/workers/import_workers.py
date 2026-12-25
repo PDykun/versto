@@ -68,6 +68,7 @@ class FileImportWorker(QThread):
         explicit_entries=None,
         library_metadata_policy=DEFAULT_LIBRARY_METADATA_POLICY,
         pdf_import_mode="auto",
+        lazy_library_import=False,
     ):
         super().__init__(parent)
         self.filepaths = list(filepaths or [])
@@ -75,6 +76,7 @@ class FileImportWorker(QThread):
         self.existing_keys = set(existing_keys or ())
         self.library_metadata_policy = normalize_library_metadata_policy(library_metadata_policy)
         self.pdf_import_mode = str(pdf_import_mode or "auto").strip().lower() or "auto"
+        self.lazy_library_import = bool(lazy_library_import)
         self.skipped_files = []
 
     def _build_book_entry(
@@ -195,6 +197,68 @@ class FileImportWorker(QThread):
             "warnings": list(info.get("warnings") or ()),
         }
 
+    def _is_lazy_library_eligible(
+        self,
+        item: dict,
+        path: str,
+        archive_entry: str | None,
+        is_comic_source_file,
+    ) -> bool:
+        if not self.lazy_library_import or self.library_metadata_policy != "library_priority":
+            return False
+        if not item.get("from_library") or not path or not archive_entry:
+            return False
+        lib_meta = item.get("library_meta")
+        if not isinstance(lib_meta, dict) or not str(lib_meta.get("title") or "").strip():
+            return False
+        if not str(archive_entry).lower().endswith(".fb2"):
+            return False
+        if is_comic_source_file(path, pdf_mode=self.pdf_import_mode):
+            return False
+        return True
+
+    def _build_lazy_library_entry(
+        self,
+        path: str,
+        archive_entry: str,
+        source_key: str,
+        display_name: str,
+        library_meta: dict,
+    ) -> dict:
+        lib_meta_copy = copy.deepcopy(library_meta)
+        meta = merge_library_metadata({}, lib_meta_copy, policy=self.library_metadata_policy)
+        src_fmt = detect_source_format(path, archive_entry)
+        entry = {
+            "path": path,
+            "archive_entry": archive_entry,
+            "source_key": source_key,
+            "display_name": display_name,
+            "source_format": src_fmt,
+            "from_library": True,
+            "meta": meta,
+            "orig_meta": None,
+            "baseline_meta": copy_meta_dict(meta),
+            "library_meta": lib_meta_copy,
+            "meta_source": "library",
+            "orig_cover_bytes": None,
+            "orig_cover_mime": None,
+            "cover_bytes": None,
+            "cover_mime": None,
+            "cover_modified": False,
+            "lazy_cover_pending": True,
+            "warnings": [],
+        }
+        if logger.isEnabledFor(10):
+            debug_event(
+                logger,
+                "import.lazy_library",
+                file=display_name,
+                archive=path,
+                entry=archive_entry,
+                format=src_fmt,
+            )
+        return entry
+
     def _run_explicit_entries(self, seen_keys: set[str], is_comic_source_file):
         import zipfile
 
@@ -205,6 +269,7 @@ class FileImportWorker(QThread):
             _can_use_fast_zip_read,
             get_cached_zip_dir,
             is_real_zipfile_class,
+            open_zipfile_buffered,
             read_zip_entry_from_fp,
             store_cached_zip_dir,
         )
@@ -231,6 +296,44 @@ class FileImportWorker(QThread):
             if total > 0 and skipped_pre > 0 and not cancelled:
                 self.progress.emit(total, total, "")
             return [], [], cancelled
+
+        # Ленивый импорт из библиотеки (library_priority): собираем записи сразу из INPX-метаданных
+        # без открытия многогигабайтных ZIP-архивов (XML и обложка подгрузятся при выборе или конвертации).
+        lazy_results: dict[int, tuple[dict | None, dict | None]] = {}
+        io_tasks: list[tuple[int, dict, str, str | None, str, str]] = []
+        for t in tasks:
+            idx, item, path, archive_entry, display_name, source_key = t
+            if self._is_lazy_library_eligible(item, path, archive_entry, is_comic_source_file):
+                entry = self._build_lazy_library_entry(
+                    path,
+                    str(archive_entry),
+                    source_key,
+                    display_name,
+                    item["library_meta"],
+                )
+                lazy_results[idx] = (entry, None)
+            else:
+                io_tasks.append(t)
+
+        if not io_tasks:
+            debug_event(
+                logger,
+                "import.explicit.plan",
+                requested=total,
+                tasks=len(tasks),
+                dedup_skipped=skipped_pre,
+                lazy_library=len(lazy_results),
+                zip_archives=0,
+                single_files=0,
+                is_network=False,
+                workers=0,
+            )
+            self.progress.emit(total, total, tasks[-1][4])
+            imported = [lazy_results[i][0] for i in sorted(lazy_results) if lazy_results[i][0] is not None]
+            return imported, [], False
+
+        skipped_pre += len(lazy_results)
+        tasks = io_tasks
 
         # Группируем задачи по ZIP-архиву: каждый архив открывается ровно 1 раз в одном потоке,
         # пик открытых дескрипторов <= worker_count (<= MAX_OPEN_ZIPS), без LRU-вытеснения.
@@ -265,7 +368,8 @@ class FileImportWorker(QThread):
             "import.explicit.plan",
             requested=total,
             tasks=len(tasks),
-            dedup_skipped=skipped_pre,
+            dedup_skipped=skipped_pre - len(lazy_results),
+            lazy_library=len(lazy_results),
             zip_archives=len(zip_units),
             single_files=len(single_units),
             is_network=is_network_batch,
@@ -472,7 +576,7 @@ class FileImportWorker(QThread):
 
             by_base_low: dict[str, zipfile.ZipInfo] | None = None
             try:
-                with zipfile.ZipFile(zip_path, "r") as zf:
+                with open_zipfile_buffered(zip_path) as zf:
                     if real_zf:
                         store_cached_zip_dir(zip_path, zf)
 
@@ -544,7 +648,7 @@ class FileImportWorker(QThread):
                 return _process_zip_group(zip_path, group_tasks)
             return _process_single(payload)
 
-        results_by_idx: dict[int, tuple[dict | None, dict | None]] = {}
+        results_by_idx: dict[int, tuple[dict | None, dict | None]] = dict(lazy_results)
         if worker_count <= 1:
             for u in work_units:
                 if self.isInterruptionRequested():

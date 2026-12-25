@@ -160,7 +160,7 @@ def can_reload_meta_from_file(
         if data is None:
             continue
         orig = data.get("orig_meta")
-        if isinstance(orig, dict) and (data.get("meta") != orig or data.get("meta_source") == "library"):
+        if (isinstance(orig, dict) and data.get("meta") != orig) or data.get("meta_source") == "library":
             return True
     return False
 

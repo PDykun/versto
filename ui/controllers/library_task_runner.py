@@ -44,6 +44,10 @@ class LibraryTaskRunner:
         self._host = host
         self._bg_worker_factory = bg_worker_factory or (lambda: BackgroundTaskWorker)
         self._channel_cancel_events: dict[str, threading.Event] = {}
+        self._pending_preview: (
+            tuple[str, Callable[[], Any], Callable[[Any, Exception | None], None], bool, threading.Event | None, int]
+            | None
+        ) = None
 
     def _parent_qobject(self) -> QObject | None:
         return self._host if isinstance(self._host, QObject) else None
@@ -80,6 +84,8 @@ class LibraryTaskRunner:
     def invalidate_channel(self, channel: str) -> int:
         """Инкрементирует счётчик запросов канала и сигнализирует отмену предыдущей задаче канала."""
         attr = self._req_attr_for_channel(channel)
+        if channel in _PREVIEW_CHANNELS:
+            self._pending_preview = None
         prev_ev = self._channel_cancel_events.pop(attr, None)
         if prev_ev is not None:
             prev_ev.set()
@@ -95,28 +101,24 @@ class LibraryTaskRunner:
             setattr(self._host, attr, registry)
         return registry
 
-    def run_latest_query(
+    def _has_active_preview_worker(self) -> bool:
+        if self._is_worker_running(getattr(self._host, "_lib_preview_worker", None)):
+            return True
+        reg = getattr(self._host, "_lib_preview_workers", None) or ()
+        return any(self._is_worker_running(w) for w in list(reg))
+
+    def _launch_query_worker(
         self,
         channel: str,
+        attr: str,
+        req_id: int,
         work: Callable[[], Any],
         on_done: Callable[[Any, Exception | None], None],
         *,
-        allow_during_indexing: bool = False,
-        cancel_event: threading.Event | None = None,
-    ) -> bool:
-        """Запускает фоновую задачу по схеме latest-wins с защитой от _closing и reentrancy."""
-        if self.is_closing():
-            return False
-        if not allow_during_indexing and self.is_indexing_running():
-            return False
-
-        attr = self._req_attr_for_channel(channel)
-        req_id = self.invalidate_channel(channel)
-        if cancel_event is not None:
-            self._channel_cancel_events[attr] = cancel_event
-        is_preview = channel in _PREVIEW_CHANNELS
+        is_preview: bool,
+        cancel_event: threading.Event | None,
+    ) -> None:
         registry = self._get_worker_registry(is_preview)
-
         worker_cls = self._bg_worker_factory()
         if worker_cls is BackgroundTaskWorker:
             worker = worker_cls(work, parent=self._parent_qobject(), cancel_event=cancel_event)
@@ -168,10 +170,68 @@ class LibraryTaskRunner:
                 w.deleteLater()
             except RuntimeError:
                 pass
+            if preview_flag and self._pending_preview is not None and not self._has_active_preview_worker():
+                pending = self._pending_preview
+                self._pending_preview = None
+                p_ch, p_work, p_on_done, p_allow, p_ev, p_rid = pending
+                if (
+                    not self.is_closing()
+                    and p_rid == getattr(self._host, req_attr, 0)
+                    and (p_allow or not self.is_indexing_running())
+                    and (p_ev is None or not p_ev.is_set())
+                ):
+                    self._launch_query_worker(
+                        p_ch,
+                        req_attr,
+                        p_rid,
+                        p_work,
+                        p_on_done,
+                        is_preview=True,
+                        cancel_event=p_ev,
+                    )
 
         worker.finished_task.connect(_handle)
         worker.finished.connect(_cleanup)
         worker.start()
+
+    def run_latest_query(
+        self,
+        channel: str,
+        work: Callable[[], Any],
+        on_done: Callable[[Any, Exception | None], None],
+        *,
+        allow_during_indexing: bool = False,
+        cancel_event: threading.Event | None = None,
+    ) -> bool:
+        """Запускает фоновую задачу по схеме latest-wins с защитой от _closing и reentrancy.
+
+        Канал ``preview`` сериализуется (не более одного активного воркера одновременно),
+        чтобы при быстром пролистывании списка книг не накапливались конкурирующие I/O-потоки.
+        """
+        if self.is_closing():
+            return False
+        if not allow_during_indexing and self.is_indexing_running():
+            return False
+
+        attr = self._req_attr_for_channel(channel)
+        req_id = self.invalidate_channel(channel)
+        if cancel_event is not None:
+            self._channel_cancel_events[attr] = cancel_event
+        is_preview = channel in _PREVIEW_CHANNELS
+        if is_preview and self._has_active_preview_worker():
+            self._pending_preview = (channel, work, on_done, allow_during_indexing, cancel_event, req_id)
+            debug_event(logger, "worker.library.preview_queued", channel=channel, req_id=req_id)
+            return True
+
+        self._launch_query_worker(
+            channel,
+            attr,
+            req_id,
+            work,
+            on_done,
+            is_preview=is_preview,
+            cancel_event=cancel_event,
+        )
         return True
 
     def cancel_all_channels(self) -> None:
@@ -342,13 +402,17 @@ class LibraryTaskRunner:
             dlg = ImportProgressDialog(parent_w, initial_status=initial_status)
             self._host._import_progress_dlg = dlg
 
+        from core.fb2_processor import normalize_library_metadata_policy
+
+        norm_policy = normalize_library_metadata_policy(library_metadata_policy)
         worker = FileImportWorker(
             [],
             set(),
             parent=self._parent_qobject(),
             explicit_entries=explicit_entries,
-            library_metadata_policy=library_metadata_policy,
+            library_metadata_policy=norm_policy,
             pdf_import_mode=str((getattr(self._host, "app_settings", None) or {}).get("pdf_import_mode", "auto")),
+            lazy_library_import=(norm_policy == "library_priority"),
         )
         self._host._import_worker = worker
 

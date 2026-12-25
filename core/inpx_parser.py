@@ -11,6 +11,8 @@ from core.fb2_processor import extract_cover_from_fb2, load_book_xml, parse_meta
 from core.logger import debug_event, get_logger, trace_action
 from core.zip_security import (
     iter_zip_entry_lines_streaming,
+    open_zipfile_buffered,
+    open_zipfile_buffered_pair,
     read_zip_entry_streaming,
 )
 
@@ -210,9 +212,10 @@ def _get_zip_entry_lookup(zip_path, zip_cache=None, *, use_preview_lru=False, op
 
     t0 = time.perf_counter() if logger.isEnabledFor(10) else 0.0
     zf = None
+    fp = None
     handed_off = False
     try:
-        zf = zipfile.ZipFile(zip_path, "r")
+        zf, fp = open_zipfile_buffered_pair(zip_path)
         names = zf.namelist()
         exact = set(names)
         by_base_low = {}
@@ -222,12 +225,19 @@ def _get_zip_entry_lookup(zip_path, zip_cache=None, *, use_preview_lru=False, op
         lookup = (exact, by_base_low)
         if isinstance(open_zip_out, dict):
             prev_zf = open_zip_out.get("zf")
+            prev_fp = open_zip_out.get("fp")
             if prev_zf is not None:
                 try:
                     prev_zf.close()
                 except OSError:
                     pass
+            if prev_fp is not None:
+                try:
+                    prev_fp.close()
+                except OSError:
+                    pass
             open_zip_out["zf"] = zf
+            open_zip_out["fp"] = fp
             open_zip_out["path"] = zip_path
             handed_off = True
         if t0:
@@ -244,11 +254,17 @@ def _get_zip_entry_lookup(zip_path, zip_cache=None, *, use_preview_lru=False, op
         logger.debug("Не удалось прочитать ZIP-архив библиотеки %s: %s", zip_path, e)
         lookup = (set(), {})
     finally:
-        if zf is not None and not handed_off:
-            try:
-                zf.close()
-            except OSError:
-                pass
+        if not handed_off:
+            if zf is not None:
+                try:
+                    zf.close()
+                except OSError:
+                    pass
+            if fp is not None:
+                try:
+                    fp.close()
+                except OSError:
+                    pass
     if isinstance(zip_cache, dict):
         zip_cache[norm_key] = lookup
     if lru_key is not None and lookup[0]:
@@ -594,7 +610,7 @@ def _load_book_preview_details_impl(inpx_path, book_row, books_dir=""):
                                 max_bytes=MAX_COMIC_ARCHIVE_TOTAL_BYTES,
                             )
                         else:
-                            with zipfile.ZipFile(src["path"], "r") as zf:
+                            with open_zipfile_buffered(src["path"]) as zf:
                                 raw_comic = read_zip_entry_streaming(
                                     zf,
                                     zf.getinfo(src["archive_entry"]),
@@ -629,7 +645,7 @@ def _load_book_preview_details_impl(inpx_path, book_row, books_dir=""):
                             max_bytes=_MAX_TOTAL_UNCOMPRESSED_BYTES,
                         )
                     else:
-                        with zipfile.ZipFile(src["path"], "r") as zf:
+                        with open_zipfile_buffered(src["path"]) as zf:
                             raw_fb3 = read_zip_entry_streaming(
                                 zf,
                                 zf.getinfo(src["archive_entry"]),
@@ -661,5 +677,11 @@ def _load_book_preview_details_impl(inpx_path, book_row, books_dir=""):
         if held_zf is not None:
             try:
                 held_zf.close()
+            except OSError:
+                pass
+        held_fp = open_zip_out.get("fp")
+        if held_fp is not None:
+            try:
+                held_fp.close()
             except OSError:
                 pass

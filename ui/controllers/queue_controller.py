@@ -907,12 +907,14 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
             entries=len(items),
             existing=len(self.files_data),
         )
+        policy = self.app_settings.get("library_metadata_policy", DEFAULT_LIBRARY_METADATA_POLICY)
         runner.run_import(
             [],
             collect_existing_source_keys(self.files_data),
             self._on_import_finished,
             explicit_entries=items,
-            library_metadata_policy=self.app_settings.get("library_metadata_policy", DEFAULT_LIBRARY_METADATA_POLICY),
+            library_metadata_policy=policy,
+            lazy_library_import=(str(policy or "").strip().lower() == "library_priority"),
         )
 
     def process_files(self, filepaths):

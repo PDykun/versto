@@ -113,6 +113,8 @@ def _load_flibrary_preview_details_impl(
     ext = str(book_row.get("ext") or "fb2").strip().lstrip(".").lower() or "fb2"
     if not file_stem:
         return result
+    if cancel_event is not None and cancel_event.is_set():
+        return result
 
     extras = resolve_flibrary_extra_sources(
         inpx_path,
@@ -170,8 +172,12 @@ def _load_flibrary_preview_details_impl(
         search_roots=search_roots,
     )
     if not archive_path:
+        if cancel_event is not None and cancel_event.is_set():
+            return result
         # Фолбэк для коллекций, где книги упакованы в .zip (или лежат распакованными), а не в .7z
         zip_details = load_book_preview_details(inpx_path, book_row, books_dir=books_dir)
+        if cancel_event is not None and cancel_event.is_set():
+            return zip_details
         if zip_details.get("found"):
             zip_stem = (
                 os.path.splitext(os.path.basename(zip_details["path"]))[0]
@@ -180,6 +186,8 @@ def _load_flibrary_preview_details_impl(
             )
             eff_stem = zip_stem or archive_stem
             if not zip_details.get("cover_bytes"):
+                if cancel_event is not None and cancel_event.is_set():
+                    return zip_details
                 cov_bytes, cov_mime = read_flibrary_cover(
                     inpx_path,
                     eff_stem,
@@ -193,6 +201,8 @@ def _load_flibrary_preview_details_impl(
                     zip_details["cover_bytes"] = cov_bytes
                     zip_details["cover_mime"] = cov_mime
             if not zip_details.get("annotation"):
+                if cancel_event is not None and cancel_event.is_set():
+                    return zip_details
                 ann = read_flibrary_annotation(
                     inpx_path,
                     eff_stem,
@@ -212,6 +222,8 @@ def _load_flibrary_preview_details_impl(
 
         # Архив книги недоступен (оффлайн-режим): всё равно пробуем показать обложку и аннотацию из доп. источников
         if archive_stem:
+            if cancel_event is not None and cancel_event.is_set():
+                return result
             cov_bytes, cov_mime = read_flibrary_cover(
                 inpx_path,
                 archive_stem,
@@ -223,6 +235,8 @@ def _load_flibrary_preview_details_impl(
             if cov_bytes:
                 result["cover_bytes"] = cov_bytes
                 result["cover_mime"] = cov_mime
+            if cancel_event is not None and cancel_event.is_set():
+                return result
             ann = read_flibrary_annotation(
                 inpx_path,
                 archive_stem,
@@ -250,6 +264,8 @@ def _load_flibrary_preview_details_impl(
         result["archive_size"] = 0
 
     # 1. Быстрая обложка из covers/<archive_stem>.zip (без запуска 7z)
+    if cancel_event is not None and cancel_event.is_set():
+        return result
     cov_bytes, cov_mime = read_flibrary_cover(
         inpx_path,
         archive_stem,
@@ -264,6 +280,8 @@ def _load_flibrary_preview_details_impl(
         result["cover_mime"] = cov_mime
 
     # 2. Быстрая аннотация из annotations.zip / annotations.7z (без распаковки архива книги)
+    if cancel_event is not None and cancel_event.is_set():
+        return result
     ann = read_flibrary_annotation(
         inpx_path,
         archive_stem,
@@ -280,6 +298,8 @@ def _load_flibrary_preview_details_impl(
         result["annotation"] = ann
 
     # 3. Аннотация и/или встроенная обложка из FB2 XML внутри .7z (только если чего-то не хватило)
+    if cancel_event is not None and cancel_event.is_set():
+        return result
     if ext == "fb2" and (not result["annotation"] or not result["cover_bytes"]):
         try:
             xml_bytes = sevenzip.extract_entry_from_7z(
