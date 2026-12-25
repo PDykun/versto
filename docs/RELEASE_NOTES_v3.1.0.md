@@ -1,4 +1,4 @@
-# Versto v3.1.0 (build 566)
+# Versto v3.1.0 (build 567)
 
 ## Русская версия
 
@@ -21,6 +21,7 @@
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
 ### _Исправления ошибок и безопасность_
+- _Закрытие приложения: устранены предупреждения Qt о некорректном отключении сигналов при принудительном отсоединении фоновых потоков по таймауту, с сохранением автоматической очистки потоков после завершения._
 - _Карточки и инспектор Конвертера (книги из INPX и сетевых дисков): до завершения фоновой подгрузки обложки теперь отображается индикатор загрузки вместо ложного «Обложка отсутствует», у книг из многотомных ZIP-архивов показывается реальный размер самой книги вместо размера всего архива, а синхронные файловые проверки на сетевых дисках убраны из главного потока интерфейса._
 - _Превью книг в Библиотеке на сетевых дисках (SMB/NAS): убрана конкуренция потоков при быстрой навигации (строго один активный поток превью на сетевых томах и пауза фоновой подгрузки обложек Конвертера на время превью), увеличен debounce для сетевых коллекций, добавлена отмена чтения при переключении книги и кэш превью в памяти для мгновенного повторного просмотра уже открытых книг._
 - _Фоновая подгрузка обложек и метаданных в очереди Конвертера (SMB / крупные ZIP-архивы): устранены фризы интерфейса при кликах во время гидратации, исключена повторная загрузка одних и тех же книг при выборе первой строки и переиспользуется открытый файловый дескриптор для соседних книг одного ZIP-архива без повторных сетевых запросов._
@@ -56,6 +57,7 @@
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 
 ### _Bug Fixes & Security_
+- _Application shutdown: eliminated Qt warnings about wildcard signal disconnection when detaching timed-out background threads, while preserving automatic cleanup upon thread completion._
 - _Converter queue cards and inspector (INPX & network libraries): books awaiting background cover loading now display a loading indicator instead of a misleading “No cover available” label, books inside multi-volume ZIP archives display their actual book size instead of the entire archive size, and synchronous file-stat checks on network shares were removed from the UI thread._
 - _Library book previews on network drives (SMB/NAS): eliminated thread contention during rapid navigation (strictly one active preview worker on network volumes and temporary pause of background Converter cover hydration while previewing), tuned network debounce, propagated cancellation through archive reads, and added an in-memory preview cache for instant reopening of previously viewed books._
 - _Background cover and metadata hydration in the Converter queue (SMB / large ZIP archives): eliminated UI freezes when clicking rows during hydration, prevented duplicate hydration of the same book on initial row selection, and reused a single open file descriptor across adjacent books from the same ZIP archive to avoid redundant network I/O._

@@ -44,6 +44,16 @@ from core.workers.watch_workers import WatchJobWorker, WatchScanWorker
 
 logger = get_logger("workers")
 _ORPHANED_THREADS = set()
+_KNOWN_WORKER_SIGNALS = (
+    "finished_task",
+    "finished_import",
+    "finished_index",
+    "item_hydrated",
+    "progress",
+    "finished_lookup",
+    "finished_covers",
+    "finished_test",
+)
 
 
 def stop_qthread_safely(worker, timeout_ms=2500, label=""):
@@ -68,13 +78,25 @@ def stop_qthread_safely(worker, timeout_ms=2500, label=""):
         int(timeout_ms),
     )
     try:
-        worker.disconnect()
-    except (TypeError, RuntimeError):
-        pass
-    try:
-        worker.blockSignals(False)
+        worker.blockSignals(True)
     except RuntimeError:
         pass
+    signal_names = list(_KNOWN_WORKER_SIGNALS)
+    if isinstance(worker, QThread):
+        for cls in type(worker).__mro__:
+            if cls is QThread:
+                break
+            for attr_name, attr_val in vars(cls).items():
+                if isinstance(attr_val, pyqtSignal) and attr_name not in signal_names:
+                    signal_names.append(attr_name)
+    signal_names.append("finished")
+    for sig_name in signal_names:
+        sig = getattr(worker, sig_name, None)
+        if sig is not None and hasattr(sig, "disconnect"):
+            try:
+                sig.disconnect()
+            except (TypeError, RuntimeError):
+                pass
     try:
         worker.setParent(None)
     except RuntimeError:
@@ -91,6 +113,7 @@ def stop_qthread_safely(worker, timeout_ms=2500, label=""):
 
     try:
         worker.finished.connect(_cleanup_orphan)
+        worker.blockSignals(False)
         if not worker.isRunning():
             _cleanup_orphan()
     except RuntimeError:
