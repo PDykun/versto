@@ -311,38 +311,90 @@ def list_7z_entries(
     *,
     seven_zip_path: str = "",
     timeout_sec: float = DEFAULT_7Z_TIMEOUT_SEC,
+    cancel_event=None,
 ) -> list[str]:
     """Возвращает список безопасных относительных путей файлов внутри .7z архива через ``7z l -slt``."""
+    if cancel_event is not None and cancel_event.is_set():
+        return []
     if not archive_path or not os.path.isfile(prepare_windows_io_path(archive_path)):
         return []
     exe = find_7z_executable(seven_zip_path)
     if not exe:
         return []
-    cmd = [exe, "l", "-slt", "-ba", "-sccUTF-8", "--", os.path.abspath(archive_path)]
-    try:
-        proc = subprocess.run(
+
+    def _run_list(use_scc: bool) -> tuple[int, bytes, bytes]:
+        cmd = [exe, "l", "-slt", "-ba"]
+        if use_scc:
+            cmd.append("-sccUTF-8")
+        cmd.extend(["--", os.path.abspath(archive_path)])
+        if cancel_event is None:
+            proc = subprocess.run(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=max(1.0, float(timeout_sec)),
+                creationflags=_subprocess_creationflags(),
+            )
+            return int(proc.returncode), proc.stdout, proc.stderr
+
+        p = subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=max(1.0, float(timeout_sec)),
-            creationflags=_subprocess_creationflags(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            **subprocess_process_group_kwargs(),
         )
-        if proc.returncode != 0:
-            err_low = decode_cli_output(proc.stderr).lower()
+        out_chunks: list[bytes] = []
+        err_chunks: list[bytes] = []
+
+        def _drain(stream, bucket: list[bytes]) -> None:
+            if stream is None:
+                return
+            try:
+                while True:
+                    chunk = stream.read(65536)
+                    if not chunk:
+                        break
+                    bucket.append(chunk)
+            except (OSError, ValueError):
+                pass
+            finally:
+                try:
+                    stream.close()
+                except (OSError, ValueError):
+                    pass
+
+        t_out = threading.Thread(target=_drain, args=(p.stdout, out_chunks), daemon=True)
+        t_err = threading.Thread(target=_drain, args=(p.stderr, err_chunks), daemon=True)
+        t_out.start()
+        t_err.start()
+        deadline = time.monotonic() + max(1.0, float(timeout_sec))
+        try:
+            while p.poll() is None:
+                if cancel_event.is_set() or time.monotonic() >= deadline:
+                    terminate_process_tree(p, timeout=2.0)
+                    return -1, b"", b""
+                time.sleep(0.02)
+        finally:
+            terminate_process_tree(p, timeout=2.0)
+            t_out.join(timeout=2.0)
+            t_err.join(timeout=2.0)
+        return int(p.returncode or 0), b"".join(out_chunks), b"".join(err_chunks)
+
+    try:
+        rc, out_raw, err_raw = _run_list(use_scc=True)
+        if cancel_event is not None and cancel_event.is_set():
+            return []
+        if rc != 0:
+            err_low = decode_cli_output(err_raw).lower()
             if "-scc" in err_low or "incorrect command line" in err_low:
-                proc = subprocess.run(
-                    [exe, "l", "-slt", "-ba", "--", os.path.abspath(archive_path)],
-                    stdin=subprocess.DEVNULL,
-                    capture_output=True,
-                    timeout=max(1.0, float(timeout_sec)),
-                    creationflags=_subprocess_creationflags(),
-                )
+                rc, out_raw, err_raw = _run_list(use_scc=False)
     except Exception as exc:
         logger.debug("Не удалось получить список файлов .7z (%s): %s", archive_path, exc)
         return []
-    if proc.returncode != 0:
+    if rc != 0:
         return []
-    text = decode_cli_output(proc.stdout)
+    text = decode_cli_output(out_raw)
     entries: list[str] = []
     cur_path = ""
     cur_is_dir = False

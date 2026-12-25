@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,6 +19,17 @@ from core.online_libraries.models import (
     FLIBRARY_EXTRA_REVIEWS_DIR,
     VALID_FLIBRARY_EXTRA_KEYS,
 )
+
+_EXTRA_SOURCES_CACHE_TTL_SEC = 30.0
+_EXTRA_SOURCES_CACHE_MAX = 32
+_EXTRA_SOURCES_CACHE_LOCK = threading.Lock()
+_EXTRA_SOURCES_CACHE: OrderedDict[tuple[Any, ...], tuple[float, dict[str, FlibraryExtraSourceInfo]]] = OrderedDict()
+
+
+def clear_flibrary_extra_sources_cache() -> None:
+    """Очищает TTL-кэш разрешённых дополнительных источников FLibrary."""
+    with _EXTRA_SOURCES_CACHE_LOCK:
+        _EXTRA_SOURCES_CACHE.clear()
 
 
 def _is_within_dir(root_real: str, candidate_path: str) -> bool:
@@ -61,26 +75,36 @@ def resolve_flibrary_archive_path(
     book_row: dict[str, Any],
     *,
     books_dir: str = "",
+    search_roots: list[tuple[str, str]] | None = None,
+    archive_cache: dict[tuple[str, str], tuple[str | None, str]] | None = None,
 ) -> tuple[str | None, str]:
     """Находит путь к .7z архиву коллекции и возвращает ``(archive_path, archive_stem)``."""
     if not inpx_path or not isinstance(book_row, dict):
-        return (None, "")
-    search_roots = _build_flibrary_search_roots(inpx_path, books_dir=books_dir)
-    if not search_roots:
         return (None, "")
 
     stem = _extract_archive_stem(book_row)
     if not stem:
         return (None, "")
 
-    names = [f"{stem}.7z"]
     inp_name = str(book_row.get("inp_name") or "").strip().replace("\\", "/").strip("/")
+    cache_key = (stem.lower(), inp_name.lower())
+    if archive_cache is not None and cache_key in archive_cache:
+        return archive_cache[cache_key]
+
+    roots = search_roots if search_roots is not None else _build_flibrary_search_roots(inpx_path, books_dir=books_dir)
+    if not roots:
+        res: tuple[str | None, str] = (None, "")
+        if archive_cache is not None:
+            archive_cache[cache_key] = res
+        return res
+
+    names = [f"{stem}.7z"]
     if inp_name and inp_name != stem:
         names.append(f"{inp_name}.7z")
 
     search_subdirs = ("", "fb2", "arch", "archives", "books")
     checked: set[str] = set()
-    for base_dir, root_real in search_roots:
+    for base_dir, root_real in roots:
         for name in names:
             for sub in search_subdirs:
                 cand = os.path.join(base_dir, sub, name) if sub else os.path.join(base_dir, name)
@@ -90,8 +114,14 @@ def resolve_flibrary_archive_path(
                 checked.add(norm)
                 if os.path.isfile(prepare_windows_io_path(cand)) and _is_within_dir(root_real, cand):
                     found_stem = os.path.splitext(os.path.basename(cand))[0]
-                    return (os.path.abspath(cand), found_stem)
-    return (None, stem)
+                    res = (os.path.abspath(cand), found_stem)
+                    if archive_cache is not None:
+                        archive_cache[cache_key] = res
+                    return res
+    res = (None, stem)
+    if archive_cache is not None:
+        archive_cache[cache_key] = res
+    return res
 
 
 @dataclass(frozen=True)
@@ -170,10 +200,29 @@ def resolve_flibrary_extra_sources(
     books_dir: str = "",
     extra_sources: dict[str, str] | None = None,
     extra_sources_disabled: tuple[str, ...] | list[str] | set[str] | None = None,
+    use_cache: bool = True,
 ) -> dict[str, FlibraryExtraSourceInfo]:
     """Разрешает пути и статусы всех дополнительных источников FLibrary (ручной путь / автопоиск / отключён)."""
     custom_map = extra_sources if isinstance(extra_sources, dict) else {}
     disabled_set = {str(k).strip() for k in (extra_sources_disabled or ()) if str(k or "").strip()}
+
+    norm_inpx = os.path.normcase(os.path.abspath(os.path.expanduser(str(inpx_path).strip()))) if inpx_path else ""
+    raw_books = str(books_dir or "").strip()
+    norm_books = os.path.normcase(os.path.abspath(os.path.expanduser(raw_books))) if raw_books else ""
+    cache_key = (
+        norm_inpx,
+        norm_books,
+        tuple(sorted((str(k).strip(), str(v or "").strip()) for k, v in custom_map.items())),
+        tuple(sorted(disabled_set)),
+    )
+    now = time.monotonic()
+    if use_cache:
+        with _EXTRA_SOURCES_CACHE_LOCK:
+            cached = _EXTRA_SOURCES_CACHE.get(cache_key)
+            if cached is not None and (now - cached[0]) <= _EXTRA_SOURCES_CACHE_TTL_SEC:
+                _EXTRA_SOURCES_CACHE.move_to_end(cache_key)
+                return dict(cached[1])
+
     search_roots = _build_flibrary_search_roots(inpx_path, books_dir=books_dir)
     inpx_stem = os.path.splitext(os.path.basename(inpx_path))[0].strip() if inpx_path else ""
 
@@ -220,5 +269,11 @@ def resolve_flibrary_extra_sources(
             is_dir=is_dir,
             custom_path="",
         )
+
+    with _EXTRA_SOURCES_CACHE_LOCK:
+        _EXTRA_SOURCES_CACHE[cache_key] = (now, dict(resolved))
+        _EXTRA_SOURCES_CACHE.move_to_end(cache_key)
+        while len(_EXTRA_SOURCES_CACHE) > _EXTRA_SOURCES_CACHE_MAX:
+            _EXTRA_SOURCES_CACHE.popitem(last=False)
 
     return resolved

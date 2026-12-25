@@ -21,6 +21,7 @@ from core.flibrary.extras import (
     _parse_annotations_folder_xml,
     clear_flibrary_annotations_cache,
     clear_flibrary_reviews_cache,
+    has_flibrary_reviews_additional_index,
     list_flibrary_review_archives,
     read_flibrary_annotation,
     read_flibrary_book_reviews,
@@ -50,6 +51,7 @@ from core.flibrary.sidecars import (
 )
 from core.flibrary.sources import (
     FlibraryExtraSourceInfo,
+    clear_flibrary_extra_sources_cache,
     resolve_flibrary_archive_path,
     resolve_flibrary_extra_sources,
 )
@@ -74,12 +76,14 @@ __all__ = [
     "_parse_annotations_folder_xml",
     "check_flibrary_collection",
     "clear_flibrary_annotations_cache",
+    "clear_flibrary_extra_sources_cache",
     "clear_flibrary_reviews_cache",
     "decode_jxl_if_needed",
     "detect_image_format",
     "extract_entry_from_7z",
     "extract_referenced_binary_ids",
     "find_7z_executable",
+    "has_flibrary_reviews_additional_index",
     "is_jxl_decoder_available",
     "list_7z_entries",
     "list_flibrary_review_archives",

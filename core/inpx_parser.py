@@ -2,7 +2,9 @@
 
 import os
 import re
+import threading
 import zipfile
+from collections import OrderedDict
 
 from core.fb2_processor import extract_cover_from_fb2, load_book_xml, parse_metadata
 from core.logger import get_logger
@@ -141,11 +143,33 @@ def _is_within_dir(root_real, candidate_path):
         return False
 
 
-def _get_zip_entry_lookup(zip_path, zip_cache=None):
+_PREVIEW_ZIP_CACHE_MAX = 16
+_PREVIEW_ZIP_CACHE_LOCK = threading.Lock()
+_PREVIEW_ZIP_ENTRY_CACHE: OrderedDict[tuple[str, int, int], tuple[set[str], dict[str, str]]] = OrderedDict()
+
+
+def _get_zip_entry_lookup(zip_path, zip_cache=None, *, use_preview_lru=False):
     """Возвращает кортеж (exact_names_set, base_lower_to_name) для ZIP-архива с опциональным кэшем."""
     norm_key = os.path.normcase(os.path.abspath(zip_path))
     if isinstance(zip_cache, dict) and norm_key in zip_cache:
         return zip_cache[norm_key]
+
+    lru_key = None
+    if use_preview_lru:
+        try:
+            st = os.stat(zip_path)
+            lru_key = (norm_key, int(st.st_mtime_ns), int(st.st_size))
+        except OSError:
+            lru_key = None
+        if lru_key is not None:
+            with _PREVIEW_ZIP_CACHE_LOCK:
+                cached = _PREVIEW_ZIP_ENTRY_CACHE.get(lru_key)
+                if cached is not None:
+                    _PREVIEW_ZIP_ENTRY_CACHE.move_to_end(lru_key)
+                    if isinstance(zip_cache, dict):
+                        zip_cache[norm_key] = cached
+                    return cached
+
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
             names = zf.namelist()
@@ -160,13 +184,19 @@ def _get_zip_entry_lookup(zip_path, zip_cache=None):
         lookup = (set(), {})
     if isinstance(zip_cache, dict):
         zip_cache[norm_key] = lookup
+    if lru_key is not None and lookup[0]:
+        with _PREVIEW_ZIP_CACHE_LOCK:
+            _PREVIEW_ZIP_ENTRY_CACHE[lru_key] = lookup
+            _PREVIEW_ZIP_ENTRY_CACHE.move_to_end(lru_key)
+            while len(_PREVIEW_ZIP_ENTRY_CACHE) > _PREVIEW_ZIP_CACHE_MAX:
+                _PREVIEW_ZIP_ENTRY_CACHE.popitem(last=False)
     return lookup
 
 
-def _find_zip_entry_name(zip_path, file_stem, ext, zip_cache=None):
+def _find_zip_entry_name(zip_path, file_stem, ext, zip_cache=None, *, use_preview_lru=False):
     """Возвращает точное имя записи внутри ZIP-архива (<file>.<ext> или совпадение без учёта регистра)."""
     target = f"{file_stem}.{ext}" if ext else file_stem
-    exact, by_base_low = _get_zip_entry_lookup(zip_path, zip_cache=zip_cache)
+    exact, by_base_low = _get_zip_entry_lookup(zip_path, zip_cache=zip_cache, use_preview_lru=use_preview_lru)
     if target in exact:
         return target
     hit = by_base_low.get(target.lower())
@@ -213,7 +243,28 @@ def _build_inpx_search_roots(inpx_path, books_dir=""):
     return roots
 
 
-def resolve_book_source(inpx_path, book_row, zip_cache=None, books_dir=""):
+def _cached_is_valid_file(cand, root_real, path_cache):
+    if path_cache is None:
+        return os.path.isfile(cand) and _is_within_dir(root_real, cand)
+    norm = os.path.normcase(os.path.abspath(cand))
+    hit = path_cache.get(norm)
+    if hit is not None:
+        return hit
+    ok = bool(os.path.isfile(cand) and _is_within_dir(root_real, cand))
+    path_cache[norm] = ok
+    return ok
+
+
+def resolve_book_source(
+    inpx_path,
+    book_row,
+    zip_cache=None,
+    books_dir="",
+    *,
+    search_roots=None,
+    path_cache=None,
+    use_preview_lru=False,
+):
     """
     Находит физический путь к книге из записи INPX:
     возвращает dict {'path', 'archive_entry', 'display_name', 'from_library', 'library_meta'} или None,
@@ -221,8 +272,8 @@ def resolve_book_source(inpx_path, book_row, zip_cache=None, books_dir=""):
     """
     if not inpx_path or not isinstance(book_row, dict):
         return None
-    search_roots = _build_inpx_search_roots(inpx_path, books_dir=books_dir)
-    if not search_roots:
+    roots = search_roots if search_roots is not None else _build_inpx_search_roots(inpx_path, books_dir=books_dir)
+    if not roots:
         return None
 
     file_stem = str(book_row.get("file") or "").strip()
@@ -252,7 +303,7 @@ def resolve_book_source(inpx_path, book_row, zip_cache=None, books_dir=""):
 
     search_subdirs = ("", "fb2", "arch", "archives", "books")
     checked_zips = set()
-    for base_dir, root_real in search_roots:
+    for base_dir, root_real in roots:
         for zname in zip_names:
             for sub in search_subdirs:
                 cand = os.path.join(base_dir, sub, zname) if sub else os.path.join(base_dir, zname)
@@ -260,8 +311,14 @@ def resolve_book_source(inpx_path, book_row, zip_cache=None, books_dir=""):
                 if norm in checked_zips:
                     continue
                 checked_zips.add(norm)
-                if os.path.isfile(cand) and _is_within_dir(root_real, cand):
-                    entry = _find_zip_entry_name(cand, file_stem, ext, zip_cache=zip_cache)
+                if _cached_is_valid_file(cand, root_real, path_cache):
+                    entry = _find_zip_entry_name(
+                        cand,
+                        file_stem,
+                        ext,
+                        zip_cache=zip_cache,
+                        use_preview_lru=use_preview_lru,
+                    )
                     if entry:
                         entry_name = os.path.basename(entry.replace("\\", "/"))
                         return {
@@ -274,7 +331,7 @@ def resolve_book_source(inpx_path, book_row, zip_cache=None, books_dir=""):
 
     # 2. Распакованные файлы на диске
     filename = f"{file_stem}.{ext}"
-    for base_dir, root_real in search_roots:
+    for base_dir, root_real in roots:
         plain_candidates = []
         if folder and not folder.lower().endswith(".zip"):
             plain_candidates.append(os.path.join(base_dir, folder.strip("/"), filename))
@@ -285,7 +342,7 @@ def resolve_book_source(inpx_path, book_row, zip_cache=None, books_dir=""):
             plain_candidates.append(os.path.join(base_dir, sub, filename))
 
         for cand in plain_candidates:
-            if os.path.isfile(cand) and _is_within_dir(root_real, cand):
+            if _cached_is_valid_file(cand, root_real, path_cache):
                 return {
                     "path": cand,
                     "archive_entry": None,
@@ -299,6 +356,8 @@ def resolve_book_source(inpx_path, book_row, zip_cache=None, books_dir=""):
 
 def resolve_book_sources(inpx_path, book_rows, books_dir="", *, cancel_event=None, progress_callback=None):
     """Пакетно находит источники для списка книг INPX, переиспользуя индекс записей ZIP-архивов."""
+    search_roots = _build_inpx_search_roots(inpx_path, books_dir=books_dir)
+    path_cache = {}
     zip_cache = {}
     resolved = []
     missing = []
@@ -314,7 +373,14 @@ def resolve_book_sources(inpx_path, book_rows, books_dir="", *, cancel_event=Non
                 or "?"
             )
             progress_callback(idx, total, label)
-        src = resolve_book_source(inpx_path, book, zip_cache=zip_cache, books_dir=books_dir)
+        src = resolve_book_source(
+            inpx_path,
+            book,
+            zip_cache=zip_cache,
+            books_dir=books_dir,
+            search_roots=search_roots,
+            path_cache=path_cache,
+        )
         if src is not None:
             resolved.append(src)
         else:
@@ -328,7 +394,7 @@ def resolve_book_sources(inpx_path, book_rows, books_dir="", *, cancel_event=Non
 
 def load_book_preview_details(inpx_path, book_row, books_dir=""):
     """Извлекает аннотацию, обложку и физический путь к файлу/архиву для панели предпросмотра библиотеки."""
-    src = resolve_book_source(inpx_path, book_row, books_dir=books_dir)
+    src = resolve_book_source(inpx_path, book_row, books_dir=books_dir, use_preview_lru=True)
     result = {
         "found": False,
         "path": "",

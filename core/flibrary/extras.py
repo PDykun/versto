@@ -13,7 +13,12 @@ from typing import Any
 
 from core.flibrary import sevenzip
 from core.flibrary.sevenzip import SevenZipNotFoundError
-from core.flibrary.sources import _is_within_dir, resolve_flibrary_extra_sources
+from core.flibrary.sources import (
+    FlibraryExtraSourceInfo,
+    _is_within_dir,
+    clear_flibrary_extra_sources_cache,
+    resolve_flibrary_extra_sources,
+)
 from core.fs_utils import prepare_windows_io_path
 from core.logger import get_logger
 from core.online_libraries.models import (
@@ -34,8 +39,10 @@ MAX_BOOK_REVIEWS_JSON_BYTES = 8 * 1024 * 1024  # 8 МБ на JSON-файл от�
 MAX_COMPILATIONS_JSON_BYTES = 128 * 1024 * 1024  # 128 МБ на JSON сборников
 
 _ANNOTATIONS_CACHE_MAX_FOLDERS = 8
+_ANNOTATIONS_7Z_ENTRIES_CACHE_MAX = 4
 _ANNOTATIONS_CACHE_LOCK = threading.Lock()
 _ANNOTATIONS_FOLDER_CACHE: OrderedDict[tuple[str, float, str], dict[str, str]] = OrderedDict()
+_ANNOTATIONS_7Z_ENTRIES_CACHE: OrderedDict[tuple[str, float], dict[str, str]] = OrderedDict()
 
 _REVIEWS_CACHE_MAX = 4
 _REVIEWS_ENTRY_INDEX_MAX = 256
@@ -49,6 +56,8 @@ def clear_flibrary_annotations_cache() -> None:
     """Очищает LRU-кэш распакованных XML-папок аннотаций FLibrary."""
     with _ANNOTATIONS_CACHE_LOCK:
         _ANNOTATIONS_FOLDER_CACHE.clear()
+        _ANNOTATIONS_7Z_ENTRIES_CACHE.clear()
+    clear_flibrary_extra_sources_cache()
 
 
 def _local_xml_tag(tag: str) -> str:
@@ -143,7 +152,34 @@ def _extract_annotations_folder_xml(
             logger.debug("Не удалось прочитать папку аннотаций %s из %s: %s", archive_stem, ann_archive_path, exc)
             return b""
 
-    # .7z архив аннотаций
+    # .7z архив аннотаций: сначала пробуем кэшированный список записей, чтобы не запускать до 4× 7z e -so вслепую
+    entry_map = _get_annotations_7z_entry_map(
+        ann_archive_path,
+        seven_zip_path=seven_zip_path,
+        cancel_event=cancel_event,
+    )
+    if entry_map:
+        matched_entry = ""
+        for cand in candidates:
+            hit = entry_map.get(cand.lower())
+            if hit:
+                matched_entry = hit
+                break
+        if not matched_entry:
+            return b""
+        if cancel_event is not None and cancel_event.is_set():
+            return b""
+        try:
+            return sevenzip.extract_entry_from_7z(
+                ann_archive_path,
+                matched_entry,
+                seven_zip_path=seven_zip_path,
+                max_bytes=MAX_ANNOTATIONS_XML_BYTES,
+                cancel_event=cancel_event,
+            )
+        except (SevenZipNotFoundError, Exception):
+            return b""
+
     for entry_name in (f"{archive_stem}.7z", f"{archive_stem}.zip", f"{archive_stem}.xml", archive_stem):
         if cancel_event is not None and cancel_event.is_set():
             return b""
@@ -164,6 +200,52 @@ def _extract_annotations_folder_xml(
     return b""
 
 
+def _get_annotations_7z_entry_map(
+    ann_archive_path: str,
+    *,
+    seven_zip_path: str = "",
+    cancel_event=None,
+) -> dict[str, str]:
+    """Возвращает кэшированную карту записей ``annotations.7z`` для быстрого поиска папки без лишних запусков 7z."""
+    io_path = prepare_windows_io_path(ann_archive_path)
+    try:
+        mtime = os.path.getmtime(io_path)
+    except OSError:
+        return {}
+
+    cache_key = (os.path.normcase(os.path.abspath(ann_archive_path)), mtime)
+    with _ANNOTATIONS_CACHE_LOCK:
+        cached = _ANNOTATIONS_7Z_ENTRIES_CACHE.get(cache_key)
+        if cached is not None:
+            _ANNOTATIONS_7Z_ENTRIES_CACHE.move_to_end(cache_key)
+            return cached
+
+    entries = sevenzip.list_7z_entries(
+        ann_archive_path,
+        seven_zip_path=seven_zip_path,
+        cancel_event=cancel_event,
+    )
+    if not entries:
+        return {}
+
+    mapping: dict[str, str] = {}
+    for raw_entry in entries:
+        norm = str(raw_entry or "").replace("\\", "/").lstrip("/")
+        low_full = norm.lower()
+        if low_full:
+            mapping.setdefault(low_full, raw_entry)
+        base_low = os.path.basename(norm).lower()
+        if base_low:
+            mapping.setdefault(base_low, raw_entry)
+
+    with _ANNOTATIONS_CACHE_LOCK:
+        _ANNOTATIONS_7Z_ENTRIES_CACHE[cache_key] = mapping
+        _ANNOTATIONS_7Z_ENTRIES_CACHE.move_to_end(cache_key)
+        while len(_ANNOTATIONS_7Z_ENTRIES_CACHE) > _ANNOTATIONS_7Z_ENTRIES_CACHE_MAX:
+            _ANNOTATIONS_7Z_ENTRIES_CACHE.popitem(last=False)
+    return mapping
+
+
 def read_flibrary_annotation(
     inpx_path: str,
     archive_stem: str,
@@ -174,16 +256,21 @@ def read_flibrary_annotation(
     seven_zip_path: str = "",
     extra_sources: dict[str, str] | None = None,
     extra_sources_disabled: tuple[str, ...] | list[str] | set[str] | None = None,
+    resolved_extras: dict[str, FlibraryExtraSourceInfo] | None = None,
     cancel_event=None,
 ) -> str:
     """Читает аннотацию книги из ``annotations.7z`` / ``annotations.zip`` (с LRU-кэшем по папке)."""
     if not archive_stem or not book_stem:
         return ""
-    extras = resolve_flibrary_extra_sources(
-        inpx_path,
-        books_dir=books_dir,
-        extra_sources=extra_sources,
-        extra_sources_disabled=extra_sources_disabled,
+    extras = (
+        resolved_extras
+        if resolved_extras is not None
+        else resolve_flibrary_extra_sources(
+            inpx_path,
+            books_dir=books_dir,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+        )
     )
     ann_info = extras.get(FLIBRARY_EXTRA_ANNOTATIONS)
     if ann_info is None or not ann_info.exists or not ann_info.path:
@@ -226,6 +313,7 @@ def clear_flibrary_reviews_cache() -> None:
     with _REVIEWS_CACHE_LOCK:
         _REVIEWS_ADDITIONAL_CACHE.clear()
         _REVIEWS_ENTRY_INDEX_CACHE.clear()
+    clear_flibrary_extra_sources_cache()
 
 
 def _parse_reviews_additional_json(json_bytes: bytes) -> dict[tuple[str, str], tuple[float, int]]:
@@ -314,6 +402,31 @@ def _load_reviews_additional_map(reviews_dir: str) -> dict[tuple[str, str], tupl
     return parsed
 
 
+def has_flibrary_reviews_additional_index(
+    inpx_path: str,
+    *,
+    books_dir: str = "",
+    extra_sources: dict[str, str] | None = None,
+    extra_sources_disabled: tuple[str, ...] | list[str] | set[str] | None = None,
+    resolved_extras: dict[str, FlibraryExtraSourceInfo] | None = None,
+) -> bool:
+    """Возвращает ``True``, если ``reviews/additional.zip`` присутствует и содержит непустой индекс отзывов."""
+    extras = (
+        resolved_extras
+        if resolved_extras is not None
+        else resolve_flibrary_extra_sources(
+            inpx_path,
+            books_dir=books_dir,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+        )
+    )
+    rev_info = extras.get(FLIBRARY_EXTRA_REVIEWS_DIR)
+    if rev_info is None or not rev_info.exists or not rev_info.path:
+        return False
+    return bool(_load_reviews_additional_map(rev_info.path))
+
+
 def read_flibrary_review_summary(
     inpx_path: str,
     archive_stem: str,
@@ -324,15 +437,20 @@ def read_flibrary_review_summary(
     books_dir: str = "",
     extra_sources: dict[str, str] | None = None,
     extra_sources_disabled: tuple[str, ...] | list[str] | set[str] | None = None,
+    resolved_extras: dict[str, FlibraryExtraSourceInfo] | None = None,
 ) -> dict[str, Any] | None:
     """Возвращает сводку читательских оценок ``{sum, count, average}`` из ``reviews/additional.zip``."""
     if not book_stem:
         return None
-    extras = resolve_flibrary_extra_sources(
-        inpx_path,
-        books_dir=books_dir,
-        extra_sources=extra_sources,
-        extra_sources_disabled=extra_sources_disabled,
+    extras = (
+        resolved_extras
+        if resolved_extras is not None
+        else resolve_flibrary_extra_sources(
+            inpx_path,
+            books_dir=books_dir,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+        )
     )
     rev_info = extras.get(FLIBRARY_EXTRA_REVIEWS_DIR)
     if rev_info is None or not rev_info.exists or not rev_info.path:
@@ -396,6 +514,7 @@ def _get_review_archive_entry_map(
     archive_path: str,
     *,
     seven_zip_path: str = "",
+    cancel_event=None,
 ) -> dict[tuple[str, str], str]:
     """Возвращает кэшированную карту записей ``{(folder_low, file_low): entry_name}`` для архива ``YYYYMM.*``."""
     io_path = prepare_windows_io_path(archive_path)
@@ -422,7 +541,13 @@ def _get_review_archive_entry_map(
             logger.debug("Не удалось прочитать список отзывов из %s: %s", archive_path, exc)
             raw_entries = []
     else:
-        raw_entries = sevenzip.list_7z_entries(archive_path, seven_zip_path=seven_zip_path)
+        raw_entries = sevenzip.list_7z_entries(
+            archive_path,
+            seven_zip_path=seven_zip_path,
+            cancel_event=cancel_event,
+        )
+        if cancel_event is not None and cancel_event.is_set():
+            return {}
 
     mapping: dict[tuple[str, str], str] = {}
     for raw_entry in raw_entries:
@@ -490,16 +615,21 @@ def read_flibrary_book_reviews(
     seven_zip_path: str = "",
     extra_sources: dict[str, str] | None = None,
     extra_sources_disabled: tuple[str, ...] | list[str] | set[str] | None = None,
+    resolved_extras: dict[str, FlibraryExtraSourceInfo] | None = None,
     cancel_event=None,
 ) -> list[dict[str, str]]:
     """Читает полные тексты читательских отзывов из помесячных архивов ``reviews/YYYYMM.7z`` / ``.zip``."""
     if not book_stem:
         return []
-    extras = resolve_flibrary_extra_sources(
-        inpx_path,
-        books_dir=books_dir,
-        extra_sources=extra_sources,
-        extra_sources_disabled=extra_sources_disabled,
+    extras = (
+        resolved_extras
+        if resolved_extras is not None
+        else resolve_flibrary_extra_sources(
+            inpx_path,
+            books_dir=books_dir,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+        )
     )
     rev_info = extras.get(FLIBRARY_EXTRA_REVIEWS_DIR)
     if rev_info is None or not rev_info.exists or not rev_info.path:
@@ -525,7 +655,11 @@ def read_flibrary_book_reviews(
     for archive_path in archives:
         if cancel_event is not None and cancel_event.is_set():
             break
-        entry_map = _get_review_archive_entry_map(archive_path, seven_zip_path=seven_zip_path)
+        entry_map = _get_review_archive_entry_map(
+            archive_path,
+            seven_zip_path=seven_zip_path,
+            cancel_event=cancel_event,
+        )
         if not entry_map:
             continue
         matched_entry = ""

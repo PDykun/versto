@@ -13,6 +13,7 @@ from typing import Any
 from core.fb2_processor import extract_cover_from_fb2, parse_metadata
 from core.flibrary import sevenzip
 from core.flibrary.extras import (
+    has_flibrary_reviews_additional_index,
     list_flibrary_review_archives,
     read_flibrary_annotation,
     read_flibrary_book_reviews,
@@ -26,11 +27,17 @@ from core.flibrary.sidecars import (
 )
 from core.flibrary.sources import (
     FlibraryExtraSourceInfo,
+    _build_flibrary_search_roots,
     resolve_flibrary_archive_path,
     resolve_flibrary_extra_sources,
 )
 from core.fs_utils import atomic_replace, prepare_windows_io_path
-from core.inpx_parser import build_inpx_library_meta, load_book_preview_details, resolve_book_source
+from core.inpx_parser import (
+    _build_inpx_search_roots,
+    build_inpx_library_meta,
+    load_book_preview_details,
+    resolve_book_source,
+)
 from core.logger import get_logger
 from core.online_libraries.models import (
     FLIBRARY_EXTRA_ANNOTATIONS,
@@ -72,7 +79,61 @@ def load_flibrary_preview_details(
     if not file_stem:
         return result
 
-    archive_path, archive_stem = resolve_flibrary_archive_path(inpx_path, book_row, books_dir=books_dir)
+    extras = resolve_flibrary_extra_sources(
+        inpx_path,
+        books_dir=books_dir,
+        extra_sources=extra_sources,
+        extra_sources_disabled=extra_sources_disabled,
+    )
+
+    def _attach_reviews(target: dict[str, Any], stem: str) -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            return
+        rev = read_flibrary_review_summary(
+            inpx_path,
+            stem,
+            file_stem,
+            ext=ext,
+            folder=str(book_row.get("folder") or ""),
+            books_dir=books_dir,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+            resolved_extras=extras,
+        )
+        if rev is not None:
+            target["review_summary"] = rev
+        # Если reviews/additional.zip присутствует и непуст, но книга в нём отсутствует —
+        # отзывов у неё нет; не сканируем все помесячные YYYYMM.7z/.zip архивы.
+        if rev is not None or not has_flibrary_reviews_additional_index(
+            inpx_path,
+            books_dir=books_dir,
+            extra_sources=extra_sources,
+            extra_sources_disabled=extra_sources_disabled,
+            resolved_extras=extras,
+        ):
+            book_reviews = read_flibrary_book_reviews(
+                inpx_path,
+                stem,
+                file_stem,
+                ext=ext,
+                folder=str(book_row.get("folder") or ""),
+                books_dir=books_dir,
+                seven_zip_path=seven_zip_path,
+                extra_sources=extra_sources,
+                extra_sources_disabled=extra_sources_disabled,
+                resolved_extras=extras,
+                cancel_event=cancel_event,
+            )
+            if book_reviews:
+                target["reviews"] = book_reviews
+
+    search_roots = _build_flibrary_search_roots(inpx_path, books_dir=books_dir)
+    archive_path, archive_stem = resolve_flibrary_archive_path(
+        inpx_path,
+        book_row,
+        books_dir=books_dir,
+        search_roots=search_roots,
+    )
     if not archive_path:
         # Фолбэк для коллекций, где книги упакованы в .zip (или лежат распакованными), а не в .7z
         zip_details = load_book_preview_details(inpx_path, book_row, books_dir=books_dir)
@@ -96,45 +157,22 @@ def load_flibrary_preview_details(
                 if cov_bytes:
                     zip_details["cover_bytes"] = cov_bytes
                     zip_details["cover_mime"] = cov_mime
-            ann = read_flibrary_annotation(
-                inpx_path,
-                eff_stem,
-                file_stem,
-                ext=ext,
-                books_dir=books_dir,
-                seven_zip_path=seven_zip_path,
-                extra_sources=extra_sources,
-                extra_sources_disabled=extra_sources_disabled,
-                cancel_event=cancel_event,
-            )
-            if ann:
-                zip_details["annotation"] = ann
-            rev = read_flibrary_review_summary(
-                inpx_path,
-                eff_stem,
-                file_stem,
-                ext=ext,
-                folder=str(book_row.get("folder") or ""),
-                books_dir=books_dir,
-                extra_sources=extra_sources,
-                extra_sources_disabled=extra_sources_disabled,
-            )
-            if rev is not None:
-                zip_details["review_summary"] = rev
-            book_reviews = read_flibrary_book_reviews(
-                inpx_path,
-                eff_stem,
-                file_stem,
-                ext=ext,
-                folder=str(book_row.get("folder") or ""),
-                books_dir=books_dir,
-                seven_zip_path=seven_zip_path,
-                extra_sources=extra_sources,
-                extra_sources_disabled=extra_sources_disabled,
-                cancel_event=cancel_event,
-            )
-            if book_reviews:
-                zip_details["reviews"] = book_reviews
+            if not zip_details.get("annotation"):
+                ann = read_flibrary_annotation(
+                    inpx_path,
+                    eff_stem,
+                    file_stem,
+                    ext=ext,
+                    books_dir=books_dir,
+                    seven_zip_path=seven_zip_path,
+                    extra_sources=extra_sources,
+                    extra_sources_disabled=extra_sources_disabled,
+                    resolved_extras=extras,
+                    cancel_event=cancel_event,
+                )
+                if ann:
+                    zip_details["annotation"] = ann
+            _attach_reviews(zip_details, eff_stem)
             return zip_details
 
         # Архив книги недоступен (оффлайн-режим): всё равно пробуем показать обложку и аннотацию из доп. источников
@@ -159,36 +197,12 @@ def load_flibrary_preview_details(
                 seven_zip_path=seven_zip_path,
                 extra_sources=extra_sources,
                 extra_sources_disabled=extra_sources_disabled,
+                resolved_extras=extras,
                 cancel_event=cancel_event,
             )
             if ann:
                 result["annotation"] = ann
-        rev = read_flibrary_review_summary(
-            inpx_path,
-            archive_stem,
-            file_stem,
-            ext=ext,
-            folder=str(book_row.get("folder") or ""),
-            books_dir=books_dir,
-            extra_sources=extra_sources,
-            extra_sources_disabled=extra_sources_disabled,
-        )
-        if rev is not None:
-            result["review_summary"] = rev
-        book_reviews = read_flibrary_book_reviews(
-            inpx_path,
-            archive_stem,
-            file_stem,
-            ext=ext,
-            folder=str(book_row.get("folder") or ""),
-            books_dir=books_dir,
-            seven_zip_path=seven_zip_path,
-            extra_sources=extra_sources,
-            extra_sources_disabled=extra_sources_disabled,
-            cancel_event=cancel_event,
-        )
-        if book_reviews:
-            result["reviews"] = book_reviews
+        _attach_reviews(result, archive_stem)
         return result
 
     entry_name = f"{file_stem}.{ext}"
@@ -224,6 +238,7 @@ def load_flibrary_preview_details(
         seven_zip_path=seven_zip_path,
         extra_sources=extra_sources,
         extra_sources_disabled=extra_sources_disabled,
+        resolved_extras=extras,
         cancel_event=cancel_event,
     )
     if ann:
@@ -250,33 +265,7 @@ def load_flibrary_preview_details(
         except Exception as exc:
             logger.debug("Не удалось извлечь аннотацию для %s (%s): %s", entry_name, archive_path, exc)
 
-    rev = read_flibrary_review_summary(
-        inpx_path,
-        archive_stem,
-        file_stem,
-        ext=ext,
-        folder=str(book_row.get("folder") or ""),
-        books_dir=books_dir,
-        extra_sources=extra_sources,
-        extra_sources_disabled=extra_sources_disabled,
-    )
-    if rev is not None:
-        result["review_summary"] = rev
-    book_reviews = read_flibrary_book_reviews(
-        inpx_path,
-        archive_stem,
-        file_stem,
-        ext=ext,
-        folder=str(book_row.get("folder") or ""),
-        books_dir=books_dir,
-        seven_zip_path=seven_zip_path,
-        extra_sources=extra_sources,
-        extra_sources_disabled=extra_sources_disabled,
-        cancel_event=cancel_event,
-    )
-    if book_reviews:
-        result["reviews"] = book_reviews
-
+    _attach_reviews(result, archive_stem)
     return result
 
 
@@ -334,9 +323,17 @@ def materialize_flibrary_book(
     extra_sources: dict[str, str] | None = None,
     extra_sources_disabled: tuple[str, ...] | list[str] | set[str] | None = None,
     cancel_event=None,
+    search_roots: list[tuple[str, str]] | None = None,
+    archive_cache: dict[tuple[str, str], tuple[str | None, str]] | None = None,
 ) -> dict[str, Any] | None:
     """Собирает полноценный .fb2 (XML + обложка + картинки с декодированием JXL) в кэш и возвращает запись импорта."""
-    archive_path, archive_stem = resolve_flibrary_archive_path(inpx_path, book_row, books_dir=books_dir)
+    archive_path, archive_stem = resolve_flibrary_archive_path(
+        inpx_path,
+        book_row,
+        books_dir=books_dir,
+        search_roots=search_roots,
+        archive_cache=archive_cache,
+    )
     if not archive_path:
         return None
 
@@ -430,6 +427,10 @@ def resolve_flibrary_book_sources(
     """Пакетно материализует выбранные книги сжатой коллекции в кэш для конвертера/ридера."""
     resolved: list[dict[str, Any]] = []
     missing: list[str] = []
+    flibrary_roots = _build_flibrary_search_roots(inpx_path, books_dir=books_dir)
+    archive_cache: dict[tuple[str, str], tuple[str | None, str]] = {}
+    inpx_roots = _build_inpx_search_roots(inpx_path, books_dir=books_dir)
+    path_cache: dict[str, bool] = {}
     zip_cache: dict[str, Any] = {}
     rows = list(book_rows or [])
     total = len(rows)
@@ -453,6 +454,8 @@ def resolve_flibrary_book_sources(
                 extra_sources=extra_sources,
                 extra_sources_disabled=extra_sources_disabled,
                 cancel_event=cancel_event,
+                search_roots=flibrary_roots,
+                archive_cache=archive_cache,
             )
         except Exception as exc:
             logger.warning("Не удалось извлечь книгу из FLibrary 7z (%s): %s", book.get("file"), exc)
@@ -460,7 +463,14 @@ def resolve_flibrary_book_sources(
         if cancel_event is not None and cancel_event.is_set():
             break
         if entry is None:
-            entry = resolve_book_source(inpx_path, book, zip_cache=zip_cache, books_dir=books_dir)
+            entry = resolve_book_source(
+                inpx_path,
+                book,
+                zip_cache=zip_cache,
+                books_dir=books_dir,
+                search_roots=inpx_roots,
+                path_cache=path_cache,
+            )
         if entry is not None:
             resolved.append(entry)
         else:
@@ -523,6 +533,7 @@ def check_flibrary_collection(
         books_dir=books_dir,
         extra_sources=extra_sources,
         extra_sources_disabled=extra_sources_disabled,
+        use_cache=False,
     )
 
     if not inpx_exists or not exe:
