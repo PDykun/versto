@@ -198,6 +198,25 @@ class FeedSchedulerManager(QObject):
     def is_running(self) -> bool:
         return self._running
 
+    @property
+    def poll_interval_ms(self) -> int:
+        return int(self._timer.interval())
+
+    def reconfigure(
+        self,
+        *,
+        poll_interval_ms: int | None = None,
+        auto_refresh_feeds: bool | None = None,
+        auto_build_due_recipes: bool | None = None,
+    ) -> None:
+        """Обновляет параметры планировщика на лету без пересоздания объекта."""
+        if poll_interval_ms is not None:
+            self._timer.setInterval(max(1000, int(poll_interval_ms)))
+        if auto_refresh_feeds is not None:
+            self._auto_refresh_feeds = bool(auto_refresh_feeds)
+        if auto_build_due_recipes is not None:
+            self._auto_build_due_recipes = bool(auto_build_due_recipes)
+
     def start(self) -> None:
         self._running = True
         if not self._timer.isActive():

@@ -22,6 +22,10 @@ from ui.dialogs.cover_studio import (
     CoverStudioDialog,
     apply_cover_studio_to_books,
 )
+from ui.dialogs.feeds_dialogs import (
+    AddFeedDialog,
+    DigestRecipeDialog,
+)
 from ui.dialogs.first_run_wizard import FirstRunWizardDialog
 from ui.dialogs.inspector import BatchCleanerDialog, BookInspectorDialog
 from ui.dialogs.lan_server_dialog import LanServerDialog
@@ -94,6 +98,8 @@ __all__ = [
     "SmartShelfEditorDialog",
     "WatchFolderRuleDialog",
     "WebArticleDialog",
+    "AddFeedDialog",
+    "DigestRecipeDialog",
     "CoverStudioDialog",
     "apply_cover_studio_to_books",
     "XRayDialog",

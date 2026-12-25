@@ -265,6 +265,7 @@ def build_feeds_page(window, container: QWidget) -> FeedsPageRefs:
     recipes_list = QListWidget(right_panel)
     recipes_list.setObjectName("feeds_recipes_list")
     recipes_list.setMaximumHeight(120)
+    recipes_list.itemDoubleClicked.connect(lambda _it: window.feeds_edit_selected_recipe())
     right_lay.addWidget(recipes_list, 1)
 
     recipes_btn_row = QHBoxLayout()
@@ -272,10 +273,14 @@ def build_feeds_page(window, container: QWidget) -> FeedsPageRefs:
     btn_run_recipe = QPushButton(tr("feeds.btn_run_recipe"), right_panel)
     btn_run_recipe.setObjectName("btn_feeds_run_recipe")
     btn_run_recipe.clicked.connect(lambda: window.feeds_run_selected_recipe())
+    btn_edit_recipe = QPushButton(tr("feeds.btn_edit_recipe"), right_panel)
+    btn_edit_recipe.setObjectName("btn_feeds_edit_recipe")
+    btn_edit_recipe.clicked.connect(lambda: window.feeds_edit_selected_recipe())
     btn_delete_recipe = QPushButton(tr("feeds.btn_delete_recipe"), right_panel)
     btn_delete_recipe.setObjectName("btn_feeds_delete_recipe")
     btn_delete_recipe.clicked.connect(lambda: window.feeds_delete_selected_recipe())
     recipes_btn_row.addWidget(btn_run_recipe, 1)
+    recipes_btn_row.addWidget(btn_edit_recipe)
     recipes_btn_row.addWidget(btn_delete_recipe)
     right_lay.addLayout(recipes_btn_row)
 
@@ -333,6 +338,7 @@ def build_feeds_page(window, container: QWidget) -> FeedsPageRefs:
         btn_feeds_clear_queue=btn_clear_queue,
         feeds_recipes_list=recipes_list,
         btn_feeds_add_recipe=btn_add_recipe,
+        btn_feeds_edit_recipe=btn_edit_recipe,
         btn_feeds_run_recipe=btn_run_recipe,
         btn_feeds_delete_recipe=btn_delete_recipe,
         feeds_runs_list=runs_list,

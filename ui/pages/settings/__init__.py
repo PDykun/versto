@@ -34,6 +34,7 @@ from ui.pages.settings.delivery import (
     _build_clipper_section,
     _build_device_sync_section,
     _build_email_section,
+    _build_feeds_section,
     _build_lan_server_section,
 )
 from ui.pages.settings.format_text import (
@@ -160,8 +161,9 @@ def build_settings_page(win: Any, parent: QWidget) -> SettingsPageRefs:
     lan_refs = _build_lan_server_section(win, s_layout, registry)
     email_refs = _build_email_section(win, s_layout, registry)
 
-    # Расширение браузера
+    # Расширение браузера и Периодика
     clipper_refs = _build_clipper_section(win, s_layout, registry)
+    feeds_refs = _build_feeds_section(win, s_layout, registry)
 
     # Автоконвертация и поиск
     watch_refs = _build_watch_folder_section(win, s_layout, registry)
@@ -411,6 +413,9 @@ def build_settings_page(win: Any, parent: QWidget) -> SettingsPageRefs:
         # Платформозависимые и динамические поля
         tray_hide_dock_selector=watch_refs.tray_hide_dock_selector,
         autostart_selector=watch_refs.autostart_selector,
+        feeds_auto_refresh_selector=feeds_refs.feeds_auto_refresh_selector,
+        feeds_refresh_interval_combo=feeds_refs.feeds_refresh_interval_combo,
+        feeds_stream_hidden_selector=feeds_refs.feeds_stream_hidden_selector,
         active_category=active_category,
     )
 

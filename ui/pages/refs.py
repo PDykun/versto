@@ -654,6 +654,9 @@ class SettingsPageRefs:
     # Платформозависимые и динамические поля
     tray_hide_dock_selector: PillSelector | None = None
     autostart_selector: PillSelector | None = None
+    feeds_auto_refresh_selector: PillSelector | None = None
+    feeds_refresh_interval_combo: FormatComboBox | None = None
+    feeds_stream_hidden_selector: PillSelector | None = None
     active_category: str = "general"
 
 
@@ -691,6 +694,7 @@ class FeedsPageRefs:
     btn_feeds_clear_queue: QPushButton
     feeds_recipes_list: QListWidget
     btn_feeds_add_recipe: QPushButton
+    btn_feeds_edit_recipe: QPushButton
     btn_feeds_run_recipe: QPushButton
     btn_feeds_delete_recipe: QPushButton
     feeds_runs_list: QListWidget

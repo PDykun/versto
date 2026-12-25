@@ -88,6 +88,13 @@ class _ClipperRefs:
 
 
 @dataclass(slots=True)
+class _FeedsSettingsRefs:
+    feeds_auto_refresh_selector: PillSelector
+    feeds_refresh_interval_combo: FormatComboBox
+    feeds_stream_hidden_selector: PillSelector
+
+
+@dataclass(slots=True)
 class _EmailRefs:
     email_auto_selector: PillSelector
     smtp_host_edit: QLineEdit
@@ -1055,6 +1062,74 @@ def _build_clipper_section(
         btn_clipper_copy_token=btn_clipper_copy_token,
         btn_clipper_regen_token=btn_clipper_regen_token,
         clipper_allow_lan_selector=clipper_allow_lan_selector,
+    )
+
+
+def _build_feeds_section(
+    win: Any,
+    s_layout: QVBoxLayout,
+    registry: SettingsBuildRegistry,
+) -> _FeedsSettingsRefs:
+    title = tr("settings.sec_feeds")
+    card_feeds, l_feeds = create_section_card(title)
+    _register_card(registry, card_feeds, "clipper", title)
+
+    feeds_auto_refresh_selector = PillSelector(
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
+        default=str(win.app_settings.get("feeds_auto_refresh_enabled", "true")),
+        callback=lambda v: win.on_feeds_setting_changed("feeds_auto_refresh_enabled", v)
+        if hasattr(win, "on_feeds_setting_changed")
+        else None,
+    )
+    _register_row(
+        registry, card_feeds, "clipper", l_feeds,
+        tr("settings.lbl_feeds_auto_refresh"),
+        tr("settings.desc_feeds_auto_refresh"),
+        feeds_auto_refresh_selector,
+    )
+
+    feeds_refresh_interval_combo = FormatComboBox()
+    feeds_refresh_interval_combo.setMinimumWidth(180)
+    for minutes in (15, 30, 60, 120, 240):
+        feeds_refresh_interval_combo.addItem(tr("settings.opt_feeds_interval_min", minutes=minutes), str(minutes))
+    cur_interval = str(win.app_settings.get("feeds_refresh_interval_min", "60")).strip()
+    iv_idx = feeds_refresh_interval_combo.findData(cur_interval)
+    feeds_refresh_interval_combo.setCurrentIndex(iv_idx if iv_idx >= 0 else 2)
+    feeds_refresh_interval_combo.currentIndexChanged.connect(
+        lambda idx: win.on_feeds_setting_changed(
+            "feeds_refresh_interval_min",
+            feeds_refresh_interval_combo.itemData(idx),
+        )
+        if idx >= 0 and feeds_refresh_interval_combo.itemData(idx) and hasattr(win, "on_feeds_setting_changed")
+        else None
+    )
+    _register_row(
+        registry, card_feeds, "clipper", l_feeds,
+        tr("settings.lbl_feeds_refresh_interval"),
+        tr("settings.desc_feeds_refresh_interval"),
+        feeds_refresh_interval_combo,
+        cond=lambda: _is_true(win, "feeds_auto_refresh_enabled", "true"),
+    )
+
+    feeds_stream_hidden_selector = PillSelector(
+        [(tr("settings.opt_feeds_stream_visible"), "false"), (tr("settings.opt_feeds_stream_hidden"), "true")],
+        default=str(win.app_settings.get("feeds_stream_hidden", "false")),
+        callback=lambda v: win.on_feeds_setting_changed("feeds_stream_hidden", v)
+        if hasattr(win, "on_feeds_setting_changed")
+        else None,
+    )
+    _register_row(
+        registry, card_feeds, "clipper", l_feeds,
+        tr("settings.lbl_feeds_stream_hidden"),
+        tr("settings.desc_feeds_stream_hidden"),
+        feeds_stream_hidden_selector,
+    )
+
+    s_layout.addWidget(card_feeds)
+    return _FeedsSettingsRefs(
+        feeds_auto_refresh_selector=feeds_auto_refresh_selector,
+        feeds_refresh_interval_combo=feeds_refresh_interval_combo,
+        feeds_stream_hidden_selector=feeds_stream_hidden_selector,
     )
 
 

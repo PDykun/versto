@@ -27,7 +27,7 @@ from core.workers.feed_workers import (
     FeedSchedulerManager,
 )
 from ui.app_runtime import AppContext, ContextAwareController
-from ui.dialogs import ask_themed_text, show_themed_message
+from ui.dialogs import AddFeedDialog, DigestRecipeDialog, show_themed_message
 from ui.pages.refs import FeedsPageRefs
 
 logger = get_logger("app.feeds")
@@ -162,14 +162,53 @@ class FeedsController(ContextAwareController):
     def set_feeds_stream_hidden(self, hidden: bool, *, save: bool = True) -> None:
         """Скрывает или показывает центральную колонку «Поток чтения» с сохранением в настройках."""
         flag = bool(hidden)
-        self.app_settings["feeds_stream_hidden"] = "true" if flag else "false"
+        val = "true" if flag else "false"
+        self.app_settings["feeds_stream_hidden"] = val
         fv = self._feeds_view()
         if fv is not None:
             fv.feeds_stream_panel.setVisible(not flag)
             fv.btn_feeds_show_stream.setVisible(flag)
             fv.btn_feeds_hide_stream.setVisible(not flag)
+        srefs = getattr(self.views, "settings", None)
+        if srefs is not None and srefs.feeds_stream_hidden_selector is not None:
+            if str(srefs.feeds_stream_hidden_selector.get() or "false") != val:
+                srefs.feeds_stream_hidden_selector.set(val)
         if save and hasattr(self, "save_app_settings"):
             self.save_app_settings()
+
+    def apply_feeds_scheduler_settings(self) -> None:
+        """Применяет актуальные настройки автообновления и интервала к FeedSchedulerManager."""
+        sched = self._feed_scheduler
+        if sched is None:
+            return
+        raw_interval = self.app_settings.get("feeds_refresh_interval_min", 60)
+        try:
+            interval_min = max(5, int(raw_interval))
+        except (TypeError, ValueError):
+            interval_min = 60
+        auto_enabled = str(self.app_settings.get("feeds_auto_refresh_enabled", "true")).strip().lower() == "true"
+        sched.reconfigure(
+            poll_interval_ms=interval_min * 60 * 1000,
+            auto_refresh_feeds=auto_enabled,
+            auto_build_due_recipes=auto_enabled,
+        )
+        if auto_enabled:
+            sched.start()
+        else:
+            sched.stop(timeout_ms=1000)
+
+    def on_feeds_setting_changed(self, key: str, value: Any) -> None:
+        """Обработчик изменений настроек Периодики на странице «Настройки»."""
+        if key == "feeds_stream_hidden":
+            flag = str(value).strip().lower() == "true"
+            self.set_feeds_stream_hidden(flag, save=True)
+            return
+        self.app_settings[key] = str(value)
+        if hasattr(self, "save_app_settings"):
+            self.save_app_settings()
+        self.apply_feeds_scheduler_settings()
+        if hasattr(self, "apply_settings_filter_and_visibility"):
+            self.apply_settings_filter_and_visibility()
 
     def toggle_feeds_stream(self) -> None:
         self.set_feeds_stream_hidden(not self.is_feeds_stream_hidden())
@@ -392,6 +431,7 @@ class FeedsController(ContextAwareController):
             fv.feeds_recipes_list.addItem(lw)
         has_recipes = bool(recipes)
         fv.btn_feeds_run_recipe.setEnabled(has_recipes)
+        fv.btn_feeds_edit_recipe.setEnabled(has_recipes)
         fv.btn_feeds_delete_recipe.setEnabled(has_recipes)
 
     def _refresh_runs_list(self) -> None:
@@ -416,42 +456,32 @@ class FeedsController(ContextAwareController):
 
     # ── Подписки и OPML ─────────────────────────────────────────────────
 
-    def feeds_add_subscription(self) -> None:
-        url, ok = ask_themed_text(
-            self._qt_parent(),
-            tr("feeds.dlg_add_feed_title"),
-            tr("feeds.dlg_add_feed_prompt"),
-        )
-        raw_url = str(url or "").strip()
-        if not ok or not raw_url:
-            return
-        if self._feed_discover_worker is not None and self._feed_discover_worker.isRunning():
-            return
-        fv = self._feeds_view()
-        if fv is not None:
-            fv.lbl_feeds_stream_status.setText(tr("feeds.status_discovering"))
-        worker = FeedDiscoverWorker(raw_url, parent=self._qt_parent())
-        self._feed_discover_worker = worker
-        worker.finished_discovery.connect(self._on_feed_discovered)
-        worker.finished.connect(worker.deleteLater)
-        worker.start()
+    def _collect_existing_feed_folders(self) -> list[str]:
+        store = self._get_store()
+        if store is None:
+            return []
+        return sorted({f.folder.strip() for f in store.list_web_feeds() if f.folder and f.folder.strip()})
 
-    def _on_feed_discovered(self, feeds: list, err: str) -> None:
-        self._feed_discover_worker = None
-        if err or not feeds:
-            self._notify_message(tr("common.error"), tr("feeds.err_feed_discover", e=err or "no feeds found"), "error")
-            self.refresh_feeds_stream()
-            return
+    def feeds_add_subscription(self) -> None:
         store = self._get_store()
         if store is None:
             return
-        first = feeds[0]
-        first_url = getattr(first, "url", "") or getattr(first, "feed_url", "")
+        dlg = AddFeedDialog(
+            self._qt_parent(),
+            existing_folders=self._collect_existing_feed_folders(),
+        )
+        try:
+            if dlg.exec() != AddFeedDialog.DialogCode.Accepted:
+                return
+            data = dlg.result_data()
+        finally:
+            dlg.deleteLater()
         created = store.create_web_feed(
-            first_url,
-            title=first.title or first_url,
-            site_url=first.site_url,
-            feed_kind=first.feed_kind,
+            data["url"],
+            title=data["title"],
+            site_url=data.get("site_url", ""),
+            folder=data.get("folder", ""),
+            feed_kind=data.get("feed_kind", "rss"),
         )
         self._show_toast(tr("feeds.toast_feed_added", title=created.title), kind="success")
         self.refresh_feeds_view()
@@ -720,16 +750,50 @@ class FeedsController(ContextAwareController):
         store = self._get_store()
         if store is None:
             return
-        name, ok = ask_themed_text(
+        dlg = DigestRecipeDialog(
             self._qt_parent(),
-            tr("feeds.dlg_recipe_title"),
-            tr("feeds.dlg_recipe_name"),
+            feeds=store.list_web_feeds(),
+            existing_folders=self._collect_existing_feed_folders(),
         )
-        clean_name = str(name or "").strip()
-        if not ok or not clean_name:
-            return
-        rec = store.create_digest_recipe(clean_name, schedule_kind="daily", schedule_config={"time": "08:00"})
+        try:
+            if dlg.exec() != DigestRecipeDialog.DialogCode.Accepted:
+                return
+            payload = dlg.result_payload()
+        finally:
+            dlg.deleteLater()
+        rec = store.create_digest_recipe(**payload)
         self._show_toast(tr("feeds.toast_recipe_added", name=rec.name), kind="success")
+        self.refresh_feeds_view()
+
+    def feeds_edit_selected_recipe(self) -> None:
+        fv = self._feeds_view()
+        store = self._get_store()
+        if fv is None or store is None:
+            return
+        cur = fv.feeds_recipes_list.currentItem()
+        if cur is None:
+            return
+        rec_id = cur.data(Qt.ItemDataRole.UserRole)
+        if rec_id is None:
+            return
+        rec = store.get_digest_recipe(int(rec_id))
+        if rec is None:
+            return
+        dlg = DigestRecipeDialog(
+            self._qt_parent(),
+            recipe=rec,
+            feeds=store.list_web_feeds(),
+            existing_folders=self._collect_existing_feed_folders(),
+        )
+        try:
+            if dlg.exec() != DigestRecipeDialog.DialogCode.Accepted:
+                return
+            payload = dlg.result_payload()
+        finally:
+            dlg.deleteLater()
+        updated = store.update_digest_recipe(rec.id, **payload)
+        if updated is not None:
+            self._show_toast(tr("feeds.toast_recipe_updated", name=updated.name), kind="success")
         self.refresh_feeds_view()
 
     def feeds_run_selected_recipe(self) -> None:
@@ -782,8 +846,8 @@ class FeedsController(ContextAwareController):
         if cur is None:
             return
         out_path = str(cur.data(Qt.ItemDataRole.UserRole) or "")
-        if out_path and os.path.isfile(out_path) and hasattr(self, "add_files"):
-            self.add_files([out_path])
+        if out_path and os.path.isfile(out_path) and hasattr(self, "enqueue_import_paths"):
+            self.enqueue_import_paths([out_path])
 
     def feeds_open_digests_folder(self) -> None:
         out_dir = self._get_digests_output_dir()
