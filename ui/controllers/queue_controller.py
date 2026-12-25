@@ -980,8 +980,6 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         if imported_items:
             prepared, self._next_item_id = prepare_imported_entries(imported_items, self.files_data, self._next_item_id)
             first_new_row = self._append_imported_entries_to_table(prepared)
-        if first_new_row is not None and not getattr(self, "_import_had_rows", False) and _cv(self).table.rowCount() > 0:
-            _cv(self).table.selectRow(0)
         if prepared and hasattr(self, "_enqueue_lazy_hydration"):
             lazy_targets = [
                 (iid, str(data.get("path") or ""), data.get("archive_entry"))
@@ -998,6 +996,8 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                         if any(t[0] == sel_iid for t in lazy_targets):
                             priority_iid = sel_iid
                 self._enqueue_lazy_hydration(lazy_targets, priority_item_id=priority_iid)
+        if first_new_row is not None and not getattr(self, "_import_had_rows", False) and _cv(self).table.rowCount() > 0:
+            _cv(self).table.selectRow(0)
         self._refresh_duplicates_state()
         self.apply_table_filter()
         self.update_header_status()

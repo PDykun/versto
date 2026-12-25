@@ -945,6 +945,9 @@ class QueueHydrationWorker(QThread):
         self._cancel_event = threading.Event()
         self._pending: dict[str, tuple[str, str | None]] = {}
         self._order: list[str] = []
+        self._in_flight: set[str] = set()
+        self._done: set[str] = set()
+        self._cd_by_path: dict[str, object] = {}
         self._priority_id: str | None = None
         self._last_path: str = ""
         self._exited = False
@@ -963,17 +966,28 @@ class QueueHydrationWorker(QThread):
             for item_id, path, archive_entry in items or ():
                 if not item_id or not path:
                     continue
-                if item_id not in self._pending:
-                    self._order.append(item_id)
+                if item_id in self._pending or item_id in self._in_flight or item_id in self._done:
+                    continue
+                self._order.append(item_id)
                 self._pending[item_id] = (str(path), archive_entry)
-            if priority_item_id and priority_item_id in self._pending:
+            if (
+                priority_item_id
+                and priority_item_id in self._pending
+                and priority_item_id not in self._in_flight
+                and priority_item_id not in self._done
+            ):
                 self._priority_id = priority_item_id
             return True
 
     def prioritize(self, item_id: str) -> None:
         """Переводит указанную книгу в начало очереди гидратации."""
         with self._lock:
-            if item_id and item_id in self._pending:
+            if (
+                item_id
+                and item_id in self._pending
+                and item_id not in self._in_flight
+                and item_id not in self._done
+            ):
                 self._priority_id = item_id
 
     def _pop_next(self) -> tuple[str, str, str | None] | None:
@@ -985,6 +999,7 @@ class QueueHydrationWorker(QThread):
                 iid = self._priority_id
                 self._priority_id = None
                 path, ae = self._pending.pop(iid)
+                self._in_flight.add(iid)
                 self._last_path = path
                 return iid, path, ae
             self._priority_id = None
@@ -997,9 +1012,7 @@ class QueueHydrationWorker(QThread):
                 if same_archive:
                     chosen_iid = same_archive[0][0]
                     if len(same_archive) > 1:
-                        from core.zip_security import get_cached_zip_dir, is_real_zipfile_class
-
-                        cached_cd = get_cached_zip_dir(self._last_path) if is_real_zipfile_class() else None
+                        cached_cd = self._cd_by_path.get(self._last_path)
                         if cached_cd is not None:
                             best_offset = 1 << 62
                             for cand_iid, _cand_path, cand_ae in same_archive:
@@ -1011,53 +1024,143 @@ class QueueHydrationWorker(QThread):
                                     best_offset = offset
                                     chosen_iid = cand_iid
                     rec = self._pending.pop(chosen_iid)
+                    self._in_flight.add(chosen_iid)
                     return chosen_iid, rec[0], rec[1]
             while self._order:
                 iid = self._order.pop(0)
                 rec = self._pending.pop(iid, None)
                 if rec is not None:
+                    self._in_flight.add(iid)
                     self._last_path = rec[0]
                     return iid, rec[0], rec[1]
             self._exited = True
             return None
 
     def run(self):
-        from core.fb2.xml_io import _parse_fb2_root
+        from core.fb2.common import MAX_FB2_XML_BYTES
+        from core.fb2.xml_io import _parse_fb2_root, _win_io_path
+        from core.zip_security import (
+            ZIP_BUFFERED_READ_SIZE,
+            _can_use_fast_zip_read,
+            get_cached_zip_dir,
+            is_real_zipfile_class,
+            open_zipfile_buffered_pair,
+            read_zip_entry_from_fp,
+            store_cached_zip_dir,
+        )
 
         processed = 0
         t_all = time.perf_counter() if logger.isEnabledFor(10) else 0.0
-        while True:
-            nxt = self._pop_next()
-            if nxt is None:
-                break
-            item_id, path, archive_entry = nxt
-            t0 = time.perf_counter() if logger.isEnabledFor(10) else 0.0
-            file_meta = None
-            cov_bytes = None
-            cov_mime = None
-            try:
-                xml_bytes = load_book_xml(path, archive_entry)
-                if xml_bytes:
-                    root = _parse_fb2_root(xml_bytes)
-                    file_meta = parse_metadata(xml_bytes, root=root)
-                    cov_bytes, cov_mime = extract_cover_from_fb2(xml_bytes, root=root)
-            except Exception as e:
-                logger.debug("Ошибка фоновой гидратации книги %s (%s): %s", item_id, archive_entry or path, e)
-            processed += 1
-            if t0:
-                debug_event(
-                    logger,
-                    "worker.queue_hydration.item",
-                    item_id=item_id,
-                    archive=path,
-                    entry=archive_entry,
-                    has_meta=bool(file_meta),
-                    cover_bytes=len(cov_bytes) if cov_bytes else 0,
-                    duration_ms=(time.perf_counter() - t0) * 1000.0,
-                )
-            if self._cancel_event.is_set() or self.isInterruptionRequested():
-                break
-            self.item_hydrated.emit(item_id, file_meta, cov_bytes, cov_mime)
+        cur_zip_path = ""
+        cur_fp = None
+        cur_cached_cd = None
+
+        def _close_cur_fp() -> None:
+            nonlocal cur_zip_path, cur_fp, cur_cached_cd
+            if cur_fp is not None:
+                try:
+                    cur_fp.close()
+                except OSError:
+                    pass
+            cur_zip_path = ""
+            cur_fp = None
+            cur_cached_cd = None
+
+        try:
+            while True:
+                nxt = self._pop_next()
+                if nxt is None:
+                    break
+                item_id, path, archive_entry = nxt
+                t0 = time.perf_counter() if logger.isEnabledFor(10) else 0.0
+                file_meta = None
+                cov_bytes = None
+                cov_mime = None
+                cancelled_item = False
+                try:
+                    xml_bytes = None
+                    if archive_entry is not None and is_real_zipfile_class():
+                        io_path = _win_io_path(path)
+                        if path != cur_zip_path or cur_fp is None or cur_cached_cd is None:
+                            _close_cur_fp()
+                            cached_cd = get_cached_zip_dir(io_path)
+                            if cached_cd is not None:
+                                cur_fp = open(io_path, "rb", buffering=ZIP_BUFFERED_READ_SIZE)
+                                cur_zip_path = path
+                                cur_cached_cd = cached_cd
+                                self._cd_by_path[path] = cached_cd
+                            else:
+                                zf, fp = open_zipfile_buffered_pair(io_path)
+                                try:
+                                    cached_cd = store_cached_zip_dir(io_path, zf)
+                                finally:
+                                    zf.close()
+                                if cached_cd is not None and fp is not None:
+                                    cur_zip_path = path
+                                    cur_fp = fp
+                                    cur_cached_cd = cached_cd
+                                    self._cd_by_path[path] = cached_cd
+                                elif fp is not None:
+                                    try:
+                                        fp.close()
+                                    except OSError:
+                                        pass
+                        if cur_fp is not None and cur_cached_cd is not None:
+                            meta = cur_cached_cd.get(archive_entry)
+                            if meta is None:
+                                meta = cur_cached_cd.get_by_basename_lower(archive_entry)
+                            if meta is not None:
+                                if _can_use_fast_zip_read(meta, MAX_FB2_XML_BYTES):
+                                    xml_bytes = read_zip_entry_from_fp(
+                                        cur_fp,
+                                        meta,
+                                        max_bytes=MAX_FB2_XML_BYTES,
+                                        cancel_event=self._cancel_event,
+                                    )
+                                    if xml_bytes and str(meta.filename).lower().endswith(".fb3"):
+                                        from core.fb3_importer import fb3_bytes_to_fb2_bytes
+
+                                        xml_bytes = fb3_bytes_to_fb2_bytes(
+                                            xml_bytes, source_name=os.path.basename(meta.filename)
+                                        )
+                                else:
+                                    xml_bytes = load_book_xml(
+                                        path, archive_entry, cancel_event=self._cancel_event
+                                    )
+                        else:
+                            xml_bytes = load_book_xml(path, archive_entry, cancel_event=self._cancel_event)
+                    else:
+                        xml_bytes = load_book_xml(path, archive_entry, cancel_event=self._cancel_event)
+                    if xml_bytes:
+                        root = _parse_fb2_root(xml_bytes)
+                        file_meta = parse_metadata(xml_bytes, root=root)
+                        cov_bytes, cov_mime = extract_cover_from_fb2(xml_bytes, root=root)
+                except InterruptedError:
+                    cancelled_item = True
+                except Exception as e:
+                    logger.debug("Ошибка фоновой гидратации книги %s (%s): %s", item_id, archive_entry or path, e)
+                finally:
+                    with self._lock:
+                        self._in_flight.discard(item_id)
+                        if not cancelled_item:
+                            self._done.add(item_id)
+                if cancelled_item or self._cancel_event.is_set() or self.isInterruptionRequested():
+                    break
+                processed += 1
+                if t0:
+                    debug_event(
+                        logger,
+                        "worker.queue_hydration.item",
+                        item_id=item_id,
+                        archive=path,
+                        entry=archive_entry,
+                        has_meta=bool(file_meta),
+                        cover_bytes=len(cov_bytes) if cov_bytes else 0,
+                        duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    )
+                self.item_hydrated.emit(item_id, file_meta, cov_bytes, cov_mime)
+        finally:
+            _close_cur_fp()
         if t_all and processed > 0:
             debug_event(
                 logger,

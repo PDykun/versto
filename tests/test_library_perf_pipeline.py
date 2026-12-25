@@ -936,6 +936,135 @@ class TestLibraryPerfPipeline(unittest.TestCase):
         host.render_cover_preview.assert_not_called()
         host.views.converter.converter_inspector.sync_selection.assert_not_called()
 
+    def test_queue_hydration_worker_no_duplicate_on_reenqueue_and_prioritize_in_flight(self) -> None:
+        from core.workers.import_workers import QueueHydrationWorker
+        from core.zip_security import clear_zip_cd_cache, read_zip_entry_from_fp
+
+        clear_zip_cd_cache()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            zp = os.path.join(tmp_dir, "dedup.zip")
+            with zipfile.ZipFile(zp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("1.fb2", _make_fb2_bytes("Book 1", "Аннотация 1", with_cover=True))
+                zf.writestr("2.fb2", _make_fb2_bytes("Book 2", "Аннотация 2", with_cover=True))
+
+            items = [("id1", zp, "1.fb2"), ("id2", zp, "2.fb2")]
+            worker = QueueHydrationWorker(items, priority_item_id="id1")
+            hydrated_ids: list[str] = []
+            read_entries: list[str] = []
+            worker.item_hydrated.connect(lambda iid, _fm, _cb, _cm: hydrated_ids.append(iid))
+
+            def _spy_read(fp, meta, *args, **kwargs):
+                read_entries.append(meta.filename)
+                if meta.filename == "1.fb2":
+                    # Повторный enqueue и prioritize для книги, находящейся в _in_flight
+                    self.assertTrue(worker.enqueue(items, priority_item_id="id1"))
+                    worker.prioritize("id1")
+                elif meta.filename == "2.fb2":
+                    # Повторный enqueue и prioritize для уже завершённой книги (_done)
+                    self.assertTrue(worker.enqueue([("id1", zp, "1.fb2")], priority_item_id="id1"))
+                    worker.prioritize("id1")
+                return read_zip_entry_from_fp(fp, meta, *args, **kwargs)
+
+            with patch("core.zip_security.read_zip_entry_from_fp", side_effect=_spy_read):
+                worker.run()
+
+            self.assertEqual(read_entries, ["1.fb2", "2.fb2"])
+            self.assertEqual(hydrated_ids, ["id1", "id2"])
+
+    def test_queue_hydration_worker_reuses_file_descriptor_for_same_zip(self) -> None:
+        import builtins
+
+        from core.workers.import_workers import QueueHydrationWorker
+        from core.zip_security import clear_zip_cd_cache, get_cached_zip_dir
+
+        clear_zip_cd_cache()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            zp = os.path.join(tmp_dir, "batch5.zip")
+            with zipfile.ZipFile(zp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for i in range(1, 6):
+                    zf.writestr(f"{i}.fb2", _make_fb2_bytes(f"Book {i}", f"Аннотация {i}", with_cover=True))
+
+            norm_zp = os.path.normcase(os.path.abspath(zp))
+            items = [(f"id{i}", zp, f"{i}.fb2") for i in range(1, 6)]
+
+            # Прогон 1 (холодный кэш) и прогон 2 (тёплый кэш): оба должны открывать ZIP ровно 1 раз
+            real_open = builtins.open
+            for run_idx in range(2):
+                open_count = 0
+                cd_calls = 0
+
+                def _spy_open(file, *args, **kwargs):
+                    nonlocal open_count
+                    if isinstance(file, (str, os.PathLike)):
+                        try:
+                            if os.path.normcase(os.path.abspath(os.fspath(file))) == norm_zp:
+                                open_count += 1
+                        except OSError:
+                            pass
+                    return real_open(file, *args, **kwargs)
+
+                def _spy_get_cd(path):
+                    nonlocal cd_calls
+                    if os.path.normcase(os.path.abspath(str(path))) == norm_zp:
+                        cd_calls += 1
+                    return get_cached_zip_dir(path)
+
+                worker = QueueHydrationWorker(items, priority_item_id="id1")
+                hydrated: list[tuple[str, dict | None, bytes | None]] = []
+                worker.item_hydrated.connect(lambda iid, fm, cb, _cm, out=hydrated: out.append((iid, fm, cb)))
+
+                with (
+                    patch("builtins.open", side_effect=_spy_open),
+                    patch("core.zip_security.get_cached_zip_dir", side_effect=_spy_get_cd),
+                ):
+                    worker.run()
+
+                self.assertEqual(len(hydrated), 5, f"run={run_idx}: должны гидратироваться все 5 книг")
+                self.assertEqual(open_count, 1, f"run={run_idx}: 5 книг из одного ZIP должны открывать файл 1 раз")
+                self.assertEqual(cd_calls, 1, f"run={run_idx}: get_cached_zip_dir должен вызываться 1 раз на архив")
+
+    def test_queue_hydration_worker_no_io_while_holding_lock(self) -> None:
+        from core.workers.import_workers import QueueHydrationWorker
+        from core.zip_security import clear_zip_cd_cache, get_cached_zip_dir
+
+        clear_zip_cd_cache()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            zp = os.path.join(tmp_dir, "lockcheck.zip")
+            with zipfile.ZipFile(zp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for i in range(1, 4):
+                    zf.writestr(f"{i}.fb2", _make_fb2_bytes(f"Book {i}", f"Аннотация {i}", with_cover=True))
+
+            items = [(f"id{i}", zp, f"{i}.fb2") for i in range(3, 0, -1)]
+            worker = QueueHydrationWorker(items, priority_item_id="id3")
+            hydrated_ids: list[str] = []
+            worker.item_hydrated.connect(lambda iid, _fm, _cb, _cm: hydrated_ids.append(iid))
+
+            real_stat = os.stat
+            lock_held_on_io: list[str] = []
+
+            def _spy_get_cd(path):
+                if worker._lock.locked():
+                    lock_held_on_io.append("get_cached_zip_dir")
+                return get_cached_zip_dir(path)
+
+            def _spy_stat(path, *args, **kwargs):
+                if worker._lock.locked():
+                    lock_held_on_io.append("os.stat")
+                return real_stat(path, *args, **kwargs)
+
+            with (
+                patch("core.zip_security.get_cached_zip_dir", side_effect=_spy_get_cd),
+                patch("os.stat", side_effect=_spy_stat),
+            ):
+                worker.run()
+
+            self.assertEqual(hydrated_ids, ["id3", "id1", "id2"])
+            self.assertEqual(
+                lock_held_on_io,
+                [],
+                "get_cached_zip_dir и os.stat не должны вызываться при удержании worker._lock",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
