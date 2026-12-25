@@ -1,4 +1,4 @@
-# Versto v3.1.0 (build 564)
+# Versto v3.1.0 (build 565)
 
 ## Русская версия
 
@@ -21,6 +21,7 @@
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
 ### _Исправления ошибок и безопасность_
+- _Превью книг в Библиотеке на сетевых дисках (SMB/NAS): убрана конкуренция потоков при быстрой навигации (строго один активный поток превью на сетевых томах и пауза фоновой подгрузки обложек Конвертера на время превью), увеличен debounce для сетевых коллекций, добавлена отмена чтения при переключении книги и кэш превью в памяти для мгновенного повторного просмотра уже открытых книг._
 - _Фоновая подгрузка обложек и метаданных в очереди Конвертера (SMB / крупные ZIP-архивы): устранены фризы интерфейса при кликах во время гидратации, исключена повторная загрузка одних и тех же книг при выборе первой строки и переиспользуется открытый файловый дескриптор для соседних книг одного ZIP-архива без повторных сетевых запросов._
 - _Распаковка ZIP-архивов и фоновая гидратация очереди: устранён бесконечный цикл и утечка памяти при чтении сжатых ZIP-записей с хвостовыми байтами (например, в архивах Флибусты), добавлена поддержка прерывания распаковки при отмене задачи, а также реализована последовательная фоновая подгрузка обложек и метаданных в очереди Конвертера с приоритетом выбранной книги, кэшированием каталогов ZIP и ускорением превью библиотек на сетевых дисках._
 - _Библиотека → Конвертер / Ридер и закрытие приложения: при подготовке выбранных книг (включая коллекции с архивами на сетевых SMB-шарах) теперь отображается диалог прогресса с возможностью отмены вместо зависшего статуса «Загрузка аннотации и данных о файле...», ошибки и пустой результат корректно очищают статус и уведомляют пользователя; при закрытии приложения все фоновые воркеры используют общий дедлайн остановки и корректно получают сигнал отмены, что устраняет зависание главного потока и падение при принудительном завершении._
@@ -54,6 +55,7 @@
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 
 ### _Bug Fixes & Security_
+- _Library book previews on network drives (SMB/NAS): eliminated thread contention during rapid navigation (strictly one active preview worker on network volumes and temporary pause of background Converter cover hydration while previewing), tuned network debounce, propagated cancellation through archive reads, and added an in-memory preview cache for instant reopening of previously viewed books._
 - _Background cover and metadata hydration in the Converter queue (SMB / large ZIP archives): eliminated UI freezes when clicking rows during hydration, prevented duplicate hydration of the same book on initial row selection, and reused a single open file descriptor across adjacent books from the same ZIP archive to avoid redundant network I/O._
 - _ZIP decompression & background queue hydration: fixed an infinite loop and memory leak when reading deflated ZIP entries with trailing bytes (e.g., in Flibusta archives), added cancellation support during decompression, and introduced sequential background hydration of covers and metadata for lazy Converter queue items with selected-row priority, ZIP directory caching, and faster network-share library previews._
 - _Library → Converter / Reader & app shutdown: preparing selected books (including collections backed by archives on SMB network shares) now displays a cancellable progress dialog instead of stalling on “Loading annotation and file info...”, and errors or empty results properly clear the status and notify the user; on application close, background workers share a bounded shutdown deadline and receive cancellation events, preventing main-thread hangs and force-quit crashes._

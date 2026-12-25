@@ -30,7 +30,6 @@ _CHANNEL_REQ_ATTRS: dict[str, str] = {
 }
 
 _PREVIEW_CHANNELS = frozenset({"preview", "_lib_preview_req_id"})
-_MAX_CONCURRENT_PREVIEW_WORKERS = 2
 
 
 class LibraryTaskRunner:
@@ -45,8 +44,18 @@ class LibraryTaskRunner:
         self._host = host
         self._bg_worker_factory = bg_worker_factory or (lambda: BackgroundTaskWorker)
         self._channel_cancel_events: dict[str, threading.Event] = {}
+        self._hydration_paused_by_preview: bool = False
         self._pending_preview: (
-            tuple[str, Callable[[], Any], Callable[[Any, Exception | None], None], bool, threading.Event | None, int]
+            tuple[
+                str,
+                Callable[[], Any],
+                Callable[[Any, Exception | None], None],
+                bool,
+                threading.Event | None,
+                int,
+                int,
+                bool,
+            ]
             | None
         ) = None
 
@@ -82,11 +91,27 @@ class LibraryTaskRunner:
             return channel
         return f"_lib_{channel}_req_id"
 
+    def _set_hydration_paused(self, paused: bool) -> None:
+        if self._hydration_paused_by_preview == paused:
+            return
+        self._hydration_paused_by_preview = paused
+        hydration = getattr(self._host, "_hydration_worker", None)
+        if hydration is None:
+            return
+        fn = getattr(hydration, "pause_for_preview" if paused else "resume_from_preview", None)
+        if callable(fn):
+            try:
+                fn()
+            except RuntimeError:
+                pass
+
     def invalidate_channel(self, channel: str) -> int:
         """Инкрементирует счётчик запросов канала и сигнализирует отмену предыдущей задаче канала."""
         attr = self._req_attr_for_channel(channel)
         if channel in _PREVIEW_CHANNELS:
             self._pending_preview = None
+            if self._active_preview_worker_count() == 0:
+                self._set_hydration_paused(False)
         prev_ev = self._channel_cancel_events.pop(attr, None)
         if prev_ev is not None:
             prev_ev.set()
@@ -126,6 +151,7 @@ class LibraryTaskRunner:
         *,
         is_preview: bool,
         cancel_event: threading.Event | None,
+        pause_hydration: bool = False,
     ) -> None:
         registry = self._get_worker_registry(is_preview)
         worker_cls = self._bg_worker_factory()
@@ -136,6 +162,8 @@ class LibraryTaskRunner:
         registry.add(worker)
         if is_preview:
             self._host._lib_preview_worker = worker
+            if pause_hydration:
+                self._set_hydration_paused(True)
 
         t_started = time.perf_counter()
         debug_event(logger, "worker.library.start", channel=channel, req_id=req_id)
@@ -182,11 +210,11 @@ class LibraryTaskRunner:
             if (
                 preview_flag
                 and self._pending_preview is not None
-                and self._active_preview_worker_count() < _MAX_CONCURRENT_PREVIEW_WORKERS
+                and self._active_preview_worker_count() < self._pending_preview[6]
             ):
                 pending = self._pending_preview
                 self._pending_preview = None
-                p_ch, p_work, p_on_done, p_allow, p_ev, p_rid = pending
+                p_ch, p_work, p_on_done, p_allow, p_ev, p_rid, _p_max_conc, p_pause_hydr = pending
                 if (
                     not self.is_closing()
                     and p_rid == getattr(self._host, req_attr, 0)
@@ -201,7 +229,10 @@ class LibraryTaskRunner:
                         p_on_done,
                         is_preview=True,
                         cancel_event=p_ev,
+                        pause_hydration=p_pause_hydr,
                     )
+            if preview_flag and self._active_preview_worker_count() == 0 and self._pending_preview is None:
+                self._set_hydration_paused(False)
 
         worker.finished_task.connect(_handle)
         worker.finished.connect(_cleanup)
@@ -215,12 +246,14 @@ class LibraryTaskRunner:
         *,
         allow_during_indexing: bool = False,
         cancel_event: threading.Event | None = None,
+        max_concurrent: int = 1,
+        pause_hydration: bool = False,
     ) -> bool:
         """Запускает фоновую задачу по схеме latest-wins с защитой от _closing и reentrancy.
 
-        Для канала ``preview`` допускается до ``_MAX_CONCURRENT_PREVIEW_WORKERS`` (2) активных воркеров,
-        чтобы один медленный холодный архив на SMB не блокировал переключение на другую книгу,
-        а дальнейшие быстрые клики схлопывались в ``_pending_preview`` без шторма потоков.
+        Для канала ``preview`` ограничивает число активных воркеров значением ``max_concurrent``
+        (1 для сетевых/внешних томов без HDD/SMB thrashing, 2 для локальных SSD),
+        а дальнейшие быстрые клики схлопывает в ``_pending_preview`` без шторма потоков.
         """
         if self.is_closing():
             return False
@@ -232,8 +265,20 @@ class LibraryTaskRunner:
         if cancel_event is not None:
             self._channel_cancel_events[attr] = cancel_event
         is_preview = channel in _PREVIEW_CHANNELS
-        if is_preview and self._active_preview_worker_count() >= _MAX_CONCURRENT_PREVIEW_WORKERS:
-            self._pending_preview = (channel, work, on_done, allow_during_indexing, cancel_event, req_id)
+        eff_max_concurrent = max(1, int(max_concurrent))
+        if is_preview and self._active_preview_worker_count() >= eff_max_concurrent:
+            self._pending_preview = (
+                channel,
+                work,
+                on_done,
+                allow_during_indexing,
+                cancel_event,
+                req_id,
+                eff_max_concurrent,
+                bool(pause_hydration),
+            )
+            if pause_hydration:
+                self._set_hydration_paused(True)
             debug_event(logger, "worker.library.preview_queued", channel=channel, req_id=req_id)
             return True
 
@@ -245,6 +290,7 @@ class LibraryTaskRunner:
             on_done,
             is_preview=is_preview,
             cancel_event=cancel_event,
+            pause_hydration=bool(pause_hydration),
         )
         return True
 

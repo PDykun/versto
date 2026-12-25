@@ -190,5 +190,8 @@ class LibraryTaskRunnerPort(Protocol):
         on_done: Callable[[Any, Exception | None], None],
         *,
         allow_during_indexing: bool = False,
+        cancel_event: Any = None,
+        max_concurrent: int = 1,
+        pause_hydration: bool = False,
     ) -> bool: ...
     def drain_all_workers(self, timeout_ms: int = 2500) -> None: ...

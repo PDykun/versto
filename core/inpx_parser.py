@@ -185,13 +185,22 @@ def _get_dir_files_index(dir_path, dir_index):
     return entries
 
 
-def _get_zip_entry_lookup(zip_path, zip_cache=None, *, use_preview_lru=False, open_zip_out=None):
+def _get_zip_entry_lookup(
+    zip_path,
+    zip_cache=None,
+    *,
+    use_preview_lru=False,
+    open_zip_out=None,
+    cancel_event=None,
+):
     """Возвращает кортеж (exact_names_set, base_lower_to_name) для ZIP-архива с опциональным кэшем.
 
     Если передан ``open_zip_out`` (dict), при свежем открытии ``ZipFile`` объект сохраняется
     в ``open_zip_out["zf"]`` (и путь в ``open_zip_out["path"]``), и вызывающий код обязан
     закрыть его в ``finally``.
     """
+    if cancel_event is not None and cancel_event.is_set():
+        return (set(), {})
     norm_key = os.path.normcase(os.path.abspath(zip_path))
     if isinstance(zip_cache, dict) and norm_key in zip_cache:
         return zip_cache[norm_key]
@@ -234,12 +243,16 @@ def _get_zip_entry_lookup(zip_path, zip_cache=None, *, use_preview_lru=False, op
             debug_event(logger, "inpx.zip_lookup", archive=zip_path, cache="cd_cache_hit", entries=len(exact))
             return lookup
 
+    if cancel_event is not None and cancel_event.is_set():
+        return (set(), {})
     t0 = time.perf_counter() if logger.isEnabledFor(10) else 0.0
     zf = None
     fp = None
     handed_off = False
     try:
         zf, fp = open_zipfile_buffered_pair(zip_path)
+        if cancel_event is not None and cancel_event.is_set():
+            return (set(), {})
         if real_zf:
             store_cached_zip_dir(zip_path, zf)
         names = zf.namelist()
@@ -302,7 +315,16 @@ def _get_zip_entry_lookup(zip_path, zip_cache=None, *, use_preview_lru=False, op
     return lookup
 
 
-def _find_zip_entry_name(zip_path, file_stem, ext, zip_cache=None, *, use_preview_lru=False, open_zip_out=None):
+def _find_zip_entry_name(
+    zip_path,
+    file_stem,
+    ext,
+    zip_cache=None,
+    *,
+    use_preview_lru=False,
+    open_zip_out=None,
+    cancel_event=None,
+):
     """Возвращает точное имя записи внутри ZIP-архива (<file>.<ext> или совпадение без учёта регистра)."""
     target = f"{file_stem}.{ext}" if ext else file_stem
     exact, by_base_low = _get_zip_entry_lookup(
@@ -310,6 +332,7 @@ def _find_zip_entry_name(zip_path, file_stem, ext, zip_cache=None, *, use_previe
         zip_cache=zip_cache,
         use_preview_lru=use_preview_lru,
         open_zip_out=open_zip_out,
+        cancel_event=cancel_event,
     )
     if target in exact:
         return target
@@ -387,6 +410,7 @@ def resolve_book_source(
     use_preview_lru=False,
     verify_zip_entry=True,
     open_zip_out=None,
+    cancel_event=None,
 ):
     """
     Находит физический путь к книге из записи INPX:
@@ -394,6 +418,8 @@ def resolve_book_source(
     если файл/архив не найден.
     """
     if not inpx_path or not isinstance(book_row, dict):
+        return None
+    if cancel_event is not None and cancel_event.is_set():
         return None
     roots = search_roots if search_roots is not None else _build_inpx_search_roots(inpx_path, books_dir=books_dir)
     if not roots:
@@ -434,6 +460,8 @@ def resolve_book_source(
                 if norm in checked_zips:
                     continue
                 checked_zips.add(norm)
+                if cancel_event is not None and cancel_event.is_set():
+                    return None
                 if _cached_is_valid_file(cand, root_real, path_cache, dir_index=dir_index):
                     if not verify_zip_entry:
                         entry_name = f"{file_stem}.{ext}" if ext else file_stem
@@ -452,6 +480,7 @@ def resolve_book_source(
                         zip_cache=zip_cache,
                         use_preview_lru=use_preview_lru,
                         open_zip_out=open_zip_out,
+                        cancel_event=cancel_event,
                     )
                     if entry:
                         entry_name = os.path.basename(entry.replace("\\", "/"))
@@ -598,6 +627,7 @@ def _load_book_preview_details_impl(inpx_path, book_row, books_dir="", *, cancel
             books_dir=books_dir,
             use_preview_lru=True,
             open_zip_out=open_zip_out,
+            cancel_event=cancel_event,
         )
         if not src or (cancel_event is not None and cancel_event.is_set()):
             return result
@@ -637,6 +667,7 @@ def _load_book_preview_details_impl(inpx_path, book_row, books_dir="", *, cancel
                                 reused_zf,
                                 reused_zf.getinfo(src["archive_entry"]),
                                 max_bytes=MAX_COMIC_ARCHIVE_TOTAL_BYTES,
+                                cancel_event=cancel_event,
                             )
                         else:
                             with open_zipfile_buffered(src["path"]) as zf:
@@ -644,6 +675,7 @@ def _load_book_preview_details_impl(inpx_path, book_row, books_dir="", *, cancel
                                     zf,
                                     zf.getinfo(src["archive_entry"]),
                                     max_bytes=MAX_COMIC_ARCHIVE_TOTAL_BYTES,
+                                    cancel_event=cancel_event,
                                 )
                         fd, tmp_path = tempfile.mkstemp(prefix="fbc_inpx_comic_", suffix=comic_ext)
                         os.close(fd)
@@ -672,6 +704,7 @@ def _load_book_preview_details_impl(inpx_path, book_row, books_dir="", *, cancel
                             reused_zf,
                             reused_zf.getinfo(src["archive_entry"]),
                             max_bytes=_MAX_TOTAL_UNCOMPRESSED_BYTES,
+                            cancel_event=cancel_event,
                         )
                     else:
                         with open_zipfile_buffered(src["path"]) as zf:
@@ -679,6 +712,7 @@ def _load_book_preview_details_impl(inpx_path, book_row, books_dir="", *, cancel
                                 zf,
                                 zf.getinfo(src["archive_entry"]),
                                 max_bytes=_MAX_TOTAL_UNCOMPRESSED_BYTES,
+                                cancel_event=cancel_event,
                             )
                     meta, cover_bytes, cover_mime = extract_fb3_metadata_and_cover(
                         raw_fb3, source_name=src["archive_entry"]
@@ -690,9 +724,11 @@ def _load_book_preview_details_impl(inpx_path, book_row, books_dir="", *, cancel
                 if cancel_event is not None and cancel_event.is_set():
                     return result
                 if reused_zf is not None:
-                    xml_bytes = load_book_xml(src["path"], src["archive_entry"], zf=reused_zf)
+                    xml_bytes = load_book_xml(
+                        src["path"], src["archive_entry"], zf=reused_zf, cancel_event=cancel_event
+                    )
                 else:
-                    xml_bytes = load_book_xml(src["path"], src["archive_entry"])
+                    xml_bytes = load_book_xml(src["path"], src["archive_entry"], cancel_event=cancel_event)
                 if xml_bytes and not (cancel_event is not None and cancel_event.is_set()):
                     root = _parse_fb2_root(xml_bytes)
                     meta = parse_metadata(xml_bytes, root=root)
@@ -702,6 +738,8 @@ def _load_book_preview_details_impl(inpx_path, book_row, books_dir="", *, cancel
                     cover_bytes, cover_mime = extract_cover_from_fb2(xml_bytes, root=root)
                     result["cover_bytes"] = cover_bytes
                     result["cover_mime"] = cover_mime
+        except InterruptedError:
+            return result
         except Exception as e:
             logger.debug("Не удалось извлечь аннотацию/обложку для %s: %s", src.get("display_name"), e)
         return result

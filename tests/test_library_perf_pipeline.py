@@ -663,9 +663,10 @@ class TestLibraryPerfPipeline(unittest.TestCase):
                 "preview",
                 lambda idx=i: (executed.append(idx) or idx),
                 lambda res, _err: delivered.append(res),
+                max_concurrent=2,
             )
 
-        # При лимите _MAX_CONCURRENT_PREVIEW_WORKERS=2 запросы #1 и #2 запускаются сразу (без блокировки
+        # При лимите max_concurrent=2 (локальный SSD) запросы #1 и #2 запускаются сразу (без блокировки
         # медленным архивом #1), а #3 и #4 схлопываются в последний (#4)
         self.assertEqual(len(started_workers), 2)
         started_workers[0].finish()
@@ -1064,6 +1065,294 @@ class TestLibraryPerfPipeline(unittest.TestCase):
                 [],
                 "get_cached_zip_dir и os.stat не должны вызываться при удержании worker._lock",
             )
+
+    def test_library_preview_network_path_limits_to_single_worker_and_pauses_hydration(self) -> None:
+        from ui.controllers.library_task_runner import LibraryTaskRunner
+
+        class _FakeWorker:
+            def __init__(self, work, parent=None, cancel_event=None):
+                self._work = work
+                self._running = False
+                self._done_cbs = []
+                self._fin_cbs = []
+                self.finished_task = MagicMock()
+                self.finished_task.connect = self._done_cbs.append
+                self.finished = MagicMock()
+                self.finished.connect = self._fin_cbs.append
+
+            def isRunning(self):
+                return self._running
+
+            def start(self):
+                self._running = True
+                started_workers.append(self)
+
+            def finish(self):
+                res = self._work()
+                self._running = False
+                for cb in list(self._done_cbs):
+                    cb(res, None)
+                for cb in list(self._fin_cbs):
+                    cb()
+
+            def deleteLater(self):
+                pass
+
+        started_workers: list[_FakeWorker] = []
+        hydration_events: list[str] = []
+
+        class _FakeHydration:
+            def pause_for_preview(self):
+                hydration_events.append("pause")
+
+            def resume_from_preview(self):
+                hydration_events.append("resume")
+
+        class _HostStub(LibraryController):
+            def __init__(self):
+                self._closing = False
+                self._inpx_index_worker = None
+                self._lib_preview_worker = None
+                self._lib_preview_workers = set()
+                self._lib_preview_req_id = 0
+                self._lib_preview_timer = MagicMock()
+                self._lib_preview_timer.isActive.return_value = False
+                self._hydration_worker = _FakeHydration()
+                self._runner = LibraryTaskRunner(self, bg_worker_factory=lambda: _FakeWorker)
+                self.applied: list[tuple[int, dict, dict]] = []
+
+            def _get_active_inpx_path(self):
+                return "/Volumes/NAS/lib.inpx"
+
+            def _get_active_inpx_books_dir(self):
+                return ""
+
+            def _get_active_inpx_source(self):
+                return None
+
+            def _get_library_task_runner(self):
+                return self._runner
+
+            def _get_library_index(self):
+                return MagicMock()
+
+            def _libv(self, name):
+                return None
+
+            def _apply_book_preview_result(self, req_id, book, details):
+                self.applied.append((req_id, book, details))
+
+        host = _HostStub()
+        books = [
+            {"file": str(i), "ext": "fb2", "folder": f"arch{i}.zip", "title": f"Book {i}"}
+            for i in range(1, 5)
+        ]
+
+        with (
+            patch("sys.platform", "darwin"),
+            patch("ui.controllers.library_controller.os.path.isfile", return_value=True),
+            patch(
+                "ui.controllers.library_controller.load_book_preview_details",
+                side_effect=lambda _p, b, **_kw: {"found": True, "annotation": f"Ann {b['file']}", "cover_bytes": b"img"},
+            ) as mock_preview,
+        ):
+            # Сетевой debounce >= 300 мс (320 мс)
+            host._schedule_book_details_load(books[0])
+            host._lib_preview_timer.start.assert_called_once()
+            debounce_ms = host._lib_preview_timer.start.call_args.args[0]
+            self.assertGreaterEqual(debounce_ms, 300)
+            self.assertLessEqual(debounce_ms, 350)
+
+            # 4 быстрых запроса по сетевому пути: одновременно работает строго <= 1 воркер, новые схлопываются в _pending_preview
+            for bk in books:
+                host._load_book_details_async(bk)
+
+            self.assertEqual(len(started_workers), 1, "На сетевом томе (/Volumes/...) должен работать максимум 1 воркер превью")
+            self.assertIsNotNone(host._runner._pending_preview)
+            self.assertIn("pause", hydration_events)
+            self.assertNotIn("resume", hydration_events)
+
+            # Завершаем #1 -> запускается только последний (#4), минуя #2 и #3
+            started_workers[0].finish()
+            self.assertEqual(len(started_workers), 2)
+            self.assertNotIn("resume", hydration_events)
+
+            started_workers[1].finish()
+            self.assertEqual(mock_preview.call_count, 2)
+            self.assertEqual([call.args[1]["file"] for call in mock_preview.call_args_list], ["1", "4"])
+            self.assertEqual(len(host.applied), 1)
+            self.assertEqual(host.applied[0][2]["annotation"], "Ann 4")
+            self.assertEqual(hydration_events[-1], "resume")
+
+    def test_library_preview_lru_cache_returns_instantly_without_reloading(self) -> None:
+        from ui.controllers.library_task_runner import LibraryTaskRunner
+
+        class _SyncWorker:
+            def __init__(self, work, parent=None, cancel_event=None):
+                self._work = work
+                self._done_cbs = []
+                self._fin_cbs = []
+                self.finished_task = MagicMock()
+                self.finished_task.connect = self._done_cbs.append
+                self.finished = MagicMock()
+                self.finished.connect = self._fin_cbs.append
+
+            def isRunning(self):
+                return False
+
+            def start(self):
+                res = self._work()
+                for cb in list(self._done_cbs):
+                    cb(res, None)
+                for cb in list(self._fin_cbs):
+                    cb()
+
+            def deleteLater(self):
+                pass
+
+        cover_label = MagicMock()
+        debounce_timer = MagicMock()
+        debounce_timer.isActive.return_value = False
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            inpx_path = os.path.join(tmp_dir, "lib.inpx")
+            with open(inpx_path, "wb"):
+                pass
+
+            class _HostStub(LibraryController):
+                def __init__(self):
+                    self._closing = False
+                    self._inpx_index_worker = None
+                    self._lib_preview_worker = None
+                    self._lib_preview_workers = set()
+                    self._lib_preview_req_id = 0
+                    self._lib_preview_timer = debounce_timer
+                    self._runner = LibraryTaskRunner(self, bg_worker_factory=lambda: _SyncWorker)
+                    self.applied: list[tuple[int, dict, dict]] = []
+
+                def _get_active_inpx_path(self):
+                    return inpx_path
+
+                def _get_active_inpx_books_dir(self):
+                    return ""
+
+                def _get_active_inpx_source(self):
+                    return None
+
+                def _get_library_task_runner(self):
+                    return self._runner
+
+                def _get_library_index(self):
+                    return MagicMock()
+
+                def _libv(self, name):
+                    return cover_label if name == "lib_book_cover" else None
+
+                def _apply_book_preview_result(self, req_id, book, details):
+                    self.applied.append((req_id, book, details))
+
+            host = _HostStub()
+            book = {"file": "42", "ext": "fb2", "folder": "arch1.zip", "title": "Cached Book"}
+            preview_payload = {"found": True, "annotation": "Кэшированная аннотация", "cover_bytes": b"png"}
+
+            with patch(
+                "ui.controllers.library_controller.load_book_preview_details",
+                return_value=preview_payload,
+            ) as mock_preview:
+                # Первое открытие заполняет LRU-кэш
+                host._load_book_details_async(book)
+                self.assertEqual(mock_preview.call_count, 1)
+                self.assertEqual(len(host.applied), 1)
+
+                # Повторный выбор через _schedule_book_details_load: синхронно из кэша, без таймера и мигания «Загрузка...»
+                cover_label.reset_mock()
+                debounce_timer.reset_mock()
+                host._schedule_book_details_load(book)
+
+                self.assertEqual(mock_preview.call_count, 1, "Повторный выбор из LRU-кэша не должен вызывать load_book_preview_details")
+                debounce_timer.start.assert_not_called()
+                cover_label.setText.assert_not_called()
+                self.assertEqual(len(host.applied), 2)
+                self.assertEqual(host.applied[1][2]["annotation"], "Кэшированная аннотация")
+                self.assertEqual(host.applied[1][2]["cover_bytes"], b"png")
+
+                # После сброса кэша (смена/переиндексация источника) загрузка снова обращается к load_book_preview_details
+                host._clear_preview_cache()
+                host._load_book_details_async(book)
+                self.assertEqual(mock_preview.call_count, 2)
+
+    def test_load_book_preview_details_checks_cancel_event_around_zip_open(self) -> None:
+        from core.zip_security import clear_zip_cd_cache, open_zipfile_buffered_pair
+
+        clear_zip_cd_cache()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            inpx_path = os.path.join(tmp_dir, "lib.inpx")
+            with open(inpx_path, "wb"):
+                pass
+            zip_path = os.path.join(tmp_dir, "slow.zip")
+            with zipfile.ZipFile(zip_path, "w") as zf:
+                zf.writestr("99.fb2", _make_fb2_bytes("Slow Book", "Ann", with_cover=True))
+
+            cancel_ev = threading.Event()
+
+            def _open_and_cancel(path, *args, **kwargs):
+                pair = open_zipfile_buffered_pair(path, *args, **kwargs)
+                cancel_ev.set()
+                return pair
+
+            with (
+                patch("core.inpx_parser.open_zipfile_buffered_pair", side_effect=_open_and_cancel),
+                patch("core.inpx_parser.load_book_xml") as mock_load_xml,
+            ):
+                res = load_book_preview_details(
+                    inpx_path,
+                    {"file": "99", "ext": "fb2", "folder": "slow.zip"},
+                    cancel_event=cancel_ev,
+                )
+
+            self.assertFalse(res["found"])
+            mock_load_xml.assert_not_called()
+
+    def test_queue_hydration_worker_pauses_before_next_network_archive_during_preview(self) -> None:
+        from core.workers.import_workers import QueueHydrationWorker
+        from core.zip_security import clear_zip_cd_cache
+
+        clear_zip_cd_cache()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            z1 = os.path.join(tmp_dir, "n1.zip")
+            z2 = os.path.join(tmp_dir, "n2.zip")
+            with zipfile.ZipFile(z1, "w") as zf:
+                zf.writestr("1.fb2", _make_fb2_bytes("Net 1", with_cover=True))
+            with zipfile.ZipFile(z2, "w") as zf:
+                zf.writestr("2.fb2", _make_fb2_bytes("Net 2", with_cover=True))
+
+            worker = QueueHydrationWorker([("id1", z1, "1.fb2"), ("id2", z2, "2.fb2")])
+            hydrated: list[str] = []
+            first_done = threading.Event()
+
+            def _on_item(iid, _fm, _cb, _cm):
+                hydrated.append(iid)
+                if iid == "id1":
+                    worker.pause_for_preview()
+                    first_done.set()
+
+            from PyQt6.QtCore import Qt
+
+            worker.item_hydrated.connect(_on_item, Qt.ConnectionType.DirectConnection)
+
+            with patch("core.workers.import_workers._is_network_or_external_path", return_value=True):
+                t = threading.Thread(target=worker.run, daemon=True)
+                t.start()
+                self.assertTrue(first_done.wait(timeout=3.0))
+                # Пока превью активно, второй сетевой архив не открывается
+                t.join(timeout=0.15)
+                self.assertTrue(t.is_alive())
+                self.assertEqual(hydrated, ["id1"])
+                # После завершения превью гидратация немедленно продолжает работу
+                worker.resume_from_preview()
+                t.join(timeout=3.0)
+                self.assertFalse(t.is_alive())
+                self.assertEqual(hydrated, ["id1", "id2"])
 
 
 if __name__ == "__main__":

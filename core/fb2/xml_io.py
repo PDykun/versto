@@ -418,6 +418,8 @@ def load_book_xml(filepath, archive_entry=None, *, zf=None, cancel_event=None):
 
 
 def _load_book_xml_impl(filepath, archive_entry=None, *, zf=None, cancel_event=None):
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("Book read cancelled")
     io_path = _win_io_path(filepath) if filepath else ""
     if not filepath or (zf is None and not os.path.isfile(io_path)):
         return None
@@ -444,7 +446,11 @@ def _load_book_xml_impl(filepath, archive_entry=None, *, zf=None, cancel_event=N
                                 cancel_event=cancel_event,
                             )
                 if raw is None:
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise InterruptedError("Book read cancelled")
                     with open_zipfile_buffered(io_path) as z:
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise InterruptedError("Book read cancelled")
                         if real_zf:
                             store_cached_zip_dir(io_path, z)
                         member_info = None

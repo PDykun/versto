@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import threading
 import time
+from collections import OrderedDict
 from urllib.parse import unquote
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
@@ -71,6 +72,10 @@ from ui.pages import PAGE_CONVERTER_INDEX, PAGE_LIBRARY_INDEX
 
 logger = get_logger("app")
 
+_PREVIEW_CACHE_MAX = 128
+_PREVIEW_DEBOUNCE_NETWORK_MS = 320
+_PREVIEW_DEBOUNCE_LOCAL_MS = 120
+
 
 class _ResolveProgressBridge(QObject):
     """Потокобезопасный мост для передачи прогресса подготовки книг из рабочего потока в UI."""
@@ -110,6 +115,7 @@ class LibraryController(
             "_lib_current_book_details",
             "_lib_dirty_note_book",
             "_lib_pending_preview_book",
+            "_lib_preview_cache",
             "_lib_current_raw_books",
             "_lib_current_total",
             "_lib_current_truncated",
@@ -261,6 +267,7 @@ class LibraryController(
             self._load_active_inpx_view()
 
     def _on_inpx_source_selected(self, src):
+        self._clear_preview_cache()
         title_lbl = self._libv("lbl_lib_source_title")
         if title_lbl is not None:
             badge = (
@@ -350,6 +357,7 @@ class LibraryController(
                 if updated.source_id == "inpx_default":
                     self.app_settings["library_inpx_path"] = updated.custom_dir
                     self.save_app_settings()
+                self._clear_preview_cache()
                 self._lib_loaded_inpx_key = None
                 self._rebuild_library_source_rail()
                 self._select_library_source(updated.source_id)
@@ -374,6 +382,7 @@ class LibraryController(
         db_path = self._get_library_db_path(src.source_id)
         cache_dir = self._get_flibrary_cache_dir(src.source_id)
         self._wait_for_library_query_workers()
+        self._clear_preview_cache()
         self._close_library_index()
         self._clear_library_views()
         self._lib_loaded_inpx_path = None
@@ -495,6 +504,7 @@ class LibraryController(
         compilations_path = self._get_active_compilations_path()
 
         def _before_start():
+            self._clear_preview_cache()
             self._close_library_index()
             self._set_library_status(status_text)
 
@@ -522,6 +532,7 @@ class LibraryController(
             show_themed_message(self._qt_parent(), tr("common.error"), tr("library.err_index", e=format_user_error(payload)), "error")
             return
 
+        self._clear_preview_cache()
         inpx_path = self._get_active_inpx_path()
         self._lib_loaded_inpx_path = os.path.abspath(inpx_path) if inpx_path else None
         self._lib_loaded_inpx_key = (
@@ -875,8 +886,56 @@ class LibraryController(
         self._refresh_library_shelves_filter()
         return shelf
 
-    def _schedule_book_details_load(self, book):
+    def _get_preview_cache(self) -> OrderedDict[tuple[str, str, str], dict]:
+        cache = getattr(self, "_lib_preview_cache", None)
+        if not isinstance(cache, OrderedDict):
+            cache = OrderedDict()
+            self._lib_preview_cache = cache
+        return cache
+
+    def _clear_preview_cache(self) -> None:
+        cache = getattr(self, "_lib_preview_cache", None)
+        if isinstance(cache, OrderedDict):
+            cache.clear()
+
+    @staticmethod
+    def _make_preview_cache_key(inpx_path: str, book: dict) -> tuple[str, str, str] | None:
+        if not inpx_path or not isinstance(book, dict):
+            return None
+        book_file = str(book.get("file") or "").strip()
+        if not book_file:
+            return None
+        book_folder = str(book.get("folder") or "").strip()
+        ext = str(book.get("ext") or "").strip().lstrip(".").lower()
+        file_key = f"{book_file}.{ext}" if ext else book_file
+        return (os.path.normcase(os.path.abspath(inpx_path)), book_folder, file_key)
+
+    def _is_active_library_network(self, inpx_path: str | None = None, books_dir: str | None = None) -> bool:
         from core.workers.import_workers import _is_network_or_external_path
+
+        p = self._get_active_inpx_path() if inpx_path is None else inpx_path
+        bd = self._get_active_inpx_books_dir() if books_dir is None else books_dir
+        return _is_network_or_external_path(p) or _is_network_or_external_path(bd)
+
+    def _schedule_book_details_load(self, book):
+        inpx_path = self._get_active_inpx_path()
+        cache_key = self._make_preview_cache_key(inpx_path, book)
+        if cache_key is not None:
+            cache = self._get_preview_cache()
+            cached_res = cache.get(cache_key)
+            if cached_res is not None:
+                cache.move_to_end(cache_key)
+                self._lib_pending_preview_book = None
+                timer = getattr(self, "_lib_preview_timer", None)
+                if timer is not None:
+                    try:
+                        if timer.isActive():
+                            timer.stop()
+                    except RuntimeError:
+                        pass
+                req_id = self._get_library_task_runner().invalidate_channel("preview")
+                self._apply_book_preview_result(req_id, book, cached_res)
+                return
 
         self._lib_pending_preview_book = dict(book)
         if self._libv("lib_book_cover") is not None:
@@ -888,10 +947,8 @@ class LibraryController(
             timer.setSingleShot(True)
             timer.timeout.connect(self._flush_book_details_load)
             self._lib_preview_timer = timer
-        is_net = _is_network_or_external_path(self._get_active_inpx_path()) or _is_network_or_external_path(
-            self._get_active_inpx_books_dir()
-        )
-        timer.start(150 if is_net else 120)
+        is_net = self._is_active_library_network(inpx_path)
+        timer.start(_PREVIEW_DEBOUNCE_NETWORK_MS if is_net else _PREVIEW_DEBOUNCE_LOCAL_MS)
 
     def _flush_book_details_load(self):
         book = getattr(self, "_lib_pending_preview_book", None)
@@ -906,10 +963,21 @@ class LibraryController(
             self._apply_book_preview_result(req_id, book, {"found": False})
             return
 
+        cache_key = self._make_preview_cache_key(inpx_path, book)
+        if cache_key is not None:
+            cache = self._get_preview_cache()
+            cached_res = cache.get(cache_key)
+            if cached_res is not None:
+                cache.move_to_end(cache_key)
+                req_id = runner.invalidate_channel("preview")
+                self._apply_book_preview_result(req_id, book, cached_res)
+                return
+
         active_src = self._get_active_inpx_source()
         is_7z = is_inpx_7z_source(active_src)
         seven_zip_path = str(active_src.seven_zip_path or "") if active_src is not None else ""
         books_dir = self._get_active_inpx_books_dir()
+        is_net = self._is_active_library_network(inpx_path, books_dir)
         debug_event(
             logger,
             "library.preview.request",
@@ -920,7 +988,13 @@ class LibraryController(
         extra_sources = dict(getattr(active_src, "extra_sources", {}) or {}) if active_src is not None else {}
         extra_disabled = tuple(getattr(active_src, "extra_sources_disabled", ()) or ()) if active_src is not None else ()
 
-        def _on_done(res, err, bk=book):
+        def _on_done(res, err, bk=book, ck=cache_key):
+            if err is None and isinstance(res, dict) and res.get("found") and ck is not None:
+                cache = self._get_preview_cache()
+                cache[ck] = res
+                cache.move_to_end(ck)
+                while len(cache) > _PREVIEW_CACHE_MAX:
+                    cache.popitem(last=False)
             cur_rid = getattr(self, "_lib_preview_req_id", 0)
             self._apply_book_preview_result(cur_rid, bk, res if err is None else {"found": False})
 
@@ -962,7 +1036,14 @@ class LibraryController(
                     logger.debug("Не удалось загрузить информацию о сборнике: %s", exc)
             return res
 
-        runner.run_latest_query("preview", _load_details, _on_done, cancel_event=cancel_ev)
+        runner.run_latest_query(
+            "preview",
+            _load_details,
+            _on_done,
+            cancel_event=cancel_ev,
+            max_concurrent=1 if is_net else 2,
+            pause_hydration=is_net,
+        )
 
     def on_library_detail_link_clicked(self, url):
         scheme = url.scheme()

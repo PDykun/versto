@@ -943,6 +943,8 @@ class QueueHydrationWorker(QThread):
         super().__init__(parent)
         self._lock = threading.Lock()
         self._cancel_event = threading.Event()
+        self._resume_event = threading.Event()
+        self._resume_event.set()
         self._pending: dict[str, tuple[str, str | None]] = {}
         self._order: list[str] = []
         self._in_flight: set[str] = set()
@@ -954,8 +956,17 @@ class QueueHydrationWorker(QThread):
         if items:
             self.enqueue(items, priority_item_id=priority_item_id)
 
+    def pause_for_preview(self) -> None:
+        """Временно приостанавливает открытие новых сетевых архивов на время превью в Библиотеке."""
+        self._resume_event.clear()
+
+    def resume_from_preview(self) -> None:
+        """Возобновляет фоновую гидратацию после завершения превью в Библиотеке."""
+        self._resume_event.set()
+
     def cancel(self):
         self._cancel_event.set()
+        self._resume_event.set()
         self.requestInterruption()
 
     def enqueue(self, items, *, priority_item_id=None) -> bool:
@@ -1083,6 +1094,11 @@ class QueueHydrationWorker(QThread):
                         io_path = _win_io_path(path)
                         if path != cur_zip_path or cur_fp is None or cur_cached_cd is None:
                             _close_cur_fp()
+                            if _is_network_or_external_path(path):
+                                while not self._resume_event.is_set():
+                                    if self._cancel_event.is_set() or self.isInterruptionRequested():
+                                        raise InterruptedError("Queue hydration cancelled")
+                                    self._resume_event.wait(timeout=0.05)
                             cached_cd = get_cached_zip_dir(io_path)
                             if cached_cd is not None:
                                 cur_fp = open(io_path, "rb", buffering=ZIP_BUFFERED_READ_SIZE)
