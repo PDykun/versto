@@ -30,6 +30,7 @@ class FeedRefreshResult:
     new_items: int = 0
     updated_items: int = 0
     error: str = ""
+    not_modified: bool = False
 
 
 def _parse_iso_utc(raw: str | None) -> datetime | None:
@@ -81,12 +82,36 @@ def refresh_feed(
     """Загружает свежие записи подписки, сохраняет их в ``web_feed_items`` и обновляет метаданные ленты."""
     ts = now_iso or utc_now_iso()
     try:
-        parsed = fetch_and_parse_feed(feed.url, cancel_event=cancel_event, fetcher=fetcher)
+        parsed = fetch_and_parse_feed(
+            feed.url,
+            etag=feed.etag,
+            last_modified=feed.last_modified,
+            cancel_event=cancel_event,
+            fetcher=fetcher,
+        )
     except Exception as exc:
         err_msg = str(exc)
         logger.debug("Ошибка обновления ленты #%d (%s): %s", feed.id, feed.title, err_msg)
         store.update_web_feed(feed.id, last_error=err_msg, now_iso=ts)
         return FeedRefreshResult(feed_id=feed.id, title=feed.title, ok=False, error=err_msg)
+
+    if parsed.not_modified:
+        store.update_web_feed(
+            feed.id,
+            etag=parsed.etag or feed.etag,
+            last_modified=parsed.last_modified or feed.last_modified,
+            last_fetched_at=ts,
+            last_error="",
+            now_iso=ts,
+        )
+        return FeedRefreshResult(
+            feed_id=feed.id,
+            title=feed.title,
+            ok=True,
+            new_items=0,
+            updated_items=0,
+            not_modified=True,
+        )
 
     new_cnt = 0
     upd_cnt = 0
@@ -120,6 +145,8 @@ def refresh_feed(
         feed.id,
         site_url=parsed.site_url or feed.site_url,
         feed_kind=parsed.feed_kind or feed.feed_kind,
+        etag=parsed.etag,
+        last_modified=parsed.last_modified,
         last_fetched_at=ts,
         last_error="",
         now_iso=ts,

@@ -304,6 +304,7 @@ def get_default_app_settings():
         "feeds_splitter_state": "",
         "feeds_left_panel_collapsed": "false",
         "feeds_right_panel_collapsed": "false",
+        "feeds_stream_visible": "true",
         "feeds_auto_refresh_enabled": "false",
         "feeds_refresh_interval_min": "30",
         "filename_mode": "default",

@@ -42,6 +42,9 @@ class ParsedFeed:
     description: str = ""
     feed_kind: str = "rss"  # "rss" | "atom" | "substack"
     entries: tuple[ParsedFeedEntry, ...] = ()
+    etag: str = ""
+    last_modified: str = ""
+    not_modified: bool = False
 
 
 @dataclass(frozen=True)

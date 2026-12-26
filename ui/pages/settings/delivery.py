@@ -91,6 +91,7 @@ class _ClipperRefs:
 class _FeedsSettingsRefs:
     feeds_auto_refresh_selector: PillSelector
     feeds_refresh_interval_combo: FormatComboBox
+    feeds_stream_visible_selector: PillSelector
 
 
 @dataclass(slots=True)
@@ -1114,10 +1115,25 @@ def _build_feeds_section(
         cond=lambda: _is_true(win, "feeds_auto_refresh_enabled", "true"),
     )
 
+    feeds_stream_visible_selector = PillSelector(
+        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
+        default=str(win.app_settings.get("feeds_stream_visible", "true")),
+        callback=lambda v: win.on_feeds_setting_changed("feeds_stream_visible", v)
+        if hasattr(win, "on_feeds_setting_changed")
+        else None,
+    )
+    _register_row(
+        registry, card_feeds, "clipper", l_feeds,
+        tr("settings.lbl_feeds_stream_visible"),
+        tr("settings.desc_feeds_stream_visible"),
+        feeds_stream_visible_selector,
+    )
+
     s_layout.addWidget(card_feeds)
     return _FeedsSettingsRefs(
         feeds_auto_refresh_selector=feeds_auto_refresh_selector,
         feeds_refresh_interval_combo=feeds_refresh_interval_combo,
+        feeds_stream_visible_selector=feeds_stream_visible_selector,
     )
 
 

@@ -184,7 +184,10 @@ class FeedsController(ContextAwareController):
         self.app_settings[key] = str(value)
         if hasattr(self, "save_app_settings"):
             self.save_app_settings()
-        self.apply_feeds_scheduler_settings()
+        if key == "feeds_stream_visible":
+            self._apply_feeds_panel_states()
+        else:
+            self.apply_feeds_scheduler_settings()
         if hasattr(self, "apply_settings_filter_and_visibility"):
             self.apply_settings_filter_and_visibility()
 
@@ -217,14 +220,36 @@ class FeedsController(ContextAwareController):
             active_count = 0
         btn.set_badge_count(active_count)
 
+    def feeds_toggle_stream_visible(self) -> None:
+        """Переключает видимость центральной колонки «Поток чтения» и сохраняет выбор."""
+        cur = str(self.app_settings.get("feeds_stream_visible", "true")).strip().lower() != "false"
+        self.app_settings["feeds_stream_visible"] = "false" if cur else "true"
+        if hasattr(self, "save_app_settings"):
+            self.save_app_settings()
+        self._apply_feeds_panel_states()
+
     def _apply_feeds_panel_states(self) -> None:
         fv = self._feeds_view()
         if fv is None:
             return
         left_collapsed = str(self.app_settings.get("feeds_left_panel_collapsed", "false")).strip().lower() == "true"
         right_collapsed = str(self.app_settings.get("feeds_right_panel_collapsed", "false")).strip().lower() == "true"
+        stream_visible = str(self.app_settings.get("feeds_stream_visible", "true")).strip().lower() != "false"
+        if not stream_visible and left_collapsed and right_collapsed:
+            left_collapsed = False
+            self.app_settings["feeds_left_panel_collapsed"] = "false"
         fv.feeds_left_panel.setVisible(not left_collapsed)
+        fv.feeds_stream_panel.setVisible(stream_visible)
         fv.feeds_right_panel.setVisible(not right_collapsed)
+        fv.btn_feeds_toggle_stream.setText(
+            tr("feeds.btn_hide_stream") if stream_visible else tr("feeds.btn_show_stream")
+        )
+        fv.btn_feeds_toggle_stream.setToolTip(
+            tr("feeds.tip_hide_stream") if stream_visible else tr("feeds.tip_show_stream")
+        )
+        sv = self.views.settings
+        if sv is not None and getattr(sv, "feeds_stream_visible_selector", None) is not None:
+            sv.feeds_stream_visible_selector.set("true" if stream_visible else "false")
         self._sync_feeds_left_toggle_button()
 
     # ── Отрисовка и обновление UI ───────────────────────────────────────
@@ -538,12 +563,12 @@ class FeedsController(ContextAwareController):
         if err:
             self._notify_message(tr("common.error"), tr("feeds.err_feed_refresh", e=err), "error")
         else:
-            added = sum(int(getattr(r, "added", 0) or 0) for r in results)
+            added = sum(int(getattr(r, "new_items", 0) or 0) for r in results)
             self._show_toast(tr("feeds.toast_refresh_done", feeds=len(results), added=added), kind="success")
         self.refresh_feeds_view()
 
     def _on_scheduler_feeds_refreshed(self, results: list) -> None:
-        added = sum(int(getattr(r, "added", 0) or 0) for r in results)
+        added = sum(int(getattr(r, "new_items", 0) or 0) for r in results)
         if added > 0:
             self.refresh_feeds_view()
 

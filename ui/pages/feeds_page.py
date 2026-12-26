@@ -42,9 +42,19 @@ def build_feeds_page(window, container: QWidget) -> FeedsPageRefs:
     left_lay.setContentsMargins(12, 12, 12, 12)
     left_lay.setSpacing(8)
 
+    left_hdr_row = QHBoxLayout()
+    left_hdr_row.setSpacing(6)
     left_hdr = QLabel(tr("feeds.rail_title"), left_panel)
     left_hdr.setObjectName("RowTitle")
-    left_lay.addWidget(left_hdr)
+    left_hdr_row.addWidget(left_hdr, 1)
+    btn_toggle_stream = QPushButton(tr("feeds.btn_hide_stream"), left_panel)
+    btn_toggle_stream.setObjectName("btn_feeds_toggle_stream")
+    btn_toggle_stream.setFlat(True)
+    btn_toggle_stream.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_toggle_stream.setToolTip(tr("feeds.tip_hide_stream"))
+    btn_toggle_stream.clicked.connect(lambda: window.feeds_toggle_stream_visible())
+    left_hdr_row.addWidget(btn_toggle_stream)
+    left_lay.addLayout(left_hdr_row)
 
     left_actions_row1 = QHBoxLayout()
     left_actions_row1.setSpacing(6)
@@ -349,6 +359,7 @@ def build_feeds_page(window, container: QWidget) -> FeedsPageRefs:
         btn_feeds_refresh=btn_refresh,
         btn_feeds_opml=btn_opml,
         btn_feeds_delete_feed=btn_delete_feed,
+        btn_feeds_toggle_stream=btn_toggle_stream,
         btn_feeds_toggle_left=btn_toggle_left,
         feeds_stream_count_badge=stream_count_badge,
         feeds_search_edit=search_edit,

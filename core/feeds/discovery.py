@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import inspect
 import urllib.parse
+from dataclasses import replace
+from typing import Any
 
 from lxml import html as lxml_html
 
@@ -86,25 +89,59 @@ def _looks_like_xml_feed(raw_bytes: bytes, content_type: str) -> bool:
 def fetch_and_parse_feed(
     url: str,
     *,
+    etag: str = "",
+    last_modified: str = "",
     cancel_event=None,
     fetcher=None,
 ) -> ParsedFeed:
-    """Загружает и разбирает RSS/Atom-ленту по URL с соблюдением SSRF-проверок."""
+    """Загружает и разбирает RSS/Atom-ленту по URL с соблюдением SSRF-проверок и HTTP-кэширования."""
     norm = normalize_article_url(url)
     if not norm:
         raise FeedError("Некорректный URL ленты")
     fetch_fn = fetcher if callable(fetcher) else fetch_url_bytes
+    cache_info: dict[str, Any] = {}
+    fetch_kwargs: dict[str, Any] = {
+        "max_bytes": MAX_FEED_BYTES,
+        "accept": _FEED_ACCEPT_HEADER,
+        "is_document": True,
+        "cancel_event": cancel_event,
+    }
+    cond_kwargs = {
+        "if_none_match": etag,
+        "if_modified_since": last_modified,
+        "response_cache_out": cache_info,
+    }
+    if fetch_fn is fetch_url_bytes:
+        fetch_kwargs.update(cond_kwargs)
+    else:
+        try:
+            sig = inspect.signature(fetch_fn)
+            has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+            for k, v in cond_kwargs.items():
+                if has_var_kw or k in sig.parameters:
+                    fetch_kwargs[k] = v
+        except (TypeError, ValueError):
+            fetch_kwargs.update(cond_kwargs)
     try:
-        raw, final_url, _ctype = fetch_fn(
-            norm,
-            max_bytes=MAX_FEED_BYTES,
-            accept=_FEED_ACCEPT_HEADER,
-            is_document=True,
-            cancel_event=cancel_event,
-        )
+        raw, final_url, _ctype = fetch_fn(norm, **fetch_kwargs)
     except WebArticleError as exc:
         raise FeedError(str(exc)) from exc
-    return parse_feed_bytes(raw, final_url or norm)
+    eff_url = final_url or norm
+    if cache_info.get("not_modified"):
+        return ParsedFeed(
+            url=eff_url,
+            title="",
+            etag=str(cache_info.get("etag") or etag),
+            last_modified=str(cache_info.get("last_modified") or last_modified),
+            not_modified=True,
+        )
+    parsed = parse_feed_bytes(raw, eff_url)
+    return replace(
+        parsed,
+        etag=str(cache_info.get("etag") or ""),
+        last_modified=str(cache_info.get("last_modified") or ""),
+        not_modified=False,
+    )
 
 
 def discover_feeds_for_url(

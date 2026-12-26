@@ -281,6 +281,7 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
             "feeds_add_subscription",
             "feeds_delete_selected_subscription",
             "feeds_open_opml_menu",
+            "feeds_toggle_stream_visible",
             "toggle_active_left_panel",
             "feeds_on_bucket_selected",
             "feeds_on_subscription_selected",
@@ -311,6 +312,7 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
             settings=SimpleNamespace(
                 feeds_auto_refresh_selector=settings_feeds_refs.feeds_auto_refresh_selector,
                 feeds_refresh_interval_combo=settings_feeds_refs.feeds_refresh_interval_combo,
+                feeds_stream_visible_selector=settings_feeds_refs.feeds_stream_visible_selector,
             ),
         )
         ctx = SimpleNamespace(
@@ -337,7 +339,14 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
             # Секция зарегистрирована в категории clipper
             self.assertEqual(len(registry.cards), 1)
             self.assertEqual(registry.cards[0]["category"], "clipper")
-            self.assertEqual(len(registry.rows), 2)
+            self.assertEqual(len(registry.rows), 3)
+
+            # Переключение видимости потока чтения обновляет UI и сохраняет настройку
+            ctrl.on_feeds_setting_changed("feeds_stream_visible", "false")
+            self.assertEqual(settings_map["feeds_stream_visible"], "false")
+            self.assertTrue(_feeds_refs.feeds_stream_panel.isHidden())
+            ctrl.on_feeds_setting_changed("feeds_stream_visible", "true")
+            self.assertFalse(_feeds_refs.feeds_stream_panel.isHidden())
 
             # Изменение интервала перенастраивает FeedSchedulerManager
             settings_map["feeds_refresh_interval_min"] = "60"

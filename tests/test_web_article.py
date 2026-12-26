@@ -237,6 +237,98 @@ class TestWebArticleCore(unittest.TestCase):
                 fetch_url_bytes(_u("http", ("rebind", "example", "com"), ("secret",)))
             mock_conn.assert_not_called()
 
+    def test_fetch_url_bytes_conditional_headers_and_304(self):
+        import urllib.error
+
+        sent_headers: list[dict[str, str]] = []
+        target_url = _u("https", ("public", "example", "com"), ("feed.xml",))
+
+        class _FakeResp:
+            headers = {
+                "Content-Type": "application/rss+xml",
+                "ETag": '"etag-123"',
+                "Last-Modified": "Wed, 05 Aug 2026 10:00:00 GMT",
+            }
+
+            def __init__(self):
+                self._read = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+            def read(self, _n=-1):
+                if self._read:
+                    return b""
+                self._read = True
+                return b"<rss/>"
+
+        class _FakeOpener200:
+            def open(self, req, timeout=15):
+                sent_headers.append(dict(req.header_items()))
+                return _FakeResp()
+
+        class _FakeOpener304:
+            def open(self, req, timeout=15):
+                sent_headers.append(dict(req.header_items()))
+                raise urllib.error.HTTPError(
+                    req.full_url,
+                    304,
+                    "Not Modified",
+                    {"ETag": '"etag-123"', "Last-Modified": "Wed, 05 Aug 2026 10:00:00 GMT"},
+                    None,
+                )
+
+        # 1) 200 OK с заполнением response_cache_out
+        cache_out: dict[str, object] = {}
+        with (
+            patch("core.web_article.is_allowed_network_target", return_value=True),
+            patch("urllib.request.build_opener", return_value=_FakeOpener200()),
+        ):
+            data, final_url, ct = fetch_url_bytes(
+                target_url,
+                if_none_match='"old"',
+                if_modified_since="Mon, 03 Aug 2026 08:00:00 GMT",
+                response_cache_out=cache_out,
+            )
+        self.assertEqual(data, b"<rss/>")
+        self.assertEqual(final_url, target_url)
+        self.assertEqual(ct, "application/rss+xml")
+        self.assertEqual(
+            cache_out,
+            {"not_modified": False, "etag": '"etag-123"', "last_modified": "Wed, 05 Aug 2026 10:00:00 GMT"},
+        )
+        lowered = {k.lower(): v for k, v in sent_headers[0].items()}
+        self.assertEqual(lowered.get("if-none-match"), '"old"')
+        self.assertEqual(lowered.get("if-modified-since"), "Mon, 03 Aug 2026 08:00:00 GMT")
+
+        # 2) 304 Not Modified при переданных условных заголовках
+        cache_304: dict[str, object] = {}
+        with (
+            patch("core.web_article.is_allowed_network_target", return_value=True),
+            patch("urllib.request.build_opener", return_value=_FakeOpener304()),
+        ):
+            data304, url304, ct304 = fetch_url_bytes(
+                target_url,
+                if_none_match='"etag-123"',
+                response_cache_out=cache_304,
+            )
+        self.assertEqual((data304, url304, ct304), (b"", target_url, ""))
+        self.assertEqual(
+            cache_304,
+            {"not_modified": True, "etag": '"etag-123"', "last_modified": "Wed, 05 Aug 2026 10:00:00 GMT"},
+        )
+
+        # 3) 304 без условных заголовков трактуется как ошибка HTTP
+        with (
+            patch("core.web_article.is_allowed_network_target", return_value=True),
+            patch("urllib.request.build_opener", return_value=_FakeOpener304()),
+        ):
+            with self.assertRaises(WebArticleError):
+                fetch_url_bytes(target_url)
+
     def test_render_preview_cover_dimensions_and_jpeg(self):
         art = extract_web_article(SAMPLE_ARTICLE_HTML, _SAMPLE_URL)
         art.lead_image_bytes = _make_sample_jpeg()

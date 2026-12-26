@@ -7,6 +7,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+from typing import Any
 
 from core.fs_utils import decode_bytes_with_fallback
 from core.updater import (
@@ -143,6 +144,9 @@ def fetch_url_bytes(
     referer: str = "",
     is_document: bool = True,
     cancel_event=None,
+    if_none_match: str = "",
+    if_modified_since: str = "",
+    response_cache_out: dict[str, Any] | None = None,
 ) -> tuple[bytes, str, str]:
     """Безопасно скачивает URL с проверкой SSRF на каждом редиректе, поддержкой gzip и лимитом байт.
 
@@ -178,6 +182,12 @@ def fetch_url_bytes(
             headers["Referer"] = referer
             headers["Sec-Fetch-Dest"] = "image"
             headers["Sec-Fetch-Mode"] = "no-cors"
+        inm = str(if_none_match or "").strip()
+        ims = str(if_modified_since or "").strip()
+        if inm:
+            headers["If-None-Match"] = inm
+        if ims:
+            headers["If-Modified-Since"] = ims
 
         req = urllib.request.Request(current_url, headers=headers)
         try:
@@ -192,6 +202,14 @@ def fetch_url_bytes(
                 _validate_public_http_url(next_url)
                 current_url = next_url
                 continue
+            if e.code == 304 and (inm or ims):
+                if response_cache_out is not None:
+                    response_cache_out["not_modified"] = True
+                    if e.headers:
+                        response_cache_out["etag"] = str(e.headers.get("ETag") or "").strip()
+                        response_cache_out["last_modified"] = str(e.headers.get("Last-Modified") or "").strip()
+                e.close()
+                return b"", current_url, ""
             code = getattr(e, "code", 0)
             reason = getattr(e, "reason", "") or str(e)
             e.close()
@@ -224,6 +242,10 @@ def fetch_url_bytes(
             raw_data = b"".join(chunks)
             if cenc and cenc != "identity":
                 raw_data = _decompress_bounded(raw_data, cenc, max_bytes)
+            if response_cache_out is not None:
+                response_cache_out["not_modified"] = False
+                response_cache_out["etag"] = str(resp.headers.get("ETag") or "").strip()
+                response_cache_out["last_modified"] = str(resp.headers.get("Last-Modified") or "").strip()
             return raw_data, current_url, ctype
 
     raise WebArticleError("Слишком много перенаправлений")

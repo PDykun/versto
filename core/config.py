@@ -853,6 +853,7 @@ def _load_app_settings_impl(settings_path, app_settings):
         for feeds_bool_key, default_val in (
             ("feeds_left_panel_collapsed", "false"),
             ("feeds_right_panel_collapsed", "false"),
+            ("feeds_stream_visible", "true"),
             ("feeds_auto_refresh_enabled", "true"),
         ):
             raw_fb = str(app_settings.get(feeds_bool_key, default_val)).strip().lower()

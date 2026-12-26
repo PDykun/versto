@@ -392,6 +392,53 @@ class TestFeedsStage2(unittest.TestCase):
                 self.assertEqual(due, [rec.id])
                 self.assertEqual(due_emitted, [rec.id])
 
+    def test_refresh_feed_http_caching_etag_last_modified_and_304(self):
+        with tempfile.TemporaryDirectory() as td:
+            feed_url = _u("example.com", "/cached/rss.xml")
+            rss_bytes = _make_sample_rss("example.com")
+            seen_calls: list[dict[str, str]] = []
+
+            def caching_fetcher(
+                url: str,
+                *,
+                if_none_match: str = "",
+                if_modified_since: str = "",
+                response_cache_out: dict | None = None,
+                **_kw,
+            ):
+                seen_calls.append({"if_none_match": if_none_match, "if_modified_since": if_modified_since})
+                if if_none_match == '"v1"':
+                    if response_cache_out is not None:
+                        response_cache_out["not_modified"] = True
+                        response_cache_out["etag"] = '"v1"'
+                        response_cache_out["last_modified"] = "Tue, 04 Aug 2026 09:00:00 GMT"
+                    return b"", url, ""
+                if response_cache_out is not None:
+                    response_cache_out["not_modified"] = False
+                    response_cache_out["etag"] = '"v1"'
+                    response_cache_out["last_modified"] = "Tue, 04 Aug 2026 09:00:00 GMT"
+                return rss_bytes, url, "application/rss+xml"
+
+            with UserStateStore(os.path.join(td, "user_state.db")) as store:
+                feed = store.create_web_feed(feed_url, "Cached Feed")
+                res1 = refresh_feed(store, feed, fetcher=caching_fetcher, now_iso="2026-08-07T08:00:00Z")
+                self.assertTrue(res1.ok)
+                self.assertFalse(res1.not_modified)
+                self.assertEqual(res1.new_items, 2)
+
+                updated_feed = store.get_web_feed(feed.id)
+                assert updated_feed is not None
+                self.assertEqual(updated_feed.etag, '"v1"')
+                self.assertEqual(updated_feed.last_modified, "Tue, 04 Aug 2026 09:00:00 GMT")
+
+                res2 = refresh_feed(store, updated_feed, fetcher=caching_fetcher, now_iso="2026-08-07T09:00:00Z")
+                self.assertTrue(res2.ok)
+                self.assertTrue(res2.not_modified)
+                self.assertEqual(res2.new_items, 0)
+                self.assertEqual(res2.updated_items, 0)
+                self.assertEqual(seen_calls[1]["if_none_match"], '"v1"')
+                self.assertEqual(seen_calls[1]["if_modified_since"], "Tue, 04 Aug 2026 09:00:00 GMT")
+
     def test_stage2_core_feeds_modules_are_headless(self):
         for mod_name in ("core.feeds.migration", "core.feeds.scheduler", "core.feeds.usb_queue"):
             mod = sys.modules.get(mod_name)

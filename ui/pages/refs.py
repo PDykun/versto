@@ -657,6 +657,7 @@ class SettingsPageRefs:
     autostart_selector: PillSelector | None = None
     feeds_auto_refresh_selector: PillSelector | None = None
     feeds_refresh_interval_combo: FormatComboBox | None = None
+    feeds_stream_visible_selector: PillSelector | None = None
     active_category: str = "general"
 
 
@@ -675,6 +676,7 @@ class FeedsPageRefs:
     btn_feeds_refresh: QPushButton
     btn_feeds_opml: QPushButton
     btn_feeds_delete_feed: QPushButton
+    btn_feeds_toggle_stream: QPushButton
     btn_feeds_toggle_left: SvgIconButton
     feeds_stream_count_badge: CountBadge
     feeds_search_edit: QLineEdit

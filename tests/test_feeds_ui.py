@@ -279,6 +279,58 @@ class TestFeedsUiIntegration(unittest.TestCase):
         runs = store.list_digest_runs()
         self.assertEqual(runs[0].delivery_status, "sent")
 
+    def test_feeds_refresh_counts_new_items_for_toast_and_scheduler(self):
+        from core.feeds.scheduler import FeedRefreshResult
+
+        self.win.switch_page(PAGE_FEEDS_INDEX)
+        self.app.processEvents()
+
+        results = [
+            FeedRefreshResult(feed_id=1, title="Feed A", ok=True, new_items=3),
+            FeedRefreshResult(feed_id=2, title="Feed B", ok=True, new_items=2),
+        ]
+        toasts: list[tuple[str, str]] = []
+        with patch.object(self.win, "show_toast", side_effect=lambda text, kind="info": toasts.append((text, kind))):
+            self.win._on_feeds_refreshed(results, "")
+        self.assertEqual(len(toasts), 1)
+        self.assertIn("5", toasts[0][0])
+        self.assertEqual(toasts[0][1], "success")
+
+        with patch.object(self.win.feeds_controller, "refresh_feeds_view") as mock_refresh:
+            self.win._on_scheduler_feeds_refreshed([FeedRefreshResult(feed_id=1, title="A", ok=True, new_items=0)])
+            mock_refresh.assert_not_called()
+            self.win._on_scheduler_feeds_refreshed(results)
+            mock_refresh.assert_called_once()
+
+    def test_feeds_stream_visibility_toggle_settings_sync_and_empty_screen_guard(self):
+        self.win.switch_page(PAGE_FEEDS_INDEX)
+        self.app.processEvents()
+        fv = self.win.views.feeds
+        sv = self.win.views.settings
+        assert fv is not None and sv is not None and sv.feeds_stream_visible_selector is not None
+
+        self.assertFalse(fv.feeds_stream_panel.isHidden())
+        self.assertEqual(sv.feeds_stream_visible_selector.get(), "true")
+
+        # Скрытие через кнопку в панели «Источники»
+        fv.btn_feeds_toggle_stream.click()
+        self.app.processEvents()
+        self.assertTrue(fv.feeds_stream_panel.isHidden())
+        self.assertEqual(self.win.app_settings.get("feeds_stream_visible"), "false")
+        self.assertEqual(sv.feeds_stream_visible_selector.get(), "false")
+
+        # Защита от пустого экрана: при скрытом потоке и обеих свёрнутых боковых панелях левая разворачивается
+        self.win.app_settings["feeds_left_panel_collapsed"] = "true"
+        self.win.app_settings["feeds_right_panel_collapsed"] = "true"
+        self.win._apply_feeds_panel_states()
+        self.assertFalse(fv.feeds_left_panel.isHidden())
+        self.assertEqual(self.win.app_settings.get("feeds_left_panel_collapsed"), "false")
+
+        # Возврат видимости через настройку
+        self.win.on_feeds_setting_changed("feeds_stream_visible", "true")
+        self.assertFalse(fv.feeds_stream_panel.isHidden())
+        self.assertEqual(sv.feeds_stream_visible_selector.get(), "true")
+
 
 if __name__ == "__main__":
     unittest.main()
