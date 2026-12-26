@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import re
 from collections.abc import Mapping, Sequence
 from html.parser import HTMLParser
 from typing import Any
@@ -187,15 +188,38 @@ def _render_runs_html(runs: Sequence[tuple[str, str, str]]) -> str:
     return "".join(parts)
 
 
-def article_to_reader_html(article: WebArticle) -> str:
+_LEADING_HEADING_RE = re.compile(r"^\s*<h([1-6])>(.*?)</h\1>\s*", re.IGNORECASE | re.DOTALL)
+_TAG_STRIP_RE = re.compile(r"<[^>]+>")
+
+
+def _norm_title_cmp(text: str) -> str:
+    plain = html.unescape(_TAG_STRIP_RE.sub("", str(text or "")))
+    return " ".join(plain.split()).strip().casefold()
+
+
+def _strip_leading_duplicate_heading(body_html: str, title: str) -> str:
+    """Убирает ведущий <h1>..<h6> из тела статьи, если он дублирует заголовок в шапке."""
+    norm_title = _norm_title_cmp(title)
+    if not norm_title or not body_html:
+        return body_html
+    m = _LEADING_HEADING_RE.match(body_html)
+    if m and _norm_title_cmp(m.group(2)) == norm_title:
+        return body_html[m.end() :].lstrip()
+    return body_html
+
+
+def article_to_reader_html(article: WebArticle, *, skip_title: str = "") -> str:
     """Преобразует извлечённую WebArticle в чистый HTML-фрагмент для ридера."""
     parts: list[str] = []
+    title_candidates = {_norm_title_cmp(skip_title), _norm_title_cmp(article.title)} - {""}
     for block in article.blocks:
         kind = block.kind
         if kind == "heading":
             lvl = max(2, min(4, int(block.level or 2)))
             body = _render_runs_html(block.runs) if block.runs else html.escape(block.text or "")
             if body.strip():
+                if not parts and _norm_title_cmp(body) in title_candidates:
+                    continue
                 parts.append(f"<h{lvl}>{body}</h{lvl}>")
         elif kind == "paragraph":
             body = _render_runs_html(block.runs) if block.runs else html.escape(block.text or "")
@@ -304,7 +328,7 @@ def build_reader_document_html(
 
     notice_html = f'<div class="article-notice">{html.escape(notice)}</div>' if notice else ""
 
-    body_html = sanitize_feed_html(item.content_html)
+    body_html = _strip_leading_duplicate_heading(sanitize_feed_html(item.content_html), item.title)
     if not body_html:
         excerpt = str(item.excerpt or "").strip()
         if excerpt:

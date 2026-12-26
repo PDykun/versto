@@ -64,6 +64,7 @@ class FeedsController(ContextAwareController):
             "_feed_article_fetch_worker",
             "_feeds_fetch_req_id",
             "_feeds_fetching_item_id",
+            "_feeds_fetched_item_ids",
             "_feeds_active_bucket",
             "_feeds_active_feed_id",
             "_feeds_migrated",
@@ -84,6 +85,7 @@ class FeedsController(ContextAwareController):
         self._feed_article_fetch_worker: FeedArticleFetchWorker | None = None
         self._feeds_fetch_req_id: int = 0
         self._feeds_fetching_item_id: int | None = None
+        self._feeds_fetched_item_ids: set[int] = set()
         self._feeds_active_bucket: str = "all"
         self._feeds_active_feed_id: int | None = None
         self._feeds_migrated: bool = False
@@ -479,6 +481,8 @@ class FeedsController(ContextAwareController):
             is_fetching = self._feeds_fetching_item_id == item.id
             if is_fetching:
                 notice = tr("feeds.notice_fetching_full_text")
+            elif item.id in self._feeds_fetched_item_ids:
+                notice = tr("feeds.notice_full_text_short") if is_excerpt_only_item(item) else ""
             elif is_excerpt_only_item(item) and item.url:
                 notice = tr("feeds.notice_excerpt_only")
             else:
@@ -571,15 +575,20 @@ class FeedsController(ContextAwareController):
             self.feeds_update_item_actions()
             return
 
-        html_body = article_to_reader_html(article)
+        store = self._get_store()
+        existing = (
+            (store.get_web_feed_item(item_id) if store is not None else None)
+            or self._feeds_stream_items_by_id.get(item_id)
+        )
+        skip_title = existing.title if existing is not None else ""
+        html_body = article_to_reader_html(article, skip_title=skip_title)
         if not html_body.strip():
             self._show_toast(tr("feeds.err_fetch_full_text_empty"), kind="warning")
             self.feeds_update_item_actions()
             return
 
-        store = self._get_store()
+        self._feeds_fetched_item_ids.add(item_id)
         if store is not None:
-            existing = store.get_web_feed_item(item_id) or self._feeds_stream_items_by_id.get(item_id)
             if existing is not None:
                 words = len(html_body.split())
                 est_mins = max(1, round(words / 220))

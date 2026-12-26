@@ -124,6 +124,33 @@ class TestReaderHtml(unittest.TestCase):
         self.assertIn("<table><tr><th>Колонка</th><th>Значение</th></tr><tr><td>A</td><td>1</td></tr></table>", html_out)
         self.assertIn("<hr/>", html_out)
 
+    def test_duplicate_leading_heading_stripped(self) -> None:
+        article = WebArticle(
+            url=_u("example.org", "/dup"),
+            title="Заголовок выпуска",
+            blocks=[
+                WebArticleBlock(kind="heading", level=1, text="Заголовок выпуска"),
+                WebArticleBlock(kind="paragraph", text="Короткий текст выпуска."),
+            ],
+        )
+        html_out = article_to_reader_html(article, skip_title="Заголовок выпуска")
+        self.assertNotIn("<h2>Заголовок выпуска</h2>", html_out)
+        self.assertIn("<p>Короткий текст выпуска.</p>", html_out)
+
+        cached_item = WebFeedItem(
+            id=99,
+            feed_id=None,
+            source_kind="rss",
+            guid="g99",
+            url=_u("example.org", "/dup"),
+            norm_url=_u("example.org", "/dup"),
+            title="Заголовок выпуска",
+            content_html="<h2>Заголовок выпуска</h2><p>Короткий текст выпуска.</p>",
+            word_count=5,
+        )
+        doc = build_reader_document_html(cached_item, colors=_DARK_COLORS)
+        self.assertEqual(doc.count("Заголовок выпуска"), 1)
+
     def test_build_reader_document_and_helpers(self) -> None:
         post_url = _u("example.org", "/post")
         item = WebFeedItem(
