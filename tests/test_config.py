@@ -1005,6 +1005,103 @@ class TestConfig(unittest.TestCase):
             self.assertEqual(mock_run.call_args.kwargs.get("encoding"), "utf-8")
             self.assertEqual(mock_run.call_args.kwargs.get("errors"), "replace")
 
+    def test_macos_in_place_secitem_update_preserves_acl_and_falls_back_on_not_found(self):
+        import sys as _sys
+        import types as _types
+        from unittest.mock import MagicMock
+
+        import core.config as cfg
+
+        # 1. Когда SecItemUpdate обновляет существующую запись на месте, keyring.set_password не вызывается
+        fake_kr = MagicMock()
+        with (
+            patch.object(cfg, "HAS_KEYRING", True),
+            patch.object(cfg, "keyring", fake_kr),
+            patch.object(cfg, "_macos_update_generic_password_in_place", return_value=True) as mock_upd,
+        ):
+            self.assertTrue(cfg._raw_save_secret_to_service(cfg.KEYRING_VAULT_ACCOUNT, '{"k":"v"}', cfg.KEYRING_SERVICE))
+            mock_upd.assert_called_once_with(cfg.KEYRING_SERVICE, cfg.KEYRING_VAULT_ACCOUNT, '{"k":"v"}')
+            fake_kr.set_password.assert_not_called()
+
+        # 2. Когда записи ещё нет (errSecItemNotFound -> False), вызывается keyring.set_password для первичного создания
+        fake_kr_create = MagicMock()
+        with (
+            patch.object(cfg, "HAS_KEYRING", True),
+            patch.object(cfg, "keyring", fake_kr_create),
+            patch.object(cfg, "_macos_update_generic_password_in_place", return_value=False) as mock_upd2,
+        ):
+            self.assertTrue(cfg._raw_save_secret_to_service(cfg.KEYRING_VAULT_ACCOUNT, '{"k":"v2"}', cfg.KEYRING_SERVICE))
+            mock_upd2.assert_called_once_with(cfg.KEYRING_SERVICE, cfg.KEYRING_VAULT_ACCOUNT, '{"k":"v2"}')
+            fake_kr_create.set_password.assert_called_once_with(
+                cfg.KEYRING_SERVICE, cfg.KEYRING_VAULT_ACCOUNT, '{"k":"v2"}'
+            )
+
+        # 3. На не-macOS платформе или при ненативном бэкенде SecItemUpdate не активируется
+        with patch.object(cfg.sys, "platform", "linux"):
+            self.assertFalse(cfg._is_macos_native_keyring_active())
+            self.assertIsNone(cfg._macos_update_generic_password_in_place("Versto", "versto_secrets_vault", "sec"))
+
+        # 4. Проверка самого вызова SecItemUpdate через мокированный Security API (0 -> True, -25300 -> False, -128 -> None)
+        class _FakeFn:
+            def __init__(self, impl):
+                self._impl = impl
+
+            def __call__(self, *args):
+                return self._impl(*args)
+
+        class _FakeSec:
+            def __init__(self, rc: int):
+                self.rc = rc
+                self.calls = []
+                self.SecItemUpdate = _FakeFn(self._update)
+
+            def _update(self, q, attrs):
+                self.calls.append((q, attrs))
+                return self.rc
+
+        class _FakeFound:
+            def __init__(self):
+                self.released = []
+                self.last_bytes = None
+                self.CFDataCreate = _FakeFn(self._create_data)
+                self.CFRelease = _FakeFn(self._release)
+
+            def _create_data(self, alloc, data_bytes, length):
+                self.last_bytes = (data_bytes, length)
+                return 0x1001
+
+            def _release(self, ref):
+                self.released.append(ref)
+
+        for status_code, expected in ((0, True), (-25300, False), (-128, None)):
+            fake_sec = _FakeSec(status_code)
+            fake_found = _FakeFound()
+            fake_api = _types.SimpleNamespace(
+                _sec=fake_sec,
+                _found=fake_found,
+                k_=lambda name: name,
+                create_query=lambda **kw: 0x2000 + len(kw),
+                error=_types.SimpleNamespace(item_not_found=-25300),
+            )
+            fake_pkg = _types.ModuleType("keyring.backends.macOS")
+            fake_pkg.api = fake_api
+            with (
+                patch.object(cfg, "_is_macos_native_keyring_active", return_value=True),
+                patch.dict(
+                    _sys.modules,
+                    {
+                        "keyring.backends.macOS": fake_pkg,
+                        "keyring.backends.macOS.api": fake_api,
+                    },
+                ),
+            ):
+                res = cfg._macos_update_generic_password_in_place("Versto", "versto_secrets_vault", "секрет")
+                self.assertEqual(res, expected)
+                self.assertEqual(len(fake_sec.calls), 1)
+                expected_bytes = "секрет".encode()
+                self.assertEqual(fake_found.last_bytes, (expected_bytes, len(expected_bytes)))
+                self.assertEqual(len(fake_found.released), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

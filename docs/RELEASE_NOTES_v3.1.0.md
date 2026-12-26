@@ -1,4 +1,4 @@
-# Versto v3.1.0 (build 568)
+# Versto v3.1.0 (build 569)
 
 ## Русская версия
 
@@ -21,6 +21,7 @@
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
 ### _Исправления ошибок и безопасность_
+- _Хранилище секретов на macOS: обновление сохранённых паролей и токенов в системной связке ключей теперь выполняется на месте (с сохранением разрешений доступа приложения) вместо удаления и повторного создания записи._
 - _Сборка и подпись macOS: из пакета приложения полностью исключены остаточные симлинки и ресурсы неиспользуемого модуля PDF, которые нарушали строгую проверку подписи приложения и вызывали повторный запрос доступа к Keychain после каждой пересборки._
 - _Закрытие приложения: устранены предупреждения Qt о некорректном отключении сигналов при принудительном отсоединении фоновых потоков по таймауту, с сохранением автоматической очистки потоков после завершения._
 - _Карточки и инспектор Конвертера (книги из INPX и сетевых дисков): до завершения фоновой подгрузки обложки теперь отображается индикатор загрузки вместо ложного «Обложка отсутствует», у книг из многотомных ZIP-архивов показывается реальный размер самой книги вместо размера всего архива, а синхронные файловые проверки на сетевых дисках убраны из главного потока интерфейса._
@@ -58,6 +59,7 @@
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 
 ### _Bug Fixes & Security_
+- _macOS secret storage: updating saved passwords and tokens in the system Keychain now updates the existing entry in place (preserving application access permissions) instead of deleting and recreating the item._
 - _macOS packaging and code signing: fully excluded leftover symlinks and framework stubs of the unused PDF module from the app bundle, fixing strict code-signature verification failures that caused repeated macOS Keychain prompts after every rebuild._
 - _Application shutdown: eliminated Qt warnings about wildcard signal disconnection when detaching timed-out background threads, while preserving automatic cleanup upon thread completion._
 - _Converter queue cards and inspector (INPX & network libraries): books awaiting background cover loading now display a loading indicator instead of a misleading “No cover available” label, books inside multi-volume ZIP archives display their actual book size instead of the entire archive size, and synchronous file-stat checks on network shares were removed from the UI thread._

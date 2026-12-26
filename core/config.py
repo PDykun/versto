@@ -179,6 +179,90 @@ def _is_safe_keychain_token(value: object) -> bool:
     return isinstance(value, str) and bool(value) and not any(ch in _KEYCHAIN_UNSAFE_CHARS for ch in value)
 
 
+def _is_macos_native_keyring_active() -> bool:
+    """Возвращает True, если на macOS активен нативный бэкенд keyring.backends.macOS.Keyring."""
+    if sys.platform != "darwin" or not HAS_KEYRING or keyring is None:
+        return False
+    get_kr = getattr(keyring, "get_keyring", None)
+    if not callable(get_kr):
+        return False
+    try:
+        kr = get_kr()
+    except Exception:
+        return False
+    kr_cls = type(kr)
+    return kr_cls.__module__ == "keyring.backends.macOS" and kr_cls.__name__ == "Keyring"
+
+
+def _macos_update_generic_password_in_place(service: str, account: str, secret: str) -> bool | None:
+    """Обновляет существующую запись macOS Keychain на месте через SecItemUpdate, сохраняя её ACL.
+
+    Возвращает:
+    - True: запись обновлена на месте (ACL и partition_id сохранены);
+    - False: запись ещё не существует (errSecItemNotFound), требуется первичное создание;
+    - None: API недоступен или вернул иную ошибку (следует использовать стандартный путь keyring).
+    """
+    if not _is_macos_native_keyring_active():
+        return None
+    try:
+        import ctypes
+
+        from keyring.backends.macOS import api as mac_api
+    except Exception as e:
+        logger.debug("Не удалось загрузить macOS Security API для SecItemUpdate: %s", e)
+        return None
+
+    sec_update = getattr(mac_api._sec, "SecItemUpdate", None)
+    cf_data_create = getattr(mac_api._found, "CFDataCreate", None)
+    cf_release = getattr(mac_api._found, "CFRelease", None)
+    if sec_update is None or cf_data_create is None:
+        return None
+
+    sec_update.restype = ctypes.c_int32
+    sec_update.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+    cf_data_create.restype = ctypes.c_void_p
+    cf_data_create.argtypes = (ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long)
+    if cf_release is not None:
+        cf_release.restype = None
+        cf_release.argtypes = (ctypes.c_void_p,)
+
+    raw_bytes = str(secret).encode("utf-8")
+    cf_data = cf_data_create(None, raw_bytes, len(raw_bytes))
+    if not cf_data:
+        return None
+
+    query = None
+    attrs = None
+    try:
+        query = mac_api.create_query(
+            kSecClass=mac_api.k_("kSecClassGenericPassword"),
+            kSecAttrService=service,
+            kSecAttrAccount=account,
+        )
+        attrs = mac_api.create_query(
+            kSecValueData=ctypes.c_void_p(cf_data),
+        )
+        status = int(sec_update(query, attrs))
+    except Exception as e:
+        logger.debug("Ошибка вызова SecItemUpdate для %s/%s: %s", service, account, e)
+        return None
+    finally:
+        if cf_release is not None:
+            for ref in (attrs, query, cf_data):
+                if ref:
+                    try:
+                        cf_release(ref)
+                    except Exception as rel_err:
+                        logger.debug("Ошибка освобождения CF-объекта после SecItemUpdate: %s", rel_err)
+
+    if status == 0:
+        return True
+    if status == mac_api.error.item_not_found:
+        return False
+    logger.debug("SecItemUpdate для %s/%s вернул OSStatus=%d; переход на стандартный путь keyring", service, account, status)
+    return None
+
+
 def _raw_save_secret_to_service(account: str, secret: str, target_service: str) -> bool:
     """Низкоуровневая запись/удаление одной записи в keyring или системной связке ключей macOS."""
     if not _is_safe_keychain_token(account) or not _is_safe_keychain_token(target_service):
@@ -187,6 +271,8 @@ def _raw_save_secret_to_service(account: str, secret: str, target_service: str) 
     if HAS_KEYRING and keyring is not None:
         try:
             if secret:
+                if _macos_update_generic_password_in_place(target_service, account, secret) is True:
+                    return True
                 keyring.set_password(target_service, account, secret)
             else:
                 try:
