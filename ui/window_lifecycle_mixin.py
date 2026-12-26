@@ -298,6 +298,7 @@ class MainWindowLifecycleMixin:
             "_feed_discover_worker",
             "_feed_refresh_worker",
             "_feed_digest_worker",
+            "_feed_article_fetch_worker",
         )
         active = []
         for attr in worker_names:
@@ -509,15 +510,20 @@ class MainWindowLifecycleMixin:
         super().closeEvent(event)
 
     def keyPressEvent(self, event):
-        if (
-            event.key() == Qt.Key.Key_Escape
-            and hasattr(self, "pages")
-            and self.pages.currentIndex() == PAGE_STYLES_INDEX
-            and getattr(self, "_preview_fullscreen", False)
-        ):
-            self.set_preview_fullscreen(False)
-            event.accept()
-            return
+        if event.key() == Qt.Key.Key_Escape and hasattr(self, "pages"):
+            cur_page = self.pages.currentIndex()
+            if cur_page == PAGE_STYLES_INDEX and getattr(self, "_preview_fullscreen", False):
+                self.set_preview_fullscreen(False)
+                event.accept()
+                return
+            if (
+                cur_page == PAGE_FEEDS_INDEX
+                and getattr(self, "_feeds_focus_mode", False)
+                and hasattr(self, "feeds_exit_focus_mode")
+            ):
+                self.feeds_exit_focus_mode()
+                event.accept()
+                return
         super().keyPressEvent(event)
 
     def eventFilter(self, obj, event):

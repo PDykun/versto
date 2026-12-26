@@ -217,6 +217,8 @@ QSplitter#feeds_splitter::handle:horizontal:hover {
     background-color: rgba({{accent_rgb}}, 0.45);
 }
 
+QPushButton#btn_feeds_prev_item,
+QPushButton#btn_feeds_next_item,
 QPushButton#btn_feeds_item_converter,
 QPushButton#btn_feeds_item_open {
     background-color: {{surface_control}};
@@ -230,6 +232,8 @@ QPushButton#btn_feeds_item_open {
     padding: 0px;
 }
 
+QPushButton#btn_feeds_prev_item:hover,
+QPushButton#btn_feeds_next_item:hover,
 QPushButton#btn_feeds_item_converter:hover,
 QPushButton#btn_feeds_item_open:hover {
     background-color: {{surface_control_hover}};
@@ -237,6 +241,8 @@ QPushButton#btn_feeds_item_open:hover {
     color: {{text_primary}};
 }
 
+QPushButton#btn_feeds_prev_item:disabled,
+QPushButton#btn_feeds_next_item:disabled,
 QPushButton#btn_feeds_item_converter:disabled,
 QPushButton#btn_feeds_item_open:disabled {
     color: {{text_disabled}};
@@ -244,40 +250,22 @@ QPushButton#btn_feeds_item_open:disabled {
     background-color: transparent;
 }
 
-QSplitter#feeds_stream_splitter::handle:vertical {
-    height: 6px;
-    margin: 2px 4px;
-    border-radius: 2px;
-    background-color: {{divider_subtle}};
-}
-
-QSplitter#feeds_stream_splitter::handle:vertical:hover {
-    background-color: rgba({{accent_rgb}}, 0.45);
-}
-
-QFrame#feeds_preview_panel {
-    background-color: {{surface_alt}};
-    border: 1px solid {{border_subtle}};
-    border-radius: 8px;
-}
-
-QLabel#lbl_feeds_preview_title {
-    color: {{text_primary}};
-    font-size: 13px;
+QPushButton#btn_feeds_focus:checked {
+    background-color: rgba({{accent_rgb}}, 0.16);
+    border: 1px solid {{accent}};
+    color: {{accent_text}};
     font-weight: 600;
-    background: transparent;
 }
 
-QLabel#lbl_feeds_preview_meta {
-    color: {{text_secondary}};
-    font-size: 11px;
+QWidget#feeds_reader_host {
     background: transparent;
+    border: none;
 }
 
-QPlainTextEdit#feeds_preview_text {
+QTextBrowser#feeds_reader_browser {
     background: transparent;
     border: none;
     color: {{text_primary}};
-    font-size: 12px;
-    padding: 0px;
+    padding: 4px 8px;
+    selection-background-color: rgba({{accent_rgb}}, 0.28);
 }

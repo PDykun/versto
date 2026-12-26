@@ -415,7 +415,7 @@ def build_settings_page(win: Any, parent: QWidget) -> SettingsPageRefs:
         autostart_selector=watch_refs.autostart_selector,
         feeds_auto_refresh_selector=feeds_refs.feeds_auto_refresh_selector,
         feeds_refresh_interval_combo=feeds_refs.feeds_refresh_interval_combo,
-        feeds_stream_visible_selector=feeds_refs.feeds_stream_visible_selector,
+        feeds_reader_font_scale_combo=feeds_refs.feeds_reader_font_scale_combo,
         active_category=active_category,
     )
 

@@ -307,6 +307,7 @@ def get_default_app_settings():
         "feeds_stream_visible": "true",
         "feeds_auto_refresh_enabled": "false",
         "feeds_refresh_interval_min": "30",
+        "feeds_reader_font_scale": "100",
         "filename_mode": "default",
         "filename_tokens": [dict(t) for t in DEFAULT_FILENAME_TOKENS],
         "title_template_mode": "filename",

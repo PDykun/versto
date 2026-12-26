@@ -18,7 +18,7 @@ from core.user_state import UserStateStore
 from core.user_state_feeds import DigestRecipe, WebFeed
 from core.workers.feed_workers import FeedSchedulerManager
 from ui.controllers.feeds_controller import FeedsController
-from ui.dialogs.feeds_dialogs import AddFeedDialog, DigestRecipeDialog
+from ui.dialogs.feeds_dialogs import AddFeedDialog, DigestManagerDialog, DigestRecipeDialog
 from ui.pages.feeds_page import build_feeds_page
 from ui.pages.settings.common import SettingsBuildRegistry
 from ui.pages.settings.delivery import _build_feeds_section
@@ -257,6 +257,7 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
         settings_map: dict[str, str] = {
             "feeds_auto_refresh_enabled": "true",
             "feeds_refresh_interval_min": "30",
+            "feeds_reader_font_scale": "100",
         }
 
         win = SimpleNamespace()
@@ -281,12 +282,19 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
             "feeds_add_subscription",
             "feeds_delete_selected_subscription",
             "feeds_open_opml_menu",
-            "feeds_toggle_stream_visible",
+            "feeds_open_digest_manager",
             "toggle_active_left_panel",
             "feeds_on_bucket_selected",
             "feeds_on_subscription_selected",
             "refresh_feeds_stream",
             "feeds_update_item_actions",
+            "feeds_toggle_focus_mode",
+            "feeds_select_prev_item",
+            "feeds_select_next_item",
+            "feeds_adjust_reader_font_scale",
+            "feeds_reset_reader_font_scale",
+            "feeds_fetch_selected_article_full_text",
+            "feeds_on_reader_link_clicked",
             "feeds_toggle_selected_item_queued",
             "feeds_mark_selected_item_read",
             "feeds_archive_selected_item",
@@ -312,7 +320,7 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
             settings=SimpleNamespace(
                 feeds_auto_refresh_selector=settings_feeds_refs.feeds_auto_refresh_selector,
                 feeds_refresh_interval_combo=settings_feeds_refs.feeds_refresh_interval_combo,
-                feeds_stream_visible_selector=settings_feeds_refs.feeds_stream_visible_selector,
+                feeds_reader_font_scale_combo=settings_feeds_refs.feeds_reader_font_scale_combo,
             ),
         )
         ctx = SimpleNamespace(
@@ -341,12 +349,10 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
             self.assertEqual(registry.cards[0]["category"], "clipper")
             self.assertEqual(len(registry.rows), 3)
 
-            # Переключение видимости потока чтения обновляет UI и сохраняет настройку
-            ctrl.on_feeds_setting_changed("feeds_stream_visible", "false")
-            self.assertEqual(settings_map["feeds_stream_visible"], "false")
-            self.assertTrue(_feeds_refs.feeds_stream_panel.isHidden())
-            ctrl.on_feeds_setting_changed("feeds_stream_visible", "true")
-            self.assertFalse(_feeds_refs.feeds_stream_panel.isHidden())
+            # Изменение масштаба шрифта ридера обновляет кнопку в панели ридера и настройку
+            ctrl.on_feeds_setting_changed("feeds_reader_font_scale", "120")
+            self.assertEqual(settings_map["feeds_reader_font_scale"], "120")
+            self.assertEqual(_feeds_refs.btn_feeds_font_reset.text(), "120%")
 
             # Изменение интервала перенастраивает FeedSchedulerManager
             settings_map["feeds_refresh_interval_min"] = "60"
@@ -370,7 +376,8 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
             _pump_events()
 
     def test_edit_selected_recipe_persists_to_store(self) -> None:
-        host, feeds_container, feeds_refs, _settings_feeds_refs, _registry, ctrl, _settings_map = self._make_harness()
+        host, feeds_container, _feeds_refs, _settings_feeds_refs, _registry, ctrl, _settings_map = self._make_harness()
+        dlg = None
         try:
             recipe = self.store.create_digest_recipe(
                 name="Original Digest",
@@ -378,10 +385,10 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
                 schedule_config={"time": "07:00"},
                 delivery_channel="usb_pending",
             )
-            ctrl._refresh_recipes_list()
-            self.assertEqual(feeds_refs.feeds_recipes_list.count(), 1)
-            feeds_refs.feeds_recipes_list.setCurrentRow(0)
-            self.assertTrue(feeds_refs.btn_feeds_edit_recipe.isEnabled())
+            dlg = ctrl.feeds_open_digest_manager(initial_tab="recipes")
+            self.assertEqual(dlg.recipes_list.count(), 1)
+            dlg.recipes_list.setCurrentRow(0)
+            self.assertTrue(dlg.btn_edit_recipe.isEnabled())
 
             updated_payload = {
                 "name": "Evening Digest",
@@ -413,7 +420,7 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
                     pass
 
             with patch("ui.controllers.feeds_controller.DigestRecipeDialog", _FakeDialog):
-                ctrl.feeds_edit_selected_recipe()
+                ctrl.feeds_edit_selected_recipe(recipe_id=dlg.selected_recipe_id())
 
             saved = self.store.get_digest_recipe(recipe.id)
             assert saved is not None
@@ -423,6 +430,59 @@ class TestFeedsSettingsAndControllerIntegration(unittest.TestCase):
             self.assertEqual(saved.delivery_channel, "email")
             self.assertEqual(saved.mark_delivered_state, "archived")
         finally:
+            if dlg is not None:
+                dlg.close()
+                dlg.deleteLater()
+            if ctrl._feed_scheduler is not None:
+                ctrl._feed_scheduler.stop()
+            feeds_container.close()
+            feeds_container.deleteLater()
+            host.close()
+            host.deleteLater()
+            _pump_events()
+
+    def test_digest_manager_dialog_tabs_and_lists(self) -> None:
+        host, feeds_container, _feeds_refs, _settings_feeds_refs, _registry, ctrl, _settings_map = self._make_harness()
+        dlg: DigestManagerDialog | None = None
+        try:
+            self.store.upsert_web_feed_item(
+                url="https" + "://" + "example.com/q1",
+                title="Queued Article",
+                domain="example.com",
+                source_kind="rss",
+                reading_minutes=4,
+                state="digest_queue",
+            )
+            self.store.create_digest_recipe(name="Morning", schedule_kind="daily")
+            self.store.record_digest_run(
+                recipe_id=None,
+                title="Issue #1",
+                fb2_path=os.path.join(self._tmp.name, "issue1.fb2"),
+                output_format="fb2",
+                articles_count=1,
+                delivery_status="created",
+            )
+
+            dlg = DigestManagerDialog(ctrl, host)
+            self.assertEqual(dlg.tabs_stack.currentIndex(), 0)
+            self.assertEqual(dlg.queue_list.count(), 1)
+            self.assertEqual(dlg.btn_build_digest._badge_count, 1)
+            self.assertTrue(dlg.btn_build_digest.isEnabled())
+
+            dlg.select_tab("recipes")
+            self.assertEqual(dlg.tabs_stack.currentIndex(), 1)
+            self.assertEqual(dlg.recipes_list.count(), 1)
+            self.assertIsNotNone(dlg.selected_recipe_id())
+
+            dlg.select_tab("history")
+            self.assertEqual(dlg.tabs_stack.currentIndex(), 2)
+            self.assertEqual(dlg.runs_list.count(), 1)
+            dlg.runs_list.setCurrentRow(0)
+            self.assertTrue(dlg.selected_run_path().endswith("issue1.fb2"))
+        finally:
+            if dlg is not None:
+                dlg.close()
+                dlg.deleteLater()
             if ctrl._feed_scheduler is not None:
                 ctrl._feed_scheduler.stop()
             feeds_container.close()

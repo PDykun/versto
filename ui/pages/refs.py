@@ -16,7 +16,6 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QMenu,
-    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -658,13 +657,13 @@ class SettingsPageRefs:
     autostart_selector: PillSelector | None = None
     feeds_auto_refresh_selector: PillSelector | None = None
     feeds_refresh_interval_combo: FormatComboBox | None = None
-    feeds_stream_visible_selector: PillSelector | None = None
+    feeds_reader_font_scale_combo: FormatComboBox | None = None
     active_category: str = "general"
 
 
 @dataclass(slots=True)
 class FeedsPageRefs:
-    """Ссылки на виджеты вкладки «Периодика» (3-колоночный макет со сворачиваемыми Источниками)."""
+    """Ссылки на виджеты вкладки «Периодика» (Источники | Поток чтения | Ридер статей)."""
 
     feeds_splitter: QSplitter
     feeds_left_panel: QFrame
@@ -677,35 +676,27 @@ class FeedsPageRefs:
     btn_feeds_refresh: QPushButton
     btn_feeds_opml: QPushButton
     btn_feeds_delete_feed: QPushButton
-    btn_feeds_toggle_stream: QPushButton
     btn_feeds_toggle_left: SvgIconButton
     feeds_stream_count_badge: CountBadge
+    btn_feeds_digests: BadgeButton
     feeds_search_edit: QLineEdit
     feeds_state_filter: PillSelector
-    feeds_stream_splitter: QSplitter
     feeds_items_list: QListWidget
-    feeds_preview_panel: QFrame
-    lbl_feeds_preview_title: QLabel
-    lbl_feeds_preview_meta: QLabel
-    feeds_preview_text: QPlainTextEdit
     lbl_feeds_stream_status: QLabel
+    btn_feeds_focus: QPushButton
+    btn_feeds_prev_item: SvgIconButton
+    btn_feeds_next_item: SvgIconButton
+    btn_feeds_font_dec: QPushButton
+    btn_feeds_font_reset: QPushButton
+    btn_feeds_font_inc: QPushButton
+    btn_feeds_fetch_full: QPushButton
+    feeds_reader_host: QWidget
+    feeds_reader_browser: QTextBrowser
     btn_feeds_item_queue: QPushButton
     btn_feeds_item_read: QPushButton
     btn_feeds_item_archive: QPushButton
     btn_feeds_item_converter: SvgIconButton
     btn_feeds_item_open: SvgIconButton
-    lbl_feeds_queue_summary: QLabel
-    feeds_queue_list: QListWidget
-    btn_feeds_build_digest: BadgeButton
-    btn_feeds_build_send: BadgeButton
-    btn_feeds_clear_queue: BadgeButton
-    feeds_recipes_list: QListWidget
-    btn_feeds_add_recipe: QPushButton
-    btn_feeds_edit_recipe: QPushButton
-    btn_feeds_run_recipe: QPushButton
-    btn_feeds_delete_recipe: QPushButton
-    feeds_runs_list: QListWidget
-    btn_feeds_open_runs_folder: QPushButton
 
 
 @dataclass(slots=True)

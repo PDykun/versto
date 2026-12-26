@@ -1,15 +1,13 @@
-"""Контроллер вкладки «Периодика» (RSS / Substack / Веб-клиппер / Автодайджесты)."""
+"""Контроллер вкладки «Периодика» (RSS / Substack / Веб-клиппер / Ридер статей / Дайджесты)."""
 
 from __future__ import annotations
 
 import copy
 import os
-import re
 import webbrowser
 from datetime import datetime
 from typing import Any
 
-from lxml import html as lxml_html
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QFileDialog, QListWidgetItem, QMenu
@@ -18,58 +16,44 @@ from core.feeds.delivery import deliver_digest_file
 from core.feeds.migration import migrate_web_articles_index_to_feed_items
 from core.feeds.models import OpmlFeedEntry
 from core.feeds.opml import export_opml_bytes, parse_opml_bytes
+from core.feeds.reader_html import (
+    READER_FONT_SCALE_DEFAULT,
+    READER_FONT_SCALE_MAX,
+    READER_FONT_SCALE_MIN,
+    article_to_reader_html,
+    build_empty_reader_html,
+    build_multi_selection_html,
+    build_reader_document_html,
+    clamp_reader_font_scale,
+    is_excerpt_only_item,
+)
 from core.feeds.usb_queue import flush_pending_usb_runs
 from core.i18n import tr
 from core.logger import get_logger
+from core.updater_assets import is_safe_http_url
 from core.user_state_feeds import DigestRecipe, WebFeedItem
 from core.web_articles.library_store import get_web_articles_dir
 from core.workers import stop_qthread_safely
 from core.workers.feed_workers import (
     DigestBuildWorker,
+    FeedArticleFetchWorker,
     FeedDiscoverWorker,
     FeedRefreshWorker,
     FeedSchedulerManager,
 )
 from ui.app_runtime import AppContext, ContextAwareController
-from ui.dialogs import AddFeedDialog, DigestRecipeDialog, show_themed_message
+from ui.dialogs import AddFeedDialog, DigestManagerDialog, DigestRecipeDialog, show_themed_message
 from ui.pages import PAGE_FEEDS_INDEX
 from ui.pages.refs import FeedsPageRefs
 
 logger = get_logger("app.feeds")
 
-_PREVIEW_MAX_CHARS = 4000
-_PREVIEW_MULTI_LIST_LIMIT = 8
-_BLOCK_END_RE = re.compile(r"</(?:p|div|li|h[1-6]|blockquote|tr|section|article)\s*>|<br\s*/?>", re.IGNORECASE)
-_SPACE_RE = re.compile(r"[ \t\r\f\v]+")
-_MULTI_NL_RE = re.compile(r"\n{3,}")
-
-
-def _extract_preview_plain_text(item: WebFeedItem, *, max_chars: int = _PREVIEW_MAX_CHARS) -> str:
-    """Извлекает компактный plain-text предпросмотр статьи без сетевых и файловых запросов."""
-    text = ""
-    raw_html = (item.content_html or "").strip()
-    if raw_html:
-        try:
-            with_breaks = _BLOCK_END_RE.sub("\n\n", raw_html)
-            doc = lxml_html.fromstring(f"<div>{with_breaks}</div>")
-            for bad in doc.xpath(".//script|.//style|.//noscript"):
-                bad.drop_tree()
-            text = doc.text_content()
-        except Exception:
-            text = ""
-    if not text.strip():
-        text = (item.excerpt or "").strip()
-    if not text:
-        return ""
-    lines = [_SPACE_RE.sub(" ", ln).strip() for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
-    normalized = _MULTI_NL_RE.sub("\n\n", "\n".join(lines)).strip()
-    if len(normalized) > max_chars:
-        return normalized[: max_chars - 1].rstrip() + "…"
-    return normalized
+_FOCUS_READER_MAX_WIDTH = 760
+_QT_WIDGETSIZE_MAX = 16777215
 
 
 class FeedsController(ContextAwareController):
-    """Управляет подписками RSS/Substack, потоком чтения, очередью дайджеста и расписанием."""
+    """Управляет подписками RSS/Substack, потоком чтения, встроенным ридером и дайджестами."""
 
     _HOST_SYNC_ATTRS = frozenset(
         {
@@ -77,10 +61,17 @@ class FeedsController(ContextAwareController):
             "_feed_discover_worker",
             "_feed_refresh_worker",
             "_feed_digest_worker",
+            "_feed_article_fetch_worker",
+            "_feeds_fetch_req_id",
+            "_feeds_fetching_item_id",
             "_feeds_active_bucket",
             "_feeds_active_feed_id",
             "_feeds_migrated",
             "_feeds_stream_items_by_id",
+            "_feeds_last_rendered_item_id",
+            "_feeds_focus_mode",
+            "_feeds_pre_focus_panels",
+            "_feeds_digest_dialog",
         }
     )
 
@@ -90,10 +81,17 @@ class FeedsController(ContextAwareController):
         self._feed_discover_worker: FeedDiscoverWorker | None = None
         self._feed_refresh_worker: FeedRefreshWorker | None = None
         self._feed_digest_worker: DigestBuildWorker | None = None
+        self._feed_article_fetch_worker: FeedArticleFetchWorker | None = None
+        self._feeds_fetch_req_id: int = 0
+        self._feeds_fetching_item_id: int | None = None
         self._feeds_active_bucket: str = "all"
         self._feeds_active_feed_id: int | None = None
         self._feeds_migrated: bool = False
         self._feeds_stream_items_by_id: dict[int, WebFeedItem] = {}
+        self._feeds_last_rendered_item_id: int | None = None
+        self._feeds_focus_mode: bool = False
+        self._feeds_pre_focus_panels: tuple[bool, bool, bool] | None = None
+        self._feeds_digest_dialog: DigestManagerDialog | None = None
 
     def _feeds_view(self) -> FeedsPageRefs | None:
         return self.views.feeds
@@ -142,6 +140,7 @@ class FeedsController(ContextAwareController):
                 logger.warning("Ошибка миграции статей веб-клиппера в Периодику: %s", exc)
 
         self._apply_feeds_panel_states()
+        self._sync_reader_font_controls(self._get_reader_font_scale())
         self.update_feeds_nav_badge()
 
         if self._feed_scheduler is None:
@@ -168,7 +167,15 @@ class FeedsController(ContextAwareController):
                 sched.start()
 
     def stop_feeds_subsystem(self) -> None:
-        """Корректно останавливает планировщик и все фоновые воркеры Периодики."""
+        """Корректно останавливает планировщик, окно дайджестов и все фоновые воркеры Периодики."""
+        dlg = self._feeds_digest_dialog
+        self._feeds_digest_dialog = None
+        if dlg is not None:
+            try:
+                dlg.close()
+            except RuntimeError:
+                pass
+
         sched = self._feed_scheduler
         self._feed_scheduler = None
         if sched is not None:
@@ -181,18 +188,25 @@ class FeedsController(ContextAwareController):
             ("_feed_discover_worker", "FeedDiscoverWorker"),
             ("_feed_refresh_worker", "FeedRefreshWorker"),
             ("_feed_digest_worker", "DigestBuildWorker"),
+            ("_feed_article_fetch_worker", "FeedArticleFetchWorker"),
         ):
             worker = getattr(self, attr, None)
             setattr(self, attr, None)
             if worker is not None:
+                if hasattr(worker, "cancel"):
+                    try:
+                        worker.cancel()
+                    except RuntimeError:
+                        pass
                 stop_qthread_safely(worker, timeout_ms=2000, label=label)
 
     def on_feeds_page_opened(self) -> None:
         """Вызывается при переключении на вкладку «Периодика»."""
         self._apply_feeds_panel_states()
+        self._sync_reader_font_controls(self._get_reader_font_scale())
         self.refresh_feeds_view()
 
-    # ── Управление боковыми панелями, настройками и бейджем ────────────
+    # ── Управление панелями, Фокус чтения, масштаб шрифта, настройки ───
 
     def apply_feeds_scheduler_settings(self) -> None:
         """Применяет актуальные настройки автообновления и интервала к FeedSchedulerManager."""
@@ -217,13 +231,13 @@ class FeedsController(ContextAwareController):
 
     def on_feeds_setting_changed(self, key: str, value: Any) -> None:
         """Обработчик изменений настроек Периодики на странице «Настройки»."""
+        if key == "feeds_reader_font_scale":
+            self._apply_reader_font_scale(clamp_reader_font_scale(value), save=True)
+            return
         self.app_settings[key] = str(value)
         if hasattr(self, "save_app_settings"):
             self.save_app_settings()
-        if key == "feeds_stream_visible":
-            self._apply_feeds_panel_states()
-        else:
-            self.apply_feeds_scheduler_settings()
+        self.apply_feeds_scheduler_settings()
         if hasattr(self, "apply_settings_filter_and_visibility"):
             self.apply_settings_filter_and_visibility()
 
@@ -256,51 +270,399 @@ class FeedsController(ContextAwareController):
             active_count = 0
         btn.set_badge_count(active_count)
 
-    def feeds_toggle_stream_visible(self) -> None:
-        """Переключает видимость центральной колонки «Поток чтения» и сохраняет выбор."""
-        cur = str(self.app_settings.get("feeds_stream_visible", "true")).strip().lower() != "false"
-        self.app_settings["feeds_stream_visible"] = "false" if cur else "true"
-        if hasattr(self, "save_app_settings"):
-            self.save_app_settings()
-        self._apply_feeds_panel_states()
-
     def _apply_feeds_panel_states(self) -> None:
         fv = self._feeds_view()
         if fv is None:
             return
+        if self._feeds_focus_mode:
+            fv.feeds_left_panel.setVisible(False)
+            fv.feeds_stream_panel.setVisible(False)
+            fv.feeds_right_panel.setVisible(True)
+            return
         left_collapsed = str(self.app_settings.get("feeds_left_panel_collapsed", "false")).strip().lower() == "true"
         right_collapsed = str(self.app_settings.get("feeds_right_panel_collapsed", "false")).strip().lower() == "true"
-        stream_visible = str(self.app_settings.get("feeds_stream_visible", "true")).strip().lower() != "false"
-        if not stream_visible and left_collapsed and right_collapsed:
-            left_collapsed = False
-            self.app_settings["feeds_left_panel_collapsed"] = "false"
         fv.feeds_left_panel.setVisible(not left_collapsed)
-        fv.feeds_stream_panel.setVisible(stream_visible)
+        fv.feeds_stream_panel.setVisible(True)
         fv.feeds_right_panel.setVisible(not right_collapsed)
-        fv.btn_feeds_toggle_stream.setText(
-            tr("feeds.btn_hide_stream") if stream_visible else tr("feeds.btn_show_stream")
-        )
-        fv.btn_feeds_toggle_stream.setToolTip(
-            tr("feeds.tip_hide_stream") if stream_visible else tr("feeds.tip_show_stream")
-        )
-        sv = self.views.settings
-        if sv is not None and getattr(sv, "feeds_stream_visible_selector", None) is not None:
-            sv.feeds_stream_visible_selector.set("true" if stream_visible else "false")
         self._sync_feeds_left_toggle_button()
+
+    # ── Фокус чтения ────────────────────────────────────────────────────
+
+    def _update_focus_nav_buttons(self) -> None:
+        fv = self._feeds_view()
+        if fv is None:
+            return
+        total = fv.feeds_items_list.count()
+        row = fv.feeds_items_list.currentRow()
+        fv.btn_feeds_prev_item.setEnabled(total > 0 and row > 0)
+        fv.btn_feeds_next_item.setEnabled(total > 0 and 0 <= row < total - 1)
+
+    def feeds_toggle_focus_mode(self) -> None:
+        """Включает или выключает режим «Фокус чтения» (сворачивает левую и центральную панели)."""
+        if self._feeds_focus_mode:
+            self.feeds_exit_focus_mode()
+            return
+        fv = self._feeds_view()
+        if fv is None:
+            return
+        self._feeds_pre_focus_panels = (
+            not fv.feeds_left_panel.isHidden(),
+            not fv.feeds_stream_panel.isHidden(),
+            not fv.feeds_right_panel.isHidden(),
+        )
+        self._feeds_focus_mode = True
+        fv.feeds_left_panel.setVisible(False)
+        fv.feeds_stream_panel.setVisible(False)
+        fv.feeds_right_panel.setVisible(True)
+
+        fv.btn_feeds_focus.blockSignals(True)
+        fv.btn_feeds_focus.setChecked(True)
+        fv.btn_feeds_focus.blockSignals(False)
+        fv.btn_feeds_focus.setText(tr("feeds.btn_focus_exit"))
+
+        fv.btn_feeds_prev_item.setVisible(True)
+        fv.btn_feeds_next_item.setVisible(True)
+        self._update_focus_nav_buttons()
+
+        fv.feeds_reader_browser.setMaximumWidth(_FOCUS_READER_MAX_WIDTH)
+        host_lay = fv.feeds_reader_host.layout()
+        if host_lay is not None:
+            host_lay.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+
+        if hasattr(self, "_sync_titlebar_panel_toggles"):
+            self._sync_titlebar_panel_toggles()
+
+    def feeds_exit_focus_mode(self) -> None:
+        """Выходит из режима «Фокус чтения» и восстанавливает прежнее состояние панелей."""
+        if not self._feeds_focus_mode:
+            return
+        self._feeds_focus_mode = False
+        fv = self._feeds_view()
+        if fv is None:
+            return
+
+        fv.btn_feeds_focus.blockSignals(True)
+        fv.btn_feeds_focus.setChecked(False)
+        fv.btn_feeds_focus.blockSignals(False)
+        fv.btn_feeds_focus.setText(tr("feeds.btn_focus_enter"))
+
+        fv.btn_feeds_prev_item.setVisible(False)
+        fv.btn_feeds_next_item.setVisible(False)
+
+        fv.feeds_reader_browser.setMaximumWidth(_QT_WIDGETSIZE_MAX)
+        host_lay = fv.feeds_reader_host.layout()
+        if host_lay is not None:
+            host_lay.setAlignment(Qt.AlignmentFlag(0))
+
+        prev = self._feeds_pre_focus_panels
+        self._feeds_pre_focus_panels = None
+        if prev is not None:
+            left_vis, stream_vis, right_vis = prev
+            fv.feeds_left_panel.setVisible(left_vis)
+            fv.feeds_stream_panel.setVisible(stream_vis)
+            fv.feeds_right_panel.setVisible(right_vis)
+            self._sync_feeds_left_toggle_button()
+        else:
+            self._apply_feeds_panel_states()
+
+        if hasattr(self, "_sync_titlebar_panel_toggles"):
+            self._sync_titlebar_panel_toggles()
+
+    def feeds_select_prev_item(self) -> None:
+        """Выбирает предыдущую статью в потоке (используется в режиме «Фокус чтения»)."""
+        fv = self._feeds_view()
+        if fv is None:
+            return
+        row = fv.feeds_items_list.currentRow()
+        if row > 0:
+            fv.feeds_items_list.clearSelection()
+            fv.feeds_items_list.setCurrentRow(row - 1)
+            it = fv.feeds_items_list.item(row - 1)
+            if it is not None:
+                it.setSelected(True)
+            self.feeds_update_item_actions()
+
+    def feeds_select_next_item(self) -> None:
+        """Выбирает следующую статью в потоке (используется в режиме «Фокус чтения»)."""
+        fv = self._feeds_view()
+        if fv is None:
+            return
+        row = fv.feeds_items_list.currentRow()
+        if 0 <= row < fv.feeds_items_list.count() - 1:
+            fv.feeds_items_list.clearSelection()
+            fv.feeds_items_list.setCurrentRow(row + 1)
+            it = fv.feeds_items_list.item(row + 1)
+            if it is not None:
+                it.setSelected(True)
+            self.feeds_update_item_actions()
+
+    # ── Масштаб шрифта ридера ───────────────────────────────────────────
+
+    def _get_reader_font_scale(self) -> int:
+        return clamp_reader_font_scale(
+            self.app_settings.get("feeds_reader_font_scale", READER_FONT_SCALE_DEFAULT)
+        )
+
+    def _sync_reader_font_controls(self, scale: int) -> None:
+        fv = self._feeds_view()
+        if fv is not None:
+            fv.btn_feeds_font_reset.setText(f"{scale}%")
+            fv.btn_feeds_font_dec.setEnabled(scale > READER_FONT_SCALE_MIN)
+            fv.btn_feeds_font_inc.setEnabled(scale < READER_FONT_SCALE_MAX)
+        sv = self.views.settings
+        combo = getattr(sv, "feeds_reader_font_scale_combo", None) if sv is not None else None
+        if combo is not None:
+            target = str(scale)
+            idx = combo.findData(target)
+            if idx >= 0 and combo.currentIndex() != idx:
+                combo.blockSignals(True)
+                combo.setCurrentIndex(idx)
+                combo.blockSignals(False)
+
+    def _apply_reader_font_scale(self, scale: int, *, save: bool = True) -> None:
+        clamped = clamp_reader_font_scale(scale)
+        self.app_settings["feeds_reader_font_scale"] = str(clamped)
+        if save and hasattr(self, "save_app_settings"):
+            self.save_app_settings()
+        self._sync_reader_font_controls(clamped)
+        self._rerender_feeds_reader()
+
+    def feeds_adjust_reader_font_scale(self, delta: int) -> None:
+        """Изменяет масштаб шрифта ридера статей на заданный шаг (±10%)."""
+        cur = self._get_reader_font_scale()
+        self._apply_reader_font_scale(cur + int(delta), save=True)
+
+    def feeds_reset_reader_font_scale(self) -> None:
+        """Сбрасывает масштаб шрифта ридера статей на 100%."""
+        self._apply_reader_font_scale(READER_FONT_SCALE_DEFAULT, save=True)
+
+    # ── HTML-ридер статей ───────────────────────────────────────────────
+
+    def _reader_theme_colors(self) -> dict[str, str]:
+        tokens = getattr(self, "_current_theme_tokens", None) or {}
+        is_dark = getattr(self, "_current_eff_mode", "dark") == "dark"
+        return {
+            "text": tokens.get("text") or ("#E6E8EE" if is_dark else "#1F2328"),
+            "text_secondary": tokens.get("text_secondary") or ("#9AA2B1" if is_dark else "#57606A"),
+            "accent": tokens.get("accent") or ("#5E9BFF" if is_dark else "#0969DA"),
+            "border": tokens.get("border") or ("#3A404D" if is_dark else "#D0D7DE"),
+            "code_bg": tokens.get("surface_alt") or ("#252932" if is_dark else "#F6F8FA"),
+            "banner_bg": tokens.get("surface_alt") or ("#222732" if is_dark else "#EEF3F9"),
+        }
+
+    def _render_feeds_reader(self, selected: list[WebFeedItem]) -> None:
+        fv = self._feeds_view()
+        if fv is None:
+            return
+        colors = self._reader_theme_colors()
+        scale = self._get_reader_font_scale()
+        count = len(selected)
+
+        vbar = fv.feeds_reader_browser.verticalScrollBar()
+        prev_scroll = vbar.value() if vbar is not None else 0
+        prev_item_id = self._feeds_last_rendered_item_id
+
+        if count == 0:
+            self._feeds_last_rendered_item_id = None
+            doc_html = build_empty_reader_html(
+                title=tr("feeds.reader_empty_title"),
+                hint=tr("feeds.reader_empty_hint"),
+                colors=colors,
+                font_scale=scale,
+            )
+            fv.feeds_reader_browser.setHtml(doc_html)
+            return
+
+        if count == 1:
+            item = selected[0]
+            self._feeds_last_rendered_item_id = item.id
+            is_fetching = self._feeds_fetching_item_id == item.id
+            if is_fetching:
+                notice = tr("feeds.notice_fetching_full_text")
+            elif is_excerpt_only_item(item) and item.url:
+                notice = tr("feeds.notice_excerpt_only")
+            else:
+                notice = ""
+            doc_html = build_reader_document_html(
+                item,
+                colors=colors,
+                font_scale=scale,
+                notice=notice,
+                empty_body_text=tr("feeds.preview_no_text"),
+            )
+            fv.feeds_reader_browser.setHtml(doc_html)
+            if vbar is not None and prev_item_id == item.id:
+                vbar.setValue(min(prev_scroll, vbar.maximum()))
+            return
+
+        self._feeds_last_rendered_item_id = None
+        total_mins = sum(max(1, it.reading_minutes or 3) for it in selected)
+        doc_html = build_multi_selection_html(
+            selected,
+            colors=colors,
+            font_scale=scale,
+            title_text=tr("feeds.preview_multi_title", count=count),
+            meta_text=tr("feeds.preview_multi_meta", minutes=total_mins),
+            hint_text=tr("feeds.reader_multi_hint"),
+        )
+        fv.feeds_reader_browser.setHtml(doc_html)
+
+    def _rerender_feeds_reader(self) -> None:
+        """Перерисовывает HTML-ридер текущей статьи (при смене темы или масштаба шрифта)."""
+        if self._feeds_view() is None:
+            return
+        self._render_feeds_reader(self._selected_stream_items())
+
+    def feeds_on_reader_link_clicked(self, url: QUrl) -> None:
+        """Открывает только безопасные http/https ссылки из встроенного ридера."""
+        raw = url.toString().strip()
+        if is_safe_http_url(raw):
+            webbrowser.open(raw)
+
+    # ── Загрузка полного текста статьи ──────────────────────────────────
+
+    def feeds_fetch_selected_article_full_text(self) -> None:
+        """Запускает фоновую загрузку полного текста выбранной статьи через core/web_article.py."""
+        item = self._current_stream_item()
+        if item is None or not item.url or not is_safe_http_url(item.url):
+            return
+
+        prev_worker = self._feed_article_fetch_worker
+        self._feed_article_fetch_worker = None
+        if prev_worker is not None:
+            if hasattr(prev_worker, "cancel"):
+                try:
+                    prev_worker.cancel()
+                except RuntimeError:
+                    pass
+            stop_qthread_safely(prev_worker, timeout_ms=500, label="FeedArticleFetchWorker")
+
+        self._feeds_fetch_req_id += 1
+        req_id = self._feeds_fetch_req_id
+        self._feeds_fetching_item_id = item.id
+
+        fv = self._feeds_view()
+        if fv is not None:
+            fv.btn_feeds_fetch_full.setEnabled(False)
+            fv.btn_feeds_fetch_full.setText(tr("feeds.btn_fetching_full_text"))
+        self._render_feeds_reader([item])
+
+        worker = FeedArticleFetchWorker(
+            item.id,
+            item.url,
+            request_id=req_id,
+            parent=self._qt_parent(),
+        )
+        self._feed_article_fetch_worker = worker
+        worker.finished_fetch.connect(self._on_article_full_text_fetched)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _on_article_full_text_fetched(self, req_id: int, item_id: int, article: Any, err: str) -> None:
+        if getattr(self, "_closing", False):
+            return
+        if req_id != self._feeds_fetch_req_id:
+            return
+        self._feed_article_fetch_worker = None
+        self._feeds_fetching_item_id = None
+
+        if err or article is None:
+            self._show_toast(tr("feeds.err_fetch_full_text", e=err or "empty"), kind="warning")
+            self.feeds_update_item_actions()
+            return
+
+        html_body = article_to_reader_html(article)
+        if not html_body.strip():
+            self._show_toast(tr("feeds.err_fetch_full_text_empty"), kind="warning")
+            self.feeds_update_item_actions()
+            return
+
+        store = self._get_store()
+        if store is not None:
+            existing = store.get_web_feed_item(item_id) or self._feeds_stream_items_by_id.get(item_id)
+            if existing is not None:
+                words = len(html_body.split())
+                est_mins = max(1, round(words / 220))
+                updated, _ = store.upsert_web_feed_item(
+                    url=existing.url,
+                    title=existing.title or getattr(article, "title", "") or existing.url,
+                    norm_url=existing.norm_url,
+                    feed_id=existing.feed_id,
+                    source_kind=existing.source_kind,
+                    guid=existing.guid,
+                    author=existing.author or getattr(article, "author", "") or "",
+                    domain=existing.domain,
+                    site_name=existing.site_name or getattr(article, "site_name", "") or "",
+                    excerpt=existing.excerpt,
+                    content_html=html_body,
+                    word_count=max(existing.word_count, words),
+                    reading_minutes=max(existing.reading_minutes, est_mins),
+                    state=existing.state,
+                    local_fb2_path=existing.local_fb2_path,
+                    published_at=existing.published_at,
+                )
+                self._feeds_stream_items_by_id[updated.id] = updated
+
+        self._show_toast(tr("feeds.toast_full_text_loaded"), kind="success")
+        self.feeds_update_item_actions()
+
+    # ── Окно «Дайджесты» ────────────────────────────────────────────────
+
+    def feeds_open_digest_manager(self, initial_tab: str = "queue") -> DigestManagerDialog:
+        """Открывает (или поднимает на передний план) окно управления дайджестами."""
+        dlg = self._feeds_digest_dialog
+        if dlg is not None:
+            try:
+                dlg.refresh()
+                if initial_tab:
+                    dlg.select_tab(initial_tab)
+                dlg.show()
+                dlg.raise_()
+                dlg.activateWindow()
+                return dlg
+            except RuntimeError:
+                self._feeds_digest_dialog = None
+
+        dlg = DigestManagerDialog(
+            self,
+            parent=self._qt_parent(),
+            initial_tab=initial_tab if isinstance(initial_tab, str) and initial_tab else "queue",
+        )
+        dlg.destroyed.connect(lambda _obj=None: setattr(self, "_feeds_digest_dialog", None))
+        self._feeds_digest_dialog = dlg
+        dlg.show()
+        return dlg
+
+    def _refresh_digest_badge(self) -> None:
+        fv = self._feeds_view()
+        store = self._get_store()
+        if fv is None or store is None:
+            return
+        counts = store.count_web_feed_items_by_state()
+        queued_cnt = int(counts.get("digest_queue", 0) or 0)
+        fv.btn_feeds_digests.set_badge_count(queued_cnt)
+
+    def _refresh_digest_dialog_if_open(self) -> None:
+        dlg = self._feeds_digest_dialog
+        if dlg is None:
+            return
+        try:
+            dlg.refresh()
+        except RuntimeError:
+            self._feeds_digest_dialog = None
 
     # ── Отрисовка и обновление UI ───────────────────────────────────────
 
     def refresh_feeds_view(self) -> None:
-        """Полностью обновляет все 3 колонки вкладки «Периодика» из UserStateStore."""
+        """Полностью обновляет подписки, поток чтения, ридер и бейдж/окно дайджестов."""
         fv = self._feeds_view()
         if fv is None:
             return
         self._refresh_buckets_counts()
         self._refresh_subscriptions_list()
         self.refresh_feeds_stream()
-        self._refresh_digest_queue()
-        self._refresh_recipes_list()
-        self._refresh_runs_list()
+        self._refresh_digest_badge()
+        self._refresh_digest_dialog_if_open()
         self.update_feeds_nav_badge()
 
     def _refresh_buckets_counts(self) -> None:
@@ -335,6 +697,7 @@ class FeedsController(ContextAwareController):
         fv.feeds_subscriptions_list.blockSignals(True)
         try:
             fv.feeds_subscriptions_list.clear()
+            found_selected = False
             for feed in store.list_web_feeds():
                 badge = " ⚠" if feed.last_error else ""
                 item = QListWidgetItem(f"{feed.title}{badge}")
@@ -343,6 +706,8 @@ class FeedsController(ContextAwareController):
                 fv.feeds_subscriptions_list.addItem(item)
                 if selected_id is not None and feed.id == selected_id:
                     fv.feeds_subscriptions_list.setCurrentItem(item)
+                    found_selected = True
+            fv.btn_feeds_delete_feed.setEnabled(found_selected)
         finally:
             fv.feeds_subscriptions_list.blockSignals(False)
 
@@ -361,6 +726,7 @@ class FeedsController(ContextAwareController):
             fv.feeds_subscriptions_list.setCurrentRow(-1)
         finally:
             fv.feeds_subscriptions_list.blockSignals(False)
+        fv.btn_feeds_delete_feed.setEnabled(False)
         self.refresh_feeds_stream()
 
     def feeds_on_subscription_selected(self) -> None:
@@ -369,9 +735,11 @@ class FeedsController(ContextAwareController):
             return
         cur = fv.feeds_subscriptions_list.currentItem()
         if cur is None:
+            fv.btn_feeds_delete_feed.setEnabled(False)
             return
         feed_id = cur.data(Qt.ItemDataRole.UserRole)
         if feed_id is None:
+            fv.btn_feeds_delete_feed.setEnabled(False)
             return
         self._feeds_active_feed_id = int(feed_id)
         self._feeds_active_bucket = ""
@@ -381,6 +749,7 @@ class FeedsController(ContextAwareController):
             fv.feeds_buckets_list.setCurrentRow(-1)
         finally:
             fv.feeds_buckets_list.blockSignals(False)
+        fv.btn_feeds_delete_feed.setEnabled(True)
         self.refresh_feeds_stream()
 
     def refresh_feeds_stream(self) -> None:
@@ -467,43 +836,6 @@ class FeedsController(ContextAwareController):
                 result.append(cached)
         return result
 
-    def _update_stream_preview(self, selected: list[WebFeedItem]) -> None:
-        fv = self._feeds_view()
-        if fv is None:
-            return
-        count = len(selected)
-        if count == 0:
-            fv.lbl_feeds_preview_title.setText(tr("feeds.preview_empty"))
-            fv.lbl_feeds_preview_meta.setText("")
-            fv.lbl_feeds_preview_meta.setVisible(False)
-            fv.feeds_preview_text.setPlainText("")
-            return
-        if count == 1:
-            item = selected[0]
-            fv.lbl_feeds_preview_title.setText(item.title or tr("feeds.preview_empty"))
-            src = (
-                tr("feeds.clipper_badge")
-                if item.source_kind == "clipper"
-                else (item.domain or item.site_name or "RSS")
-            )
-            mins = tr("feeds.min_read_short", minutes=max(1, item.reading_minutes)) if item.reading_minutes else ""
-            date_part = (item.published_at or item.fetched_at or "")[:10]
-            meta = "  •  ".join(p for p in (src, item.author, mins, date_part) if p)
-            fv.lbl_feeds_preview_meta.setText(meta)
-            fv.lbl_feeds_preview_meta.setVisible(bool(meta))
-            preview = _extract_preview_plain_text(item)
-            fv.feeds_preview_text.setPlainText(preview or tr("feeds.preview_no_text"))
-            return
-        fv.lbl_feeds_preview_title.setText(tr("feeds.preview_multi_title", count=count))
-        total_mins = sum(max(1, it.reading_minutes or 3) for it in selected)
-        fv.lbl_feeds_preview_meta.setText(tr("feeds.preview_multi_meta", minutes=total_mins))
-        fv.lbl_feeds_preview_meta.setVisible(True)
-        lines = [f"• {it.title}" for it in selected[:_PREVIEW_MULTI_LIST_LIMIT]]
-        remaining = count - _PREVIEW_MULTI_LIST_LIMIT
-        if remaining > 0:
-            lines.append(tr("feeds.preview_more_items", count=remaining))
-        fv.feeds_preview_text.setPlainText("\n".join(lines))
-
     def feeds_update_item_actions(self) -> None:
         fv = self._feeds_view()
         if fv is None:
@@ -519,6 +851,14 @@ class FeedsController(ContextAwareController):
             bool(single is not None and single.local_fb2_path and os.path.isfile(single.local_fb2_path))
         )
         fv.btn_feeds_item_open.setEnabled(bool(single is not None and single.url))
+
+        is_fetching = single is not None and self._feeds_fetching_item_id == single.id
+        can_fetch = bool(single is not None and single.url and is_safe_http_url(single.url) and not is_fetching)
+        fv.btn_feeds_fetch_full.setEnabled(can_fetch)
+        fv.btn_feeds_fetch_full.setText(
+            tr("feeds.btn_fetching_full_text") if is_fetching else tr("feeds.btn_fetch_full_text")
+        )
+
         if count == 0:
             fv.btn_feeds_item_queue.setText(tr("feeds.btn_queue_item"))
             fv.btn_feeds_item_read.setText(tr("feeds.btn_mark_read"))
@@ -535,65 +875,10 @@ class FeedsController(ContextAwareController):
             fv.btn_feeds_item_queue.setText(f"{queue_label} ({count})")
             fv.btn_feeds_item_read.setText(f"{tr('feeds.btn_mark_read')} ({count})")
             fv.btn_feeds_item_archive.setText(f"{tr('feeds.btn_archive')} ({count})")
-        self._update_stream_preview(selected)
 
-    def _refresh_digest_queue(self) -> None:
-        fv = self._feeds_view()
-        store = self._get_store()
-        if fv is None or store is None:
-            return
-        queued = store.list_web_feed_items(states=("digest_queue",), limit=200)
-        total_mins = sum(max(1, it.reading_minutes or 3) for it in queued)
-        fv.lbl_feeds_queue_summary.setText(tr("feeds.queue_summary", count=len(queued), minutes=total_mins))
-        fv.feeds_queue_list.clear()
-        for it in queued:
-            lw = QListWidgetItem(it.title)
-            lw.setData(Qt.ItemDataRole.UserRole, it.id)
-            fv.feeds_queue_list.addItem(lw)
-        queued_cnt = len(queued)
-        has_queued = bool(queued)
-        fv.btn_feeds_build_digest.set_badge_count(queued_cnt)
-        fv.btn_feeds_build_send.set_badge_count(queued_cnt)
-        fv.btn_feeds_clear_queue.set_badge_count(queued_cnt)
-        fv.btn_feeds_build_digest.setEnabled(has_queued)
-        fv.btn_feeds_build_send.setEnabled(has_queued)
-        fv.btn_feeds_clear_queue.setEnabled(has_queued)
-
-    def _refresh_recipes_list(self) -> None:
-        fv = self._feeds_view()
-        store = self._get_store()
-        if fv is None or store is None:
-            return
-        fv.feeds_recipes_list.clear()
-        recipes = store.list_digest_recipes()
-        for rec in recipes:
-            lw = QListWidgetItem(f"{rec.name} ({rec.schedule_kind})")
-            lw.setData(Qt.ItemDataRole.UserRole, rec.id)
-            fv.feeds_recipes_list.addItem(lw)
-        has_recipes = bool(recipes)
-        fv.btn_feeds_run_recipe.setEnabled(has_recipes)
-        fv.btn_feeds_edit_recipe.setEnabled(has_recipes)
-        fv.btn_feeds_delete_recipe.setEnabled(has_recipes)
-
-    def _refresh_runs_list(self) -> None:
-        fv = self._feeds_view()
-        store = self._get_store()
-        if fv is None or store is None:
-            return
-        fv.feeds_runs_list.clear()
-        status_map = {
-            "pending_usb": tr("feeds.run_status_pending_usb"),
-            "sent": tr("feeds.run_status_delivered"),
-            "created": tr("feeds.run_status_built"),
-            "failed": tr("feeds.run_status_failed"),
-        }
-        for run in store.list_digest_runs(limit=30):
-            st_lbl = status_map.get(run.delivery_status, run.delivery_status)
-            out_path = run.converted_path or run.fb2_path
-            lw = QListWidgetItem(f"{run.title}  •  {run.articles_count} ст.  •  {st_lbl}")
-            lw.setData(Qt.ItemDataRole.UserRole, out_path)
-            lw.setToolTip(out_path or run.error_text)
-            fv.feeds_runs_list.addItem(lw)
+        if self._feeds_focus_mode:
+            self._update_focus_nav_buttons()
+        self._render_feeds_reader(selected)
 
     # ── Подписки и OPML ─────────────────────────────────────────────────
 
@@ -799,7 +1084,7 @@ class FeedsController(ContextAwareController):
 
     def feeds_open_selected_item_in_browser(self) -> None:
         item = self._current_stream_item()
-        if item is None or not item.url:
+        if item is None or not item.url or not is_safe_http_url(item.url):
             return
         webbrowser.open(item.url)
 
@@ -924,6 +1209,17 @@ class FeedsController(ContextAwareController):
             self._show_toast(tr("feeds.toast_digest_built", title=run.title, count=run.articles_count), kind="success")
         self.refresh_feeds_view()
 
+    def _resolve_recipe_id(self, recipe_id: int | None) -> int | None:
+        if recipe_id is not None:
+            return int(recipe_id)
+        dlg = self._feeds_digest_dialog
+        if dlg is not None:
+            try:
+                return dlg.selected_recipe_id()
+            except RuntimeError:
+                self._feeds_digest_dialog = None
+        return None
+
     def feeds_add_recipe(self) -> None:
         store = self._get_store()
         if store is None:
@@ -943,18 +1239,14 @@ class FeedsController(ContextAwareController):
         self._show_toast(tr("feeds.toast_recipe_added", name=rec.name), kind="success")
         self.refresh_feeds_view()
 
-    def feeds_edit_selected_recipe(self) -> None:
-        fv = self._feeds_view()
+    def feeds_edit_selected_recipe(self, *, recipe_id: int | None = None) -> None:
         store = self._get_store()
-        if fv is None or store is None:
+        if store is None:
             return
-        cur = fv.feeds_recipes_list.currentItem()
-        if cur is None:
-            return
-        rec_id = cur.data(Qt.ItemDataRole.UserRole)
+        rec_id = self._resolve_recipe_id(recipe_id)
         if rec_id is None:
             return
-        rec = store.get_digest_recipe(int(rec_id))
+        rec = store.get_digest_recipe(rec_id)
         if rec is None:
             return
         dlg = DigestRecipeDialog(
@@ -974,20 +1266,16 @@ class FeedsController(ContextAwareController):
             self._show_toast(tr("feeds.toast_recipe_updated", name=updated.name), kind="success")
         self.refresh_feeds_view()
 
-    def feeds_run_selected_recipe(self) -> None:
-        fv = self._feeds_view()
+    def feeds_run_selected_recipe(self, *, recipe_id: int | None = None) -> None:
         store = self._get_store()
-        if fv is None or store is None:
+        if store is None:
             return
         if self._feed_digest_worker is not None and self._feed_digest_worker.isRunning():
             return
-        cur = fv.feeds_recipes_list.currentItem()
-        if cur is None:
-            return
-        rec_id = cur.data(Qt.ItemDataRole.UserRole)
+        rec_id = self._resolve_recipe_id(recipe_id)
         if rec_id is None:
             return
-        rec = store.get_digest_recipe(int(rec_id))
+        rec = store.get_digest_recipe(rec_id)
         if rec is None:
             return
         worker = DigestBuildWorker(
@@ -1002,28 +1290,23 @@ class FeedsController(ContextAwareController):
         worker.finished.connect(worker.deleteLater)
         worker.start()
 
-    def feeds_delete_selected_recipe(self) -> None:
-        fv = self._feeds_view()
+    def feeds_delete_selected_recipe(self, *, recipe_id: int | None = None) -> None:
         store = self._get_store()
-        if fv is None or store is None:
+        if store is None:
             return
-        cur = fv.feeds_recipes_list.currentItem()
-        if cur is None:
-            return
-        rec_id = cur.data(Qt.ItemDataRole.UserRole)
+        rec_id = self._resolve_recipe_id(recipe_id)
         if rec_id is None:
             return
-        store.delete_digest_recipe(int(rec_id))
+        store.delete_digest_recipe(rec_id)
         self.refresh_feeds_view()
 
-    def feeds_open_selected_run_in_converter(self) -> None:
-        fv = self._feeds_view()
-        if fv is None:
-            return
-        cur = fv.feeds_runs_list.currentItem()
-        if cur is None:
-            return
-        out_path = str(cur.data(Qt.ItemDataRole.UserRole) or "")
+    def feeds_open_selected_run_in_converter(self, *, run_path: str | None = None) -> None:
+        out_path = str(run_path or "").strip()
+        if not out_path and self._feeds_digest_dialog is not None:
+            try:
+                out_path = self._feeds_digest_dialog.selected_run_path()
+            except RuntimeError:
+                self._feeds_digest_dialog = None
         if out_path and os.path.isfile(out_path) and hasattr(self, "enqueue_import_paths"):
             self.enqueue_import_paths([out_path])
 

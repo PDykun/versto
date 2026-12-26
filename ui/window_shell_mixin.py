@@ -188,6 +188,8 @@ class MainWindowShellMixin:
                             cur_lib_book,
                             details=getattr(self, "_lib_current_book_details", None),
                         )
+                    if hasattr(self, "_rerender_feeds_reader"):
+                        self._rerender_feeds_reader()
                 tr_act.set(family=eff_family, mode=eff_mode, changed=not qss_unchanged)
         finally:
             self._applying_theme = False

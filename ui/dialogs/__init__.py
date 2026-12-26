@@ -24,6 +24,7 @@ from ui.dialogs.cover_studio import (
 )
 from ui.dialogs.feeds_dialogs import (
     AddFeedDialog,
+    DigestManagerDialog,
     DigestRecipeDialog,
 )
 from ui.dialogs.first_run_wizard import FirstRunWizardDialog
@@ -99,6 +100,7 @@ __all__ = [
     "WatchFolderRuleDialog",
     "WebArticleDialog",
     "AddFeedDialog",
+    "DigestManagerDialog",
     "DigestRecipeDialog",
     "CoverStudioDialog",
     "apply_cover_studio_to_books",

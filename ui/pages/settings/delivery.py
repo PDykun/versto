@@ -91,7 +91,7 @@ class _ClipperRefs:
 class _FeedsSettingsRefs:
     feeds_auto_refresh_selector: PillSelector
     feeds_refresh_interval_combo: FormatComboBox
-    feeds_stream_visible_selector: PillSelector
+    feeds_reader_font_scale_combo: FormatComboBox
 
 
 @dataclass(slots=True)
@@ -1115,25 +1115,33 @@ def _build_feeds_section(
         cond=lambda: _is_true(win, "feeds_auto_refresh_enabled", "true"),
     )
 
-    feeds_stream_visible_selector = PillSelector(
-        [(tr("settings.opt_off"), "false"), (tr("settings.opt_on"), "true")],
-        default=str(win.app_settings.get("feeds_stream_visible", "true")),
-        callback=lambda v: win.on_feeds_setting_changed("feeds_stream_visible", v)
-        if hasattr(win, "on_feeds_setting_changed")
-        else None,
+    feeds_reader_font_scale_combo = FormatComboBox()
+    feeds_reader_font_scale_combo.setMinimumWidth(140)
+    for pct in range(80, 170, 10):
+        feeds_reader_font_scale_combo.addItem(f"{pct}%", str(pct))
+    cur_scale = str(win.app_settings.get("feeds_reader_font_scale", "100")).strip().rstrip("%")
+    sc_idx = feeds_reader_font_scale_combo.findData(cur_scale)
+    feeds_reader_font_scale_combo.setCurrentIndex(sc_idx if sc_idx >= 0 else 2)
+    feeds_reader_font_scale_combo.currentIndexChanged.connect(
+        lambda idx: win.on_feeds_setting_changed(
+            "feeds_reader_font_scale",
+            feeds_reader_font_scale_combo.itemData(idx),
+        )
+        if idx >= 0 and feeds_reader_font_scale_combo.itemData(idx) and hasattr(win, "on_feeds_setting_changed")
+        else None
     )
     _register_row(
         registry, card_feeds, "clipper", l_feeds,
-        tr("settings.lbl_feeds_stream_visible"),
-        tr("settings.desc_feeds_stream_visible"),
-        feeds_stream_visible_selector,
+        tr("settings.lbl_feeds_reader_font_scale"),
+        tr("settings.desc_feeds_reader_font_scale"),
+        feeds_reader_font_scale_combo,
     )
 
     s_layout.addWidget(card_feeds)
     return _FeedsSettingsRefs(
         feeds_auto_refresh_selector=feeds_auto_refresh_selector,
         feeds_refresh_interval_combo=feeds_refresh_interval_combo,
-        feeds_stream_visible_selector=feeds_stream_visible_selector,
+        feeds_reader_font_scale_combo=feeds_reader_font_scale_combo,
     )
 
 

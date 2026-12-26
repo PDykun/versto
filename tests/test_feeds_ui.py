@@ -218,10 +218,17 @@ class TestFeedsUiIntegration(unittest.TestCase):
 
         queued = store.list_web_feed_items(states=("digest_queue",))
         self.assertEqual(len(queued), 1)
-        self.assertIn("1", fv.lbl_feeds_queue_summary.text())
-        self.assertEqual(fv.btn_feeds_build_digest._badge_count, 1)
-        self.assertEqual(fv.btn_feeds_build_send._badge_count, 1)
-        self.assertEqual(fv.btn_feeds_clear_queue._badge_count, 1)
+        self.assertEqual(fv.btn_feeds_digests._badge_count, 1)
+        dlg = self.win.feeds_open_digest_manager()
+        self.app.processEvents()
+        assert dlg is not None
+        try:
+            self.assertIn("1", dlg.lbl_queue_summary.text())
+            self.assertEqual(dlg.btn_build_digest._badge_count, 1)
+            self.assertEqual(dlg.btn_build_send._badge_count, 1)
+            self.assertEqual(dlg.btn_clear_queue._badge_count, 1)
+        finally:
+            dlg.close()
 
     def test_opml_import_export_and_reader_connected_usb_flush(self):
         self.win.switch_page(PAGE_FEEDS_INDEX)
@@ -302,34 +309,94 @@ class TestFeedsUiIntegration(unittest.TestCase):
             self.win._on_scheduler_feeds_refreshed(results)
             mock_refresh.assert_called_once()
 
-    def test_feeds_stream_visibility_toggle_settings_sync_and_empty_screen_guard(self):
+    def test_feeds_reader_font_scale_focus_mode_and_full_text_fetch(self):
+        import time
+
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QKeyEvent
+
+        from core.web_articles.models import WebArticle, WebArticleBlock
+
         self.win.switch_page(PAGE_FEEDS_INDEX)
         self.app.processEvents()
         fv = self.win.views.feeds
         sv = self.win.views.settings
-        assert fv is not None and sv is not None and sv.feeds_stream_visible_selector is not None
+        assert fv is not None and sv is not None and sv.feeds_reader_font_scale_combo is not None
 
-        self.assertFalse(fv.feeds_stream_panel.isHidden())
-        self.assertEqual(sv.feeds_stream_visible_selector.get(), "true")
+        # Масштаб шрифта: кнопки A+/A−/100% и синхронизация с Настройками
+        self.assertEqual(fv.btn_feeds_font_reset.text(), "100%")
+        self.assertEqual(sv.feeds_reader_font_scale_combo.currentData(), "100")
 
-        # Скрытие через кнопку в панели «Источники»
-        fv.btn_feeds_toggle_stream.click()
+        fv.btn_feeds_font_inc.click()
         self.app.processEvents()
+        self.assertEqual(fv.btn_feeds_font_reset.text(), "110%")
+        self.assertEqual(self.win.app_settings.get("feeds_reader_font_scale"), "110")
+        self.assertEqual(sv.feeds_reader_font_scale_combo.currentData(), "110")
+
+        fv.btn_feeds_font_dec.click()
+        self.app.processEvents()
+        self.assertEqual(fv.btn_feeds_font_reset.text(), "100%")
+
+        self.win.on_feeds_setting_changed("feeds_reader_font_scale", "130")
+        self.app.processEvents()
+        self.assertEqual(fv.btn_feeds_font_reset.text(), "130%")
+
+        fv.btn_feeds_font_reset.click()
+        self.app.processEvents()
+        self.assertEqual(fv.btn_feeds_font_reset.text(), "100%")
+
+        # Режим «Фокус чтения» + выход по Esc
+        fv.btn_feeds_focus.click()
+        self.app.processEvents()
+        self.assertTrue(fv.feeds_left_panel.isHidden())
         self.assertTrue(fv.feeds_stream_panel.isHidden())
-        self.assertEqual(self.win.app_settings.get("feeds_stream_visible"), "false")
-        self.assertEqual(sv.feeds_stream_visible_selector.get(), "false")
+        self.assertFalse(fv.feeds_right_panel.isHidden())
+        self.assertFalse(fv.btn_feeds_prev_item.isHidden())
+        self.assertFalse(fv.btn_feeds_next_item.isHidden())
+        self.assertEqual(fv.feeds_reader_browser.maximumWidth(), 760)
 
-        # Защита от пустого экрана: при скрытом потоке и обеих свёрнутых боковых панелях левая разворачивается
-        self.win.app_settings["feeds_left_panel_collapsed"] = "true"
-        self.win.app_settings["feeds_right_panel_collapsed"] = "true"
-        self.win._apply_feeds_panel_states()
+        esc_ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
+        self.win.keyPressEvent(esc_ev)
+        self.app.processEvents()
         self.assertFalse(fv.feeds_left_panel.isHidden())
-        self.assertEqual(self.win.app_settings.get("feeds_left_panel_collapsed"), "false")
-
-        # Возврат видимости через настройку
-        self.win.on_feeds_setting_changed("feeds_stream_visible", "true")
         self.assertFalse(fv.feeds_stream_panel.isHidden())
-        self.assertEqual(sv.feeds_stream_visible_selector.get(), "true")
+        self.assertTrue(fv.btn_feeds_prev_item.isHidden())
+        self.assertTrue(fv.btn_feeds_next_item.isHidden())
+
+        # Дозагрузка полного текста с кэшированием в SQLite
+        store = self.win._get_user_state_store()
+        item, _ = store.upsert_web_feed_item(
+            url=_u("example.com", "/excerpt-post"),
+            title="Короткий пост",
+            domain="example.com",
+            source_kind="rss",
+            content_html="",
+            excerpt="Только анонс.",
+            state="inbox",
+        )
+        self.win.refresh_feeds_view()
+        self.app.processEvents()
+        fv.feeds_items_list.setCurrentRow(0)
+        self.app.processEvents()
+        self.assertTrue(fv.btn_feeds_fetch_full.isEnabled())
+
+        fake_article = WebArticle(
+            url=_u("example.com", "/excerpt-post"),
+            title="Короткий пост",
+            blocks=[WebArticleBlock(kind="paragraph", text="Полный загруженный абзац статьи.")],
+        )
+        with patch("core.web_article.fetch_and_extract_web_article", return_value=fake_article):
+            fv.btn_feeds_fetch_full.click()
+            for _ in range(80):
+                self.app.processEvents()
+                if self.win.feeds_controller._feed_article_fetch_worker is None:
+                    break
+                time.sleep(0.02)
+        self.app.processEvents()
+        updated = store.get_web_feed_item(item.id)
+        assert updated is not None
+        self.assertIn("Полный загруженный абзац статьи.", updated.content_html)
+        self.assertIn("Полный загруженный абзац статьи.", fv.feeds_reader_browser.toPlainText())
 
     def test_deliver_digest_path_routes_without_usb_reader_and_without_converter_queue(self):
         from core.user_state_feeds import DigestRecipe, DigestRun
@@ -421,7 +488,7 @@ class TestFeedsUiIntegration(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(fv.feeds_items_list.count(), 3)
 
-        # Пустой выбор -> заглушка в превью и выключенные кнопки
+        # Пустой выбор -> заглушка в ридере и выключенные кнопки
         fv.feeds_items_list.clearSelection()
         self.app.processEvents()
         self.assertFalse(fv.btn_feeds_item_queue.isEnabled())
@@ -429,29 +496,32 @@ class TestFeedsUiIntegration(unittest.TestCase):
         self.assertFalse(fv.btn_feeds_item_archive.isEnabled())
         self.assertFalse(fv.btn_feeds_item_open.isEnabled())
         self.assertFalse(fv.btn_feeds_item_converter.isEnabled())
-        self.assertEqual(fv.feeds_preview_text.toPlainText(), "")
+        self.assertFalse(fv.btn_feeds_fetch_full.isEnabled())
+        self.assertNotIn("Статья один", fv.feeds_reader_browser.toPlainText())
 
-        # Одиночный выбор с HTML-текстом -> абзацы без HTML-тегов
+        # Одиночный выбор с HTML-текстом -> абзацы без сырых HTML-тегов
         by_id = {}
         for row in range(fv.feeds_items_list.count()):
             lw = fv.feeds_items_list.item(row)
             by_id[int(lw.data(0x0100))] = lw
         by_id[it1.id].setSelected(True)
         self.app.processEvents()
-        self.assertEqual(fv.lbl_feeds_preview_title.text(), "Статья один")
-        self.assertIn("Первый абзац.", fv.feeds_preview_text.toPlainText())
-        self.assertIn("Второй абзац.", fv.feeds_preview_text.toPlainText())
-        self.assertNotIn("<p>", fv.feeds_preview_text.toPlainText())
+        reader_text = fv.feeds_reader_browser.toPlainText()
+        self.assertIn("Статья один", reader_text)
+        self.assertIn("Первый абзац.", reader_text)
+        self.assertIn("Второй абзац.", reader_text)
+        self.assertNotIn("<p>", reader_text)
         self.assertTrue(fv.btn_feeds_item_open.isEnabled())
+        self.assertTrue(fv.btn_feeds_fetch_full.isEnabled())
         self.assertFalse(fv.btn_feeds_item_converter.isEnabled())
 
         # Одиночный выбор без content_html -> fallback на excerpt
         fv.feeds_items_list.clearSelection()
         by_id[it2.id].setSelected(True)
         self.app.processEvents()
-        self.assertEqual(fv.feeds_preview_text.toPlainText(), "Только выдержка второй статьи.")
+        self.assertIn("Только выдержка второй статьи.", fv.feeds_reader_browser.toPlainText())
 
-        # Мультивыбор (3 статьи) -> счётчики в кнопках, иконочные кнопки выключены, сводка в превью
+        # Мультивыбор (3 статьи) -> счётчики в кнопках, иконочные кнопки выключены, сводка в ридере
         by_id[it1.id].setSelected(True)
         by_id[it2.id].setSelected(True)
         by_id[it3.id].setSelected(True)
@@ -461,8 +531,10 @@ class TestFeedsUiIntegration(unittest.TestCase):
         self.assertIn("(3)", fv.btn_feeds_item_archive.text())
         self.assertFalse(fv.btn_feeds_item_open.isEnabled())
         self.assertFalse(fv.btn_feeds_item_converter.isEnabled())
-        self.assertIn("3", fv.lbl_feeds_preview_title.text())
-        self.assertIn("12", fv.lbl_feeds_preview_meta.text())
+        self.assertFalse(fv.btn_feeds_fetch_full.isEnabled())
+        multi_text = fv.feeds_reader_browser.toPlainText()
+        self.assertIn("3", multi_text)
+        self.assertIn("12", multi_text)
 
         # Пакетное добавление в очередь
         self.win.feeds_toggle_selected_item_queued()

@@ -861,6 +861,14 @@ def _load_app_settings_impl(settings_path, app_settings):
             if app_settings.get(feeds_bool_key) != norm_fb:
                 app_settings[feeds_bool_key] = norm_fb
                 changed = True
+        try:
+            raw_scale = int(str(app_settings.get("feeds_reader_font_scale", "100")).strip().rstrip("%"))
+        except (TypeError, ValueError):
+            raw_scale = 100
+        clamped_scale = str(max(80, min(160, raw_scale)))
+        if str(app_settings.get("feeds_reader_font_scale", "")) != clamped_scale:
+            app_settings["feeds_reader_font_scale"] = clamped_scale
+            changed = True
         if (
             app_settings.get("filename_mode", "default") == "default"
             and app_settings.get("filename_tokens") == LEGACY_DEFAULT_FILENAME_TOKENS

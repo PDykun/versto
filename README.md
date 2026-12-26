@@ -233,7 +233,7 @@ Most e-reader owners end up stitching together 4–5 separate tools: **Calibre**
   - **MOBI / PRC / AZW / AZW3:** binary PalmDB, LZ77 & HUFF/CDIC streams, EXTH metadata, images, KF8 `FDST`, and DRM detection.
   - **DOCX, Markdown & TXT:** headings, lists, tables, images, footnotes, **atomic write-back** to `docProps/core.xml` and YAML frontmatter, plus automatic TXT encoding detection.
   - **FB2 / FB2.ZIP / FB3:** resilient broken-XML recovery, multi-book ZIP archives, Book Inspector, Auto-Repair, and Omnibus merger.
-- **Periodicals (RSS/Atom/Substack), Web-to-Ebook Clipper, Auto-Digests & “Send to Versto” Extension:** dedicated **Periodicals** tab in the Activity Rail with RSS/Atom/Substack subscription discovery, OPML 2.0 import/export, a hideable **Reading Stream**, manual & scheduled **Auto-Digest recipes** (with deferred USB delivery on reader plug-in), and automatic publishing of generated digests to the built-in **OPDS 1.2** (`/opds/digests`) and e-ink **Web Shelf** (`/digests`) with on-the-fly conversion. Click **By URL** (`Ctrl+Shift+U` / `Cmd+Shift+U`) or drag browser links / `.webloc` / `.url` shortcuts to save a **Single article** or assemble a **Digest / omnibus (multiple URLs)**, or use the companion **Send to Versto** Manifest V3 browser extension (Chrome / Firefox / Safari) for one-click DOM capture behind paywalls/SPAs, selection clipping, multi-tab digests, duplicate detection, offline queue, and a token-authenticated `loopback_only` / `lan_full` bridge (see [extension README](extensions/send-to-versto/README.md)).
+- **Periodicals (RSS/Atom/Substack), Built-In Article Reader, Web-to-Ebook Clipper, Auto-Digests & “Send to Versto” Extension:** dedicated **Periodicals** tab in the Activity Rail with RSS/Atom/Substack subscription discovery, OPML 2.0 import/export, a full-height hideable **Reading Stream**, a theme-aware **HTML Article Reader** (with **Reading Focus** mode, `80%–160%` font scaling, and background full-text fetching), a non-modal **Digests** dialog for manual & scheduled **Auto-Digest recipes** (with deferred USB delivery on reader plug-in), and automatic publishing of generated digests to the built-in **OPDS 1.2** (`/opds/digests`) and e-ink **Web Shelf** (`/digests`) with on-the-fly conversion. Click **By URL** (`Ctrl+Shift+U` / `Cmd+Shift+U`) or drag browser links / `.webloc` / `.url` shortcuts to save a **Single article** or assemble a **Digest / omnibus (multiple URLs)**, or use the companion **Send to Versto** Manifest V3 browser extension (Chrome / Firefox / Safari) for one-click DOM capture behind paywalls/SPAs, selection clipping, multi-tab digests, duplicate detection, offline queue, and a token-authenticated `loopback_only` / `lan_full` bridge (see [extension README](extensions/send-to-versto/README.md)).
 
 ### 🎙️ Local TTS → `.m4b` Audiobooks, External Plugins & Optional AI Layer
 - **Offline TTS Audiobook Export (`.m4b` with chapters, voice cloning & LLM direction):** narrate any text book locally with **10 TTS engines** (`Qwen3-TTS`, `F5-TTS Russian`, `Chatterbox Multilingual`, `XTTS v2`, native `Ollama TTS` (`Phonon` / `LFM3`), `Kokoro-FastAPI/OpenAI`, `Piper ONNX`, `Silero`, `Edge-TTS`, OS TTS), chapter selection, **Voice Cloning Profiles**, **Professional LLM Script Editor** (multi-voice dialogue cast & `RUAccent` stress marks), **Piper ONNX Voice Manager**, **Local TTS Server Wizard**, and Cover Studio artwork.
@@ -363,7 +363,7 @@ versto/
 │   ├── pdf_importer.py     # PDF classifier & text-book / comic PDF importer (pypdfium2)
 │   ├── comic_converter.py  # CBZ/CBR/PDF -> Fixed-Layout EPUB/KEPUB/PDF/CBZ, spreads, webtoon slicing, Kaleido 3 anti-moiré & 4-bit E-Ink dithering
 │   ├── web_article.py      # Web-to-Ebook single-article & multi-URL digest clipper
-│   ├── feeds/              # Periodicals engine (RSS/Atom/Substack parser, discovery, OPML, auto-digest builder, scheduler, deferred USB queue)
+│   ├── feeds/              # Periodicals engine (RSS/Atom/Substack parser, discovery, OPML, reader HTML sanitizer, auto-digest builder, scheduler, deferred USB queue)
 │   ├── doc_importer.py     # Zero-dep DOCX / Markdown / TXT importer & atomic DOCX/MD write-back
 │   ├── mobi_importer.py    # Zero-dep MOBI / PRC / AZW / AZW3 PalmDB/LZ77/HUFF-CDIC/KF8 importer & DRM check
 │   ├── mtp/                # Native MTP engine package (models, macos_libmtp, windows_wpd, session)
@@ -401,7 +401,7 @@ versto/
 ├── docs/                   # Bilingual User Guides, AI Guides, Plugins Guides (EN/RU) & Release Notes
 ├── fonts/                  # PT Astra Serif & Pomorsky Unicode + OFL-1.1.txt
 ├── vignettes/              # 20 E Ink-ready monochrome CC0 SVG book vignettes + LICENSE.txt
-└── tests/                  # 1,800+ CI unit tests across importers, comics, PDF, periodicals/feeds, web clipper, MTP, Kobo DB, reMarkable, KOSync, Obsidian export, LAN/OPDS server, Watch Folder, libraries, plugins, AI/TTS, Headless CLI, controllers & UI
+└── tests/                  # 1,900+ CI unit tests across importers, comics, PDF, periodicals/feeds, web clipper, MTP, Kobo DB, reMarkable, KOSync, Obsidian export, LAN/OPDS server, Watch Folder, libraries, plugins, AI/TTS, Headless CLI, controllers & UI
 ```
 
 </details>

@@ -157,6 +157,53 @@ class DigestBuildWorker(QThread):
             self.finished_digest.emit(None, str(exc))
 
 
+class FeedArticleFetchWorker(QThread):
+    """Фоновый поток загрузки и извлечения полного текста веб-статьи для встроенного ридера."""
+
+    finished_fetch = pyqtSignal(int, int, object, str)  # (request_id, item_id, WebArticle | None, error_str)
+
+    def __init__(
+        self,
+        item_id: int,
+        url: str,
+        *,
+        request_id: int = 0,
+        fetcher=None,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.item_id = int(item_id)
+        self.url = str(url or "").strip()
+        self.request_id = int(request_id)
+        self._fetcher = fetcher
+        self._cancel_event = threading.Event()
+
+    def cancel(self) -> None:
+        self._cancel_event.set()
+        self.requestInterruption()
+
+    def run(self) -> None:
+        try:
+            if self._fetcher is not None:
+                article = self._fetcher(self.url, cancel_event=self._cancel_event)
+            else:
+                from core.web_article import fetch_and_extract_web_article
+
+                article = fetch_and_extract_web_article(
+                    self.url,
+                    include_images=False,
+                    cancel_event=self._cancel_event,
+                )
+            if self._cancel_event.is_set() or self.isInterruptionRequested():
+                return
+            self.finished_fetch.emit(self.request_id, self.item_id, article, "")
+        except Exception as exc:
+            if self._cancel_event.is_set() or self.isInterruptionRequested():
+                return
+            logger.warning("Ошибка загрузки полного текста статьи #%s (%s): %s", self.item_id, self.url, exc)
+            self.finished_fetch.emit(self.request_id, self.item_id, None, str(exc))
+
+
 class FeedSchedulerManager(QObject):
     """Таймерный координатор фонового опроса подписок и проверки расписания рецептов."""
 

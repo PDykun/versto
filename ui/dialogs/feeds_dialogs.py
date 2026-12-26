@@ -1,4 +1,4 @@
-"""Диалоговые окна вкладки «Периодика»: добавление подписки и редактор рецепта автодайджеста."""
+"""Диалоговые окна вкладки «Периодика»: добавление подписки, рецепты и менеджер дайджестов."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSpinBox,
+    QStackedWidget,
     QTimeEdit,
     QVBoxLayout,
     QWidget,
@@ -36,6 +37,7 @@ from core.user_state_feeds import (
 from core.workers import stop_qthread_safely
 from core.workers.feed_workers import FeedDiscoverWorker
 from ui.dialogs.common import apply_themed_dialog_style, bind_dialog_submit_shortcut
+from ui.theme import BadgeButton, PillSelector
 
 _FEED_KINDS: tuple[tuple[str, str], ...] = (
     ("RSS", "rss"),
@@ -799,3 +801,281 @@ class DigestRecipeDialog(QDialog):
             "delivery_channel": str(self.delivery_channel_combo.currentData() or "usb_pending"),
             "mark_delivered_state": str(self.mark_delivered_combo.currentData() or "delivered"),
         }
+
+
+class DigestManagerDialog(QDialog):
+    """Окно управления дайджестами: очередь, авто-дайджесты и история выпусков."""
+
+    _TAB_KEYS: tuple[str, ...] = ("queue", "recipes", "history")
+
+    def __init__(
+        self,
+        controller: Any,
+        parent=None,
+        *,
+        initial_tab: str = "queue",
+    ) -> None:
+        super().__init__(parent)
+        self._controller = controller
+
+        self.setWindowTitle(tr("feeds.dlg_digests_title"))
+        self.setModal(False)
+        self.resize(620, 540)
+        self.setMinimumSize(520, 440)
+        apply_themed_dialog_style(self, parent)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 16, 16, 14)
+        root.setSpacing(12)
+
+        self.tabs_selector = PillSelector(
+            [
+                (tr("feeds.tab_digest_queue"), "queue"),
+                (tr("feeds.tab_digest_recipes"), "recipes"),
+                (tr("feeds.tab_digest_history"), "history"),
+            ],
+            default=initial_tab if initial_tab in self._TAB_KEYS else "queue",
+            callback=self.select_tab,
+            compact=True,
+        )
+        root.addWidget(self.tabs_selector)
+
+        self.tabs_stack = QStackedWidget(self)
+        self.tabs_stack.addWidget(self._build_queue_tab())
+        self.tabs_stack.addWidget(self._build_recipes_tab())
+        self.tabs_stack.addWidget(self._build_history_tab())
+        root.addWidget(self.tabs_stack, 1)
+
+        bottom_row = QHBoxLayout()
+        bottom_row.addStretch(1)
+        self.btn_close = QPushButton(tr("common.close"), self)
+        self.btn_close.setObjectName("SecondaryButton")
+        self.btn_close.setProperty("variant", "secondary")
+        self.btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_close.clicked.connect(self.close)
+        bottom_row.addWidget(self.btn_close)
+        root.addLayout(bottom_row)
+
+        self.select_tab(initial_tab if initial_tab in self._TAB_KEYS else "queue")
+        self.refresh()
+
+    def _build_queue_tab(self) -> QWidget:
+        page = QFrame(self)
+        page.setObjectName("SectionCard")
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(8)
+
+        self.lbl_queue_summary = QLabel(tr("feeds.queue_empty"), page)
+        self.lbl_queue_summary.setObjectName("RowDesc")
+        lay.addWidget(self.lbl_queue_summary)
+
+        self.queue_list = QListWidget(page)
+        self.queue_list.setObjectName("feeds_queue_list")
+        lay.addWidget(self.queue_list, 1)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+
+        self.btn_build_digest = BadgeButton(tr("feeds.btn_build_digest"), page)
+        self.btn_build_digest.setObjectName("AccentButton")
+        self.btn_build_digest.setProperty("variant", "primary")
+        self.btn_build_digest.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_build_digest.clicked.connect(lambda: self._controller.feeds_build_manual_digest(send_to_reader=False))
+        btn_row.addWidget(self.btn_build_digest)
+
+        self.btn_build_send = BadgeButton(tr("feeds.btn_build_send"), page)
+        self.btn_build_send.setObjectName("SecondaryButton")
+        self.btn_build_send.setProperty("variant", "secondary")
+        self.btn_build_send.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_build_send.clicked.connect(lambda: self._controller.feeds_build_manual_digest(send_to_reader=True))
+        btn_row.addWidget(self.btn_build_send)
+
+        btn_row.addStretch(1)
+
+        self.btn_clear_queue = BadgeButton(tr("feeds.btn_clear_queue"), page)
+        self.btn_clear_queue.setObjectName("SecondaryButton")
+        self.btn_clear_queue.setProperty("variant", "secondary")
+        self.btn_clear_queue.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_clear_queue.clicked.connect(self._controller.feeds_clear_digest_queue)
+        btn_row.addWidget(self.btn_clear_queue)
+
+        lay.addLayout(btn_row)
+        return page
+
+    def _build_recipes_tab(self) -> QWidget:
+        page = QFrame(self)
+        page.setObjectName("SectionCard")
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(8)
+
+        self.recipes_list = QListWidget(page)
+        self.recipes_list.setObjectName("feeds_recipes_list")
+        self.recipes_list.currentRowChanged.connect(lambda _row: self._update_recipe_buttons())
+        self.recipes_list.itemDoubleClicked.connect(
+            lambda _it: self._controller.feeds_edit_selected_recipe(recipe_id=self.selected_recipe_id())
+        )
+        lay.addWidget(self.recipes_list, 1)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+
+        self.btn_add_recipe = QPushButton(tr("feeds.btn_add_recipe"), page)
+        self.btn_add_recipe.setObjectName("SecondaryButton")
+        self.btn_add_recipe.setProperty("variant", "secondary")
+        self.btn_add_recipe.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_add_recipe.clicked.connect(self._controller.feeds_add_recipe)
+        btn_row.addWidget(self.btn_add_recipe)
+
+        self.btn_edit_recipe = QPushButton(tr("feeds.btn_edit_recipe"), page)
+        self.btn_edit_recipe.setObjectName("SecondaryButton")
+        self.btn_edit_recipe.setProperty("variant", "secondary")
+        self.btn_edit_recipe.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_edit_recipe.clicked.connect(
+            lambda: self._controller.feeds_edit_selected_recipe(recipe_id=self.selected_recipe_id())
+        )
+        btn_row.addWidget(self.btn_edit_recipe)
+
+        self.btn_run_recipe = QPushButton(tr("feeds.btn_run_recipe"), page)
+        self.btn_run_recipe.setObjectName("AccentButton")
+        self.btn_run_recipe.setProperty("variant", "primary")
+        self.btn_run_recipe.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_run_recipe.clicked.connect(
+            lambda: self._controller.feeds_run_selected_recipe(recipe_id=self.selected_recipe_id())
+        )
+        btn_row.addWidget(self.btn_run_recipe)
+
+        btn_row.addStretch(1)
+
+        self.btn_delete_recipe = QPushButton(tr("feeds.btn_delete_recipe"), page)
+        self.btn_delete_recipe.setObjectName("SecondaryButton")
+        self.btn_delete_recipe.setProperty("variant", "secondary")
+        self.btn_delete_recipe.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_delete_recipe.clicked.connect(
+            lambda: self._controller.feeds_delete_selected_recipe(recipe_id=self.selected_recipe_id())
+        )
+        btn_row.addWidget(self.btn_delete_recipe)
+
+        lay.addLayout(btn_row)
+        return page
+
+    def _build_history_tab(self) -> QWidget:
+        page = QFrame(self)
+        page.setObjectName("SectionCard")
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(8)
+
+        self.runs_list = QListWidget(page)
+        self.runs_list.setObjectName("feeds_runs_list")
+        self.runs_list.itemDoubleClicked.connect(
+            lambda _it: self._controller.feeds_open_selected_run_in_converter(run_path=self.selected_run_path())
+        )
+        lay.addWidget(self.runs_list, 1)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        self.btn_open_runs_folder = QPushButton(tr("feeds.btn_open_runs_folder"), page)
+        self.btn_open_runs_folder.setObjectName("SecondaryButton")
+        self.btn_open_runs_folder.setProperty("variant", "secondary")
+        self.btn_open_runs_folder.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_open_runs_folder.clicked.connect(self._controller.feeds_open_digests_folder)
+        btn_row.addWidget(self.btn_open_runs_folder)
+        lay.addLayout(btn_row)
+        return page
+
+    def select_tab(self, tab_key: str) -> None:
+        idx = self._TAB_KEYS.index(tab_key) if tab_key in self._TAB_KEYS else 0
+        self.tabs_stack.setCurrentIndex(idx)
+        if self.tabs_selector.get() != self._TAB_KEYS[idx]:
+            self.tabs_selector.set(self._TAB_KEYS[idx])
+
+    def selected_recipe_id(self) -> int | None:
+        cur = self.recipes_list.currentItem()
+        if cur is None:
+            return None
+        rid = cur.data(Qt.ItemDataRole.UserRole)
+        return int(rid) if rid is not None else None
+
+    def selected_run_path(self) -> str:
+        cur = self.runs_list.currentItem()
+        if cur is None:
+            return ""
+        return str(cur.data(Qt.ItemDataRole.UserRole) or "").strip()
+
+    def _update_recipe_buttons(self) -> None:
+        has_sel = self.selected_recipe_id() is not None
+        self.btn_edit_recipe.setEnabled(has_sel)
+        self.btn_run_recipe.setEnabled(has_sel)
+        self.btn_delete_recipe.setEnabled(has_sel)
+
+    def refresh(self) -> None:
+        """Перезаполняет очередь, рецепты и историю выпусков из хранилища контроллера."""
+        getter = getattr(self._controller, "_get_store", None) or getattr(
+            self._controller, "_get_user_state_store", None
+        )
+        store = getter() if callable(getter) else None
+        if store is None:
+            return
+
+        # 1. Очередь дайджеста
+        queued = store.list_web_feed_items(states=("digest_queue",), limit=200)
+        self.queue_list.clear()
+        total_min = 0
+        for item in queued:
+            total_min += max(1, int(item.reading_minutes or 3))
+            src = f"  ({item.domain})" if item.domain else ""
+            lw = QListWidgetItem(f"{item.title}{src}")
+            lw.setData(Qt.ItemDataRole.UserRole, item.id)
+            self.queue_list.addItem(lw)
+        if queued:
+            self.lbl_queue_summary.setText(
+                tr("feeds.queue_summary", count=len(queued), minutes=total_min)
+            )
+        else:
+            self.lbl_queue_summary.setText(tr("feeds.queue_empty"))
+        has_q = bool(queued)
+        q_cnt = len(queued)
+        self.btn_build_digest.setEnabled(has_q)
+        self.btn_build_send.setEnabled(has_q)
+        self.btn_clear_queue.setEnabled(has_q)
+        self.btn_build_digest.set_badge_count(q_cnt)
+        self.btn_build_send.set_badge_count(q_cnt)
+        self.btn_clear_queue.set_badge_count(q_cnt)
+
+        # 2. Рецепты
+        prev_rid = self.selected_recipe_id()
+        recipes = store.list_digest_recipes()
+        self.recipes_list.clear()
+        restore_row = -1
+        for idx, rec in enumerate(recipes):
+            state_mark = "●" if rec.enabled else "○"
+            lw = QListWidgetItem(f"{state_mark} {rec.name}  [{rec.schedule_kind}]")
+            lw.setData(Qt.ItemDataRole.UserRole, rec.id)
+            self.recipes_list.addItem(lw)
+            if prev_rid is not None and rec.id == prev_rid:
+                restore_row = idx
+        if restore_row >= 0:
+            self.recipes_list.setCurrentRow(restore_row)
+        elif recipes:
+            self.recipes_list.setCurrentRow(0)
+        self._update_recipe_buttons()
+
+        # 3. История выпусков
+        status_map = {
+            "pending_usb": tr("feeds.run_status_pending_usb"),
+            "sent": tr("feeds.run_status_delivered"),
+            "created": tr("feeds.run_status_built"),
+            "failed": tr("feeds.run_status_failed"),
+        }
+        runs = store.list_digest_runs(limit=30)
+        self.runs_list.clear()
+        for run in runs:
+            status_txt = status_map.get(run.delivery_status, run.delivery_status)
+            fmt = (run.output_format or "fb2").upper()
+            out_path = run.converted_path or run.fb2_path
+            lw = QListWidgetItem(f"{run.title} · {run.articles_count} · {fmt} [{status_txt}]")
+            lw.setData(Qt.ItemDataRole.UserRole, out_path)
+            lw.setToolTip(out_path or run.error_text)
+            self.runs_list.addItem(lw)
