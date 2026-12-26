@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from core.feeds.delivery import (
+    convert_digest_fb2,
+    deliver_digest_file,
+    resolve_digest_output_format,
+)
 from core.feeds.digest_builder import build_digest_from_feed_items
 from core.feeds.discovery import (
     discover_feeds_for_url,
@@ -48,6 +53,8 @@ __all__ = [
     "ParsedFeed",
     "ParsedFeedEntry",
     "build_digest_from_feed_items",
+    "convert_digest_fb2",
+    "deliver_digest_file",
     "discover_feeds_for_url",
     "execute_digest_recipe",
     "export_opml_bytes",
@@ -64,5 +71,6 @@ __all__ = [
     "record_clipper_event_in_feed_store",
     "refresh_all_enabled_feeds",
     "refresh_feed",
+    "resolve_digest_output_format",
     "select_items_for_recipe",
 ]

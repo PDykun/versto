@@ -331,6 +331,50 @@ class TestFeedsUiIntegration(unittest.TestCase):
         self.assertFalse(fv.feeds_stream_panel.isHidden())
         self.assertEqual(sv.feeds_stream_visible_selector.get(), "true")
 
+    def test_deliver_digest_path_routes_without_usb_reader_and_without_converter_queue(self):
+        from core.user_state_feeds import DigestRecipe, DigestRun
+
+        digest_fp = os.path.join(self._tmp.name, "recipe_digest.fb2")
+        with open(digest_fp, "wb") as fh:
+            fh.write(b"<FictionBook/>")
+        epub_fp = os.path.join(self._tmp.name, "recipe_digest.epub")
+        with open(epub_fp, "wb") as fh:
+            fh.write(b"epub")
+
+        self.win._connected_readers = []
+        self.win._connected_reader = None
+        recipe = DigestRecipe(
+            id=1,
+            name="Morning WebDAV",
+            output_format="epub",
+            delivery_channel="webdav",
+        )
+
+        with (
+            patch("ui.controllers.feeds_controller.deliver_digest_file", return_value=epub_fp) as mock_deliver,
+            patch.object(self.win, "enqueue_import_paths") as mock_enqueue,
+        ):
+            out = self.win.feeds_controller._deliver_digest_path(digest_fp, recipe, None)
+            self.assertEqual(out, epub_fp)
+            mock_deliver.assert_called_once()
+            mock_enqueue.assert_not_called()
+
+            # _on_digest_built не добавляет дайджест в очередь Конвертера (ни при ручной, ни при рецептной сборке)
+            for channel, status in (("webdav", "sent"), ("none", "created")):
+                run = DigestRun(
+                    id=1,
+                    recipe_id=1 if channel == "webdav" else None,
+                    title="Morning WebDAV",
+                    articles_count=2,
+                    fb2_path=digest_fp,
+                    converted_path=epub_fp if channel == "webdav" else "",
+                    output_format="epub" if channel == "webdav" else "fb2",
+                    delivery_channel=channel,
+                    delivery_status=status,
+                )
+                self.win.feeds_controller._on_digest_built(run, "")
+            mock_enqueue.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

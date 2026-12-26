@@ -2,10 +2,13 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from datetime import UTC, datetime
+from unittest.mock import patch
 
 from core.feeds import (
+    deliver_digest_file,
     execute_digest_recipe,
     flush_pending_usb_runs,
     is_recipe_due,
@@ -14,6 +17,7 @@ from core.feeds import (
     record_clipper_event_in_feed_store,
     refresh_all_enabled_feeds,
     refresh_feed,
+    resolve_digest_output_format,
     select_items_for_recipe,
 )
 from core.feeds.parser import _CONTENT_NS, _DC_NS
@@ -439,8 +443,236 @@ class TestFeedsStage2(unittest.TestCase):
                 self.assertEqual(seen_calls[1]["if_none_match"], '"v1"')
                 self.assertEqual(seen_calls[1]["if_modified_since"], "Tue, 04 Aug 2026 09:00:00 GMT")
 
+    def test_resolve_digest_output_format(self):
+        self.assertEqual(resolve_digest_output_format("fb2", {}), "fb2")
+        self.assertEqual(resolve_digest_output_format("epub", {}), "epub3")
+        self.assertEqual(resolve_digest_output_format("kepub", {}), "kepub")
+        self.assertEqual(resolve_digest_output_format("azw3", {}), "azw3")
+        self.assertEqual(resolve_digest_output_format("kfx", {}), "kfx")
+        self.assertEqual(resolve_digest_output_format("pdf", {}), "pdf")
+        self.assertEqual(resolve_digest_output_format("", {"output_format": "kepub3"}), "kepub3")
+        self.assertEqual(resolve_digest_output_format("", {}), "epub3")
+        with self.assertRaises(ValueError):
+            resolve_digest_output_format("unknown_fmt", {})
+
+    def test_deliver_digest_file_converts_and_routes_all_channels(self):
+        with tempfile.TemporaryDirectory() as td:
+            fb2_path = os.path.join(td, "digest.fb2")
+            with open(fb2_path, "wb") as fh:
+                fh.write(
+                    b'<?xml version="1.0" encoding="utf-8"?>'
+                    b'<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">'
+                    b'<description><title-info><book-title>Digest</book-title></title-info></description>'
+                    b'<body><section><p>Body</p></section></body></FictionBook>'
+                )
+            fake_fbc = os.path.join(td, "fbc")
+            with open(fake_fbc, "wb") as fh:
+                fh.write(b"stub")
+
+            def fake_convert(_fbc, _cfg, _base, _item, dest_dir, target_fmt, _style, **_kw):
+                ext_map = {
+                    "epub3": ".epub",
+                    "kepub": ".kepub.epub",
+                    "azw3": ".azw3",
+                    "kfx": ".kfx",
+                    "pdf": ".pdf",
+                }
+                out_fp = os.path.join(dest_dir, f"digest{ext_map[target_fmt]}")
+                with open(out_fp, "wb") as out_fh:
+                    out_fh.write(b"converted")
+                return [out_fp]
+
+            cfg = {
+                "smtp_host": "smtp.example.com",
+                "smtp_port": "465",
+                "email_to": "reader@example.com",
+                "email_from": "versto@example.com",
+                "webdav_url": "https://dav.example.com/books",
+                "webdav_username": "u",
+                "webdav_password": "p",
+                "webdav_remote_dir": "Digests",
+                "sftp_host": "sftp.example.com",
+                "sftp_port": "2222",
+                "sftp_username": "u",
+                "sftp_remote_dir": "/books",
+                "koreader_host": "192.168.1.50",
+                "koreader_port": "9090",
+                "koreader_password": "secret",
+                "koreader_remote_dir": "Digests",
+                "remarkable_transport": "usb_web",
+                "remarkable_host": "10.11.99.1",
+            }
+
+            cases = [
+                ("email", "epub", "core.feeds.delivery.send_converted_files_via_email", ".epub"),
+                ("webdav", "kepub", "core.feeds.delivery.sync_books_to_webdav", ".kepub.epub"),
+                ("sftp", "azw3", "core.feeds.delivery.sync_books_to_sftp", ".azw3"),
+                ("koreader", "kfx", "core.feeds.delivery.sync_books_to_koreader", ".kfx"),
+                ("remarkable", "pdf", "core.feeds.delivery.sync_books_to_remarkable", ".pdf"),
+            ]
+            with patch("core.feeds.delivery.convert_book_file", side_effect=fake_convert):
+                for channel, fmt, patch_target, expected_ext in cases:
+                    rec = DigestRecipe(id=1, name="R", output_format=fmt, delivery_channel=channel)
+                    ret_val = None if channel == "email" else {"copied": [f"digest{expected_ext}"], "no_books": False}
+                    with patch(patch_target, return_value=ret_val) as mock_transport:
+                        out_path = deliver_digest_file(
+                            fb2_path,
+                            rec,
+                            fbc_cmd=fake_fbc,
+                            base_dir=td,
+                            app_settings=cfg,
+                        )
+                        self.assertTrue(out_path.endswith(expected_ext), f"{channel}: {out_path}")
+                        mock_transport.assert_called_once()
+                        if channel == "email":
+                            self.assertEqual(mock_transport.call_args.args[1], [out_path])
+                        else:
+                            self.assertEqual(mock_transport.call_args.kwargs["explicit_files"], [out_path])
+
+            # Несовместимые форматы для сетевых каналов / reMarkable отклоняются с понятной ошибкой
+            rec_bad_dav = DigestRecipe(id=2, name="BadDav", output_format="fb2", delivery_channel="webdav")
+            with self.assertRaises(ValueError):
+                deliver_digest_file(fb2_path, rec_bad_dav, fbc_cmd=fake_fbc, base_dir=td, app_settings=cfg)
+
+            rec_bad_rm = DigestRecipe(id=3, name="BadRm", output_format="azw3", delivery_channel="remarkable")
+            with patch("core.feeds.delivery.convert_book_file", side_effect=fake_convert):
+                with self.assertRaises(ValueError):
+                    deliver_digest_file(fb2_path, rec_bad_rm, fbc_cmd=fake_fbc, base_dir=td, app_settings=cfg)
+
+    def test_execute_digest_recipe_converts_for_usb_pending_and_none_channels(self):
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = os.path.join(td, "digests")
+            os.makedirs(out_dir, exist_ok=True)
+
+            def fake_article_fetcher(url: str, **_kw) -> WebArticle:
+                return WebArticle(
+                    url=url,
+                    title=f"Title {url}",
+                    author="Author",
+                    domain="example.org",
+                    lang="en",
+                    blocks=[WebArticleBlock(kind="paragraph", text="Clean article paragraph.")],
+                    word_count=80,
+                    reading_minutes=1,
+                    low_content_warning=False,
+                )
+
+            def fake_deliver(fb2_path: str, recipe: DigestRecipe, _build_res, *, cancel_event=None):
+                conv = os.path.splitext(fb2_path)[0] + ".epub"
+                with open(conv, "wb") as fh:
+                    fh.write(b"epub")
+                return conv
+
+            with UserStateStore(os.path.join(td, "user_state.db")) as store:
+                store.upsert_web_feed_item(url=_u("example.org", "/p1"), title="Post 1", state="inbox")
+                rec_usb = store.create_digest_recipe(
+                    "USB Epub",
+                    schedule_kind="manual",
+                    output_format="epub",
+                    delivery_channel="usb_pending",
+                    mark_delivered_state="keep",
+                )
+                run_usb = execute_digest_recipe(
+                    store,
+                    rec_usb,
+                    output_dir=out_dir,
+                    article_fetcher=fake_article_fetcher,
+                    deliver_cb=fake_deliver,
+                )
+                self.assertEqual(run_usb.delivery_status, "pending_usb")
+                self.assertTrue(run_usb.converted_path.endswith(".epub"))
+
+                rec_none = store.create_digest_recipe(
+                    "Local Epub",
+                    schedule_kind="manual",
+                    output_format="epub",
+                    delivery_channel="none",
+                    mark_delivered_state="keep",
+                )
+                run_none = execute_digest_recipe(
+                    store,
+                    rec_none,
+                    output_dir=out_dir,
+                    article_fetcher=fake_article_fetcher,
+                    deliver_cb=fake_deliver,
+                )
+                self.assertEqual(run_none.delivery_status, "created")
+                self.assertTrue(run_none.converted_path.endswith(".epub"))
+
+    def test_scheduler_manager_queues_multiple_due_recipes_sequentially(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+
+        from core.workers import FeedSchedulerManager
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as td:
+            def fake_article_fetcher(url: str, **_kw) -> WebArticle:
+                time.sleep(0.05)
+                return WebArticle(
+                    url=url,
+                    title=f"Title {url}",
+                    author="Author",
+                    domain="example.org",
+                    lang="en",
+                    blocks=[WebArticleBlock(kind="paragraph", text="Clean article paragraph.")],
+                    word_count=80,
+                    reading_minutes=1,
+                    low_content_warning=False,
+                )
+
+            with UserStateStore(os.path.join(td, "user_state.db")) as store:
+                f1 = store.create_web_feed(_u("example.org", "/f1/rss"), "Feed 1")
+                f2 = store.create_web_feed(_u("example.org", "/f2/rss"), "Feed 2")
+                store.upsert_web_feed_item(feed_id=f1.id, url=_u("example.org", "/f1/a"), title="A1", state="inbox")
+                store.upsert_web_feed_item(feed_id=f2.id, url=_u("example.org", "/f2/b"), title="B1", state="inbox")
+
+                rec1 = store.create_digest_recipe(
+                    "Alpha",
+                    schedule_kind="on_count",
+                    schedule_config={"threshold": 1},
+                    source_filter={"feed_ids": [f1.id], "include_clipper": False},
+                    include_images=False,
+                    delivery_channel="none",
+                    mark_delivered_state="delivered",
+                )
+                rec2 = store.create_digest_recipe(
+                    "Beta",
+                    schedule_kind="on_count",
+                    schedule_config={"threshold": 1},
+                    source_filter={"feed_ids": [f2.id], "include_clipper": False},
+                    include_images=False,
+                    delivery_channel="none",
+                    mark_delivered_state="delivered",
+                )
+
+                built_recipe_ids: list[int] = []
+                mgr = FeedSchedulerManager(
+                    store_provider=lambda: store,
+                    output_dir_provider=lambda: td,
+                    poll_interval_ms=60_000,
+                    auto_refresh_feeds=False,
+                    auto_build_due_recipes=True,
+                    article_fetcher=fake_article_fetcher,
+                )
+                mgr.digest_built.connect(lambda run: built_recipe_ids.append(run.recipe_id))
+                due = mgr.check_now()
+                self.assertEqual(due, [rec1.id, rec2.id])
+                # Повторный check_now при занятом воркере не создаёт дублей в очереди
+                mgr.check_now()
+                self.assertLessEqual(len(mgr._pending_recipe_queue), 1)
+
+                deadline = time.monotonic() + 8.0
+                while len(built_recipe_ids) < 2 and time.monotonic() < deadline:
+                    app.processEvents()
+                    time.sleep(0.02)
+                mgr.stop()
+
+                self.assertEqual(built_recipe_ids, [rec1.id, rec2.id])
+                self.assertEqual(len(store.list_digest_runs()), 2)
+
     def test_stage2_core_feeds_modules_are_headless(self):
-        for mod_name in ("core.feeds.migration", "core.feeds.scheduler", "core.feeds.usb_queue"):
+        for mod_name in ("core.feeds.delivery", "core.feeds.migration", "core.feeds.scheduler", "core.feeds.usb_queue"):
             mod = sys.modules.get(mod_name)
             self.assertIsNotNone(mod)
             with open(getattr(mod, "__file__", ""), encoding="utf-8") as fh:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -362,13 +363,46 @@ def execute_digest_recipe(
     delivery_status = "created"
     error_text = ""
 
+    def _invoke_deliver_cb() -> str | None:
+        assert callable(deliver_cb)
+        try:
+            return deliver_cb(fb2_path, recipe, build_res, cancel_event=cancel_event)
+        except TypeError as exc:
+            if "cancel_event" in str(exc):
+                return deliver_cb(fb2_path, recipe, build_res)
+            raise
+
     if recipe.delivery_channel == "usb_pending":
         delivery_status = "pending_usb"
+        if callable(deliver_cb):
+            try:
+                out_path = _invoke_deliver_cb()
+                out_clean = str(out_path or "").strip()
+                if out_clean and os.path.normcase(os.path.abspath(out_clean)) != os.path.normcase(
+                    os.path.abspath(fb2_path)
+                ):
+                    converted_path = out_clean
+            except Exception as exc:
+                delivery_status = "failed"
+                error_text = str(exc)
+                logger.warning("Ошибка подготовки дайджеста «%s»: %s", eff_title, exc)
     elif recipe.delivery_channel in ("none", "opds_only"):
         delivery_status = "created"
+        if callable(deliver_cb):
+            try:
+                out_path = _invoke_deliver_cb()
+                out_clean = str(out_path or "").strip()
+                if out_clean and os.path.normcase(os.path.abspath(out_clean)) != os.path.normcase(
+                    os.path.abspath(fb2_path)
+                ):
+                    converted_path = out_clean
+            except Exception as exc:
+                delivery_status = "failed"
+                error_text = str(exc)
+                logger.warning("Ошибка конвертации дайджеста «%s»: %s", eff_title, exc)
     elif callable(deliver_cb):
         try:
-            out_path = deliver_cb(fb2_path, recipe, build_res)
+            out_path = _invoke_deliver_cb()
             converted_path = str(out_path or "").strip()
             delivery_status = "sent"
         except Exception as exc:

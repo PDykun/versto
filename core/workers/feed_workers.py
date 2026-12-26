@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections import deque
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -187,8 +188,12 @@ class FeedSchedulerManager(QObject):
         self._deliver_cb = deliver_cb
 
         self._running = False
+        self._stopping = False
         self._refresh_worker: FeedRefreshWorker | None = None
         self._digest_worker: DigestBuildWorker | None = None
+        self._pending_recipe_queue: deque[int] = deque()
+        self._active_recipe_id: int | None = None
+        self._last_check_now: datetime | None = None
 
         self._timer = QTimer(self)
         self._timer.setInterval(max(1000, int(poll_interval_ms)))
@@ -218,6 +223,7 @@ class FeedSchedulerManager(QObject):
             self._auto_build_due_recipes = bool(auto_build_due_recipes)
 
     def start(self) -> None:
+        self._stopping = False
         self._running = True
         if not self._timer.isActive():
             self._timer.start()
@@ -225,8 +231,11 @@ class FeedSchedulerManager(QObject):
     def stop(self, timeout_ms: int = 2500) -> None:
         from core.workers import stop_qthread_safely
 
+        self._stopping = True
         self._running = False
         self._timer.stop()
+        self._pending_recipe_queue.clear()
+        self._active_recipe_id = None
         rw = self._refresh_worker
         self._refresh_worker = None
         if rw is not None:
@@ -236,12 +245,52 @@ class FeedSchedulerManager(QObject):
         if dw is not None:
             stop_qthread_safely(dw, timeout_ms=timeout_ms, label="DigestBuildWorker")
 
+    def _enqueue_recipe_for_build(self, recipe_id: int) -> None:
+        rid = int(recipe_id)
+        if rid == self._active_recipe_id or rid in self._pending_recipe_queue:
+            return
+        self._pending_recipe_queue.append(rid)
+
+    def _start_next_queued_recipe(self) -> None:
+        if self._stopping or not self._auto_build_due_recipes:
+            return
+        if self._digest_worker is not None and self._digest_worker.isRunning():
+            return
+        store = self._store_provider()
+        out_dir = str(self._output_dir_provider() or "").strip()
+        if store is None or not out_dir:
+            return
+
+        while self._pending_recipe_queue:
+            recipe_id = self._pending_recipe_queue.popleft()
+            recipe = store.get_digest_recipe(recipe_id)
+            if recipe is None or not recipe.enabled:
+                continue
+            matching = select_items_for_recipe(store, recipe, now=self._last_check_now)
+            if not matching:
+                continue
+            dw = DigestBuildWorker(
+                store,
+                recipe,
+                output_dir=out_dir,
+                items=matching,
+                article_fetcher=self._article_fetcher,
+                deliver_cb=self._deliver_cb,
+                parent=self,
+            )
+            self._digest_worker = dw
+            self._active_recipe_id = recipe.id
+            dw.finished_digest.connect(self._on_digest_finished)
+            dw.start()
+            return
+
     def check_now(self, *, now: datetime | None = None) -> list[int]:
         """Проверяет расписание рецептов (и при включении — обновляет подписки). Возвращает список due recipe_id."""
         store = self._store_provider()
         if store is None:
             return []
 
+        self._stopping = False
         if self._auto_refresh_feeds and (self._refresh_worker is None or not self._refresh_worker.isRunning()):
             rw = FeedRefreshWorker(store, fetcher=self._fetcher, parent=self)
             self._refresh_worker = rw
@@ -249,6 +298,7 @@ class FeedSchedulerManager(QObject):
             rw.start()
 
         cur_now = (now or datetime.now(UTC)).astimezone(UTC)
+        self._last_check_now = cur_now if now is not None else None
         due_ids: list[int] = []
         for recipe in store.list_digest_recipes(enabled_only=True):
             matching = select_items_for_recipe(store, recipe, now=cur_now)
@@ -257,21 +307,10 @@ class FeedSchedulerManager(QObject):
             if is_recipe_due(recipe, now=cur_now, pending_items_count=len(matching)):
                 due_ids.append(recipe.id)
                 self.recipe_due.emit(recipe.id)
-                if self._auto_build_due_recipes and (self._digest_worker is None or not self._digest_worker.isRunning()):
-                    out_dir = str(self._output_dir_provider() or "").strip()
-                    if out_dir:
-                        dw = DigestBuildWorker(
-                            store,
-                            recipe,
-                            output_dir=out_dir,
-                            items=matching,
-                            article_fetcher=self._article_fetcher,
-                            deliver_cb=self._deliver_cb,
-                            parent=self,
-                        )
-                        self._digest_worker = dw
-                        dw.finished_digest.connect(self._on_digest_finished)
-                        dw.start()
+                if self._auto_build_due_recipes:
+                    self._enqueue_recipe_for_build(recipe.id)
+        if self._auto_build_due_recipes:
+            self._start_next_queued_recipe()
         return due_ids
 
     def _on_refresh_finished(self, results: list, err: str) -> None:
@@ -291,6 +330,7 @@ class FeedSchedulerManager(QObject):
     def _on_digest_finished(self, run, err: str) -> None:
         w = self._digest_worker
         self._digest_worker = None
+        self._active_recipe_id = None
         if w is not None:
             try:
                 w.wait(500)
@@ -301,3 +341,5 @@ class FeedSchedulerManager(QObject):
             self.error_occurred.emit(err)
         elif run is not None:
             self.digest_built.emit(run)
+        if not self._stopping:
+            self._start_next_queued_recipe()

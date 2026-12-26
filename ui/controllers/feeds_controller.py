@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import webbrowser
 from datetime import datetime
@@ -11,6 +12,7 @@ from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QFileDialog, QListWidgetItem, QMenu
 
+from core.feeds.delivery import deliver_digest_file
 from core.feeds.migration import migrate_web_articles_index_to_feed_items
 from core.feeds.models import OpmlFeedEntry
 from core.feeds.opml import export_opml_bytes, parse_opml_bytes
@@ -708,20 +710,52 @@ class FeedsController(ContextAwareController):
 
     # ── Сборка дайджестов и рецепты ─────────────────────────────────────
 
-    def _deliver_digest_path(self, fb2_path: str, _recipe: Any = None, _build_res: Any = None) -> str | None:
-        """Доставляет собранный дайджест на подключённый ридер (или оставляет доступным по OPDS/веб-полке)."""
-        channel = str(getattr(_recipe, "delivery_channel", "") or "").strip().lower()
-        if channel in ("none", "opds_only"):
-            return fb2_path
-        readers = getattr(self, "_connected_readers", None) or []
-        reader = getattr(self, "_connected_reader", None)
-        if not readers and reader is None:
-            raise RuntimeError("No connected reader")
-        if hasattr(self, "enqueue_import_paths"):
-            self.enqueue_import_paths([fb2_path])
-        if hasattr(self, "sync_to_device"):
-            self.sync_to_device()
-        return fb2_path
+    def _build_digest_delivery_snapshot(self) -> dict[str, Any]:
+        ctx = self.__dict__.get("_ctx")
+        runtime = ctx.runtime if ctx is not None else None
+
+        def _path(attr: str) -> str:
+            val = getattr(self, attr, "")
+            if not val and runtime is not None:
+                val = getattr(runtime, attr, "")
+            return str(val or "")
+
+        return {
+            "fbc_cmd": _path("fbc_cmd"),
+            "base_config_path": _path("fbc_config_path"),
+            "base_css_path": _path("css_path"),
+            "fonts_dir": _path("fonts_dir"),
+            "presets_dir": _path("presets_dir"),
+            "base_dir": _path("base_dir") or ".",
+            "app_settings": copy.deepcopy(getattr(self, "app_settings", None) or {}),
+            "app_name": str(getattr(self, "app_name", "") or "Versto"),
+            "app_version": str(getattr(self, "app_version", "") or ""),
+        }
+
+    def _deliver_digest_path(
+        self,
+        fb2_path: str,
+        _recipe: Any = None,
+        _build_res: Any = None,
+        *,
+        cancel_event: Any = None,
+    ) -> str | None:
+        """Изолированно конвертирует дайджест в формат рецепта и доставляет по его каналу."""
+        snap = self._build_digest_delivery_snapshot()
+        return deliver_digest_file(
+            fb2_path,
+            _recipe,
+            fbc_cmd=snap["fbc_cmd"],
+            base_config_path=snap["base_config_path"],
+            base_css_path=snap["base_css_path"],
+            fonts_dir=snap["fonts_dir"],
+            presets_dir=snap["presets_dir"],
+            base_dir=snap["base_dir"],
+            app_settings=snap["app_settings"],
+            app_name=snap["app_name"],
+            app_version=snap["app_version"],
+            cancel_event=cancel_event,
+        )
 
     def _deliver_pending_usb_run(self, _run: Any, filepath: str) -> str | None:
         if hasattr(self, "enqueue_import_paths"):
@@ -773,10 +807,13 @@ class FeedsController(ContextAwareController):
             self._notify_message(tr("common.error"), tr("feeds.err_digest_build", e=err or "empty"), "error")
             self.refresh_feeds_view()
             return
-        out_path = getattr(run, "converted_path", "") or getattr(run, "fb2_path", "")
-        if out_path and os.path.isfile(out_path) and hasattr(self, "enqueue_import_paths"):
-            self.enqueue_import_paths([out_path])
-        if run.delivery_status == "pending_usb":
+        if run.delivery_status == "failed":
+            self._notify_message(
+                tr("common.error"),
+                tr("feeds.err_digest_build", e=run.error_text or "delivery failed"),
+                "error",
+            )
+        elif run.delivery_status == "pending_usb":
             self._show_toast(tr("feeds.toast_digest_pending_usb", title=run.title), kind="info")
         else:
             self._show_toast(tr("feeds.toast_digest_built", title=run.title, count=run.articles_count), kind="success")
@@ -852,7 +889,7 @@ class FeedsController(ContextAwareController):
             store,
             rec,
             output_dir=self._get_digests_output_dir(),
-            deliver_cb=self._deliver_digest_path if rec.delivery_channel not in ("none", "opds_only") else None,
+            deliver_cb=self._deliver_digest_path,
             parent=self._qt_parent(),
         )
         self._feed_digest_worker = worker
