@@ -85,19 +85,26 @@ a = Analysis(
 )
 
 
+_BLOCKED_PDF_SUBSTRINGS = ('libqpdf', 'qpdf.dll', 'qtpdf')
+
+
 # Drop unused QtPdf / QPdf binaries (pypdfium2 handles PDF rendering)
 def _keep_binary(entry):
     dest = str(entry[0]).replace('\\', '/').lower()
     src = str(entry[1]).replace('\\', '/').lower()
-    for blocked in ('libqpdf', 'qpdf.dll', 'qtpdf'):
+    for blocked in _BLOCKED_PDF_SUBSTRINGS:
         if blocked in dest or blocked in src:
             return False
     return True
 
 
-# Keep only Russian and English Qt translations to trim bundle size
+# Keep only Russian and English Qt translations and drop QtPdf framework data/symlinks
 def _keep_data(entry):
     dest = str(entry[0]).replace('\\', '/').lower()
+    src = str(entry[1]).replace('\\', '/').lower()
+    for blocked in _BLOCKED_PDF_SUBSTRINGS:
+        if blocked in dest or blocked in src:
+            return False
     if 'pyqt6/qt6/translations/' in dest and dest.endswith('.qm'):
         return dest.endswith('_ru.qm') or dest.endswith('_en.qm')
     return True

@@ -60,6 +60,8 @@ class TestBuildScripts(unittest.TestCase):
         self.assertIn("MACOS_ENTITLEMENTS_FILE", spec_text)
         self.assertIn("_ru.qm", spec_text)
         self.assertIn("_en.qm", spec_text)
+        self.assertIn("_BLOCKED_PDF_SUBSTRINGS", spec_text)
+        self.assertGreaterEqual(spec_text.count("for blocked in _BLOCKED_PDF_SUBSTRINGS:"), 2)
 
     @unittest.skipUnless((REPO_ROOT / "build.sh").is_file(), "build.sh is a local-only script (git-ignored)")
     def test_build_sh_auto_detects_local_codesign_identity(self):
@@ -69,6 +71,8 @@ class TestBuildScripts(unittest.TestCase):
         self.assertNotIn('export MACOS_CODESIGN_IDENTITY="$SIGN_IDENTITY"', build_sh)
         self.assertIn('codesign --force --deep --timestamp=none --sign "$SIGN_IDENTITY"', build_sh)
         self.assertIn('codesign --force --deep --sign "$SIGN_IDENTITY"', build_sh)
+        self.assertIn('codesign --verify --deep --strict "dist/Versto.app"', build_sh)
+        self.assertIn("-type l ! -exec test -e {}", build_sh)
 
 
 if __name__ == "__main__":
