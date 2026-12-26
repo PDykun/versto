@@ -7,8 +7,8 @@ import subprocess
 import sys
 import tempfile
 
-from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, Qt
-from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPalette, QPixmap
+from PyQt6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, QRectF, Qt
+from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPalette, QPixmap
 from PyQt6.QtWidgets import (
     QFrame,
     QGraphicsDropShadowEffect,
@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QPushButton,
     QSplitter,
+    QSplitterHandle,
     QWidget,
 )
 
@@ -26,6 +27,77 @@ from core.logger import get_logger
 STANDARD_SPLITTER_HANDLE_WIDTH = 6
 
 
+class _StandardSplitterHandle(QSplitterHandle):
+    """Узкая ручка QSplitter: зона захвата 6 px, визуально — тонкая линия 1 px (2 px при наведении)."""
+
+    def __init__(self, orientation: Qt.Orientation, parent: QSplitter) -> None:
+        super().__init__(orientation, parent)
+        self._hovered = False
+        self._pressed = False
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.setMouseTracking(True)
+
+    def event(self, ev: QEvent) -> bool:
+        et = ev.type()
+        if et == QEvent.Type.HoverEnter:
+            self._hovered = True
+            self.update()
+        elif et == QEvent.Type.HoverLeave:
+            self._hovered = False
+            self.update()
+        return super().event(ev)
+
+    def mousePressEvent(self, ev) -> None:
+        self._pressed = True
+        self.update()
+        super().mousePressEvent(ev)
+
+    def mouseReleaseEvent(self, ev) -> None:
+        self._pressed = False
+        self.update()
+        super().mouseReleaseEvent(ev)
+
+    def paintEvent(self, _ev) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w = self.width()
+        h = self.height()
+        if w <= 0 or h <= 0:
+            return
+
+        active = self._hovered or self._pressed
+        if active:
+            color = QColor(self.palette().color(QPalette.ColorRole.Highlight))
+            color.setAlpha(220 if self._pressed else 155)
+            thickness = 2.0
+            inset = 8.0
+        else:
+            color = QColor(self.palette().color(QPalette.ColorRole.WindowText))
+            color.setAlpha(28)
+            thickness = 1.0
+            inset = 12.0
+
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        if self.orientation() == Qt.Orientation.Horizontal:
+            length = max(0.0, h - inset * 2.0)
+            if length > 0.0:
+                x = (w - thickness) / 2.0
+                painter.drawRoundedRect(QRectF(x, inset, thickness, length), thickness / 2.0, thickness / 2.0)
+        else:
+            length = max(0.0, w - inset * 2.0)
+            if length > 0.0:
+                y = (h - thickness) / 2.0
+                painter.drawRoundedRect(QRectF(inset, y, length, thickness), thickness / 2.0, thickness / 2.0)
+
+
+class StandardSplitter(QSplitter):
+    """Единый QSplitter приложения с фиксированной узкой ручкой (6 px) без раздутия через QSS."""
+
+    def createHandle(self) -> QSplitterHandle:
+        return _StandardSplitterHandle(self.orientation(), self)
+
+
 def create_splitter(
     orientation: Qt.Orientation = Qt.Orientation.Horizontal,
     parent: QWidget | None = None,
@@ -34,7 +106,7 @@ def create_splitter(
     collapsible: bool = False,
 ) -> QSplitter:
     """Создаёт стандартный узкий QSplitter единого стиля для всего приложения."""
-    splitter = QSplitter(orientation, parent)
+    splitter = StandardSplitter(orientation, parent)
     if object_name:
         splitter.setObjectName(object_name)
     splitter.setChildrenCollapsible(collapsible)

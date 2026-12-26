@@ -23,24 +23,9 @@ QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
 
 QSplitter::handle {
     background: transparent;
-}
-
-QSplitter::handle:horizontal {
-    width: 6px;
-    margin: 10px 2px;
-    border-radius: 1px;
-    background-color: {{divider_subtle}};
-}
-
-QSplitter::handle:vertical {
-    height: 6px;
-    margin: 2px 10px;
-    border-radius: 1px;
-    background-color: {{divider_subtle}};
-}
-
-QSplitter::handle:hover {
-    background-color: rgba({{accent_rgb}}, 0.55);
+    border: none;
+    margin: 0px;
+    padding: 0px;
 }
 
 QPushButton#AlphaBtn {

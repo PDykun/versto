@@ -567,6 +567,7 @@ class TestFeedsUiIntegration(unittest.TestCase):
     def test_standard_splitter_handle_width_across_pages(self):
         from ui.theme import STANDARD_SPLITTER_HANDLE_WIDTH
 
+        self.win.resize(1280, 820)
         self.win.switch_page(PAGE_FEEDS_INDEX)
         self.app.processEvents()
         fv = self.win.views.feeds
@@ -574,9 +575,10 @@ class TestFeedsUiIntegration(unittest.TestCase):
         lv = self.win.views.library
         assert fv is not None and cv is not None and lv is not None
 
-        self.assertEqual(fv.feeds_splitter.handleWidth(), STANDARD_SPLITTER_HANDLE_WIDTH)
-        self.assertEqual(cv.converter_splitter.handleWidth(), STANDARD_SPLITTER_HANDLE_WIDTH)
-        self.assertEqual(lv.lib_main_splitter.handleWidth(), STANDARD_SPLITTER_HANDLE_WIDTH)
+        for sp in (fv.feeds_splitter, cv.converter_splitter, lv.lib_main_splitter):
+            self.assertEqual(sp.handleWidth(), STANDARD_SPLITTER_HANDLE_WIDTH)
+            for idx in range(1, sp.count()):
+                self.assertEqual(sp.handle(idx).width(), STANDARD_SPLITTER_HANDLE_WIDTH)
 
 
 if __name__ == "__main__":
