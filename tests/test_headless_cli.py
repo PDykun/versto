@@ -51,7 +51,7 @@ class TestCoreHeadlessDecoupling(unittest.TestCase):
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         code = (
             "import sys; sys.modules['PyQt6'] = None; sys.modules['PyQt6.QtCore'] = None; "
-            "import versto_cli, core.ai, core.i18n, core.watch_folder, core.lan_server; "
+            "import versto_cli, core.ai, core.feeds, core.i18n, core.watch_folder, core.lan_server; "
             "print(versto_cli.__version__)"
         )
         proc = subprocess.run(
@@ -318,6 +318,123 @@ class TestFbcCliCommands(unittest.TestCase):
             with patch("versto_cli.ensure_fbc_available", return_value=deferred_res):
                 rc_off = versto_cli.main(["--data-dir", tmp, "update-fbc"])
             self.assertEqual(rc_off, 1)
+
+    def test_feeds_subcommand_requires_action_or_daemon(self):
+        buf = io.StringIO()
+        with patch("sys.stderr", buf):
+            rc = versto_cli.main(["feeds"])
+        self.assertEqual(rc, 2)
+        self.assertIn("refresh", buf.getvalue())
+
+    def test_feeds_refresh_and_run_due_and_daemon(self):
+        from core.feeds.scheduler import FeedRefreshResult
+        from core.user_state import UserStateStore
+        from core.user_state_feeds import DigestRun
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "user_state.db")
+            store = UserStateStore(db_path)
+            feed = store.create_web_feed("https://example.com/rss.xml", title="Example RSS")
+            rec_due = store.create_digest_recipe(
+                name="Morning Due",
+                enabled=True,
+                schedule_kind="manual",
+                delivery_channel="none",
+            )
+            rec_skip = store.create_digest_recipe(
+                name="Evening Skip",
+                enabled=True,
+                schedule_kind="manual",
+                delivery_channel="none",
+            )
+            store.upsert_web_feed_item(
+                url="https://example.com/post-1",
+                title="Post 1",
+                feed_id=feed.id,
+                source_kind="rss",
+                state="inbox",
+            )
+            store.close()
+
+            # 1) refresh all
+            ok_results = [FeedRefreshResult(feed_id=feed.id, title=feed.title, ok=True, new_items=2)]
+            with patch("core.feeds.scheduler.refresh_all_enabled_feeds", return_value=ok_results) as mock_all:
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = versto_cli.main(["--data-dir", tmp, "feeds", "refresh"])
+            self.assertEqual(rc, 0)
+            mock_all.assert_called_once()
+            self.assertIn("Feeds refresh: ok=1, new=2, errors=0", buf.getvalue())
+
+            # 2) refresh --feed-id
+            with patch("core.feeds.scheduler.refresh_feed", return_value=ok_results[0]) as mock_one:
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = versto_cli.main(["--data-dir", tmp, "feeds", "refresh", "--feed-id", str(feed.id)])
+            self.assertEqual(rc, 0)
+            mock_one.assert_called_once()
+
+            # 3) refresh error -> exit code 1
+            err_results = [FeedRefreshResult(feed_id=feed.id, title=feed.title, ok=False, error="timeout")]
+            with patch("core.feeds.scheduler.refresh_all_enabled_feeds", return_value=err_results):
+                err_buf = io.StringIO()
+                with patch("sys.stderr", err_buf), redirect_stdout(io.StringIO()):
+                    rc = versto_cli.main(["--data-dir", tmp, "feeds", "refresh"])
+            self.assertEqual(rc, 1)
+            self.assertIn("timeout", err_buf.getvalue())
+
+            # 4) run-due: runs only due recipe, skips non-due
+            fake_run = DigestRun(
+                id=1,
+                recipe_id=rec_due.id,
+                title="Morning Due",
+                articles_count=1,
+                fb2_path=os.path.join(tmp, "digests", "morning.fb2"),
+                delivery_status="created",
+            )
+            with (
+                patch(
+                    "core.feeds.scheduler.is_recipe_due",
+                    side_effect=lambda rec, **kw: rec.id == rec_due.id,
+                ),
+                patch("core.feeds.scheduler.execute_digest_recipe", return_value=fake_run) as mock_exec,
+            ):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = versto_cli.main(["--data-dir", tmp, "feeds", "run-due", "--out", os.path.join(tmp, "digests")])
+            self.assertEqual(rc, 0)
+            mock_exec.assert_called_once()
+            self.assertEqual(mock_exec.call_args.args[1].id, rec_due.id)
+            self.assertIn("built=1, skipped=1, errors=0", buf.getvalue())
+
+            # 5) run-due error isolation: exception on first recipe does not stop second
+            with (
+                patch("core.feeds.scheduler.is_recipe_due", return_value=True),
+                patch(
+                    "core.feeds.scheduler.execute_digest_recipe",
+                    side_effect=[RuntimeError("boom"), fake_run],
+                ) as mock_exec,
+                patch("sys.stderr", io.StringIO()),
+                redirect_stdout(io.StringIO()),
+            ):
+                rc = versto_cli.main(["--data-dir", tmp, "feeds", "run-due"])
+            self.assertEqual(rc, 1)
+            self.assertEqual(mock_exec.call_count, 2)
+
+            # 6) daemon mode stops cleanly via cancel_event
+            def _stop_immediately(cancel_event):
+                cancel_event.set()
+
+            with (
+                patch("versto_cli._install_signal_handlers", side_effect=_stop_immediately),
+                patch("core.feeds.scheduler.refresh_all_enabled_feeds") as mock_r,
+                patch("core.feeds.scheduler.execute_digest_recipe") as mock_e,
+            ):
+                rc = versto_cli.main(["--data-dir", tmp, "feeds", "--daemon", "--interval", "5"])
+            self.assertEqual(rc, 0)
+            mock_r.assert_not_called()
+            mock_e.assert_not_called()
+            _ = rec_skip
 
 
 if __name__ == "__main__":

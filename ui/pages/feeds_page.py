@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QPlainTextEdit,
     QPushButton,
     QSplitter,
     QVBoxLayout,
@@ -176,13 +178,52 @@ def build_feeds_page(window, container: QWidget) -> FeedsPageRefs:
     state_filter.setObjectName("feeds_state_filter")
     stream_lay.addWidget(state_filter)
 
-    items_list = QListWidget(stream_panel)
+    stream_splitter = QSplitter(Qt.Orientation.Vertical, stream_panel)
+    stream_splitter.setObjectName("feeds_stream_splitter")
+    stream_splitter.setChildrenCollapsible(False)
+    stream_splitter.setHandleWidth(6)
+
+    items_list = QListWidget(stream_splitter)
     items_list.setObjectName("feeds_items_list")
     items_list.setWordWrap(True)
+    items_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
     items_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     items_list.currentRowChanged.connect(lambda _row: window.feeds_update_item_actions())
+    items_list.itemSelectionChanged.connect(lambda: window.feeds_update_item_actions())
     items_list.itemDoubleClicked.connect(lambda _it: window.feeds_toggle_selected_item_queued())
-    stream_lay.addWidget(items_list, 1)
+    stream_splitter.addWidget(items_list)
+
+    preview_panel = QFrame(stream_splitter)
+    preview_panel.setObjectName("feeds_preview_panel")
+    preview_panel.setMinimumHeight(96)
+    preview_lay = QVBoxLayout(preview_panel)
+    preview_lay.setContentsMargins(10, 8, 10, 8)
+    preview_lay.setSpacing(4)
+
+    lbl_preview_title = QLabel(tr("feeds.preview_empty"), preview_panel)
+    lbl_preview_title.setObjectName("lbl_feeds_preview_title")
+    lbl_preview_title.setWordWrap(True)
+    preview_lay.addWidget(lbl_preview_title)
+
+    lbl_preview_meta = QLabel("", preview_panel)
+    lbl_preview_meta.setObjectName("lbl_feeds_preview_meta")
+    lbl_preview_meta.setProperty("muted", True)
+    lbl_preview_meta.setWordWrap(True)
+    lbl_preview_meta.setVisible(False)
+    preview_lay.addWidget(lbl_preview_meta)
+
+    preview_text = QPlainTextEdit(preview_panel)
+    preview_text.setObjectName("feeds_preview_text")
+    preview_text.setReadOnly(True)
+    preview_text.setFrameShape(QFrame.Shape.NoFrame)
+    preview_text.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    preview_lay.addWidget(preview_text, 1)
+
+    stream_splitter.addWidget(preview_panel)
+    stream_splitter.setStretchFactor(0, 3)
+    stream_splitter.setStretchFactor(1, 1)
+    stream_splitter.setSizes([360, 150])
+    stream_lay.addWidget(stream_splitter, 1)
 
     lbl_stream_status = QLabel("", stream_panel)
     lbl_stream_status.setObjectName("lbl_feeds_stream_status")
@@ -364,7 +405,12 @@ def build_feeds_page(window, container: QWidget) -> FeedsPageRefs:
         feeds_stream_count_badge=stream_count_badge,
         feeds_search_edit=search_edit,
         feeds_state_filter=state_filter,
+        feeds_stream_splitter=stream_splitter,
         feeds_items_list=items_list,
+        feeds_preview_panel=preview_panel,
+        lbl_feeds_preview_title=lbl_preview_title,
+        lbl_feeds_preview_meta=lbl_preview_meta,
+        feeds_preview_text=preview_text,
         lbl_feeds_stream_status=lbl_stream_status,
         btn_feeds_item_queue=btn_item_queue,
         btn_feeds_item_read=btn_item_read,

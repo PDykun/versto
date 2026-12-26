@@ -171,7 +171,7 @@ Click **Web Clipper** on the Converter toolbar (`Cmd+Shift+U` / `Ctrl+Shift+U`) 
 ### Periodicals Tab: RSS/Atom, Substack, Web Clipper & Auto-Digests
 All saved web articles (including legacy URL Library items, migrated automatically) and RSS/Substack subscriptions live in the dedicated **Periodicals** tab in the Activity Rail:
 - **RSS / Atom / Substack Subscriptions & OPML:** add blogs and newsletters via **+ Subscription** (with automatic feed discovery from site URLs), organize them into folders, and import/export via **OPML 2.0**.
-- **Hideable Reading Stream:** browse, filter, mark read, and queue articles in the center Reading Stream—or collapse it anytime from the toolbar (or **Settings → Delivery → Periodicals & Auto-Digests**) to keep only subscriptions and digest controls; visibility persists across restarts.
+- **Hideable Reading Stream, Multi-Select & Preview:** the center Reading Stream supports extended multi-selection (`Cmd/Ctrl`-click, `Shift`-click) for batch queue-toggling, marking read, and archiving, paired with a compact preview panel displaying the selected article's excerpt/text (or a summary for multiple selections). Collapse the Reading Stream anytime from the toolbar (or **Settings → Delivery → Periodicals & Auto-Digests**) to keep only subscriptions and digest controls; visibility persists across restarts.
 - **Manual & Automated Digests:** build digests on demand from the queue or configure scheduled **Auto-Digest recipes** (daily, weekly, or specific weekdays) with isolated background conversion into the recipe's target format (EPUB, KEPUB, AZW3, KFX, PDF, etc.) and direct delivery via Email, WebDAV, KOReader, SFTP, or reMarkable without requiring a connected USB reader or adding items to the Converter queue, plus deferred USB delivery when a reader is plugged in (`pending_usb`), sequential queuing when multiple recipes trigger simultaneously, and automatic publishing to the built-in **OPDS 1.2** (`/opds/digests`) and e-ink **Web Shelf** (`/digests`).
 - **Canonical URL deduplication:** re-sending the same article URL (even with UTM parameters or hash fragments) is matched by its canonical URL to prevent duplicates.
 
@@ -531,6 +531,7 @@ For **Linux / Docker / NAS** servers and headless automation without a desktop e
 | `xray <book>` | Generate X-Ray glossary & Word Wise: `--lang`, `--wordwise`, `--difficulty`, `--out-fb2`, `--kindle-asc`, `--asin`, `--no-llm`. |
 | `tts <book>` | Narrate a book into an `.m4b` audiobook: `--out`, `--engine`, `--voice`, `--model`, `--speed`, `--bitrate`, `--chapters`, `--pro`, `--no-cover-studio`. |
 | `update-fbc` | Download or upgrade the managed `fb2cng` engine to the pinned release (`v2.3.0`): `--force` (re-download even if up to date). |
+| `feeds [refresh\|run-due]` | Headless RSS/Substack refresh and due digest builder (NAS/Docker): `--daemon`, `--interval <sec>`, `--feed-id <id>`, `--recipe-id <id>`, `--out <dir>`. |
 
 Example batch conversion with explicit PDF mode:
 ```bash

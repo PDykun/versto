@@ -3346,6 +3346,11 @@
     "post_state_delivered": "Delivered",
     "post_state_archived": "Archived",
     "post_state_keep": "Keep unchanged",
-    "err_recipe_name_required": "Please enter a recipe name"
+    "err_recipe_name_required": "Please enter a recipe name",
+    "preview_empty": "Select an article to preview",
+    "preview_no_text": "No saved excerpt or text for this article yet.",
+    "preview_multi_title": "Selected articles: {count}",
+    "preview_multi_meta": "About {minutes} min read",
+    "preview_more_items": "… and {count} more"
   }
 }

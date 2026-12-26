@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QMenu,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -681,7 +682,12 @@ class FeedsPageRefs:
     feeds_stream_count_badge: CountBadge
     feeds_search_edit: QLineEdit
     feeds_state_filter: PillSelector
+    feeds_stream_splitter: QSplitter
     feeds_items_list: QListWidget
+    feeds_preview_panel: QFrame
+    lbl_feeds_preview_title: QLabel
+    lbl_feeds_preview_meta: QLabel
+    feeds_preview_text: QPlainTextEdit
     lbl_feeds_stream_status: QLabel
     btn_feeds_item_queue: QPushButton
     btn_feeds_item_read: QPushButton

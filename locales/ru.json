@@ -3346,6 +3346,11 @@
     "post_state_delivered": "Доставлено",
     "post_state_archived": "В архив",
     "post_state_keep": "Оставить без изменений",
-    "err_recipe_name_required": "Введите название рецепта"
+    "err_recipe_name_required": "Введите название рецепта",
+    "preview_empty": "Выберите статью для предпросмотра",
+    "preview_no_text": "Для этой статьи пока нет сохранённого текста.",
+    "preview_multi_title": "Выбрано статей: {count}",
+    "preview_multi_meta": "Примерно {minutes} мин чтения",
+    "preview_more_items": "… и ещё {count}"
   }
 }

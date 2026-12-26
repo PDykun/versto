@@ -956,6 +956,182 @@ def cmd_update_fbc(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_feeds_refresh_pass(
+    store,
+    *,
+    feed_id: int | None = None,
+    cancel_event: threading.Event | None = None,
+) -> tuple[int, int, int]:
+    """Обновляет все включённые подписки или одну выбранную по feed_id без PyQt6."""
+    from core.feeds.scheduler import refresh_all_enabled_feeds, refresh_feed
+
+    if feed_id is not None:
+        feed = store.get_web_feed(int(feed_id))
+        if feed is None:
+            _safe_print(f"Error: feed id={feed_id} not found.", file=sys.stderr)
+            return (0, 0, 1)
+        results = [refresh_feed(store, feed, cancel_event=cancel_event)]
+    else:
+        results = refresh_all_enabled_feeds(store, cancel_event=cancel_event)
+
+    ok_count = 0
+    new_total = 0
+    err_count = 0
+    for res in results:
+        if res.ok:
+            ok_count += 1
+            new_total += int(res.new_items or 0)
+            status = "304" if res.not_modified else f"+{res.new_items}/~{res.updated_items}"
+            _safe_print(f"[OK] {res.title or f'feed#{res.feed_id}'}: {status}")
+        else:
+            err_count += 1
+            _safe_print(
+                f"[ERR] {res.title or f'feed#{res.feed_id}'}: {res.error or 'unknown error'}",
+                file=sys.stderr,
+            )
+    return (ok_count, new_total, err_count)
+
+
+def _run_feeds_due_pass(
+    rt: dict,
+    store,
+    *,
+    output_dir: str,
+    recipe_id: int | None = None,
+    cancel_event: threading.Event | None = None,
+) -> tuple[int, int, int]:
+    """Собирает и доставляет созревшие рецепты автодайджестов без PyQt6."""
+    from datetime import UTC, datetime
+
+    from core.feeds.delivery import deliver_digest_file
+    from core.feeds.scheduler import execute_digest_recipe, is_recipe_due, select_items_for_recipe
+
+    cur_now = datetime.now(UTC)
+    if recipe_id is not None:
+        rec = store.get_digest_recipe(int(recipe_id))
+        if rec is None:
+            _safe_print(f"Error: digest recipe id={recipe_id} not found.", file=sys.stderr)
+            return (0, 0, 1)
+        recipes = [rec]
+    else:
+        recipes = store.list_digest_recipes(enabled_only=True)
+
+    built_count = 0
+    skipped_count = 0
+    err_count = 0
+    os.makedirs(output_dir, exist_ok=True)
+
+    def _deliver_cb(fb2_path: str, recipe=None, _build_res=None, *, cancel_event=None) -> str | None:
+        return deliver_digest_file(
+            fb2_path,
+            recipe,
+            fbc_cmd=rt["fbc_cmd"],
+            base_config_path=rt["fbc_config"],
+            base_css_path=rt["css_path"],
+            fonts_dir=rt["fonts_dir"],
+            presets_dir=rt["presets_dir"],
+            base_dir=rt["base_dir"],
+            app_settings=rt["app_settings"],
+            app_name=__app_name__,
+            app_version=__version__,
+            cancel_event=cancel_event,
+        )
+
+    for recipe in recipes:
+        if cancel_event is not None and cancel_event.is_set():
+            break
+        try:
+            matching = select_items_for_recipe(store, recipe, now=cur_now)
+            if not matching or not is_recipe_due(recipe, now=cur_now, pending_items_count=len(matching)):
+                skipped_count += 1
+                continue
+            run = execute_digest_recipe(
+                store,
+                recipe,
+                output_dir=output_dir,
+                items=matching,
+                cancel_event=cancel_event,
+                deliver_cb=_deliver_cb,
+                fonts_dir=rt["fonts_dir"],
+            )
+            if run.delivery_status == "failed":
+                err_count += 1
+                _safe_print(
+                    f"[ERR] {recipe.name}: {run.error_text or 'delivery failed'}",
+                    file=sys.stderr,
+                )
+            else:
+                built_count += 1
+                _safe_print(
+                    f"[OK] {run.title}: articles={run.articles_count}, status={run.delivery_status}"
+                )
+        except Exception as exc:
+            err_count += 1
+            logger.exception("Headless digest recipe failed (%s)", recipe.name)
+            _safe_print(f"[ERR] {recipe.name}: {exc}", file=sys.stderr)
+    return (built_count, skipped_count, err_count)
+
+
+def cmd_feeds(args: argparse.Namespace) -> int:
+    from core.user_state import UserStateStore
+
+    action = str(getattr(args, "action", "") or "").strip()
+    daemon = bool(getattr(args, "daemon", False))
+    if not action and not daemon:
+        _safe_print(
+            "Error: specify an action ('refresh' or 'run-due') or pass --daemon.",
+            file=sys.stderr,
+        )
+        return 2
+
+    rt = load_cli_runtime(data_dir=args.data_dir, fbc_override=args.fbc, debug_log=bool(getattr(args, "debug_log", False)))
+    settings = rt["app_settings"]
+    ustate_path = str(settings.get("user_state_db_path") or "").strip() or os.path.join(
+        rt["base_dir"], "user_state.db"
+    )
+    output_dir = os.path.abspath(args.out) if getattr(args, "out", "") else os.path.join(rt["base_dir"], "digests")
+    feed_id = getattr(args, "feed_id", None)
+    recipe_id = getattr(args, "recipe_id", None)
+    interval = max(1.0, float(getattr(args, "interval", 3600.0)))
+
+    cancel_event = threading.Event()
+    _install_signal_handlers(cancel_event)
+
+    store = UserStateStore(ustate_path)
+    try:
+        while not cancel_event.is_set():
+            total_errs = 0
+            if action in ("", "refresh"):
+                ok_c, new_c, err_c = _run_feeds_refresh_pass(
+                    store,
+                    feed_id=feed_id,
+                    cancel_event=cancel_event,
+                )
+                total_errs += err_c
+                _safe_print(f"Feeds refresh: ok={ok_c}, new={new_c}, errors={err_c}")
+
+            if cancel_event.is_set():
+                return 0 if daemon else 130
+
+            if action in ("", "run-due"):
+                built_c, skip_c, err_c = _run_feeds_due_pass(
+                    rt,
+                    store,
+                    output_dir=output_dir,
+                    recipe_id=recipe_id,
+                    cancel_event=cancel_event,
+                )
+                total_errs += err_c
+                _safe_print(f"Feeds run-due: built={built_c}, skipped={skip_c}, errors={err_c}")
+
+            if not daemon:
+                return 0 if total_errs == 0 else 1
+            cancel_event.wait(interval)
+    finally:
+        store.close()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="versto-cli",
@@ -1044,6 +1220,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_fbc = sub.add_parser("update-fbc", help=f"Download or upgrade managed fb2cng engine to v{FBC_TARGET_VERSION}")
     p_fbc.add_argument("--force", action="store_true", help="Force re-downloading fb2cng even if already installed")
     p_fbc.set_defaults(func=cmd_update_fbc)
+
+    p_feeds = sub.add_parser("feeds", help="Refresh RSS/Substack feeds and run due digest recipes without GUI")
+    p_feeds.add_argument(
+        "action",
+        nargs="?",
+        choices=("refresh", "run-due"),
+        default=None,
+        help="Single pass action (omit with --daemon to run both refresh and run-due)",
+    )
+    p_feeds.add_argument("--daemon", action="store_true", help="Run continuously on interval (for NAS/Docker)")
+    p_feeds.add_argument("--interval", type=float, default=3600.0, help="Daemon polling interval in seconds")
+    p_feeds.add_argument("--feed-id", type=int, default=None, help="Refresh only the specified feed ID")
+    p_feeds.add_argument("--recipe-id", type=int, default=None, help="Check/run only the specified digest recipe ID")
+    p_feeds.add_argument("--out", default="", help="Output directory for generated digests (default: <data-dir>/digests)")
+    p_feeds.set_defaults(func=cmd_feeds)
 
     return parser
 

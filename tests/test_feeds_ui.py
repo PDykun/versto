@@ -375,6 +375,123 @@ class TestFeedsUiIntegration(unittest.TestCase):
                 self.win.feeds_controller._on_digest_built(run, "")
             mock_enqueue.assert_not_called()
 
+    def test_stream_multiselect_batch_actions_and_preview_panel(self):
+        from PyQt6.QtWidgets import QAbstractItemView
+
+        self.win.switch_page(PAGE_FEEDS_INDEX)
+        self.app.processEvents()
+        fv = self.win.views.feeds
+        assert fv is not None
+        self.assertEqual(fv.feeds_items_list.selectionMode(), QAbstractItemView.SelectionMode.ExtendedSelection)
+
+        store = self.win._get_user_state_store()
+        it1, _ = store.upsert_web_feed_item(
+            url=_u("example.com", "/art-1"),
+            title="Статья один",
+            author="Алиса",
+            domain="example.com",
+            source_kind="rss",
+            content_html="<p>Первый абзац.</p><p>Второй абзац.</p>",
+            excerpt="Короткая выдержка 1",
+            reading_minutes=4,
+            state="inbox",
+        )
+        it2, _ = store.upsert_web_feed_item(
+            url=_u("example.com", "/art-2"),
+            title="Статья два",
+            author="Боб",
+            domain="example.com",
+            source_kind="rss",
+            content_html="",
+            excerpt="Только выдержка второй статьи.",
+            reading_minutes=6,
+            state="inbox",
+        )
+        it3, _ = store.upsert_web_feed_item(
+            url=_u("example.com", "/art-3"),
+            title="Статья три",
+            domain="example.com",
+            source_kind="rss",
+            content_html="",
+            excerpt="",
+            reading_minutes=2,
+            state="inbox",
+        )
+        self.win.refresh_feeds_view()
+        self.app.processEvents()
+        self.assertEqual(fv.feeds_items_list.count(), 3)
+
+        # Пустой выбор -> заглушка в превью и выключенные кнопки
+        fv.feeds_items_list.clearSelection()
+        self.app.processEvents()
+        self.assertFalse(fv.btn_feeds_item_queue.isEnabled())
+        self.assertFalse(fv.btn_feeds_item_read.isEnabled())
+        self.assertFalse(fv.btn_feeds_item_archive.isEnabled())
+        self.assertFalse(fv.btn_feeds_item_open.isEnabled())
+        self.assertFalse(fv.btn_feeds_item_converter.isEnabled())
+        self.assertEqual(fv.feeds_preview_text.toPlainText(), "")
+
+        # Одиночный выбор с HTML-текстом -> абзацы без HTML-тегов
+        by_id = {}
+        for row in range(fv.feeds_items_list.count()):
+            lw = fv.feeds_items_list.item(row)
+            by_id[int(lw.data(0x0100))] = lw
+        by_id[it1.id].setSelected(True)
+        self.app.processEvents()
+        self.assertEqual(fv.lbl_feeds_preview_title.text(), "Статья один")
+        self.assertIn("Первый абзац.", fv.feeds_preview_text.toPlainText())
+        self.assertIn("Второй абзац.", fv.feeds_preview_text.toPlainText())
+        self.assertNotIn("<p>", fv.feeds_preview_text.toPlainText())
+        self.assertTrue(fv.btn_feeds_item_open.isEnabled())
+        self.assertFalse(fv.btn_feeds_item_converter.isEnabled())
+
+        # Одиночный выбор без content_html -> fallback на excerpt
+        fv.feeds_items_list.clearSelection()
+        by_id[it2.id].setSelected(True)
+        self.app.processEvents()
+        self.assertEqual(fv.feeds_preview_text.toPlainText(), "Только выдержка второй статьи.")
+
+        # Мультивыбор (3 статьи) -> счётчики в кнопках, иконочные кнопки выключены, сводка в превью
+        by_id[it1.id].setSelected(True)
+        by_id[it2.id].setSelected(True)
+        by_id[it3.id].setSelected(True)
+        self.app.processEvents()
+        self.assertIn("(3)", fv.btn_feeds_item_queue.text())
+        self.assertIn("(3)", fv.btn_feeds_item_read.text())
+        self.assertIn("(3)", fv.btn_feeds_item_archive.text())
+        self.assertFalse(fv.btn_feeds_item_open.isEnabled())
+        self.assertFalse(fv.btn_feeds_item_converter.isEnabled())
+        self.assertIn("3", fv.lbl_feeds_preview_title.text())
+        self.assertIn("12", fv.lbl_feeds_preview_meta.text())
+
+        # Пакетное добавление в очередь
+        self.win.feeds_toggle_selected_item_queued()
+        self.app.processEvents()
+        queued = store.list_web_feed_items(states=("digest_queue",))
+        self.assertEqual(len(queued), 3)
+
+        # Пакетное снятие с очереди (когда все выбранные уже в очереди)
+        for row in range(fv.feeds_items_list.count()):
+            fv.feeds_items_list.item(row).setSelected(True)
+        self.app.processEvents()
+        self.win.feeds_toggle_selected_item_queued()
+        self.app.processEvents()
+        self.assertEqual(len(store.list_web_feed_items(states=("digest_queue",))), 0)
+
+        # Пакетная пометка прочитанным
+        for row in range(fv.feeds_items_list.count()):
+            fv.feeds_items_list.item(row).setSelected(True)
+        self.win.feeds_mark_selected_item_read()
+        self.app.processEvents()
+        self.assertEqual(len(store.list_web_feed_items(states=("delivered",))), 3)
+
+        # Пакетная архивация
+        for row in range(fv.feeds_items_list.count()):
+            fv.feeds_items_list.item(row).setSelected(True)
+        self.win.feeds_archive_selected_item()
+        self.app.processEvents()
+        self.assertEqual(len(store.list_web_feed_items(states=("archived",))), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

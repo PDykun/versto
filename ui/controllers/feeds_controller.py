@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import webbrowser
 from datetime import datetime
 from typing import Any
 
+from lxml import html as lxml_html
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QFileDialog, QListWidgetItem, QMenu
@@ -35,6 +37,36 @@ from ui.pages.refs import FeedsPageRefs
 
 logger = get_logger("app.feeds")
 
+_PREVIEW_MAX_CHARS = 4000
+_PREVIEW_MULTI_LIST_LIMIT = 8
+_BLOCK_END_RE = re.compile(r"</(?:p|div|li|h[1-6]|blockquote|tr|section|article)\s*>|<br\s*/?>", re.IGNORECASE)
+_SPACE_RE = re.compile(r"[ \t\r\f\v]+")
+_MULTI_NL_RE = re.compile(r"\n{3,}")
+
+
+def _extract_preview_plain_text(item: WebFeedItem, *, max_chars: int = _PREVIEW_MAX_CHARS) -> str:
+    """Извлекает компактный plain-text предпросмотр статьи без сетевых и файловых запросов."""
+    text = ""
+    raw_html = (item.content_html or "").strip()
+    if raw_html:
+        try:
+            with_breaks = _BLOCK_END_RE.sub("\n\n", raw_html)
+            doc = lxml_html.fromstring(f"<div>{with_breaks}</div>")
+            for bad in doc.xpath(".//script|.//style|.//noscript"):
+                bad.drop_tree()
+            text = doc.text_content()
+        except Exception:
+            text = ""
+    if not text.strip():
+        text = (item.excerpt or "").strip()
+    if not text:
+        return ""
+    lines = [_SPACE_RE.sub(" ", ln).strip() for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    normalized = _MULTI_NL_RE.sub("\n\n", "\n".join(lines)).strip()
+    if len(normalized) > max_chars:
+        return normalized[: max_chars - 1].rstrip() + "…"
+    return normalized
+
 
 class FeedsController(ContextAwareController):
     """Управляет подписками RSS/Substack, потоком чтения, очередью дайджеста и расписанием."""
@@ -48,6 +80,7 @@ class FeedsController(ContextAwareController):
             "_feeds_active_bucket",
             "_feeds_active_feed_id",
             "_feeds_migrated",
+            "_feeds_stream_items_by_id",
         }
     )
 
@@ -60,6 +93,7 @@ class FeedsController(ContextAwareController):
         self._feeds_active_bucket: str = "all"
         self._feeds_active_feed_id: int | None = None
         self._feeds_migrated: bool = False
+        self._feeds_stream_items_by_id: dict[int, WebFeedItem] = {}
 
     def _feeds_view(self) -> FeedsPageRefs | None:
         return self.views.feeds
@@ -377,6 +411,8 @@ class FeedsController(ContextAwareController):
         if self._feeds_active_bucket == "all" and state_pill == "all":
             items = [it for it in items if it.state != "archived"]
 
+        self._feeds_stream_items_by_id = {it.id: it for it in items}
+
         fv.feeds_items_list.blockSignals(True)
         try:
             fv.feeds_items_list.clear()
@@ -404,33 +440,102 @@ class FeedsController(ContextAwareController):
         self.update_feeds_nav_badge()
 
     def _current_stream_item(self) -> WebFeedItem | None:
+        selected = self._selected_stream_items()
+        if len(selected) == 1:
+            return selected[0]
+        return None
+
+    def _selected_stream_items(self) -> list[WebFeedItem]:
         fv = self._feeds_view()
         store = self._get_store()
         if fv is None or store is None:
-            return None
-        cur = fv.feeds_items_list.currentItem()
-        if cur is None:
-            return None
-        item_id = cur.data(Qt.ItemDataRole.UserRole)
-        if item_id is None:
-            return None
-        return store.get_web_feed_item(int(item_id))
+            return []
+        result: list[WebFeedItem] = []
+        seen: set[int] = set()
+        for lw_item in fv.feeds_items_list.selectedItems():
+            raw_id = lw_item.data(Qt.ItemDataRole.UserRole)
+            if raw_id is None:
+                continue
+            item_id = int(raw_id)
+            if item_id in seen:
+                continue
+            seen.add(item_id)
+            cached = self._feeds_stream_items_by_id.get(item_id)
+            if cached is None:
+                cached = store.get_web_feed_item(item_id)
+            if cached is not None:
+                result.append(cached)
+        return result
+
+    def _update_stream_preview(self, selected: list[WebFeedItem]) -> None:
+        fv = self._feeds_view()
+        if fv is None:
+            return
+        count = len(selected)
+        if count == 0:
+            fv.lbl_feeds_preview_title.setText(tr("feeds.preview_empty"))
+            fv.lbl_feeds_preview_meta.setText("")
+            fv.lbl_feeds_preview_meta.setVisible(False)
+            fv.feeds_preview_text.setPlainText("")
+            return
+        if count == 1:
+            item = selected[0]
+            fv.lbl_feeds_preview_title.setText(item.title or tr("feeds.preview_empty"))
+            src = (
+                tr("feeds.clipper_badge")
+                if item.source_kind == "clipper"
+                else (item.domain or item.site_name or "RSS")
+            )
+            mins = tr("feeds.min_read_short", minutes=max(1, item.reading_minutes)) if item.reading_minutes else ""
+            date_part = (item.published_at or item.fetched_at or "")[:10]
+            meta = "  •  ".join(p for p in (src, item.author, mins, date_part) if p)
+            fv.lbl_feeds_preview_meta.setText(meta)
+            fv.lbl_feeds_preview_meta.setVisible(bool(meta))
+            preview = _extract_preview_plain_text(item)
+            fv.feeds_preview_text.setPlainText(preview or tr("feeds.preview_no_text"))
+            return
+        fv.lbl_feeds_preview_title.setText(tr("feeds.preview_multi_title", count=count))
+        total_mins = sum(max(1, it.reading_minutes or 3) for it in selected)
+        fv.lbl_feeds_preview_meta.setText(tr("feeds.preview_multi_meta", minutes=total_mins))
+        fv.lbl_feeds_preview_meta.setVisible(True)
+        lines = [f"• {it.title}" for it in selected[:_PREVIEW_MULTI_LIST_LIMIT]]
+        remaining = count - _PREVIEW_MULTI_LIST_LIMIT
+        if remaining > 0:
+            lines.append(tr("feeds.preview_more_items", count=remaining))
+        fv.feeds_preview_text.setPlainText("\n".join(lines))
 
     def feeds_update_item_actions(self) -> None:
         fv = self._feeds_view()
         if fv is None:
             return
-        item = self._current_stream_item()
-        has_item = item is not None
-        fv.btn_feeds_item_queue.setEnabled(has_item)
-        fv.btn_feeds_item_read.setEnabled(has_item)
-        fv.btn_feeds_item_archive.setEnabled(has_item)
-        fv.btn_feeds_item_converter.setEnabled(bool(item and item.local_fb2_path and os.path.isfile(item.local_fb2_path)))
-        fv.btn_feeds_item_open.setEnabled(bool(item and item.url))
-        if item is not None:
+        selected = self._selected_stream_items()
+        count = len(selected)
+        has_any = count > 0
+        single = selected[0] if count == 1 else None
+        fv.btn_feeds_item_queue.setEnabled(has_any)
+        fv.btn_feeds_item_read.setEnabled(has_any)
+        fv.btn_feeds_item_archive.setEnabled(has_any)
+        fv.btn_feeds_item_converter.setEnabled(
+            bool(single is not None and single.local_fb2_path and os.path.isfile(single.local_fb2_path))
+        )
+        fv.btn_feeds_item_open.setEnabled(bool(single is not None and single.url))
+        if count == 0:
+            fv.btn_feeds_item_queue.setText(tr("feeds.btn_queue_item"))
+            fv.btn_feeds_item_read.setText(tr("feeds.btn_mark_read"))
+            fv.btn_feeds_item_archive.setText(tr("feeds.btn_archive"))
+        elif count == 1 and single is not None:
             fv.btn_feeds_item_queue.setText(
-                tr("feeds.btn_unqueue_item") if item.state == "digest_queue" else tr("feeds.btn_queue_item")
+                tr("feeds.btn_unqueue_item") if single.state == "digest_queue" else tr("feeds.btn_queue_item")
             )
+            fv.btn_feeds_item_read.setText(tr("feeds.btn_mark_read"))
+            fv.btn_feeds_item_archive.setText(tr("feeds.btn_archive"))
+        else:
+            all_queued = all(it.state == "digest_queue" for it in selected)
+            queue_label = tr("feeds.btn_unqueue_item") if all_queued else tr("feeds.btn_queue_item")
+            fv.btn_feeds_item_queue.setText(f"{queue_label} ({count})")
+            fv.btn_feeds_item_read.setText(f"{tr('feeds.btn_mark_read')} ({count})")
+            fv.btn_feeds_item_archive.setText(f"{tr('feeds.btn_archive')} ({count})")
+        self._update_stream_preview(selected)
 
     def _refresh_digest_queue(self) -> None:
         fv = self._feeds_view()
@@ -662,27 +767,27 @@ class FeedsController(ContextAwareController):
 
     def feeds_toggle_selected_item_queued(self) -> None:
         store = self._get_store()
-        item = self._current_stream_item()
-        if store is None or item is None:
+        selected = self._selected_stream_items()
+        if store is None or not selected:
             return
-        new_state = "inbox" if item.state == "digest_queue" else "digest_queue"
-        store.set_web_feed_items_state([item.id], new_state)
+        new_state = "inbox" if all(it.state == "digest_queue" for it in selected) else "digest_queue"
+        store.set_web_feed_items_state([it.id for it in selected], new_state)
         self.refresh_feeds_view()
 
     def feeds_mark_selected_item_read(self) -> None:
         store = self._get_store()
-        item = self._current_stream_item()
-        if store is None or item is None:
+        selected = self._selected_stream_items()
+        if store is None or not selected:
             return
-        store.set_web_feed_items_state([item.id], "delivered")
+        store.set_web_feed_items_state([it.id for it in selected], "delivered")
         self.refresh_feeds_view()
 
     def feeds_archive_selected_item(self) -> None:
         store = self._get_store()
-        item = self._current_stream_item()
-        if store is None or item is None:
+        selected = self._selected_stream_items()
+        if store is None or not selected:
             return
-        store.set_web_feed_items_state([item.id], "archived")
+        store.set_web_feed_items_state([it.id for it in selected], "archived")
         self.refresh_feeds_view()
 
     def feeds_send_selected_item_to_converter(self) -> None:

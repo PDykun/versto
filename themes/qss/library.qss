@@ -243,3 +243,41 @@ QPushButton#btn_feeds_item_open:disabled {
     border-color: {{border_subtle}};
     background-color: transparent;
 }
+
+QSplitter#feeds_stream_splitter::handle:vertical {
+    height: 6px;
+    margin: 2px 4px;
+    border-radius: 2px;
+    background-color: {{divider_subtle}};
+}
+
+QSplitter#feeds_stream_splitter::handle:vertical:hover {
+    background-color: rgba({{accent_rgb}}, 0.45);
+}
+
+QFrame#feeds_preview_panel {
+    background-color: {{surface_alt}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 8px;
+}
+
+QLabel#lbl_feeds_preview_title {
+    color: {{text_primary}};
+    font-size: 13px;
+    font-weight: 600;
+    background: transparent;
+}
+
+QLabel#lbl_feeds_preview_meta {
+    color: {{text_secondary}};
+    font-size: 11px;
+    background: transparent;
+}
+
+QPlainTextEdit#feeds_preview_text {
+    background: transparent;
+    border: none;
+    color: {{text_primary}};
+    font-size: 12px;
+    padding: 0px;
+}
