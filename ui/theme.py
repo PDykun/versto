@@ -15,11 +15,32 @@ from PyQt6.QtWidgets import (
     QGraphicsOpacityEffect,
     QLabel,
     QPushButton,
+    QSplitter,
+    QWidget,
 )
 
 from core.config import LEGACY_THEME_MAP
 from core.i18n import register_theme_families_provider
 from core.logger import get_logger
+
+STANDARD_SPLITTER_HANDLE_WIDTH = 6
+
+
+def create_splitter(
+    orientation: Qt.Orientation = Qt.Orientation.Horizontal,
+    parent: QWidget | None = None,
+    *,
+    object_name: str = "",
+    collapsible: bool = False,
+) -> QSplitter:
+    """Создаёт стандартный узкий QSplitter единого стиля для всего приложения."""
+    splitter = QSplitter(orientation, parent)
+    if object_name:
+        splitter.setObjectName(object_name)
+    splitter.setChildrenCollapsible(collapsible)
+    splitter.setHandleWidth(STANDARD_SPLITTER_HANDLE_WIDTH)
+    splitter.setOpaqueResize(True)
+    return splitter
 
 COLOR_HEX_MAP = {
     "red": "#ff3b30", "blue": "#007aff", "purple": "#af52de", "green": "#28cd41",

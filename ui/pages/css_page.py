@@ -22,7 +22,6 @@ from PyQt6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSlider,
-    QSplitter,
     QStackedWidget,
     QStyle,
     QStyleOptionButton,
@@ -37,7 +36,14 @@ from core.i18n import get_align_options, get_note_bg_options, get_note_border_op
 from core.style_presets import CHAPTER_STYLE_PRESETS, DROPCAP_STYLE_PRESETS, VIGNETTE_CARD_PRESETS
 from ui.pages.preview_page import build_preview_pane
 from ui.pages.refs import CssPageRefs
-from ui.theme import ColorPickerWidget, FontPreviewDelegate, FormatComboBox, PillSelector, create_section_card
+from ui.theme import (
+    ColorPickerWidget,
+    FontPreviewDelegate,
+    FormatComboBox,
+    PillSelector,
+    create_section_card,
+    create_splitter,
+)
 from ui.widgets.style_preset_cards import (
     AccordionSectionWidget,
     CssSyntaxHighlighter,
@@ -1257,14 +1263,10 @@ def build_visual_css_page(win: Any, parent: QWidget) -> CssPageRefs:
     root_layout.setContentsMargins(0, 0, 0, 0)
     root_layout.setSpacing(0)
 
-    splitter = QSplitter(Qt.Orientation.Horizontal, parent)
-    splitter.setChildrenCollapsible(False)
-    splitter.setHandleWidth(5)
+    splitter = create_splitter(Qt.Orientation.Horizontal, parent)
     refs["styles_preview_splitter"] = splitter
 
-    editor_splitter = QSplitter(Qt.Orientation.Horizontal, splitter)
-    editor_splitter.setChildrenCollapsible(False)
-    editor_splitter.setHandleWidth(5)
+    editor_splitter = create_splitter(Qt.Orientation.Horizontal, splitter)
     refs["styles_editor_pane"] = editor_splitter
 
     left_pane = _build_left_styles_pane(win, editor_splitter, refs)

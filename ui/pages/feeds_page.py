@@ -15,7 +15,6 @@ from PyQt6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QSizePolicy,
-    QSplitter,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
@@ -24,7 +23,7 @@ from PyQt6.QtWidgets import (
 from core.i18n import tr
 from ui.pages.refs import FeedsPageRefs
 from ui.svg_icons import SvgIconButton
-from ui.theme import BadgeButton, CountBadge, PillSelector
+from ui.theme import BadgeButton, CountBadge, PillSelector, create_splitter
 
 
 def build_feeds_page(win: Any, parent: QWidget) -> FeedsPageRefs:
@@ -33,9 +32,7 @@ def build_feeds_page(win: Any, parent: QWidget) -> FeedsPageRefs:
     root.setContentsMargins(0, 0, 0, 0)
     root.setSpacing(10)
 
-    splitter = QSplitter(Qt.Orientation.Horizontal, parent)
-    splitter.setObjectName("feeds_splitter")
-    splitter.setChildrenCollapsible(False)
+    splitter = create_splitter(Qt.Orientation.Horizontal, parent, object_name="feeds_splitter")
 
     # ── Левая колонка: корзины и подписки ────────────────────────────────────
     left_panel = QFrame(splitter)
@@ -223,53 +220,53 @@ def build_feeds_page(win: Any, parent: QWidget) -> FeedsPageRefs:
     btn_focus.clicked.connect(win.feeds_toggle_focus_mode)
     reader_toolbar.addWidget(btn_focus)
 
-    btn_prev_item = SvgIconButton("chevron_left", icon_size=15, parent=right_panel)
+    btn_prev_item = SvgIconButton("chevron_left", icon_size=14, parent=right_panel)
     btn_prev_item.setObjectName("btn_feeds_prev_item")
-    btn_prev_item.setProperty("variant", "secondary")
-    btn_prev_item.setFixedSize(28, 28)
+    btn_prev_item.setFixedSize(26, 24)
     btn_prev_item.setToolTip(tr("feeds.tip_prev_article"))
     btn_prev_item.setVisible(False)
     btn_prev_item.clicked.connect(win.feeds_select_prev_item)
     reader_toolbar.addWidget(btn_prev_item)
 
-    btn_next_item = SvgIconButton("chevron_right", icon_size=15, parent=right_panel)
+    btn_next_item = SvgIconButton("chevron_right", icon_size=14, parent=right_panel)
     btn_next_item.setObjectName("btn_feeds_next_item")
-    btn_next_item.setProperty("variant", "secondary")
-    btn_next_item.setFixedSize(28, 28)
+    btn_next_item.setFixedSize(26, 24)
     btn_next_item.setToolTip(tr("feeds.tip_next_article"))
     btn_next_item.setVisible(False)
     btn_next_item.clicked.connect(win.feeds_select_next_item)
     reader_toolbar.addWidget(btn_next_item)
 
-    reader_toolbar.addSpacing(4)
+    font_pill = QFrame(right_panel)
+    font_pill.setObjectName("FeedsFontPill")
+    font_pill_lay = QHBoxLayout(font_pill)
+    font_pill_lay.setContentsMargins(2, 1, 2, 1)
+    font_pill_lay.setSpacing(1)
 
-    btn_font_dec = QPushButton("A−", right_panel)
+    btn_font_dec = QPushButton("A−", font_pill)
     btn_font_dec.setObjectName("btn_feeds_font_dec")
-    btn_font_dec.setProperty("variant", "secondary")
-    btn_font_dec.setFixedSize(32, 28)
+    btn_font_dec.setFixedSize(26, 22)
     btn_font_dec.setToolTip(tr("feeds.tip_font_dec"))
     btn_font_dec.setCursor(Qt.CursorShape.PointingHandCursor)
     btn_font_dec.clicked.connect(lambda: win.feeds_adjust_reader_font_scale(-10))
-    reader_toolbar.addWidget(btn_font_dec)
+    font_pill_lay.addWidget(btn_font_dec)
 
-    btn_font_reset = QPushButton("100%", right_panel)
+    btn_font_reset = QPushButton("100%", font_pill)
     btn_font_reset.setObjectName("btn_feeds_font_reset")
-    btn_font_reset.setProperty("variant", "secondary")
-    btn_font_reset.setFixedHeight(28)
-    btn_font_reset.setMinimumWidth(48)
+    btn_font_reset.setFixedSize(42, 22)
     btn_font_reset.setToolTip(tr("feeds.tip_font_reset"))
     btn_font_reset.setCursor(Qt.CursorShape.PointingHandCursor)
     btn_font_reset.clicked.connect(win.feeds_reset_reader_font_scale)
-    reader_toolbar.addWidget(btn_font_reset)
+    font_pill_lay.addWidget(btn_font_reset)
 
-    btn_font_inc = QPushButton("A+", right_panel)
+    btn_font_inc = QPushButton("A+", font_pill)
     btn_font_inc.setObjectName("btn_feeds_font_inc")
-    btn_font_inc.setProperty("variant", "secondary")
-    btn_font_inc.setFixedSize(32, 28)
+    btn_font_inc.setFixedSize(26, 22)
     btn_font_inc.setToolTip(tr("feeds.tip_font_inc"))
     btn_font_inc.setCursor(Qt.CursorShape.PointingHandCursor)
     btn_font_inc.clicked.connect(lambda: win.feeds_adjust_reader_font_scale(10))
-    reader_toolbar.addWidget(btn_font_inc)
+    font_pill_lay.addWidget(btn_font_inc)
+
+    reader_toolbar.addWidget(font_pill)
 
     reader_toolbar.addStretch(1)
 

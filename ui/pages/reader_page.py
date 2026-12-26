@@ -18,7 +18,6 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QProgressBar,
     QPushButton,
-    QSplitter,
     QTableWidget,
     QTreeWidget,
     QVBoxLayout,
@@ -28,7 +27,7 @@ from PyQt6.QtWidgets import (
 from core.i18n import tr
 from ui.pages.refs import ReaderPageRefs
 from ui.svg_icons import SvgIconButton
-from ui.theme import BadgeButton, FormatComboBox, RoundedRowDelegate
+from ui.theme import BadgeButton, FormatComboBox, RoundedRowDelegate, create_splitter
 
 READER_BOOKS_MIME_TYPE = "application/x-fbc-reader-books"
 _ROLE_READER_BOOK = Qt.ItemDataRole.UserRole + 10
@@ -300,9 +299,7 @@ def build_reader_page(win: Any, parent: QWidget) -> ReaderPageRefs:
     table_lay.setContentsMargins(16, 16, 16, 16)
     table_lay.setSpacing(10)
 
-    reader_splitter = QSplitter(Qt.Orientation.Horizontal)
-    reader_splitter.setChildrenCollapsible(False)
-    reader_splitter.setHandleWidth(6)
+    reader_splitter = create_splitter(Qt.Orientation.Horizontal)
 
     # Левая панель: дерево папок устройства
     reader_folder_panel = QWidget()

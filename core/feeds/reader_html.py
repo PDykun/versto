@@ -237,10 +237,10 @@ def article_to_reader_html(article: WebArticle) -> str:
 def _theme_css(colors: Mapping[str, str], font_scale: int) -> str:
     scale = clamp_reader_font_scale(font_scale)
     base_pt = round(11.0 * scale / 100.0, 2)
-    h1_pt = round(base_pt * 1.55, 2)
-    h2_pt = round(base_pt * 1.28, 2)
-    h3_pt = round(base_pt * 1.12, 2)
-    meta_pt = round(max(8.5, base_pt * 0.86), 2)
+    h1_pt = round(base_pt * 1.38, 2)
+    h2_pt = round(base_pt * 1.22, 2)
+    h3_pt = round(base_pt * 1.10, 2)
+    meta_pt = round(max(8.5, base_pt * 0.85), 2)
     code_pt = round(max(8.5, base_pt * 0.90), 2)
 
     text = colors.get("text", "#E6E8EE")
@@ -251,26 +251,26 @@ def _theme_css(colors: Mapping[str, str], font_scale: int) -> str:
     banner_bg = colors.get("banner_bg", "#222732")
 
     return (
-        f"body {{ color: {text}; font-size: {base_pt}pt; line-height: 165%; margin: 14px 18px 24px 18px; }}\n"
-        f"h1.article-title {{ font-size: {h1_pt}pt; font-weight: 700; margin: 0 0 8px 0; color: {text}; }}\n"
-        f".article-meta {{ font-size: {meta_pt}pt; color: {muted}; margin: 0 0 14px 0; "
-        f"padding-bottom: 10px; border-bottom: 1px solid {border}; }}\n"
-        f".article-notice {{ font-size: {meta_pt}pt; color: {muted}; background-color: {banner_bg}; "
-        f"border-left: 3px solid {accent}; padding: 8px 12px; margin: 0 0 14px 0; }}\n"
-        f"h2 {{ font-size: {h2_pt}pt; font-weight: 700; margin: 18px 0 8px 0; color: {text}; }}\n"
-        f"h3, h4 {{ font-size: {h3_pt}pt; font-weight: 600; margin: 14px 0 6px 0; color: {text}; }}\n"
-        f"p {{ margin: 0 0 11px 0; }}\n"
+        f"body {{ color: {text}; font-size: {base_pt}pt; line-height: 132%; margin: 10px 14px 20px 14px; }}\n"
+        f"h1.article-title {{ font-size: {h1_pt}pt; font-weight: 700; line-height: 118%; margin: 0 0 6px 0; color: {text}; }}\n"
+        f".article-meta {{ font-size: {meta_pt}pt; line-height: 125%; color: {muted}; margin: 0 0 12px 0; "
+        f"padding-bottom: 8px; border-bottom: 1px solid {border}; }}\n"
+        f".article-notice {{ font-size: {meta_pt}pt; line-height: 128%; color: {muted}; background-color: {banner_bg}; "
+        f"border-left: 3px solid {accent}; padding: 7px 10px; margin: 0 0 12px 0; }}\n"
+        f"h2 {{ font-size: {h2_pt}pt; font-weight: 700; line-height: 120%; margin: 14px 0 6px 0; color: {text}; }}\n"
+        f"h3, h4 {{ font-size: {h3_pt}pt; font-weight: 600; line-height: 122%; margin: 12px 0 4px 0; color: {text}; }}\n"
+        f"p {{ line-height: 132%; margin: 0 0 8px 0; }}\n"
         f"a {{ color: {accent}; text-decoration: none; }}\n"
-        f"blockquote {{ margin: 12px 0 12px 4px; padding: 6px 12px; border-left: 3px solid {accent}; "
+        f"blockquote {{ line-height: 130%; margin: 10px 0 10px 4px; padding: 5px 10px; border-left: 3px solid {accent}; "
         f"color: {muted}; font-style: italic; }}\n"
-        f"pre {{ background-color: {code_bg}; padding: 10px 12px; margin: 12px 0; "
-        f"font-family: monospace; font-size: {code_pt}pt; white-space: pre-wrap; }}\n"
+        f"pre {{ background-color: {code_bg}; padding: 8px 10px; margin: 10px 0; "
+        f"font-family: monospace; font-size: {code_pt}pt; line-height: 125%; white-space: pre-wrap; }}\n"
         f"code {{ background-color: {code_bg}; font-family: monospace; font-size: {code_pt}pt; }}\n"
-        f"ul, ol {{ margin: 8px 0 12px 18px; }}\n"
-        f"li {{ margin: 0 0 5px 0; }}\n"
-        f"hr {{ border: none; border-top: 1px solid {border}; margin: 16px 0; }}\n"
-        f"table {{ border-collapse: collapse; margin: 12px 0; width: 100%; }}\n"
-        f"th, td {{ border: 1px solid {border}; padding: 6px 8px; text-align: left; }}\n"
+        f"ul, ol {{ margin: 6px 0 10px 18px; }}\n"
+        f"li {{ line-height: 132%; margin: 0 0 4px 0; }}\n"
+        f"hr {{ border: none; border-top: 1px solid {border}; margin: 14px 0; }}\n"
+        f"table {{ border-collapse: collapse; margin: 10px 0; width: 100%; }}\n"
+        f"th, td {{ border: 1px solid {border}; padding: 5px 7px; text-align: left; }}\n"
         f"th {{ background-color: {code_bg}; font-weight: 600; }}\n"
         f".empty-box {{ text-align: center; margin-top: 48px; color: {muted}; }}\n"
         f".empty-title {{ font-size: {h2_pt}pt; font-weight: 600; color: {text}; margin-bottom: 6px; }}\n"

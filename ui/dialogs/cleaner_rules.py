@@ -19,7 +19,6 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QSpinBox,
-    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -39,6 +38,7 @@ from ui.dialogs.common import (
     apply_themed_dialog_style,
     show_themed_message,
 )
+from ui.theme import create_splitter
 
 
 class CleanerRulesDialog(QDialog):
@@ -121,7 +121,7 @@ class CleanerRulesDialog(QDialog):
 
         c_lay.addLayout(toolbar)
 
-        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter = create_splitter(Qt.Orientation.Horizontal)
 
         self.rules_list = QListWidget()
         self._list_style = ItemViewCheckboxProxyStyle("Fusion")

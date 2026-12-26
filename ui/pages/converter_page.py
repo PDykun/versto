@@ -11,7 +11,6 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
-    QSplitter,
     QStackedWidget,
     QTableWidget,
     QVBoxLayout,
@@ -27,6 +26,7 @@ from ui.theme import (
     RoundedRowDelegate,
     SvgIconButton,
     SvgIconLabel,
+    create_splitter,
 )
 from ui.widgets import CheckableHeaderView, ConverterInspectorPanel, ConverterQueueCardsView
 from ui.widgets.converter_inspector import INSPECTOR_WIDTH
@@ -469,10 +469,7 @@ def build_converter_page(win: Any, parent: QWidget) -> ConverterPageRefs:
     c_layout.setContentsMargins(16, 16, 16, 16)
     c_layout.setSpacing(0)
 
-    converter_splitter = QSplitter(Qt.Orientation.Horizontal, content_card)
-    converter_splitter.setObjectName("ConverterSplitter")
-    converter_splitter.setChildrenCollapsible(False)
-    converter_splitter.setHandleWidth(10)
+    converter_splitter = create_splitter(Qt.Orientation.Horizontal, content_card, object_name="ConverterSplitter")
 
     queue_host = QWidget(converter_splitter)
     table_col = QVBoxLayout(queue_host)

@@ -27,20 +27,20 @@ QSplitter::handle {
 
 QSplitter::handle:horizontal {
     width: 6px;
-    margin: 4px 2px;
-    border-radius: 2px;
+    margin: 10px 2px;
+    border-radius: 1px;
     background-color: {{divider_subtle}};
 }
 
 QSplitter::handle:vertical {
     height: 6px;
-    margin: 2px 4px;
-    border-radius: 2px;
+    margin: 2px 10px;
+    border-radius: 1px;
     background-color: {{divider_subtle}};
 }
 
 QSplitter::handle:hover {
-    background-color: rgba({{accent_rgb}}, 0.45);
+    background-color: rgba({{accent_rgb}}, 0.55);
 }
 
 QPushButton#AlphaBtn {
@@ -196,25 +196,45 @@ QLabel#LibraryFiltersTitle {
     background: transparent;
 }
 
-/* Вкладка «Периодика»: карточки колонок, узкий разделитель и компактные иконочные действия */
-QFrame#feeds_left_panel,
-QFrame#feeds_stream_panel,
-QFrame#feeds_right_panel {
-    background-color: {{surface_card}};
+/* Вкладка «Периодика»: компактный тулбар ридера, шрифт-пилюля и иконочные действия */
+QFrame#FeedsFontPill {
+    background-color: {{surface_alt}};
     border: 1px solid {{border_subtle}};
-    border-top: 1px solid {{border_top}};
-    border-radius: 11px;
+    border-radius: 7px;
 }
 
-QSplitter#feeds_splitter::handle:horizontal {
-    width: 4px;
-    margin: 8px 1px;
-    border-radius: 2px;
-    background-color: {{divider_subtle}};
+QPushButton#btn_feeds_font_dec,
+QPushButton#btn_feeds_font_reset,
+QPushButton#btn_feeds_font_inc {
+    background-color: transparent;
+    color: {{text_secondary}};
+    border: 1px solid transparent;
+    border-radius: 5px;
+    min-height: 22px;
+    max-height: 22px;
+    padding: 0px 4px;
+    font-size: 11px;
+    font-weight: 600;
 }
 
-QSplitter#feeds_splitter::handle:horizontal:hover {
-    background-color: rgba({{accent_rgb}}, 0.45);
+QPushButton#btn_feeds_font_dec:hover,
+QPushButton#btn_feeds_font_reset:hover,
+QPushButton#btn_feeds_font_inc:hover {
+    background-color: {{hover_overlay}};
+    color: {{text_primary}};
+}
+
+QPushButton#btn_feeds_font_dec:disabled,
+QPushButton#btn_feeds_font_reset:disabled,
+QPushButton#btn_feeds_font_inc:disabled {
+    color: {{text_disabled}};
+}
+
+QPushButton#btn_feeds_focus,
+QPushButton#btn_feeds_fetch_full {
+    padding: 0px 9px;
+    min-height: 24px;
+    max-height: 24px;
 }
 
 QPushButton#btn_feeds_prev_item,
@@ -225,10 +245,10 @@ QPushButton#btn_feeds_item_open {
     color: {{text_secondary}};
     border: 1px solid {{border_control}};
     border-radius: 7px;
-    min-width: 28px;
-    max-width: 28px;
-    min-height: 28px;
-    max-height: 28px;
+    min-width: 26px;
+    max-width: 26px;
+    min-height: 24px;
+    max-height: 24px;
     padding: 0px;
 }
 

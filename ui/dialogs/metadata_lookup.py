@@ -12,7 +12,6 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
-    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -31,6 +30,7 @@ from core.metadata_providers import (
     list_metadata_provider_ids,
 )
 from ui.dialogs.common import apply_themed_dialog_style
+from ui.theme import create_splitter
 
 
 class _HorizontalCoverScrollArea(QScrollArea):
@@ -236,9 +236,7 @@ class MetadataLookupDialog(QDialog):
         b_layout.setContentsMargins(16, 14, 16, 14)
         b_layout.setSpacing(10)
 
-        tables_splitter = QSplitter(Qt.Orientation.Vertical)
-        tables_splitter.setChildrenCollapsible(False)
-        tables_splitter.setHandleWidth(6)
+        tables_splitter = create_splitter(Qt.Orientation.Vertical)
 
         cand_pane = QWidget()
         cand_layout = QVBoxLayout(cand_pane)

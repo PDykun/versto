@@ -564,6 +564,20 @@ class TestFeedsUiIntegration(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(len(store.list_web_feed_items(states=("archived",))), 3)
 
+    def test_standard_splitter_handle_width_across_pages(self):
+        from ui.theme import STANDARD_SPLITTER_HANDLE_WIDTH
+
+        self.win.switch_page(PAGE_FEEDS_INDEX)
+        self.app.processEvents()
+        fv = self.win.views.feeds
+        cv = self.win.views.converter
+        lv = self.win.views.library
+        assert fv is not None and cv is not None and lv is not None
+
+        self.assertEqual(fv.feeds_splitter.handleWidth(), STANDARD_SPLITTER_HANDLE_WIDTH)
+        self.assertEqual(cv.converter_splitter.handleWidth(), STANDARD_SPLITTER_HANDLE_WIDTH)
+        self.assertEqual(lv.lib_main_splitter.handleWidth(), STANDARD_SPLITTER_HANDLE_WIDTH)
+
 
 if __name__ == "__main__":
     unittest.main()

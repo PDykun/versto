@@ -155,6 +155,8 @@ class TestReaderHtml(unittest.TestCase):
         self.assertIn("Краткий фрагмент", doc)
         self.assertIn("<p>Первый абзац.</p><p>Второй абзац.</p>", doc)
         self.assertIn("font-size: 13.2pt;", doc)
+        self.assertIn("line-height: 118%;", doc)
+        self.assertIn("line-height: 132%;", doc)
 
         full_url = _u("example.org", "/full")
         full_item = WebFeedItem(

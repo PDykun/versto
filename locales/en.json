@@ -3375,7 +3375,7 @@
     "tip_font_dec": "Decrease reader font size",
     "tip_font_reset": "Reset font scale (100%)",
     "tip_font_inc": "Increase reader font size",
-    "btn_fetch_full_text": "Fetch full text",
+    "btn_fetch_full_text": "Full text",
     "tip_fetch_full_text": "Fetch and cache the full article text from the original webpage",
     "btn_item_queue": "To digest",
     "btn_item_read": "Read",

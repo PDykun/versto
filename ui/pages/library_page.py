@@ -19,7 +19,6 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSplitter,
     QStackedWidget,
     QTextBrowser,
     QTreeWidget,
@@ -31,7 +30,7 @@ from core.i18n import tr
 from ui.dialogs.common import ItemViewCheckboxProxyStyle
 from ui.pages.refs import LibraryPageRefs
 from ui.svg_icons import SvgIconButton, SvgTextButton
-from ui.theme import BadgeButton, FormatComboBox, PillSelector
+from ui.theme import BadgeButton, FormatComboBox, PillSelector, create_splitter
 from ui.widgets import (
     FormatBadgesStrip,
     create_source_header_card,
@@ -1542,9 +1541,7 @@ def build_library_page(win, parent) -> LibraryPageRefs:
     local_card_lay.setContentsMargins(12, 12, 12, 12)
     local_card_lay.setSpacing(12)
 
-    lib_main_splitter = QSplitter(Qt.Orientation.Horizontal)
-    lib_main_splitter.setChildrenCollapsible(False)
-    lib_main_splitter.setHandleWidth(6)
+    lib_main_splitter = create_splitter(Qt.Orientation.Horizontal)
 
     (
         lib_left_panel,

@@ -15,7 +15,6 @@ from PyQt6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
-    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -26,6 +25,7 @@ from ui.dialogs.common import (
     apply_themed_dialog_style,
     create_segmented_tabs,
 )
+from ui.theme import create_splitter
 
 
 def _cleaner_scope_label(scope: str) -> str:
@@ -142,7 +142,7 @@ class CleanerMatchesPanel(QWidget):
         self.preview_box = QPlainTextEdit()
         self.preview_box.setReadOnly(True)
 
-        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter = create_splitter(Qt.Orientation.Horizontal)
         self.splitter.addWidget(self.match_list)
         self.splitter.addWidget(self.preview_box)
         self.splitter.setStretchFactor(0, 11)

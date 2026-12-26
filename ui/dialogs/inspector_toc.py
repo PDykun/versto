@@ -10,7 +10,6 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
-    QSplitter,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -19,6 +18,7 @@ from PyQt6.QtWidgets import (
 
 from core.i18n import tr
 from ui.dialogs.common import ask_themed_text
+from ui.theme import create_splitter
 
 
 class InspectorTocMixin:
@@ -93,7 +93,7 @@ class InspectorTocMixin:
             rp_l.addWidget(self.lbl_toc_blocks_hdr)
             rp_l.addWidget(self.toc_blocks_list, 1)
 
-            toc_splitter = QSplitter(Qt.Orientation.Horizontal)
+            toc_splitter = create_splitter(Qt.Orientation.Horizontal)
             toc_splitter.addWidget(self.toc_tree)
             toc_splitter.addWidget(right_pane)
             toc_splitter.setStretchFactor(0, 10)

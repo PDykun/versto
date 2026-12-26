@@ -12,7 +12,6 @@ from PyQt6.QtWidgets import (
     QListWidgetItem,
     QPlainTextEdit,
     QPushButton,
-    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -30,6 +29,7 @@ from ui.dialogs.batch_cleaner import (
 )
 from ui.dialogs.cleaner_rules import CleanerRulesDialog
 from ui.dialogs.common import ItemViewCheckboxProxyStyle
+from ui.theme import create_splitter
 
 
 class InspectorCleanerTypoMixin:
@@ -97,7 +97,7 @@ class InspectorCleanerTypoMixin:
         self.cleaner_preview = QPlainTextEdit()
         self.cleaner_preview.setReadOnly(True)
 
-        self._cleaner_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self._cleaner_splitter = create_splitter(Qt.Orientation.Horizontal)
         self._cleaner_splitter.addWidget(self.cleaner_list)
         self._cleaner_splitter.addWidget(self.cleaner_preview)
         self._cleaner_splitter.setStretchFactor(0, 11)
@@ -191,7 +191,7 @@ class InspectorCleanerTypoMixin:
         self.typo_diff_preview = QPlainTextEdit()
         self.typo_diff_preview.setReadOnly(True)
 
-        self._typo_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self._typo_splitter = create_splitter(Qt.Orientation.Horizontal)
         self._typo_splitter.addWidget(self.typo_samples_list)
         self._typo_splitter.addWidget(self.typo_diff_preview)
         self._typo_splitter.setStretchFactor(0, 10)
