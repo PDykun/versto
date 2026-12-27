@@ -9,6 +9,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.config import DEFAULT_OUTPUT_FORMAT, DEVICE_PROFILES
+from core.css_styles import (
+    DEFAULT_CSS_UI_STATE,
+    MONOCHROME_CSS_UI_STATE,
+    generate_css_content,
+)
 from core.fb2_genres import normalize_genre_list
 from core.fb2_processor import (
     apply_fb2_typography,
@@ -22,6 +27,7 @@ from core.fb2_processor import (
     save_cleaned_xml_to_source,
     write_session_cleaned_fb2,
 )
+from core.image_optimizer import get_display_color_palette
 from core.logger import get_logger
 from core.presets import (
     apply_preset_to_settings,
@@ -659,6 +665,44 @@ def group_items_by_effective_overrides(
     return list(groups.values())
 
 
+_CSS_COLOR_ADAPT_KEYS = (
+    "h1_cl",
+    "auth_cl",
+    "h2_cl",
+    "h3_cl",
+    "h4_cl",
+    "h5_cl",
+    "drop_color",
+    "anno_color",
+    "epi_color",
+    "poem_color",
+    "note_color",
+    "note_bg",
+    "note_border",
+    "img_cap_cl",
+)
+
+
+def _is_monochrome_settings(settings: Mapping[str, Any]) -> bool:
+    """Возвращает True, если экран в settings является монохромным."""
+    profile_id = str(settings.get("image_color_profile", "none") or "none").strip()
+    grayscale = str(settings.get("grayscale", "none") or "none").strip().lower() == "luma"
+    custom_prof = settings.get("image_color_profile_custom")
+    pal = get_display_color_palette(profile_id, grayscale=grayscale, custom_profile=custom_prof)
+    return str(pal.get("mode") or "") == "grayscale"
+
+
+def _adapt_css_state_for_screen(css_state: Mapping[str, Any] | None, *, monochrome: bool) -> dict[str, Any]:
+    """Адаптирует цветовые ключи css_ui_state под монохромный или цветной экран при отсутствии пресета."""
+    adapted = dict(DEFAULT_CSS_UI_STATE)
+    if isinstance(css_state, Mapping):
+        adapted.update(css_state)
+    palette_src = MONOCHROME_CSS_UI_STATE if monochrome else DEFAULT_CSS_UI_STATE
+    for key in _CSS_COLOR_ADAPT_KEYS:
+        adapted[key] = palette_src[key]
+    return adapted
+
+
 def build_override_app_settings(
     base_settings: Mapping[str, Any],
     *,
@@ -667,12 +711,14 @@ def build_override_app_settings(
     style_preset: str | None = None,
     presets_dir: str = "",
     bundled_presets_dir: str = "",
+    fonts_dir: str = "",
 ) -> tuple[dict[str, Any], str | None]:
     """Строит временную копию ``app_settings`` и CSS для книги/группы с переопределениями без мутации ``base_settings``.
 
     Порядок приоритета: ``base_settings`` → ``style_preset`` → явный ``device_profile`` → явный ``output_format``.
     Если переопределён только ``device_profile`` (без ``style_preset``) и профиль отличается от базового,
-    подтягиваются визуальный стиль и CSS из эталонного пресета этого устройства.
+    подтягиваются визуальный стиль и CSS из эталонного пресета этого устройства; при отсутствии пресета
+    цвета ``css_ui_state`` адаптируются под монохромный/цветной экран целевого устройства и генерируется CSS.
     """
     eff_settings: dict[str, Any] = copy.deepcopy(dict(base_settings))
     override_css: str | None = None
@@ -693,6 +739,7 @@ def build_override_app_settings(
 
     clean_profile = str(device_profile or "").strip().lower()
     if clean_profile:
+        dev_payload = None
         if not clean_preset and clean_profile != base_profile and (presets_dir or bundled_presets_dir):
             dev_payload = find_preset_for_device_profile(
                 presets_dir,
@@ -709,6 +756,16 @@ def build_override_app_settings(
                     override_css = dev_css
         if clean_profile != str(eff_settings.get("device_profile", "custom") or "custom").strip().lower():
             apply_device_profile_to_settings(eff_settings, clean_profile)
+        if not clean_preset and clean_profile != base_profile and not isinstance(dev_payload, dict):
+            base_mono = _is_monochrome_settings(base_settings)
+            target_mono = _is_monochrome_settings(eff_settings)
+            if target_mono != base_mono:
+                adapted_css_state = _adapt_css_state_for_screen(
+                    eff_settings.get("css_ui_state"),
+                    monochrome=target_mono,
+                )
+                eff_settings["css_ui_state"] = adapted_css_state
+                override_css = generate_css_content(adapted_css_state, fonts_dir)
 
     clean_format = str(output_format or "").strip().lower()
     if clean_format:

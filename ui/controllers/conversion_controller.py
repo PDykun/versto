@@ -111,6 +111,7 @@ class ConversionController(ContextAwareController):
             style_preset=ovr_preset,
             presets_dir=getattr(self, "presets_dir", ""),
             bundled_presets_dir=getattr(self, "bundled_presets_dir", ""),
+            fonts_dir=getattr(self, "fonts_dir", ""),
         )
         grp_tmp = tempfile.mkdtemp(prefix="versto_ovr_")
         temp_dirs.append(grp_tmp)

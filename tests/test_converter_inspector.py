@@ -307,6 +307,92 @@ class TestPerBookOverridesHeadless(unittest.TestCase):
         self.assertIsNone(groups[1]["override_output_format"])
         self.assertEqual(groups[2]["override_output_format"], "epub3")
 
+    def test_build_override_fallback_color_adaptation_when_no_preset_exists(self):
+        # 1) Монохромный Kindle -> цветной reMarkable без пресетов на диске
+        base_bw = {
+            "device_profile": "kindle_scribe_2024",
+            "output_format": "kfx",
+            "grayscale": "luma",
+            "image_color_profile": "eink_bw",
+            "css_ui_state": {"h1_cl": "black", "drop_color": "black", "note_bg": "#f4f4f4"},
+        }
+        eff_color, css_color = build_override_app_settings(
+            base_bw,
+            device_profile="remarkable",
+            output_format=None,
+            style_preset=None,
+            presets_dir="",
+            bundled_presets_dir="",
+        )
+        self.assertEqual(eff_color["device_profile"], "remarkable")
+        self.assertEqual(eff_color["css_ui_state"]["h1_cl"], "red")
+        self.assertEqual(eff_color["css_ui_state"]["drop_color"], "red")
+        self.assertEqual(eff_color["css_ui_state"]["note_bg"], "#e6e6fa")
+        self.assertIsNotNone(css_color)
+        self.assertIn("color: red", css_color or "")
+
+        # 2) Цветной reMarkable -> монохромный Kindle без пресетов на диске
+        base_color = {
+            "device_profile": "remarkable",
+            "output_format": "pdf",
+            "grayscale": "none",
+            "image_color_profile": "eink_gallery3",
+            "css_ui_state": {"h1_cl": "red", "drop_color": "red", "note_bg": "#e6e6fa"},
+        }
+        eff_bw, css_bw = build_override_app_settings(
+            base_color,
+            device_profile="kindle_scribe_2024",
+            output_format=None,
+            style_preset=None,
+            presets_dir="",
+            bundled_presets_dir="",
+        )
+        self.assertEqual(eff_bw["device_profile"], "kindle_scribe_2024")
+        self.assertEqual(eff_bw["css_ui_state"]["h1_cl"], "black")
+        self.assertEqual(eff_bw["css_ui_state"]["drop_color"], "black")
+        self.assertEqual(eff_bw["css_ui_state"]["note_bg"], "#f4f4f4")
+        self.assertIsNotNone(css_bw)
+        self.assertIn("color: black", css_bw or "")
+
+    def test_preset_metadata_cache_hits_and_invalidates_on_change(self):
+        from core import presets as presets_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            presets_mod.clear_presets_cache(tmp)
+            presets_mod.save_preset(
+                tmp,
+                "My Custom Preset",
+                {"device_profile": "remarkable", "output_format": "pdf"},
+                ".dropcap { color: red; }\n",
+            )
+            with patch.object(presets_mod, "load_preset_file", wraps=presets_mod.load_preset_file) as spy_load:
+                p1 = presets_mod.find_preset_payload_by_name(tmp, "My Custom Preset")
+                self.assertIsNotNone(p1)
+                self.assertEqual(spy_load.call_count, 1)
+
+                # Повторный поиск по имени и по профилю берётся из кэша (без повторного чтения JSON)
+                p2 = presets_mod.find_preset_payload_by_name(tmp, "My Custom Preset")
+                p3 = presets_mod.find_preset_for_device_profile(tmp, "remarkable")
+                self.assertEqual(spy_load.call_count, 1)
+                self.assertEqual(p2["settings"]["output_format"], "pdf")
+                self.assertEqual(p3["name"], "My Custom Preset")
+
+                # Мутация возвращённого словаря не портит кэш
+                p2["settings"]["output_format"] = "epub"
+                p4 = presets_mod.find_preset_payload_by_name(tmp, "My Custom Preset")
+                self.assertEqual(p4["settings"]["output_format"], "pdf")
+
+                # Пересохранение пресета инвалидирует кэш
+                presets_mod.save_preset(
+                    tmp,
+                    "My Custom Preset",
+                    {"device_profile": "remarkable", "output_format": "epub3"},
+                    ".dropcap { color: blue; }\n",
+                )
+                p5 = presets_mod.find_preset_payload_by_name(tmp, "My Custom Preset")
+                self.assertEqual(spy_load.call_count, 2)
+                self.assertEqual(p5["settings"]["output_format"], "epub3")
+
     def test_build_book_overrides_changes(self):
         files_data = {
             "a": _make_queue_entry("a", "/tmp/a.fb2", "A", "Author"),

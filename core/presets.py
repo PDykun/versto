@@ -2,6 +2,7 @@ import copy
 import json
 import os
 import re
+import threading
 
 from core.config import DEVICE_PROFILES, atomic_write_text
 from core.css_styles import CUSTOM_CSS_MARKER, sanitize_custom_css, sanitize_preset_css
@@ -216,12 +217,25 @@ def load_preset_file(filepath):
     }
 
 
-def list_presets(presets_dir):
-    """Возвращает отсортированный список доступных пользовательских пресетов."""
+_PRESETS_DIR_CACHE_LOCK = threading.RLock()
+_PRESETS_DIR_CACHE: dict[str, tuple[tuple[tuple[str, int, int], ...], list[dict]]] = {}
+
+
+def clear_presets_cache(presets_dir=None):
+    """Очищает кэш метаданных пресетов (для конкретной папки или полностью)."""
+    with _PRESETS_DIR_CACHE_LOCK:
+        if presets_dir:
+            _PRESETS_DIR_CACHE.pop(os.path.abspath(presets_dir), None)
+        else:
+            _PRESETS_DIR_CACHE.clear()
+
+
+def _get_cached_dir_presets(presets_dir):
+    """Возвращает кэшированный список пресетов с payload из presets_dir, валидируемый по mtime_ns и размеру."""
     if not presets_dir or not os.path.isdir(presets_dir):
         return []
-    # При наличии пары <stem>.verstopreset.json и <stem>.fbcpreset.json приоритет у нового формата
-    raw_files = sorted(os.listdir(presets_dir))
+    abs_dir = os.path.abspath(presets_dir)
+    raw_files = sorted(os.listdir(abs_dir))
     preferred_by_stem = {}
     for fname in raw_files:
         if not is_preset_filename(fname):
@@ -231,23 +245,50 @@ def list_presets(presets_dir):
         if stem_key not in preferred_by_stem or is_new:
             preferred_by_stem[stem_key] = fname
 
-    items = []
+    sig_items = []
+    selected_files = []
     for fname in sorted(preferred_by_stem.values()):
-        fp = os.path.join(presets_dir, fname)
+        fp = os.path.join(abs_dir, fname)
+        try:
+            st = os.stat(fp)
+        except OSError:
+            continue
         if not os.path.isfile(fp):
             continue
+        sig_items.append((fname, st.st_mtime_ns, st.st_size))
+        selected_files.append((fname, fp))
+    dir_sig = tuple(sig_items)
+
+    with _PRESETS_DIR_CACHE_LOCK:
+        cached = _PRESETS_DIR_CACHE.get(abs_dir)
+        if cached is not None and cached[0] == dir_sig:
+            return cached[1]
+
+    entries = []
+    for fname, fp in selected_files:
         try:
             payload = load_preset_file(fp)
-            items.append({
+            entries.append({
                 "name": payload["name"],
                 "path": fp,
                 "filename": fname,
+                "payload": payload,
             })
         except Exception as e:
             logger.debug("Пропущен некорректный файл пресета %s: %s", fname, e)
             continue
-    items.sort(key=lambda x: x["name"].lower())
-    return items
+    entries.sort(key=lambda x: x["name"].lower())
+    with _PRESETS_DIR_CACHE_LOCK:
+        _PRESETS_DIR_CACHE[abs_dir] = (dir_sig, entries)
+    return entries
+
+
+def list_presets(presets_dir):
+    """Возвращает отсортированный список доступных пользовательских пресетов."""
+    return [
+        {"name": e["name"], "path": e["path"], "filename": e["filename"]}
+        for e in _get_cached_dir_presets(presets_dir)
+    ]
 
 
 def save_preset(presets_dir, name, app_settings, css_content=""):
@@ -257,12 +298,14 @@ def save_preset(presets_dir, name, app_settings, css_content=""):
     filename = slugify_preset_name(payload["name"]) + PRESET_FILE_EXT
     target_path = os.path.join(presets_dir, filename)
     atomic_write_text(target_path, json.dumps(payload, ensure_ascii=False, indent=2))
+    clear_presets_cache(presets_dir)
     return target_path
 
 
 def delete_preset(filepath):
     if filepath and os.path.isfile(filepath):
         os.remove(filepath)
+        clear_presets_cache(os.path.dirname(filepath))
         return True
     return False
 
@@ -365,63 +408,50 @@ def restore_builtin_preset(presets_dir, bundled_dir, name=None, filename=None):
     target_path = os.path.join(presets_dir, target_name)
     with open(builtin_fp, encoding="utf-8") as sf:
         atomic_write_text(target_path, sf.read())
+    clear_presets_cache(presets_dir)
     return payload["name"], target_path, payload
 
 
 def find_preset_payload_by_name(presets_dir, preset_name, *, bundled_presets_dir=""):
-    """Находит и загружает пресет по точному названию (без учёта регистра)."""
+    """Находит и загружает пресет по точному названию (без учёта регистра) с использованием кэша."""
     target_low = str(preset_name or "").strip().lower()
     if not target_low:
         return None
-    if presets_dir and os.path.isdir(presets_dir):
-        for entry in list_presets(presets_dir):
+    for directory in (presets_dir, bundled_presets_dir):
+        if not directory or not os.path.isdir(directory):
+            continue
+        for entry in _get_cached_dir_presets(directory):
             if str(entry.get("name") or "").strip().lower() == target_low:
-                try:
-                    return load_preset_file(entry["path"])
-                except Exception as exc:
-                    logger.warning("Не удалось загрузить пресет '%s': %s", preset_name, exc)
-                    return None
-    if bundled_presets_dir and os.path.isdir(bundled_presets_dir):
-        builtin_fp = find_builtin_preset_path(bundled_presets_dir, name=preset_name)
-        if builtin_fp:
-            try:
-                return load_preset_file(builtin_fp)
-            except Exception as exc:
-                logger.warning("Не удалось загрузить встроенный пресет '%s': %s", preset_name, exc)
+                return copy.deepcopy(entry["payload"])
     return None
 
 
 def find_preset_for_device_profile(presets_dir, device_profile, *, bundled_presets_dir=""):
-    """Находит пресет, соответствующий ``device_profile`` (с приоритетом эталонного файла)."""
+    """Находит пресет, соответствующий ``device_profile`` (с приоритетом эталонного файла и кэшем)."""
     target_profile = str(device_profile or "").strip().lower()
     if not target_profile or target_profile == "custom":
         return None
 
     builtin_stems: set[str] = set()
     if bundled_presets_dir and os.path.isdir(bundled_presets_dir):
-        for fname in os.listdir(bundled_presets_dir):
-            if is_preset_filename(fname):
-                builtin_stems.add(strip_preset_ext(fname).lower())
+        for entry in _get_cached_dir_presets(bundled_presets_dir):
+            builtin_stems.add(strip_preset_ext(entry.get("filename") or "").lower())
 
     def _scan_dir(directory: str):
         if not directory or not os.path.isdir(directory):
             return None
         fallback_payload = None
-        for entry in list_presets(directory):
-            try:
-                payload = load_preset_file(entry["path"])
-            except Exception as exc:
-                logger.debug("Пропущен некорректный пресет %s: %s", entry.get("filename"), exc)
-                continue
+        for entry in _get_cached_dir_presets(directory):
+            payload = entry["payload"]
             prof = str((payload.get("settings") or {}).get("device_profile") or "").strip().lower()
             if prof != target_profile:
                 continue
             stem = strip_preset_ext(entry.get("filename") or "").lower()
             if not builtin_stems or stem in builtin_stems:
-                return payload
+                return copy.deepcopy(payload)
             if fallback_payload is None:
                 fallback_payload = payload
-        return fallback_payload
+        return copy.deepcopy(fallback_payload) if fallback_payload is not None else None
 
     found = _scan_dir(presets_dir)
     if found is not None:

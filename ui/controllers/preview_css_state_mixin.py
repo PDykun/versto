@@ -6,11 +6,12 @@ import os
 
 from core.config import atomic_write_text
 from core.css_preview import (
-    generate_css_content as build_css_content,
-)
-from core.css_preview import (
+    extract_title_style_params,
     get_default_css_ui_state,
     parse_css_file_to_state,
+)
+from core.css_preview import (
+    generate_css_content as build_css_content,
 )
 from core.error_messages import format_user_error
 from core.i18n import (
@@ -354,15 +355,6 @@ class PreviewCssStateMixin:
             return False
 
     def _get_title_style_params(self):
-        v = _cssv(self)
-        if v is None:
+        if _cssv(self) is None:
             return {}
-        return {
-            "h1_sz": v.h1_sz_cb.currentText(),
-            "h1_cl": v.h1_cl_cb.get(),
-            "h1_al": self._get_combo_data(v.h1_al_cb, "center"),
-            "auth_sz": v.auth_sz_cb.currentText(),
-            "auth_cl": v.auth_cl_cb.get(),
-            "auth_al": self._get_combo_data(v.auth_al_cb, "center"),
-            "auth_style": self._get_combo_data(v.auth_style_cb, "italic"),
-        }
+        return extract_title_style_params({"css_ui_state": self._get_css_ui_state()})

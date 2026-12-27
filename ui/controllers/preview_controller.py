@@ -358,6 +358,7 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
                 style_preset=ovr["style_preset"],
                 presets_dir=str(getattr(self, "presets_dir", "") or ""),
                 bundled_presets_dir=str(getattr(self, "bundled_presets_dir", "") or ""),
+                fonts_dir=str(getattr(self, "fonts_dir", "") or ""),
             )
             eff_css_state = dict(base_css_state)
             ovr_css_ui = eff_settings.get("css_ui_state")
