@@ -17,8 +17,8 @@ from core.config import (
     update_fbc_config_file,
 )
 from core.cover_studio import TEMPLATES as COVER_TEMPLATES
+from core.css_preview import extract_title_style_params, get_default_css_ui_state
 from core.css_preview import generate_css_content as build_css_content
-from core.css_preview import get_default_css_ui_state
 from core.logger import get_logger
 from core.metadata_lookup import (
     DEFAULT_ENABLED_PROVIDERS,
@@ -379,21 +379,7 @@ class WatchStateStore:
             self.save()
 
 
-def _extract_title_style_params(app_settings):
-    css_state = app_settings.get("css_ui_state")
-    if not isinstance(css_state, dict):
-        css_state = get_default_css_ui_state()
-    else:
-        css_state = {**get_default_css_ui_state(), **css_state}
-    return {
-        "h1_sz": css_state.get("h1_sz", "150%"),
-        "h1_cl": css_state.get("h1_cl", "black"),
-        "h1_al": css_state.get("h1_al", "center"),
-        "auth_sz": css_state.get("auth_sz", "110%"),
-        "auth_cl": css_state.get("auth_cl", "dimgray"),
-        "auth_al": css_state.get("auth_al", "center"),
-        "auth_style": css_state.get("auth_style", "italic"),
-    }
+_extract_title_style_params = extract_title_style_params
 
 
 def build_isolated_conversion_env(

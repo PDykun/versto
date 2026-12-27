@@ -333,15 +333,59 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
         self._book_preview_cache = (key, book_preview)
         return book_preview
 
-    def _build_full_preview_html(self, for_browser=False):
-        st = self._get_css_ui_state()
-        font_families = {
-            "para": self.resolve_font_family(st["font_para"]),
-            "title": self.resolve_font_family(st["font_title"]),
-            "author": self.resolve_font_family(st["font_author"]),
-            "drop": self.resolve_font_family(st["font_drop"]),
+    def _resolve_preview_context(self, selected_data=None, mode=None):
+        """Вычисляет эффективные настройки, CSS и устройство для E-Ink превью с учётом per-book overrides.
+
+        Не мутирует self.app_settings и виджеты редактора CSS.
+        """
+        from core.css_preview import generate_css_content as build_css_content
+        from core.queue_models import normalize_book_overrides
+        from core.queue_services import build_override_app_settings, has_book_overrides
+        from core.style_presets import resolve_active_preview_device
+
+        raw_mode = mode if mode is not None else getattr(self, "preview_source_mode", "book")
+        eff_mode = "sample" if str(raw_mode or "book").strip().lower() == "sample" else "book"
+        if selected_data is None and eff_mode == "book":
+            selected_data = self._get_selected_book_data()
+
+        base_css_state = self._get_css_ui_state()
+        if eff_mode == "book" and isinstance(selected_data, dict) and has_book_overrides(selected_data):
+            ovr = normalize_book_overrides(selected_data.get("overrides"))
+            eff_settings, css_override = build_override_app_settings(
+                self.app_settings,
+                device_profile=ovr["device_profile"],
+                output_format=ovr["output_format"],
+                style_preset=ovr["style_preset"],
+                presets_dir=str(getattr(self, "presets_dir", "") or ""),
+                bundled_presets_dir=str(getattr(self, "bundled_presets_dir", "") or ""),
+            )
+            eff_css_state = dict(base_css_state)
+            ovr_css_ui = eff_settings.get("css_ui_state")
+            if isinstance(ovr_css_ui, dict):
+                eff_css_state.update(ovr_css_ui)
+            if isinstance(css_override, str) and css_override.strip():
+                eff_css_text = css_override
+            else:
+                eff_css_text = build_css_content(eff_css_state, getattr(self, "fonts_dir", ""))
+            is_overridden = True
+        else:
+            eff_settings = self.app_settings
+            eff_css_state = base_css_state
+            eff_css_text = self.generate_css_content()
+            is_overridden = False
+
+        active_dev = resolve_active_preview_device(eff_settings)
+        return {
+            "mode": eff_mode,
+            "selected_data": selected_data,
+            "eff_settings": eff_settings,
+            "eff_css_state": eff_css_state,
+            "eff_css_text": eff_css_text,
+            "active_dev": active_dev,
+            "is_overridden": is_overridden,
         }
-        svg_mode = tr("preview.svg_raster") if self.app_settings.get("rasterize_svg") == "true" else tr("preview.svg_vector")
+
+    def _build_full_preview_html(self, for_browser=False):
         mode = getattr(self, "preview_source_mode", "book")
         book_preview = None
         selected_data = self._get_selected_book_data() if mode == "book" else None
@@ -350,6 +394,19 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
         else:
             self._book_preview_req_id = getattr(self, "_book_preview_req_id", 0) + 1
             self._book_preview_inflight_key = None
+
+        ctx = self._resolve_preview_context(selected_data=selected_data, mode=mode)
+        st = ctx["eff_css_state"]
+        eff_settings = ctx["eff_settings"]
+        active_dev = ctx["active_dev"]
+
+        font_families = {
+            "para": self.resolve_font_family(st["font_para"]),
+            "title": self.resolve_font_family(st["font_title"]),
+            "author": self.resolve_font_family(st["font_author"]),
+            "drop": self.resolve_font_family(st["font_drop"]),
+        }
+        svg_mode = tr("preview.svg_raster") if eff_settings.get("rasterize_svg") == "true" else tr("preview.svg_vector")
 
         self._sync_preview_book_combo(mode, selected_data)
         if (_pv(self) is not None):
@@ -361,14 +418,11 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             else:
                 _pv(self).lbl_preview_source.setText(tr("preview.info_bar"))
 
-        from core.style_presets import resolve_active_preview_device
-
-        vig_enabled = str(self.app_settings.get("vignettes_enabled", "false")).strip().lower() == "true"
-        vig_slots = self.app_settings.get("vignettes_slots") if vig_enabled else None
+        vig_enabled = str(eff_settings.get("vignettes_enabled", "false")).strip().lower() == "true"
+        vig_slots = eff_settings.get("vignettes_slots") if vig_enabled else None
         vig_base = os.path.dirname(os.path.abspath(self._get_vignettes_dir()))
         display_mode = str(self.app_settings.get("preview_display_mode", "eink") or "eink").lower()
-        active_dev = resolve_active_preview_device(self.app_settings)
-        annotation_enable = str(self.app_settings.get("annotation_enable", "true")).lower() != "false"
+        annotation_enable = str(eff_settings.get("annotation_enable", "true")).lower() != "false"
         vp_w, vp_h = (0, 0)
         frame_widget = ((_pv(self)).reader_device_frame if (_pv(self)) is not None else None)
         if frame_widget is not None and hasattr(frame_widget, "screen_size"):
@@ -388,13 +442,13 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             self.app_name, self.app_version,
             p_align_txt, img_align_txt,
             for_browser=for_browser,
-            grayscale=(self.app_settings.get("grayscale", "none") == "luma"),
+            grayscale=(eff_settings.get("grayscale", "none") == "luma"),
             book_preview=book_preview,
-            dropcaps_enable=(str(self.app_settings.get("dropcaps_enable", "true")).lower() == "true"),
+            dropcaps_enable=(str(eff_settings.get("dropcaps_enable", "true")).lower() == "true"),
             use_web_engine=bool((_pv(self)).preview_is_webengine if (_pv(self)) is not None else False),
-            image_color_profile=self.app_settings.get("image_color_profile", "none"),
+            image_color_profile=eff_settings.get("image_color_profile", "none"),
             simulate_eink=(str(self.app_settings.get("preview_simulate_eink", "true")).lower() == "true"),
-            image_color_profile_custom=self.app_settings.get("image_color_profile_custom"),
+            image_color_profile_custom=eff_settings.get("image_color_profile_custom"),
             vignettes_enabled=vig_enabled,
             vignettes_slots=vig_slots,
             vignettes_base_dir=vig_base,
@@ -419,6 +473,8 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             self._preview_dirty = True
             return
         self._preview_dirty = False
+        if hasattr(self, "sync_preview_stage_from_settings"):
+            self.sync_preview_stage_from_settings()
         try:
             html = self._call_host_or_self("_build_full_preview_html", for_browser=False)
             if hasattr(_pv(self).preview_browser, "set_preview_html"):
@@ -486,15 +542,13 @@ class PreviewController(PreviewAssetsMixin, PreviewCssStateMixin, StylesStudioMi
             _pv(self).real_preview_widget.set_error(tr("preview.err_fbc_missing"))
             return
 
-        from core.style_presets import resolve_active_preview_device
-
-        css_content = self.generate_css_content()
-        active_dev = resolve_active_preview_device(self.app_settings)
+        ctx = self._resolve_preview_context()
+        css_content = ctx["eff_css_text"]
+        active_dev = ctx["active_dev"]
         device_frame_id = str(active_dev.get("profile_id") or active_dev.get("id") or "custom")
         display_mode = str(self.app_settings.get("preview_display_mode", "eink") or "eink").lower()
-        mode = getattr(self, "preview_source_mode", "book")
-        selected_data = self._get_selected_book_data() if mode == "book" else None
-        settings_snap = dict(self.app_settings)
+        selected_data = ctx["selected_data"] if ctx["mode"] == "book" else None
+        settings_snap = dict(ctx["eff_settings"])
         base_dir = getattr(self, "base_dir", "") or ""
         app_name = getattr(self, "app_name", "Versto")
 

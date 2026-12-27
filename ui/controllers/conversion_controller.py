@@ -7,6 +7,8 @@ from PyQt6.QtCore import Qt, QTimer
 from core.comic_converter import is_comic_convertible_format
 from core.comic_importer import is_comic_book_data
 from core.config import DEFAULT_OUTPUT_FORMAT, is_library_book_item
+from core.css_preview import extract_title_style_params
+from core.css_preview import generate_css_content as build_css_content
 from core.error_messages import format_user_error
 from core.fb2_processor import copy_meta_dict
 from core.fb2cng_yaml_config import atomic_write_text, update_fbc_config_file
@@ -96,15 +98,19 @@ class ConversionController(ContextAwareController):
         }
 
     def _materialize_override_group_config(self, grp, temp_dirs):
-        """Создаёт временный изолированный config.yaml и CSS для группы с переопределениями."""
+        """Создаёт временный изолированный config.yaml, CSS и title_style_params для группы с переопределениями."""
         if not grp.get("has_overrides"):
-            return dict(self.app_settings), self.fbc_config_path
+            return dict(self.app_settings), self.fbc_config_path, None
+        ovr_dev = grp.get("override_device_profile") if "override_device_profile" in grp else grp.get("device_profile")
+        ovr_fmt = grp.get("override_output_format") if "override_output_format" in grp else grp.get("output_format")
+        ovr_preset = grp.get("override_style_preset") if "override_style_preset" in grp else grp.get("style_preset")
         eff_settings, ovr_css = build_override_app_settings(
             self.app_settings,
-            device_profile=grp.get("device_profile"),
-            output_format=grp.get("output_format"),
-            style_preset=grp.get("style_preset"),
+            device_profile=ovr_dev,
+            output_format=ovr_fmt,
+            style_preset=ovr_preset,
             presets_dir=getattr(self, "presets_dir", ""),
+            bundled_presets_dir=getattr(self, "bundled_presets_dir", ""),
         )
         grp_tmp = tempfile.mkdtemp(prefix="versto_ovr_")
         temp_dirs.append(grp_tmp)
@@ -117,6 +123,12 @@ class ConversionController(ContextAwareController):
         if ovr_css is not None:
             grp_css = os.path.join(grp_tmp, "ebook_styles.css")
             atomic_write_text(grp_css, ovr_css)
+        elif (
+            isinstance(eff_settings.get("css_ui_state"), dict)
+            and eff_settings.get("css_ui_state") != self.app_settings.get("css_ui_state")
+        ):
+            grp_css = os.path.join(grp_tmp, "ebook_styles.css")
+            atomic_write_text(grp_css, build_css_content(eff_settings["css_ui_state"], getattr(self, "fonts_dir", "")))
         else:
             grp_css = getattr(self, "css_path", "")
         update_fbc_config_file(
@@ -125,7 +137,12 @@ class ConversionController(ContextAwareController):
             eff_settings,
             bundle_dir=getattr(self, "bundle_dir", ""),
         )
-        return eff_settings, grp_cfg
+        grp_title_style = (
+            extract_title_style_params(eff_settings)
+            if isinstance(eff_settings.get("css_ui_state"), dict)
+            else None
+        )
+        return eff_settings, grp_cfg, grp_title_style
 
     def _start_device_sync_after_conversion(
         self, device_sync_params, save_mode, custom_dir, converted_files, progress_dlg, on_sync_finished
@@ -286,12 +303,21 @@ class ConversionController(ContextAwareController):
         if not items:
             show_themed_message(self._qt_parent(), tr("common.warning"), tr("converter.warn_empty_list"), "warning")
             return None
+        presets_dir = getattr(self, "presets_dir", "")
+        bundled_presets_dir = getattr(self, "bundled_presets_dir", "")
         convertible_items = [
             it
             for it in items
             if (
                 not is_comic_book_data(it)
-                or is_comic_convertible_format(resolve_effective_item_profile(it, self.app_settings)[1])
+                or is_comic_convertible_format(
+                    resolve_effective_item_profile(
+                        it,
+                        self.app_settings,
+                        presets_dir=presets_dir,
+                        bundled_presets_dir=bundled_presets_dir,
+                    )[1]
+                )
             )
         ]
         if not convertible_items:
@@ -315,7 +341,12 @@ class ConversionController(ContextAwareController):
             self.save_visual_css(show_alert=False)
             self.update_fbc_config_file()
         params = self._prepare_conversion_params(debug, device_sync_params)
-        groups = group_items_by_effective_overrides(items, self.app_settings)
+        groups = group_items_by_effective_overrides(
+            items,
+            self.app_settings,
+            presets_dir=presets_dir,
+            bundled_presets_dir=bundled_presets_dir,
+        )
         use_grouped = len(groups) > 1 or any(g.get("has_overrides") for g in groups)
         if len(groups) == 1:
             params["selected_format"] = groups[0]["output_format"]
@@ -458,7 +489,7 @@ class ConversionController(ContextAwareController):
                 def _start_group(g_idx):
                     grp = groups[g_idx]
                     grp_items = grp["items"]
-                    eff_settings, grp_cfg = self._materialize_override_group_config(grp, ovr_temp_dirs)
+                    eff_settings, grp_cfg, grp_title_style = self._materialize_override_group_config(grp, ovr_temp_dirs)
                     grp_format = grp["output_format"]
                     grp_compression = self._resolve_format_compression(eff_settings, grp_format)
                     grp_no_cover = str(eff_settings.get("no_cover", "false")).lower() == "true"
@@ -469,7 +500,7 @@ class ConversionController(ContextAwareController):
                         selected_format=grp_format,
                         save_mode=params["save_mode"],
                         custom_dir=params["custom_dir"],
-                        title_style_params=params["title_style_params"],
+                        title_style_params=(grp_title_style if grp_title_style is not None else params["title_style_params"]), 
                         compression=grp_compression,
                         email_enabled=params["email_enabled"],
                         app_settings=eff_settings,

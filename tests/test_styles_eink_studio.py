@@ -82,7 +82,10 @@ class TestStylePresetsAndCssCore(unittest.TestCase):
 
         self.assertEqual(detect_active_dropcap_style({}, False), "none")
         self.assertEqual(detect_active_dropcap_style({"drop_color": "black", "drop_size": "3em"}, True), "classic")
+        self.assertEqual(detect_active_dropcap_style({"drop_color": "black", "drop_size": "4em"}, True), "classic")
+        self.assertEqual(detect_active_dropcap_style({"drop_color": "black", "drop_size": "3.5em"}, True), "classic")
         self.assertEqual(detect_active_dropcap_style({"drop_color": "darkred", "drop_size": "4em"}, True), "ornate")
+        self.assertEqual(detect_active_dropcap_style({"drop_color": "red", "drop_size": "4em"}, True), "ornate")
         self.assertEqual(detect_active_dropcap_style({"drop_color": "navy", "drop_size": "3.5em"}, True), "accent")
 
     def test_validate_custom_css_syntax(self):

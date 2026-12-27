@@ -137,7 +137,12 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         if isinstance(data, dict):
             source_name = data.get("display_name") or data.get("path")
             archive_entry = data.get("archive_entry")
-            out_fmt = resolve_effective_item_profile(data, self.app_settings)[1]
+            out_fmt = resolve_effective_item_profile(
+                data,
+                self.app_settings,
+                presets_dir=getattr(self, "presets_dir", ""),
+                bundled_presets_dir=getattr(self, "bundled_presets_dir", ""),
+            )[1]
         else:
             out_fmt = self.app_settings.get("output_format", DEFAULT_OUTPUT_FORMAT)
         return simulate_fbc_target(
@@ -288,6 +293,7 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
         """Открывает выбранную книгу в разделе «Стили и E-Ink превью»."""
         from ui.pages import PAGE_STYLES_INDEX
 
+        self.preview_source_mode = "book"
         css_view = getattr(getattr(self, "views", None), "css", None)
         mode_sel = getattr(css_view, "preview_mode_selector", None) if css_view is not None else None
         if mode_sel is not None:
@@ -297,6 +303,8 @@ class QueueController(QueueTableViewMixin, QueueInspectorCleanerMixin, QueueAiCo
                 logger.debug("Не удалось переключить режим превью на 'book': %s", exc)
         if hasattr(self, "switch_page"):
             self.switch_page(PAGE_STYLES_INDEX)
+        if hasattr(self, "sync_preview_stage_from_settings"):
+            self.sync_preview_stage_from_settings()
         if hasattr(self, "refresh_preview"):
             self.refresh_preview(force=True)
 

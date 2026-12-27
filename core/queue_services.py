@@ -23,7 +23,11 @@ from core.fb2_processor import (
     write_session_cleaned_fb2,
 )
 from core.logger import get_logger
-from core.presets import apply_preset_to_settings, list_presets, load_preset_file
+from core.presets import (
+    apply_preset_to_settings,
+    find_preset_for_device_profile,
+    find_preset_payload_by_name,
+)
 from core.queue_models import (
     BOOK_OVERRIDE_KEYS,
     BookChange,
@@ -566,36 +570,77 @@ def build_book_overrides_changes(
     return changes
 
 
+_PRESET_VISUAL_STYLE_KEYS = (
+    "css_ui_state",
+    "dropcaps_enable",
+    "vignettes_enabled",
+    "vignettes_pack",
+    "vignettes_slots",
+)
+
+
 def resolve_effective_item_profile(
     item: Mapping[str, Any],
     app_settings: Mapping[str, Any],
+    *,
+    presets_dir: str = "",
+    bundled_presets_dir: str = "",
 ) -> tuple[str, str, str]:
     """Вычисляет эффективный кортеж ``(device_profile, output_format, style_preset)`` для книги."""
     ovr = normalize_book_overrides(item.get("overrides"))
     base_profile = str(app_settings.get("device_profile", "custom") or "custom").strip().lower()
     base_format = str(app_settings.get("output_format", DEFAULT_OUTPUT_FORMAT) or DEFAULT_OUTPUT_FORMAT).strip().lower()
 
-    eff_profile = ovr["device_profile"] or base_profile
+    preset_profile = ""
+    preset_format = ""
+    eff_preset = ovr["style_preset"] or ""
+    if eff_preset and (presets_dir or bundled_presets_dir):
+        payload = find_preset_payload_by_name(presets_dir, eff_preset, bundled_presets_dir=bundled_presets_dir)
+        if isinstance(payload, dict):
+            pset = payload.get("settings") or {}
+            preset_profile = str(pset.get("device_profile") or "").strip().lower()
+            preset_format = str(pset.get("output_format") or "").strip().lower()
+
+    eff_profile = ovr["device_profile"] or preset_profile or base_profile
     if ovr["output_format"]:
         eff_format = ovr["output_format"]
     elif ovr["device_profile"] and ovr["device_profile"] in DEVICE_PROFILES:
         eff_format = str(DEVICE_PROFILES[ovr["device_profile"]].get("output_format") or base_format).strip().lower()
+    elif preset_format:
+        eff_format = preset_format
+    elif preset_profile and preset_profile in DEVICE_PROFILES:
+        eff_format = str(DEVICE_PROFILES[preset_profile].get("output_format") or base_format).strip().lower()
     else:
         eff_format = base_format
-    eff_preset = ovr["style_preset"] or ""
     return (eff_profile, eff_format, eff_preset)
 
 
 def group_items_by_effective_overrides(
     items: Sequence[Mapping[str, Any]],
     app_settings: Mapping[str, Any],
+    *,
+    presets_dir: str = "",
+    bundled_presets_dir: str = "",
 ) -> list[dict[str, Any]]:
     """Группирует книги по эффективным ``(device_profile, output_format, style_preset)`` с сохранением порядка."""
-    groups: dict[tuple[str, str, str, bool], dict[str, Any]] = {}
+    groups: dict[tuple[str, str, str, bool, str, str], dict[str, Any]] = {}
     for item in items:
-        eff_profile, eff_format, eff_preset = resolve_effective_item_profile(item, app_settings)
+        ovr = normalize_book_overrides(item.get("overrides"))
+        eff_profile, eff_format, eff_preset = resolve_effective_item_profile(
+            item,
+            app_settings,
+            presets_dir=presets_dir,
+            bundled_presets_dir=bundled_presets_dir,
+        )
         item_has_ovr = has_book_overrides(item)
-        key = (eff_profile, eff_format, eff_preset, item_has_ovr)
+        key = (
+            eff_profile,
+            eff_format,
+            eff_preset,
+            item_has_ovr,
+            ovr["device_profile"] or "",
+            ovr["output_format"] or "",
+        )
         grp = groups.get(key)
         if grp is None:
             grp = {
@@ -603,6 +648,9 @@ def group_items_by_effective_overrides(
                 "device_profile": eff_profile,
                 "output_format": eff_format,
                 "style_preset": eff_preset,
+                "override_device_profile": ovr["device_profile"],
+                "override_output_format": ovr["output_format"],
+                "override_style_preset": ovr["style_preset"],
                 "has_overrides": item_has_ovr,
                 "items": [],
             }
@@ -618,29 +666,49 @@ def build_override_app_settings(
     output_format: str | None = None,
     style_preset: str | None = None,
     presets_dir: str = "",
+    bundled_presets_dir: str = "",
 ) -> tuple[dict[str, Any], str | None]:
-    """Строит временную копию ``app_settings`` и CSS для группы с переопределениями без мутации ``base_settings``."""
+    """Строит временную копию ``app_settings`` и CSS для книги/группы с переопределениями без мутации ``base_settings``.
+
+    Порядок приоритета: ``base_settings`` → ``style_preset`` → явный ``device_profile`` → явный ``output_format``.
+    Если переопределён только ``device_profile`` (без ``style_preset``) и профиль отличается от базового,
+    подтягиваются визуальный стиль и CSS из эталонного пресета этого устройства.
+    """
     eff_settings: dict[str, Any] = copy.deepcopy(dict(base_settings))
     override_css: str | None = None
+    base_profile = str(base_settings.get("device_profile", "custom") or "custom").strip().lower()
 
     clean_preset = str(style_preset or "").strip()
-    if clean_preset and presets_dir and os.path.isdir(presets_dir):
-        target_low = clean_preset.lower()
-        for entry in list_presets(presets_dir):
-            if str(entry.get("name") or "").strip().lower() == target_low:
-                try:
-                    payload = load_preset_file(entry["path"])
-                    apply_preset_to_settings(eff_settings, payload)
-                    css_text = str(payload.get("css_content") or "")
-                    if css_text.strip():
-                        override_css = css_text
-                except Exception as exc:
-                    logger.warning("Не удалось загрузить пресет переопределения '%s': %s", clean_preset, exc)
-                break
+    if clean_preset and (presets_dir or bundled_presets_dir):
+        payload = find_preset_payload_by_name(
+            presets_dir,
+            clean_preset,
+            bundled_presets_dir=bundled_presets_dir,
+        )
+        if isinstance(payload, dict):
+            apply_preset_to_settings(eff_settings, payload)
+            css_text = str(payload.get("css_content") or "")
+            if css_text.strip():
+                override_css = css_text
 
     clean_profile = str(device_profile or "").strip().lower()
-    if clean_profile and clean_profile != str(eff_settings.get("device_profile", "custom") or "custom").strip().lower():
-        apply_device_profile_to_settings(eff_settings, clean_profile)
+    if clean_profile:
+        if not clean_preset and clean_profile != base_profile and (presets_dir or bundled_presets_dir):
+            dev_payload = find_preset_for_device_profile(
+                presets_dir,
+                clean_profile,
+                bundled_presets_dir=bundled_presets_dir,
+            )
+            if isinstance(dev_payload, dict):
+                dev_settings = dev_payload.get("settings") or {}
+                for style_key in _PRESET_VISUAL_STYLE_KEYS:
+                    if style_key in dev_settings:
+                        eff_settings[style_key] = copy.deepcopy(dev_settings[style_key])
+                dev_css = str(dev_payload.get("css_content") or "")
+                if dev_css.strip():
+                    override_css = dev_css
+        if clean_profile != str(eff_settings.get("device_profile", "custom") or "custom").strip().lower():
+            apply_device_profile_to_settings(eff_settings, clean_profile)
 
     clean_format = str(output_format or "").strip().lower()
     if clean_format:
@@ -693,6 +761,9 @@ def format_group_book_count(count: int, lang: str = "ru") -> str:
 def build_converter_queue_groups(
     ordered_items: Sequence[tuple[str, Mapping[str, Any]]],
     app_settings: Mapping[str, Any],
+    *,
+    presets_dir: str = "",
+    bundled_presets_dir: str = "",
 ) -> list[dict[str, Any]]:
     """Группирует видимые книги очереди по эффективным ``(device_profile, output_format, style_preset)``.
 
@@ -700,7 +771,12 @@ def build_converter_queue_groups(
     """
     groups: dict[tuple[str, str, str], dict[str, Any]] = {}
     for item_id, item_data in ordered_items:
-        eff_profile, eff_format, eff_preset = resolve_effective_item_profile(item_data, app_settings)
+        eff_profile, eff_format, eff_preset = resolve_effective_item_profile(
+            item_data,
+            app_settings,
+            presets_dir=presets_dir,
+            bundled_presets_dir=bundled_presets_dir,
+        )
         key = (eff_profile, eff_format, eff_preset)
         grp = groups.get(key)
         if grp is None:

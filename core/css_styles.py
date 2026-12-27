@@ -118,6 +118,24 @@ def get_monochrome_css_ui_state():
     return dict(MONOCHROME_CSS_UI_STATE)
 
 
+def extract_title_style_params(app_settings):
+    """Извлекает параметры оформления заголовка и автора (title_style_params) из app_settings['css_ui_state']."""
+    raw_state = app_settings.get("css_ui_state") if isinstance(app_settings, dict) else None
+    if isinstance(raw_state, dict):
+        css_state = {**DEFAULT_CSS_UI_STATE, **raw_state}
+    else:
+        css_state = dict(DEFAULT_CSS_UI_STATE)
+    return {
+        "h1_sz": css_state.get("h1_sz", "150%"),
+        "h1_cl": css_state.get("h1_cl", "black"),
+        "h1_al": css_state.get("h1_al", "center"),
+        "auth_sz": css_state.get("auth_sz", "110%"),
+        "auth_cl": css_state.get("auth_cl", "dimgray"),
+        "auth_al": css_state.get("auth_al", "center"),
+        "auth_style": css_state.get("auth_style", "italic"),
+    }
+
+
 VALID_FONT_EXTENSIONS = (".ttf", ".otf", ".woff", ".woff2")
 _FONT_MAGIC_HEADERS = (
     b"\x00\x01\x00\x00",  # TrueType

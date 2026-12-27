@@ -1,4 +1,4 @@
-# Versto v3.1.0 (build 576)
+# Versto v3.1.0 (build 577)
 
 ## Русская версия
 
@@ -24,6 +24,7 @@
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
 ### _Исправления ошибок и безопасность_
+- _Индивидуальные переопределения книг в Конвертере и E-Ink превью: при открытии книги с собственным профилем устройства или пресетом в E-Ink превью теперь отображаются рамка, цветной/монохромный режим и стили именно этой книги (с пометкой «Свой стиль») без изменения глобальных настроек пакета; при пакетной конвертации книги с переопределённым устройством или пресетом целиком наследуют соответствующее цветовое и типографическое оформление (как обложки, так и заголовков, буквиц и текста); исправлено ошибочное выделение цветной буквицы «Винтаж» для чёрно-белых пресетов._
 - _Единый стандарт разделителей и полировка ридера «Периодики»: все 12 `QSplitter` во вкладках и диалогах приложения переведены на общую фабрику `create_splitter` с единой узкой шириной ручки 6 px и аккуратной линией разделителя; в ридере статей «Периодики» устранено обрезание кнопок масштаба и «Полный текст» (компактная капсула `A− | 100% | A+` и укороченная подпись кнопки) и уменьшен избыточный межстрочный интервал заголовка (`118%`) и основного текста (`132%`)._
 - _Периодика: исправлен подсчёт новых статей в уведомлении и фоновом автообновлении лент, добавлена поддержка условных HTTP-запросов (ETag / Last-Modified, 304 Not Modified) для экономии трафика при повторном обновлении подписок, а также реализован сохраняемый переключатель скрытия «Потока чтения» в панели источников и в Настройках._
 - _Хранилище секретов на macOS: обновление сохранённых паролей и токенов в системной связке ключей теперь выполняется на месте (с сохранением разрешений доступа приложения) вместо удаления и повторного создания записи._
@@ -67,6 +68,7 @@
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 
 ### _Bug Fixes & Security_
+- _Per-book overrides in Converter and E-Ink preview: opening a book with its own device profile or preset in E-Ink preview now displays that book's exact device frame, color/monochrome mode, and styling (with a “Custom style” indicator) without altering global batch settings; during batch conversion, books with an overridden device or preset now consistently inherit the target device's color and typography styling across covers, headings, drop caps, and body text; fixed monochrome presets erroneously highlighting the red “Vintage” drop cap card._
 - _Unified splitter standard & Periodicals reader polish: migrated all 12 `QSplitter` instances across pages and dialogs to a shared `create_splitter` factory with a uniform 6 px handle width and subtle divider line; fixed clipped font-scale and “Full text” controls in the Periodicals reader toolbar (compact `A− | 100% | A+` pill and concise button label) and tightened excessive line-height on article titles (`118%`) and body text (`132%`)._
 - _Periodicals: fixed the new-articles counter in refresh notifications and background auto-updates, added conditional HTTP request support (ETag / Last-Modified, 304 Not Modified) to reduce bandwidth on repeated feed refreshes, and added a persisted toggle to hide or show the Reading Stream in both the sources panel and Settings._
 - _macOS secret storage: updating saved passwords and tokens in the system Keychain now updates the existing entry in place (preserving application access permissions) instead of deleting and recreating the item._

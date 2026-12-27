@@ -401,8 +401,14 @@ class StylesStudioMixin:
     # --- Правая сцена E-Ink: микро-панель, рамка, инспектор, якоря, кегль ---
 
     def sync_preview_stage_from_settings(self):
-        """Синхронизирует правую сцену с текущим профилем устройства, режимом экрана, рендером и кеглем."""
-        active_dev = resolve_active_preview_device(self.app_settings)
+        """Синхронизирует правую сцену с текущим профилем устройства (или per-book override), режимом экрана, рендером и кеглем."""
+        is_overridden = False
+        if hasattr(self, "_resolve_preview_context"):
+            ctx = self._resolve_preview_context()
+            active_dev = ctx["active_dev"]
+            is_overridden = bool(ctx.get("is_overridden", False))
+        else:
+            active_dev = resolve_active_preview_device(self.app_settings)
         disp_mode = str(self.app_settings.get("preview_display_mode", "eink") or "eink").lower()
         real_render = str(self.app_settings.get("preview_real_render", "false")).lower() == "true"
         try:
@@ -411,7 +417,12 @@ class StylesStudioMixin:
             scale_pct = 100
 
         if (_pv(self) is not None):
-            lbl_text = str(active_dev.get("label") or "")
+            base_label = str(active_dev.get("label") or "")
+            if is_overridden:
+                badge = tr("converter.card_override_badge")
+                lbl_text = f"{base_label} • {badge}" if base_label else badge
+            else:
+                lbl_text = base_label
             _pv(self).lbl_preview_active_device.setText(lbl_text)
             scr_tip = (
                 f"{lbl_text} — {active_dev['screen_width']}×{active_dev['screen_height']} "

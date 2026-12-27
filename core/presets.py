@@ -366,3 +366,66 @@ def restore_builtin_preset(presets_dir, bundled_dir, name=None, filename=None):
     with open(builtin_fp, encoding="utf-8") as sf:
         atomic_write_text(target_path, sf.read())
     return payload["name"], target_path, payload
+
+
+def find_preset_payload_by_name(presets_dir, preset_name, *, bundled_presets_dir=""):
+    """Находит и загружает пресет по точному названию (без учёта регистра)."""
+    target_low = str(preset_name or "").strip().lower()
+    if not target_low:
+        return None
+    if presets_dir and os.path.isdir(presets_dir):
+        for entry in list_presets(presets_dir):
+            if str(entry.get("name") or "").strip().lower() == target_low:
+                try:
+                    return load_preset_file(entry["path"])
+                except Exception as exc:
+                    logger.warning("Не удалось загрузить пресет '%s': %s", preset_name, exc)
+                    return None
+    if bundled_presets_dir and os.path.isdir(bundled_presets_dir):
+        builtin_fp = find_builtin_preset_path(bundled_presets_dir, name=preset_name)
+        if builtin_fp:
+            try:
+                return load_preset_file(builtin_fp)
+            except Exception as exc:
+                logger.warning("Не удалось загрузить встроенный пресет '%s': %s", preset_name, exc)
+    return None
+
+
+def find_preset_for_device_profile(presets_dir, device_profile, *, bundled_presets_dir=""):
+    """Находит пресет, соответствующий ``device_profile`` (с приоритетом эталонного файла)."""
+    target_profile = str(device_profile or "").strip().lower()
+    if not target_profile or target_profile == "custom":
+        return None
+
+    builtin_stems: set[str] = set()
+    if bundled_presets_dir and os.path.isdir(bundled_presets_dir):
+        for fname in os.listdir(bundled_presets_dir):
+            if is_preset_filename(fname):
+                builtin_stems.add(strip_preset_ext(fname).lower())
+
+    def _scan_dir(directory: str):
+        if not directory or not os.path.isdir(directory):
+            return None
+        fallback_payload = None
+        for entry in list_presets(directory):
+            try:
+                payload = load_preset_file(entry["path"])
+            except Exception as exc:
+                logger.debug("Пропущен некорректный пресет %s: %s", entry.get("filename"), exc)
+                continue
+            prof = str((payload.get("settings") or {}).get("device_profile") or "").strip().lower()
+            if prof != target_profile:
+                continue
+            stem = strip_preset_ext(entry.get("filename") or "").lower()
+            if not builtin_stems or stem in builtin_stems:
+                return payload
+            if fallback_payload is None:
+                fallback_payload = payload
+        return fallback_payload
+
+    found = _scan_dir(presets_dir)
+    if found is not None:
+        return found
+    if bundled_presets_dir and os.path.abspath(bundled_presets_dir) != os.path.abspath(presets_dir or ""):
+        return _scan_dir(bundled_presets_dir)
+    return None

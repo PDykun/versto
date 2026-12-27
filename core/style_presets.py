@@ -556,10 +556,9 @@ def detect_active_dropcap_style(css_state: dict[str, Any], dropcaps_enabled: boo
     if not dropcaps_enabled:
         return "none"
     cl = str(css_state.get("drop_color", "red")).strip().lower()
-    sz = str(css_state.get("drop_size", "3em")).strip().lower()
     if cl in ("navy", "blue", "#2563eb", "#1d4ed8"):
         return "accent"
-    if cl in ("darkred", "red", "#8b0000") or sz in ("4em", "3.5em"):
+    if cl in ("darkred", "red", "#8b0000", "#b91c1c", "#cc0000"):
         return "ornate"
     return "classic"
 

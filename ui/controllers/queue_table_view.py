@@ -67,7 +67,12 @@ class QueueTableViewMixin(QueueTableMenusMixin):
 
     def _format_target_cell_text(self, data):
         if is_comic_book_data(data):
-            _prof, out_fmt, _preset = resolve_effective_item_profile(data, self.app_settings)
+            _prof, out_fmt, _preset = resolve_effective_item_profile(
+                data,
+                self.app_settings,
+                presets_dir=getattr(self, "presets_dir", ""),
+                bundled_presets_dir=getattr(self, "bundled_presets_dir", ""),
+            )
             if is_comic_convertible_format(out_fmt):
                 return self._call_simulate_fbc_target(data["meta"], data)
             path = str(data.get("path") or "")

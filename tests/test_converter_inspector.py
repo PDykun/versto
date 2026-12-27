@@ -180,6 +180,133 @@ class TestPerBookOverridesHeadless(unittest.TestCase):
         self.assertEqual(eff["output_format"], "kepub")
         self.assertIsNone(css_override)
 
+    def test_build_override_device_profile_only_inherits_target_device_css_and_preserves_batch_options(self):
+        presets_dir = os.path.join(_ROOT, "presets_defaults")
+        base = {
+            "device_profile": "kindle_scribe_2024",
+            "output_format": "kfx",
+            "grayscale": "luma",
+            "image_color_profile": "eink_bw",
+            "filename_mode": "keep",
+            "css_ui_state": {"h1_cl": "black", "drop_color": "black"},
+        }
+        base_copy = dict(base)
+        eff, css_override = build_override_app_settings(
+            base,
+            device_profile="remarkable",
+            output_format=None,
+            style_preset=None,
+            presets_dir=presets_dir,
+        )
+        self.assertEqual(base, base_copy)
+        self.assertEqual(eff["device_profile"], "remarkable")
+        self.assertEqual(eff["output_format"], "pdf")
+        self.assertEqual(eff["grayscale"], "none")
+        self.assertEqual(eff["image_color_profile"], "eink_gallery3")
+        self.assertEqual(eff["screen_width"], "1620")
+        self.assertEqual(eff["screen_height"], "2160")
+        self.assertEqual(eff["screen_dpi"], "229")
+        self.assertEqual(eff["filename_mode"], "keep")
+        self.assertEqual(eff["css_ui_state"]["h1_cl"], "red")
+        self.assertEqual(eff["css_ui_state"]["drop_color"], "red")
+        self.assertIsNotNone(css_override)
+        self.assertIn("color: red", css_override or "")
+
+    def test_build_override_mirror_remarkable_to_kindle_inherits_bw_css(self):
+        presets_dir = os.path.join(_ROOT, "presets_defaults")
+        base = {
+            "device_profile": "remarkable",
+            "output_format": "pdf",
+            "grayscale": "none",
+            "image_color_profile": "eink_gallery3",
+            "css_ui_state": {"h1_cl": "red", "drop_color": "red"},
+        }
+        eff, css_override = build_override_app_settings(
+            base,
+            device_profile="kindle_scribe_2024",
+            output_format=None,
+            style_preset=None,
+            presets_dir=presets_dir,
+        )
+        self.assertEqual(eff["device_profile"], "kindle_scribe_2024")
+        self.assertEqual(eff["output_format"], "kfx")
+        self.assertEqual(eff["grayscale"], "luma")
+        self.assertEqual(eff["image_color_profile"], "eink_bw")
+        self.assertEqual(eff["css_ui_state"]["h1_cl"], "black")
+        self.assertEqual(eff["css_ui_state"]["drop_color"], "black")
+        self.assertIsNotNone(css_override)
+        self.assertIn("color: black", css_override or "")
+
+    def test_build_override_style_preset_only_not_clobbered_by_base_profile(self):
+        presets_dir = os.path.join(_ROOT, "presets_defaults")
+        base = {
+            "device_profile": "kindle_scribe_2024",
+            "output_format": "kfx",
+            "grayscale": "luma",
+            "image_color_profile": "eink_bw",
+        }
+        eff, css_override = build_override_app_settings(
+            base,
+            device_profile=None,
+            output_format=None,
+            style_preset="reMarkable Paper Pro (2024)",
+            presets_dir=presets_dir,
+        )
+        self.assertEqual(eff["device_profile"], "remarkable")
+        self.assertEqual(eff["output_format"], "pdf")
+        self.assertEqual(eff["grayscale"], "none")
+        self.assertEqual(eff["image_color_profile"], "eink_gallery3")
+        self.assertEqual(eff["css_ui_state"]["h1_cl"], "red")
+        self.assertIsNotNone(css_override)
+        self.assertIn("color: red", css_override or "")
+
+    def test_resolve_and_group_with_style_preset_and_explicit_precedence(self):
+        presets_dir = os.path.join(_ROOT, "presets_defaults")
+        app_settings = {
+            "device_profile": "kindle_scribe_2024",
+            "output_format": "kfx",
+        }
+        item_preset_only = {
+            "item_id": "p1",
+            "overrides": normalize_book_overrides({"style_preset": "reMarkable Paper Pro (2024)"}),
+        }
+        item_preset_and_dev = {
+            "item_id": "p2",
+            "overrides": normalize_book_overrides(
+                {"style_preset": "reMarkable Paper Pro (2024)", "device_profile": "kobo"}
+            ),
+        }
+        item_all = {
+            "item_id": "p3",
+            "overrides": normalize_book_overrides(
+                {"style_preset": "reMarkable Paper Pro (2024)", "device_profile": "kobo", "output_format": "epub3"}
+            ),
+        }
+        self.assertEqual(
+            resolve_effective_item_profile(item_preset_only, app_settings, presets_dir=presets_dir),
+            ("remarkable", "pdf", "reMarkable Paper Pro (2024)"),
+        )
+        self.assertEqual(
+            resolve_effective_item_profile(item_preset_and_dev, app_settings, presets_dir=presets_dir),
+            ("kobo", "kepub3", "reMarkable Paper Pro (2024)"),
+        )
+        self.assertEqual(
+            resolve_effective_item_profile(item_all, app_settings, presets_dir=presets_dir),
+            ("kobo", "epub3", "reMarkable Paper Pro (2024)"),
+        )
+        groups = group_items_by_effective_overrides(
+            [item_preset_only, item_preset_and_dev, item_all],
+            app_settings,
+            presets_dir=presets_dir,
+        )
+        self.assertEqual(len(groups), 3)
+        self.assertIsNone(groups[0]["override_device_profile"])
+        self.assertIsNone(groups[0]["override_output_format"])
+        self.assertEqual(groups[0]["override_style_preset"], "reMarkable Paper Pro (2024)")
+        self.assertEqual(groups[1]["override_device_profile"], "kobo")
+        self.assertIsNone(groups[1]["override_output_format"])
+        self.assertEqual(groups[2]["override_output_format"], "epub3")
+
     def test_build_book_overrides_changes(self):
         files_data = {
             "a": _make_queue_entry("a", "/tmp/a.fb2", "A", "Author"),
@@ -227,7 +354,7 @@ class TestConverterInspectorUI(unittest.TestCase):
             themes_dir=os.path.join(_ROOT, "themes"),
             bundled_themes_dir=os.path.join(_ROOT, "themes"),
             presets_dir=presets_dir,
-            bundled_presets_dir=os.path.join(_ROOT, "presets"),
+            bundled_presets_dir=os.path.join(_ROOT, "presets_defaults"),
             log_path=os.path.join(base, "versto.log"),
         )
 
@@ -425,6 +552,116 @@ class TestConverterInspectorUI(unittest.TestCase):
         self.win.views.converter.converter_inspector.btn_eink_preview.click()
         self.app.processEvents()
         self.assertEqual(self.win.pages.currentIndex(), PAGE_STYLES_INDEX)
+
+    def test_eink_preview_respects_per_book_override_without_mutating_global_settings(self):
+        from core.i18n import tr
+
+        self._add_two_books()
+        self.win.app_settings["device_profile"] = "kindle_scribe_2024"
+        self.win.app_settings["output_format"] = "kfx"
+        self.win.app_settings["grayscale"] = "luma"
+        self.win.app_settings["image_color_profile"] = "eink_bw"
+        self.win.app_settings["screen_width"] = "1860"
+        self.win.app_settings["screen_height"] = "2480"
+        self.win.app_settings["screen_dpi"] = "300"
+        global_snap = {
+            k: self.win.app_settings.get(k)
+            for k in ("device_profile", "output_format", "grayscale", "image_color_profile")
+        }
+
+        self.win.files_data["b1"]["overrides"]["device_profile"] = "remarkable"
+        self.win.views.converter.table.selectRow(0)
+        self.app.processEvents()
+
+        self.win.views.converter.converter_inspector.btn_eink_preview.click()
+        self.app.processEvents()
+
+        self.assertEqual(self.win.pages.currentIndex(), PAGE_STYLES_INDEX)
+        badge = tr("converter.card_override_badge")
+        lbl_text = self.win.views.preview.lbl_preview_active_device.text()
+        self.assertIn("reMarkable", lbl_text)
+        self.assertIn(badge, lbl_text)
+
+        ctx = self.win.preview_controller._resolve_preview_context()
+        self.assertTrue(ctx["is_overridden"])
+        self.assertEqual(ctx["active_dev"]["profile_id"], "remarkable")
+        self.assertEqual(ctx["active_dev"]["screen_width"], 1620)
+        self.assertEqual(ctx["active_dev"]["screen_height"], 2160)
+        self.assertEqual(ctx["eff_settings"]["grayscale"], "none")
+        self.assertEqual(ctx["eff_settings"]["image_color_profile"], "eink_gallery3")
+        self.assertEqual(ctx["eff_css_state"]["h1_cl"], "red")
+        self.assertEqual(ctx["eff_css_state"]["drop_color"], "red")
+        self.assertIn("color: red", ctx["eff_css_text"])
+
+        html = self.win.preview_controller._build_full_preview_html(for_browser=False)
+        self.assertIn("color: red", html)
+
+        # Глобальные настройки не мутировали
+        for k, v in global_snap.items():
+            self.assertEqual(self.win.app_settings.get(k), v)
+
+        # Переключение на книгу без переопределений восстанавливает глобальный Kindle Scribe
+        combo = self.win.views.css.preview_book_combo
+        b2_idx = combo.findData("b2")
+        self.assertGreaterEqual(b2_idx, 0)
+        self.win.preview_controller.on_preview_book_selected(b2_idx)
+        self.app.processEvents()
+        lbl_b2 = self.win.views.preview.lbl_preview_active_device.text()
+        self.assertIn("Kindle Scribe", lbl_b2)
+        self.assertNotIn(badge, lbl_b2)
+        self.assertFalse(self.win.preview_controller._resolve_preview_context()["is_overridden"])
+
+        # Возврат на b1 -> снова reMarkable, затем переключение на «Образец» -> снова глобальный Kindle
+        b1_idx = combo.findData("b1")
+        self.win.preview_controller.on_preview_book_selected(b1_idx)
+        self.app.processEvents()
+        self.assertIn("reMarkable", self.win.views.preview.lbl_preview_active_device.text())
+
+        self.win.preview_controller.on_preview_mode_changed("sample")
+        self.app.processEvents()
+        lbl_sample = self.win.views.preview.lbl_preview_active_device.text()
+        self.assertIn("Kindle Scribe", lbl_sample)
+        self.assertNotIn(badge, lbl_sample)
+        self.assertFalse(self.win.preview_controller._resolve_preview_context()["is_overridden"])
+
+    def test_real_preview_render_uses_per_book_override_settings_and_css(self):
+        from types import SimpleNamespace
+
+        self._add_two_books()
+        fake_fbc = os.path.join(self._tmp.name, "fb2cng")
+        with open(fake_fbc, "w", encoding="utf-8") as f:
+            f.write("")
+        self.win.fbc_cmd = fake_fbc
+        self.win.preview_controller.fbc_cmd = fake_fbc
+        self.win.app_settings["device_profile"] = "kindle_scribe_2024"
+        self.win.app_settings["output_format"] = "kfx"
+        self.win.app_settings["grayscale"] = "luma"
+        self.win.app_settings["image_color_profile"] = "eink_bw"
+        self.win.app_settings["preview_real_render"] = "true"
+        self.win.files_data["b1"]["overrides"]["device_profile"] = "remarkable"
+        self.win.views.converter.table.selectRow(0)
+        self.win.preview_source_mode = "book"
+        self.win.preview_controller.preview_source_mode = "book"
+        self.app.processEvents()
+
+        captured = {}
+
+        def _fake_render(**kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(pages_png=[])
+
+        with patch("core.fb2cng_preview_renderer.render_fb2cng_pdf_preview", side_effect=_fake_render):
+            self.win.preview_controller._start_real_preview_render(force=True)
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline and not captured:
+                self.app.processEvents()
+                time.sleep(0.02)
+
+        self.assertTrue(captured, "render_fb2cng_pdf_preview was not called")
+        self.assertEqual(captured["device_frame_id"], "remarkable")
+        self.assertEqual(captured["app_settings"]["grayscale"], "none")
+        self.assertEqual(captured["app_settings"]["image_color_profile"], "eink_gallery3")
+        self.assertIn("color: red", captured["css_content"])
 
     def test_cover_buttons_relayout_without_gaps_in_basic_and_studio_modes(self):
         self._add_two_books()
@@ -748,6 +985,199 @@ class TestConversionControllerOverrideGroups(unittest.TestCase):
             self.assertEqual(host.css_path, orig_css)
             self.assertTrue(res["ok"])
             self.assertEqual(res["success_count"], 2)
+
+    def test_override_groups_receive_device_css_and_per_group_title_style_params(self):
+        from ui.controllers.conversion_controller import ConversionController
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p1 = os.path.join(tmp, "b1.fb2")
+            p2 = os.path.join(tmp, "b2.fb2")
+            p3 = os.path.join(tmp, "b3.fb2")
+            for p in (p1, p2, p3):
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("<FictionBook/>")
+            cfg_path = os.path.join(tmp, "fbc.toml")
+            css_path = os.path.join(tmp, "default.css")
+            with open(css_path, "w", encoding="utf-8") as f:
+                f.write(".book-title { color: black; }\n.dropcap { color: black; }\n")
+
+            recorded_runs = []
+
+            class DummySignal:
+                def __init__(self):
+                    self._cbs = []
+
+                def connect(self, cb):
+                    self._cbs.append(cb)
+
+                def disconnect(self):
+                    self._cbs.clear()
+
+                def emit(self, *args):
+                    for cb in list(self._cbs):
+                        cb(*args)
+
+            class FakeWorker:
+                def __init__(self, *, items, selected_format, fbc_config, app_settings, title_style_params, **kwargs):
+                    self.fbc_config = fbc_config
+                    self.selected_format = selected_format
+                    self.items = items
+                    self.app_settings = dict(app_settings)
+                    self.title_style_params = dict(title_style_params)
+                    self.skipped_count = 0
+                    self.convert_progress = DummySignal()
+                    self.email_progress = DummySignal()
+                    self.item_status = DummySignal()
+                    self.item_outputs = DummySignal()
+                    self.finished_all = DummySignal()
+
+                def isRunning(self):
+                    return False
+
+                def cancel(self):
+                    pass
+
+                def deleteLater(self):
+                    pass
+
+                def start(self):
+                    ovr_css_path = os.path.join(os.path.dirname(self.fbc_config), "ebook_styles.css")
+                    css_text = ""
+                    if os.path.isfile(ovr_css_path):
+                        with open(ovr_css_path, encoding="utf-8") as fh:
+                            css_text = fh.read()
+                    recorded_runs.append(
+                        {
+                            "format": self.selected_format,
+                            "cfg": self.fbc_config,
+                            "item_ids": [it["item_id"] for it in self.items],
+                            "app_settings": self.app_settings,
+                            "title_style_params": self.title_style_params,
+                            "ovr_css_text": css_text,
+                        }
+                    )
+                    self.finished_all.emit(len(self.items), [it["path"] for it in self.items], [], "", False, [])
+
+            class FakeDialog:
+                def __init__(self, *a, **kw):
+                    self.cancel_requested = DummySignal()
+                    self._cancelling = False
+
+                def exec(self):
+                    return 0
+
+                def update_conversion(self, *a, **kw):
+                    pass
+
+                def update_email(self, *a, **kw):
+                    pass
+
+                def update_secondary(self, *a, **kw):
+                    pass
+
+                def finish_and_close(self):
+                    pass
+
+                def deleteLater(self):
+                    pass
+
+            fake_fbc = os.path.join(tmp, "fbc")
+            with open(fake_fbc, "w", encoding="utf-8") as f:
+                f.write("")
+
+            class FakeHost(ConversionController):
+                def __init__(self):
+                    self.fbc_cmd = fake_fbc
+                    self.fbc_config_path = cfg_path
+                    self.css_path = css_path
+                    self.base_dir = tmp
+                    self.bundle_dir = tmp
+                    self.fonts_dir = tmp
+                    self.presets_dir = tmp
+                    self.bundled_presets_dir = os.path.join(_ROOT, "presets_defaults")
+                    self.app_name = "Versto"
+                    self.app_version = "3.0.0"
+                    self.app_settings = {
+                        "device_profile": "kindle_scribe_2024",
+                        "output_format": "kfx",
+                        "grayscale": "luma",
+                        "image_color_profile": "eink_bw",
+                        "active_user_preset": "",
+                        "save_mode": "source",
+                        "custom_output_dir": "",
+                        "skip_existing": "false",
+                        "workers": "1",
+                        "css_ui_state": {"h1_cl": "black", "drop_color": "black"},
+                    }
+                    self.files_data = {
+                        "b1": _make_queue_entry("b1", p1, "Kindle Book", "Author"),
+                        "b2": _make_queue_entry("b2", p2, "reMarkable Dev Book", "Author"),
+                        "b3": _make_queue_entry("b3", p3, "reMarkable Preset Book", "Author"),
+                    }
+                    self.files_data["b2"]["overrides"]["device_profile"] = "remarkable"
+                    self.files_data["b3"]["overrides"]["style_preset"] = "reMarkable Paper Pro (2024)"
+
+                def is_email_auto_send_ready(self):
+                    return False
+
+                def _get_title_style_params(self):
+                    return {"h1_sz": "150%", "h1_cl": "black", "h1_al": "center"}
+
+                def save_visual_css(self, show_alert=False):
+                    pass
+
+                def update_fbc_config_file(self):
+                    with open(self.fbc_config_path, "w", encoding="utf-8") as f:
+                        f.write("version: 1\ndocument: {}\n")
+
+                def _set_item_status(self, item_id, status_code, error_msg=""):
+                    self.files_data[item_id]["status"] = status_code
+
+                def _set_item_outputs(self, item_id, paths):
+                    pass
+
+                def _flush_table_filter_refresh(self):
+                    pass
+
+            host = FakeHost()
+            orig_settings = dict(host.app_settings)
+
+            with (
+                patch("ui.controllers.conversion_controller.ConversionWorker", FakeWorker),
+                patch("ui.controllers.conversion_controller.ConversionProgressDialog", FakeDialog),
+                patch("ui.controllers.conversion_controller.update_fbc_config_file"),
+                patch("ui.controllers.conversion_controller.show_conversion_summary_dialog", return_value=False),
+            ):
+                res = host._run_conversion(list(host.files_data.values()), debug=False, show_summary_on_success=True)
+
+            self.assertTrue(res["ok"])
+            self.assertEqual(len(recorded_runs), 3)
+
+            # Группа 0: глобальный Kindle Scribe (b1)
+            self.assertEqual(recorded_runs[0]["item_ids"], ["b1"])
+            self.assertEqual(recorded_runs[0]["format"], "kfx")
+            self.assertEqual(recorded_runs[0]["title_style_params"]["h1_cl"], "black")
+
+            # Группа 1: только device_profile="remarkable" (b2) -> цветной PDF + reMarkable CSS + красный h1_cl
+            self.assertEqual(recorded_runs[1]["item_ids"], ["b2"])
+            self.assertEqual(recorded_runs[1]["format"], "pdf")
+            self.assertEqual(recorded_runs[1]["app_settings"]["device_profile"], "remarkable")
+            self.assertEqual(recorded_runs[1]["app_settings"]["grayscale"], "none")
+            self.assertEqual(recorded_runs[1]["app_settings"]["image_color_profile"], "eink_gallery3")
+            self.assertEqual(recorded_runs[1]["title_style_params"]["h1_cl"], "red")
+            self.assertIn("color: red", recorded_runs[1]["ovr_css_text"])
+            self.assertFalse(os.path.exists(recorded_runs[1]["cfg"]))
+
+            # Группа 2: только style_preset="reMarkable Paper Pro (2024)" (b3) -> не затирается базовым Kindle
+            self.assertEqual(recorded_runs[2]["item_ids"], ["b3"])
+            self.assertEqual(recorded_runs[2]["format"], "pdf")
+            self.assertEqual(recorded_runs[2]["app_settings"]["device_profile"], "remarkable")
+            self.assertEqual(recorded_runs[2]["app_settings"]["grayscale"], "none")
+            self.assertEqual(recorded_runs[2]["title_style_params"]["h1_cl"], "red")
+            self.assertIn("color: red", recorded_runs[2]["ovr_css_text"])
+            self.assertFalse(os.path.exists(recorded_runs[2]["cfg"]))
+
+            self.assertEqual(host.app_settings, orig_settings)
 
 
 if __name__ == "__main__":
