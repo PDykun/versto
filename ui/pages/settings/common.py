@@ -43,8 +43,9 @@ class SettingsBuildRegistry:
 def _get_settings_refs(win: Any, refs: SettingsPageRefs | None = None) -> SettingsPageRefs | None:
     if refs is not None:
         return refs
-    views = getattr(win, "views", None)
-    return getattr(views, "settings", None) if views is not None else None
+    from ui.pages.refs import get_settings_view_if_built
+
+    return get_settings_view_if_built(win)
 
 
 def _is_true(win: Any, key: str, default: str = "false") -> bool:

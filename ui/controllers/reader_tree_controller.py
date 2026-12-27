@@ -34,6 +34,7 @@ from core.workers import BackgroundTaskWorker
 from ui.app_runtime import ContextAwareController
 from ui.dialogs import ask_themed_item, ask_themed_text, show_themed_confirm, show_themed_message
 from ui.dialogs.common import batch_widget_updates
+from ui.pages.refs import get_settings_view_if_built
 from ui.svg_icons import render_svg_icon
 
 _ROLE_FOLDER_KEY = Qt.ItemDataRole.UserRole + 20
@@ -369,7 +370,7 @@ class ReaderTreeControllerMixin(ContextAwareController):
             if not target_rel:
                 return False
             self.app_settings["device_sync_target"] = target_rel
-            srefs = getattr(getattr(self, "views", None), "settings", None)
+            srefs = get_settings_view_if_built(self)
             tgt_ed = getattr(srefs, "device_sync_target_edit", None) if srefs is not None else None
             if tgt_ed is not None:
                 tgt_ed.blockSignals(True)
@@ -389,7 +390,7 @@ class ReaderTreeControllerMixin(ContextAwareController):
                 target_abs = os.path.abspath(os.path.join(reader.path, node.path))
                 disp_path = node.path or target_abs
             self.app_settings["device_sync_target"] = target_abs
-            srefs = getattr(getattr(self, "views", None), "settings", None)
+            srefs = get_settings_view_if_built(self)
             tgt_ed = getattr(srefs, "device_sync_target_edit", None) if srefs is not None else None
             if tgt_ed is not None:
                 tgt_ed.blockSignals(True)

@@ -47,8 +47,9 @@ class PresetsController(ContextAwareController):
             show_themed_message(self._qt_parent(), title, text, "info")
 
     def _setv(self, name: str):
-        views = getattr(self, "views", None)
-        srefs = getattr(views, "settings", None) if views is not None else None
+        from ui.pages.refs import get_settings_view_if_built
+
+        srefs = get_settings_view_if_built(self)
         return getattr(srefs, name, None) if srefs is not None else None
 
     def _update_preset_buttons_state(self):
@@ -239,18 +240,34 @@ class PresetsController(ContextAwareController):
     def _sync_ui_after_preset_apply(self, active_name):
         # 1. Пересобираем только страницу настроек на месте (очередь, поиск и WebView превью не пересоздаются)
         if hasattr(self, "pages") and hasattr(self, "page_settings"):
+            from ui.pages.refs import get_settings_view_if_built
+
             cur_page = self.pages.currentIndex()
             old_settings_page = getattr(self, "page_settings", None)
             settings_idx = self.pages.indexOf(old_settings_page) if old_settings_page is not None else -1
             if settings_idx >= 0 and old_settings_page is not None:
                 new_settings_page = QWidget()
                 host = self._host_or_self()
-                settings_refs = build_settings_page(host, new_settings_page)
-                if hasattr(host, "app_context") and host.app_context is not None:
-                    host.app_context.views.settings = settings_refs
-                elif hasattr(host, "views") and host.views is not None:
-                    host.views.settings = settings_refs
-                post_bind_settings_page(host)
+                was_built = get_settings_view_if_built(host) is not None
+                views_holder = (
+                    host.app_context.views
+                    if (hasattr(host, "app_context") and host.app_context is not None)
+                    else getattr(host, "views", None)
+                )
+                if was_built:
+                    settings_refs = build_settings_page(host, new_settings_page)
+                    if views_holder is not None:
+                        views_holder.settings = settings_refs
+                    host._settings_page_built = True
+                    post_bind_settings_page(host)
+                    if hasattr(host, "_ensure_page_theme_synced"):
+                        host._ensure_page_theme_synced(new_settings_page)
+                else:
+                    if views_holder is not None:
+                        views_holder.settings = None
+                        if hasattr(host, "_ensure_settings_page_built") and hasattr(views_holder, "set_settings_factory"):
+                            views_holder.set_settings_factory(host._ensure_settings_page_built)
+                    host._settings_page_built = False
                 self.pages.removeWidget(old_settings_page)
                 old_settings_page.deleteLater()
                 self.pages.insertWidget(settings_idx, new_settings_page)

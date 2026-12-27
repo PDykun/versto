@@ -6,14 +6,13 @@ import re
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass, field
 
-from PyQt6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPalette, QPixmap
+from PyQt6.QtCore import QEvent, QRectF, Qt
+from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPalette
 from PyQt6.QtWidgets import (
     QFrame,
     QGraphicsDropShadowEffect,
-    QGraphicsOpacityEffect,
-    QLabel,
     QPushButton,
     QSplitter,
     QSplitterHandle,
@@ -261,6 +260,17 @@ QSS_MODULE_ORDER: tuple[str, ...] = (
 )
 
 
+@dataclass(frozen=True)
+class ThemeQssBundle:
+    """Модульный набор QSS-стилей темы: глобальный shell, страничные модули и диалоги."""
+
+    is_modular: bool
+    global_qss: str
+    pages: dict[str, str] = field(default_factory=dict)
+    dialogs_qss: str = ""
+    full_qss: str = ""
+
+
 def render_qss_template(template_text: str, tokens: dict) -> str:
     """Подставляет цветовые токены {{key}} в собранный базовый QSS-шаблон за один проход."""
     if not template_text or not isinstance(tokens, dict):
@@ -325,23 +335,60 @@ class ExternalThemeRegistry:
             ordered.append(found[k])
         return ordered
 
-    def _load_base_template_from_dir(self, d: str) -> tuple[str, str]:
-        """Собирает базовый QSS-шаблон из ``d/qss/*.qss`` (приоритет) или fallback ``d/base.qss``."""
+    def _load_module_templates_from_dir(self, d: str) -> tuple[dict[str, str], str]:
+        """Читает модули ``d/qss/*.qss`` по ``QSS_MODULE_ORDER``."""
         qss_dir = os.path.join(d, "qss")
         if os.path.isdir(qss_dir):
-            module_paths = [os.path.join(qss_dir, name) for name in QSS_MODULE_ORDER]
-            if all(os.path.isfile(p) for p in module_paths):
-                parts: list[str] = []
-                for p in module_paths:
+            module_paths = [(name, os.path.join(qss_dir, name)) for name in QSS_MODULE_ORDER]
+            if all(os.path.isfile(p) for _, p in module_paths):
+                modules: dict[str, str] = {}
+                for name, p in module_paths:
                     with open(p, encoding="utf-8") as f_mod:
-                        parts.append(f_mod.read().strip("\n"))
-                return "\n\n".join(parts) + "\n", qss_dir
+                        modules[name] = f_mod.read().strip("\n")
+                return modules, qss_dir
+        return {}, ""
+
+    def _load_base_template_from_dir(self, d: str) -> tuple[str, str]:
+        """Собирает базовый QSS-шаблон из ``d/qss/*.qss`` (приоритет) или fallback ``d/base.qss``."""
+        modules, qss_dir = self._load_module_templates_from_dir(d)
+        if modules:
+            parts = [modules[name] for name in QSS_MODULE_ORDER]
+            return "\n\n".join(parts) + "\n", qss_dir
 
         base_path = os.path.join(d, "base.qss")
         if os.path.isfile(base_path):
             with open(base_path, encoding="utf-8") as f_base:
                 return f_base.read(), base_path
         return "", ""
+
+    @staticmethod
+    def _render_bundle_from_modules(modules: dict[str, str], tokens: dict) -> ThemeQssBundle:
+        rendered = {name: render_qss_template(modules[name], tokens) for name in QSS_MODULE_ORDER}
+        full_qss = "\n\n".join(rendered[name] for name in QSS_MODULE_ORDER) + "\n"
+        lib_qss = rendered["library.qss"]
+        return ThemeQssBundle(
+            is_modular=True,
+            global_qss=rendered["shell.qss"] + "\n",
+            pages={
+                "converter": rendered["converter.qss"] + "\n",
+                "styles": rendered["styles_studio.qss"] + "\n",
+                "library": lib_qss + "\n",
+                "feeds": lib_qss + "\n",
+                "settings": rendered["settings.qss"] + "\n",
+            },
+            dialogs_qss=rendered["dialogs.qss"] + "\n",
+            full_qss=full_qss,
+        )
+
+    @staticmethod
+    def _monolithic_bundle(qss_text: str) -> ThemeQssBundle:
+        return ThemeQssBundle(
+            is_modular=False,
+            global_qss=qss_text,
+            pages={},
+            dialogs_qss="",
+            full_qss=qss_text,
+        )
 
     def load_base_template(self) -> str:
         """Возвращает собранный базовый QSS-шаблон из первого доступного каталога тем."""
@@ -366,7 +413,8 @@ class ExternalThemeRegistry:
                     return p
         return ""
 
-    def load_qss(self, family, mode):
+    def load_qss_bundle(self, family, mode) -> ThemeQssBundle:
+        """Загружает тему в виде модульного ``ThemeQssBundle`` (или монолитного fallback)."""
         fam_slug = (family or "Modern").strip().lower()
         mode_slug = "light" if (mode or "").strip().lower() == "light" else "dark"
         json_candidates = (f"{fam_slug}_{mode_slug}.json", f"{fam_slug}.json")
@@ -382,18 +430,31 @@ class ExternalThemeRegistry:
                 json_path = os.path.join(d, cand)
                 if os.path.isfile(json_path):
                     try:
+                        modules, qss_dir = self._load_module_templates_from_dir(d)
+                    except Exception as e:
+                        get_logger("theme").warning("Ошибка чтения шаблона темы в %s: %s", d, e)
+                        return self._monolithic_bundle("")
+                    if modules:
+                        try:
+                            with open(json_path, encoding="utf-8") as f_tok:
+                                tokens = json.load(f_tok)
+                            return self._render_bundle_from_modules(modules, tokens)
+                        except Exception as e:
+                            get_logger("theme").warning("Ошибка сборки темы %s (%s): %s", json_path, qss_dir, e)
+                            return self._monolithic_bundle("")
+                    try:
                         template, src_label = self._load_base_template_from_dir(d)
                     except Exception as e:
                         get_logger("theme").warning("Ошибка чтения шаблона темы в %s: %s", d, e)
-                        return ""
+                        return self._monolithic_bundle("")
                     if template:
                         try:
                             with open(json_path, encoding="utf-8") as f_tok:
                                 tokens = json.load(f_tok)
-                            return render_qss_template(template, tokens)
+                            return self._monolithic_bundle(render_qss_template(template, tokens))
                         except Exception as e:
                             get_logger("theme").warning("Ошибка сборки темы %s (%s): %s", json_path, src_label, e)
-                            return ""
+                            return self._monolithic_bundle("")
                     break
 
             for cand in qss_candidates:
@@ -401,22 +462,40 @@ class ExternalThemeRegistry:
                 if os.path.isfile(qss_path):
                     try:
                         with open(qss_path, encoding="utf-8") as f:
-                            return f.read()
+                            return self._monolithic_bundle(f.read())
                     except Exception as e:
                         get_logger("theme").warning("Ошибка чтения файла темы %s: %s", qss_path, e)
-                        return ""
+                        return self._monolithic_bundle("")
 
         # Резервный вариант: .json в одном каталоге (например, пользовательском), шаблон — в другом (bundled)
         json_path = self.resolve_token_json_path(family, mode)
-        template = self.load_base_template()
-        if json_path and template:
-            try:
-                with open(json_path, encoding="utf-8") as f_tok:
-                    tokens = json.load(f_tok)
-                return render_qss_template(template, tokens)
-            except Exception as e:
-                get_logger("theme").warning("Ошибка сборки темы %s: %s", json_path, e)
-        return ""
+        if json_path:
+            for d in self._search_dirs():
+                try:
+                    modules, qss_dir = self._load_module_templates_from_dir(d)
+                except OSError as e:
+                    get_logger("theme").warning("Ошибка чтения шаблона темы в %s: %s", d, e)
+                    continue
+                if modules:
+                    try:
+                        with open(json_path, encoding="utf-8") as f_tok:
+                            tokens = json.load(f_tok)
+                        return self._render_bundle_from_modules(modules, tokens)
+                    except Exception as e:
+                        get_logger("theme").warning("Ошибка сборки темы %s (%s): %s", json_path, qss_dir, e)
+                        return self._monolithic_bundle("")
+            template = self.load_base_template()
+            if template:
+                try:
+                    with open(json_path, encoding="utf-8") as f_tok:
+                        tokens = json.load(f_tok)
+                    return self._monolithic_bundle(render_qss_template(template, tokens))
+                except Exception as e:
+                    get_logger("theme").warning("Ошибка сборки темы %s: %s", json_path, e)
+        return self._monolithic_bundle("")
+
+    def load_qss(self, family, mode):
+        return self.load_qss_bundle(family, mode).full_qss
 
 
 THEME_REGISTRY = ExternalThemeRegistry()
@@ -586,10 +665,15 @@ def build_qpalette_from_qss(qss_text, mode="dark"):
     return pal
 
 
+def build_theme_qss_bundle(theme_setting, theme_family="Modern", theme_mode="auto") -> ThemeQssBundle:
+    """Загружает модульный набор QSS-стилей темы из папки themes/."""
+    family, eff_mode = resolve_theme_family_and_mode(theme_setting, theme_family, theme_mode)
+    return THEME_REGISTRY.load_qss_bundle(family, eff_mode)
+
+
 def build_theme_qss(theme_setting, theme_family="Modern", theme_mode="auto"):
     """Загружает QSS-стили из внешнего файла темы в папке themes/."""
-    family, eff_mode = resolve_theme_family_and_mode(theme_setting, theme_family, theme_mode)
-    return THEME_REGISTRY.load_qss(family, eff_mode)
+    return build_theme_qss_bundle(theme_setting, theme_family, theme_mode).full_qss
 
 
 def _apply_halo_effect(widget, qcolor, blur_radius=20):
@@ -619,7 +703,9 @@ def refresh_widget_halos(window, qss_text="", mode="dark", *, force_clear=False)
     c_nav = parse_qcolor(tokens["halo_nav"])
     c_pill = parse_qcolor(tokens["halo_pill"])
 
-    settings_view = getattr(getattr(window, "views", None), "settings", None)
+    from ui.pages.refs import get_settings_view_if_built
+
+    settings_view = get_settings_view_if_built(window)
     watch_delegate = getattr(settings_view, "watch_table_row_delegate", None) if settings_view is not None else None
     if watch_delegate is not None:
         watch_delegate.set_tokens(tokens)
@@ -708,39 +794,8 @@ def stop_window_crossfade(window):
 
 
 def start_window_crossfade(window):
-    """Плавно растворяет снимок предыдущей темы поверх нового оформления."""
-    if window is None or not window.isVisible():
-        return
-    if QGuiApplication.platformName() == "offscreen":
-        stop_window_crossfade(window)
-        return
+    """Оставлено для обратной совместимости: переключение выполняется мгновенно без window.grab()."""
     stop_window_crossfade(window)
-    try:
-        pixmap: QPixmap = window.grab()
-        overlay = QLabel(window)
-        overlay.setPixmap(pixmap)
-        overlay.setGeometry(0, 0, window.width(), window.height())
-        overlay.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-
-        effect = QGraphicsOpacityEffect(overlay)
-        effect.setOpacity(1.0)
-        overlay.setGraphicsEffect(effect)
-        overlay.show()
-        overlay.raise_()
-
-        anim = QPropertyAnimation(effect, b"opacity", overlay)
-        anim.setDuration(200)
-        anim.setStartValue(1.0)
-        anim.setEndValue(0.0)
-        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        anim.finished.connect(lambda w=window: stop_window_crossfade(w))
-        anim.start()
-
-        window._fade_overlay = overlay
-        window._fade_anim = anim
-    except Exception as e:
-        stop_window_crossfade(window)
-        get_logger("theme").debug("Анимация смены темы пропущена: %s", e)
 
 
 # Реэкспорт SVG-иконок и переиспользуемых виджетов для обратной совместимости импортов из ui.theme

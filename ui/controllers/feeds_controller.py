@@ -411,7 +411,9 @@ class FeedsController(ContextAwareController):
             fv.btn_feeds_font_reset.setText(f"{scale}%")
             fv.btn_feeds_font_dec.setEnabled(scale > READER_FONT_SCALE_MIN)
             fv.btn_feeds_font_inc.setEnabled(scale < READER_FONT_SCALE_MAX)
-        sv = self.views.settings
+        from ui.pages.refs import get_settings_view_if_built
+
+        sv = get_settings_view_if_built(self)
         combo = getattr(sv, "feeds_reader_font_scale_combo", None) if sv is not None else None
         if combo is not None:
             target = str(scale)

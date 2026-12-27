@@ -622,7 +622,9 @@ class LanServerController(ContextAwareController):
                 except RuntimeError:
                     pass
 
-        settings_view = getattr(views, "settings", None) if views is not None else None
+        from ui.pages.refs import get_settings_view_if_built
+
+        settings_view = get_settings_view_if_built(self)
         lbl_st = getattr(settings_view, "lbl_lan_settings_status", None) if settings_view is not None else None
         if lbl_st is not None:
             try:
@@ -659,7 +661,9 @@ class LanServerController(ContextAwareController):
     def refresh_clipper_ui_state(self) -> None:
         """Обновляет индикатор статуса и поле токена в карточке веб-клиппера во вкладке «Настройки»."""
         st = self.get_clipper_status()
-        settings_view = getattr(getattr(self, "views", None), "settings", None)
+        from ui.pages.refs import get_settings_view_if_built
+
+        settings_view = get_settings_view_if_built(self)
         lbl = getattr(settings_view, "lbl_clipper_settings_status", None) if settings_view is not None else None
         if lbl is not None:
             try:
@@ -915,7 +919,9 @@ class LanServerController(ContextAwareController):
         def _on_bg_changed(keep_bg: bool) -> None:
             val = "true" if keep_bg else "false"
             self.app_settings["lan_server_background_mode"] = val
-            srefs = getattr(getattr(self, "views", None), "settings", None)
+            from ui.pages.refs import get_settings_view_if_built
+
+            srefs = get_settings_view_if_built(self)
             bg_sel = getattr(srefs, "lan_bg_mode_selector", None) if srefs is not None else None
             if bg_sel is not None:
                 try:

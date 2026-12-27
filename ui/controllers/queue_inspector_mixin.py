@@ -34,6 +34,7 @@ from ui.dialogs import (
     ComicPreviewDialog,
     show_themed_message,
 )
+from ui.pages.refs import get_settings_view_if_built
 from ui.undo_commands import UpdateBooksCommand
 
 logger = get_logger("app")
@@ -564,7 +565,7 @@ class QueueInspectorCleanerMixin(ContextAwareController):
             if "image_color_profile" in applied and applied["image_color_profile"] != prev_profile:
                 app_settings.pop("image_color_profile_custom", None)
 
-        settings_view = getattr(getattr(self, "views", None), "settings", None)
+        settings_view = get_settings_view_if_built(self)
         pill_map = (
             ("comic_manga_rtl", "comic_manga_rtl_selector"),
             ("comic_webtoon_mode", "comic_webtoon_mode_selector"),

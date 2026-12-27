@@ -51,7 +51,9 @@ class MainWindowLifecycleMixin:
     def focus_active_search(self):
         """Фокусирует поле поиска на текущей активной странице (или переключается на Конвертер)."""
         cur_idx = self.pages.currentIndex() if hasattr(self, "pages") else PAGE_CONVERTER_INDEX
-        settings_view = getattr(getattr(self, "views", None), "settings", None)
+        from ui.pages.refs import get_settings_view_if_built
+
+        settings_view = get_settings_view_if_built(self)
         if cur_idx == PAGE_SETTINGS_INDEX and settings_view is not None:
             settings_view.settings_search_edit.setFocus()
             settings_view.settings_search_edit.selectAll()
@@ -538,7 +540,9 @@ class MainWindowLifecycleMixin:
                     conv_view.status_filter_combo.blockSignals(False)
                 self.on_status_filter_changed("all")
                 return True
-            settings_view = getattr(getattr(self, "views", None), "settings", None)
+            from ui.pages.refs import get_settings_view_if_built
+
+            settings_view = get_settings_view_if_built(self)
             reader_view = getattr(getattr(self, "views", None), "reader", None)
             lib_view = getattr(getattr(self, "views", None), "library", None)
             feeds_view = getattr(getattr(self, "views", None), "feeds", None)

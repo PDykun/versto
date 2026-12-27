@@ -27,6 +27,7 @@ from core.queue_store import compute_reorder, refresh_duplicates
 from ui.controllers.queue_table_menus import ContextMenuActionSpec, QueueTableMenusMixin
 from ui.dialogs.common import batch_widget_updates
 from ui.pages import PAGE_CONVERTER_INDEX
+from ui.pages.refs import get_settings_view_if_built
 from ui.undo_commands import (
     RemoveBooksCommand,
     ReorderBooksCommand,
@@ -239,7 +240,7 @@ class QueueTableViewMixin(QueueTableMenusMixin):
     def _refresh_filename_builder_preview(self):
         sample_meta = next(iter(self.files_data.values()))["meta"] if self.files_data else None
         out_fmt = self.app_settings.get("output_format", DEFAULT_OUTPUT_FORMAT)
-        srefs = getattr(getattr(self, "views", None), "settings", None)
+        srefs = get_settings_view_if_built(self)
         if srefs is not None:
             fb = getattr(srefs, "filename_builder", None)
             if fb is not None:

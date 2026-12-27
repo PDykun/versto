@@ -80,7 +80,9 @@ class TrayWatchController(ContextAwareController):
         if is_autostart_supported():
             actual_auto = is_autostart_enabled()
             self.app_settings["autostart_enabled"] = "true" if actual_auto else "false"
-            srefs = getattr(getattr(self, "views", None), "settings", None)
+            from ui.pages.refs import get_settings_view_if_built
+
+            srefs = get_settings_view_if_built(self)
             auto_sel = getattr(srefs, "autostart_selector", None) if srefs is not None else None
             if auto_sel is not None:
                 auto_sel.set(self.app_settings["autostart_enabled"])
@@ -448,7 +450,9 @@ class TrayWatchController(ContextAwareController):
         if not ok:
             prev = "true" if is_autostart_enabled() else "false"
             self.app_settings["autostart_enabled"] = prev
-            srefs = getattr(getattr(self, "views", None), "settings", None)
+            from ui.pages.refs import get_settings_view_if_built
+
+            srefs = get_settings_view_if_built(self)
             auto_sel = getattr(srefs, "autostart_selector", None) if srefs is not None else None
             if auto_sel is not None:
                 auto_sel.set(prev)
@@ -488,7 +492,9 @@ class TrayWatchController(ContextAwareController):
             dlg.deleteLater()
 
     def _watch_table(self):
-        srefs = getattr(getattr(self, "views", None), "settings", None)
+        from ui.pages.refs import get_settings_view_if_built
+
+        srefs = get_settings_view_if_built(self)
         return getattr(srefs, "watch_table", None) if srefs is not None else None
 
     def _selected_watch_row(self):

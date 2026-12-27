@@ -46,7 +46,9 @@ class PluginsSettingsControllerMixin(ContextAwareController):
         return str(raw).strip().lower() in ("true", "1", "yes")
 
     def _setv(self, name: str):
-        srefs = getattr(getattr(self, "views", None), "settings", None)
+        from ui.pages.refs import get_settings_view_if_built
+
+        srefs = get_settings_view_if_built(self)
         return getattr(srefs, name, None) if srefs is not None else None
 
     def _selected_plugin_row(self) -> int:

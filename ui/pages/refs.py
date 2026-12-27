@@ -699,7 +699,7 @@ class FeedsPageRefs:
     btn_feeds_item_open: SvgIconButton
 
 
-@dataclass(slots=True)
+@dataclass
 class WindowViews:
     """Корневой контейнер типизированных ссылок на виджеты страниц главного окна."""
 
@@ -712,6 +712,35 @@ class WindowViews:
     reader: ReaderPageRefs | None = None
     settings: SettingsPageRefs | None = None
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_settings_factory", None)
+
+    def set_settings_factory(self, factory: Callable[[], SettingsPageRefs | None] | None) -> None:
+        """Регистрирует ленивый конструктор страницы настроек (не является полем dataclass)."""
+        object.__setattr__(self, "_settings_factory", factory)
+
+    def __getattribute__(self, name: str) -> Any:
+        val = object.__getattribute__(self, name)
+        if name == "settings" and val is None:
+            factory = object.__getattribute__(self, "__dict__").get("_settings_factory")
+            if factory is not None:
+                return factory()
+        return val
+
+    @property
+    def settings_if_built(self) -> SettingsPageRefs | None:
+        return object.__getattribute__(self, "__dict__").get("settings")
+
+
+def get_settings_view_if_built(obj: Any) -> SettingsPageRefs | None:
+    """Возвращает SettingsPageRefs только если страница настроек уже построена (без ленивой сборки)."""
+    views = getattr(obj, "views", None)
+    if views is None:
+        return None
+    if hasattr(views, "settings_if_built"):
+        return views.settings_if_built
+    return getattr(views, "settings", None)
+
 
 __all__ = [
     "AboutPageRefs",
@@ -723,4 +752,5 @@ __all__ = [
     "ReaderPageRefs",
     "SettingsPageRefs",
     "WindowViews",
+    "get_settings_view_if_built",
 ]

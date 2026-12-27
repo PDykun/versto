@@ -697,6 +697,155 @@ class TestThemeRegistry(unittest.TestCase):
             fake_winreg.QueryValueEx.return_value = (0, 4)
             self.assertTrue(theme_mod.detect_system_dark_mode())
 
+    def test_theme_qss_bundle_is_modular_and_falls_back_for_custom_qss(self):
+        from ui.theme import build_theme_qss_bundle
+
+        bundle = build_theme_qss_bundle("Modern", "Modern", "dark")
+        self.assertTrue(bundle.is_modular)
+        self.assertTrue(bundle.global_qss)
+        self.assertTrue(bundle.dialogs_qss)
+        self.assertLess(len(bundle.global_qss), len(bundle.full_qss))
+        for page_key in ("converter", "styles", "library", "feeds", "settings"):
+            self.assertIn(page_key, bundle.pages)
+            self.assertTrue(bundle.pages[page_key])
+            self.assertNotIn("{{", bundle.pages[page_key])
+        self.assertNotIn("{{", bundle.global_qss)
+        self.assertNotIn("{{", bundle.dialogs_qss)
+
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "custom_dark.qss"), "w", encoding="utf-8") as f:
+                f.write("QWidget { color: #abcdef; }")
+            reg = ExternalThemeRegistry(themes_dir=td, bundled_dir=td)
+            mono = reg.load_qss_bundle("Custom", "dark")
+            self.assertFalse(mono.is_modular)
+            self.assertEqual(mono.global_qss, "QWidget { color: #abcdef; }")
+            self.assertEqual(mono.pages, {})
+            self.assertEqual(mono.dialogs_qss, "")
+
+    def test_apply_theme_uses_scoped_lazy_page_qss_and_no_window_duplicate(self):
+        from unittest.mock import patch
+
+        from PyQt6.QtCore import QEvent
+        from PyQt6.QtWidgets import QApplication, QDialog
+
+        import versto
+        from ui.dialogs.common import apply_themed_dialog_style
+        from ui.pages import PAGE_CONVERTER_INDEX, PAGE_SETTINGS_INDEX, PAGE_STYLES_INDEX
+
+        app = QApplication.instance() or QApplication([])
+        with (
+            patch.object(versto.TrayWatchController, "init_tray_and_watch"),
+            patch.object(versto.ReaderController, "init_reader_monitor"),
+            patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"),
+            patch.object(versto.UpdatesController, "_schedule_startup_update_check"),
+            patch.object(versto.SettingsController, "save_app_settings"),
+            patch.object(versto.SettingsController, "update_fbc_config_file"),
+        ):
+            win = versto.MainWindow()
+            try:
+                win.switch_page(PAGE_CONVERTER_INDEX)
+                win.app_settings["theme_mode"] = "dark"
+                win.apply_theme("Modern", save=False)
+
+                bundle = win._current_theme_bundle
+                self.assertTrue(bundle.is_modular)
+                self.assertEqual(app.styleSheet(), bundle.global_qss)
+                self.assertEqual(win.styleSheet(), "")
+                self.assertEqual(win.page_converter.styleSheet(), bundle.pages["converter"])
+                self.assertEqual(getattr(win.page_converter, "_applied_theme_rev", -1), win._theme_revision)
+
+                # Неактивные страницы получают новый QSS лениво при switch_page()
+                self.assertNotEqual(getattr(win.page_settings, "_applied_theme_rev", -1), win._theme_revision)
+                win.switch_page(PAGE_SETTINGS_INDEX)
+                self.assertEqual(win.page_settings.styleSheet(), bundle.pages["settings"])
+                self.assertEqual(getattr(win.page_settings, "_applied_theme_rev", -1), win._theme_revision)
+
+                win.switch_page(PAGE_STYLES_INDEX)
+                self.assertEqual(win.page_css.styleSheet(), bundle.pages["styles"])
+
+                # Диалоги получают только компактный dialogs.qss, а не весь монолит
+                dlg = QDialog(win)
+                try:
+                    apply_themed_dialog_style(dlg, win)
+                    self.assertEqual(dlg.styleSheet(), bundle.dialogs_qss)
+                finally:
+                    dlg.deleteLater()
+            finally:
+                win._force_quit = True
+                win.close()
+                win.deleteLater()
+                app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                app.processEvents()
+
+    def test_settings_page_is_built_lazily_on_first_open_or_views_access(self):
+        from unittest.mock import patch
+
+        from PyQt6.QtCore import QEvent
+        from PyQt6.QtWidgets import QApplication
+
+        import versto
+        from ui.pages import PAGE_CONVERTER_INDEX, PAGE_SETTINGS_INDEX
+
+        app = QApplication.instance() or QApplication([])
+        with (
+            patch.object(versto.TrayWatchController, "init_tray_and_watch"),
+            patch.object(versto.ReaderController, "init_reader_monitor"),
+            patch.object(versto.UpdatesController, "_ensure_fbc_on_startup"),
+            patch.object(versto.UpdatesController, "_schedule_startup_update_check"),
+            patch.object(versto.SettingsController, "save_app_settings"),
+            patch.object(versto.SettingsController, "update_fbc_config_file"),
+        ):
+            win = versto.MainWindow()
+            try:
+                # 1. На старте и после переключения темы страница настроек остаётся несобранной
+                self.assertFalse(win._settings_page_built)
+                self.assertIsNone(win.views.settings_if_built)
+                self.assertIsNone(win.page_settings.layout())
+
+                win.app_settings["theme_mode"] = "dark"
+                win.apply_theme("Modern", save=False)
+                win.app_settings["theme_mode"] = "light"
+                win.apply_theme("Modern", save=False)
+                self.assertFalse(win._settings_page_built)
+                self.assertIsNone(win.views.settings_if_built)
+
+                # 2. Первое открытие вкладки настроек собирает страницу и применяет settings.qss
+                win.switch_page(PAGE_SETTINGS_INDEX)
+                self.assertTrue(win._settings_page_built)
+                self.assertIsNotNone(win.views.settings_if_built)
+                self.assertIsNotNone(win.page_settings.layout())
+                self.assertEqual(win.page_settings.styleSheet(), win._current_theme_bundle.pages["settings"])
+
+                # 3. После ухода со страницы и смены темы локальный QSS неактивной страницы сбрасывается
+                #    (чтобы не вызывать каскад Qt 6), а при возврате применяется заново
+                win.switch_page(PAGE_CONVERTER_INDEX)
+                win.app_settings["theme_mode"] = "dark"
+                win.apply_theme("Modern", save=False)
+                self.assertEqual(win.page_settings.styleSheet(), "")
+                win.switch_page(PAGE_SETTINGS_INDEX)
+                self.assertEqual(win.page_settings.styleSheet(), win._current_theme_bundle.pages["settings"])
+            finally:
+                win._force_quit = True
+                win.close()
+                win.deleteLater()
+                app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                app.processEvents()
+
+            # 4. Прямое обращение к win.views.settings на свежем окне тоже лениво собирает страницу
+            win2 = versto.MainWindow()
+            try:
+                self.assertFalse(win2._settings_page_built)
+                srefs = win2.views.settings
+                self.assertIsNotNone(srefs)
+                self.assertTrue(win2._settings_page_built)
+                self.assertIs(win2.views.settings_if_built, srefs)
+            finally:
+                win2._force_quit = True
+                win2.close()
+                win2.deleteLater()
+                app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

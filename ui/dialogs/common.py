@@ -77,11 +77,21 @@ def _make_dialog_icon(icon_type: str, default: str = "info") -> SvgIconLabel:
 
 def apply_themed_dialog_style(dlg, parent=None):
     """Унифицирует фон, палитру и таблицу стилей модального диалога от родителя."""
+    from PyQt6.QtWidgets import QApplication
+
     dlg.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     dlg.setAutoFillBackground(True)
     if parent is not None:
         dlg.setPalette(parent.palette())
-        if parent.styleSheet():
+        win = parent.window() if hasattr(parent, "window") else parent
+        bundle = getattr(win, "_current_theme_bundle", None)
+        if bundle is not None and getattr(bundle, "is_modular", False):
+            if bundle.dialogs_qss:
+                dlg.setStyleSheet(bundle.dialogs_qss)
+            return
+        app_inst = QApplication.instance()
+        has_app_qss = bool(app_inst is not None and app_inst.styleSheet())
+        if not has_app_qss and parent.styleSheet():
             dlg.setStyleSheet(parent.styleSheet())
 
 

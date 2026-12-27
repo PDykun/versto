@@ -71,7 +71,9 @@ def capture_ui_state(win) -> UiStateSnapshot:
             snap.converter_cards_scroll = csb.value()
         snap.converter_inspector_visible = not conv_view.converter_cover_panel.isHidden()
 
-    settings_view = getattr(getattr(win, "views", None), "settings", None)
+    from ui.pages.refs import get_settings_view_if_built
+
+    settings_view = get_settings_view_if_built(win)
     snap.settings_category = (
         getattr(win, "_settings_active_category", None)
         or (getattr(settings_view, "active_category", None) if settings_view is not None else None)
@@ -181,8 +183,13 @@ def restore_ui_state(win, snap: UiStateSnapshot) -> None:
         win.set_preview_fullscreen(True)
 
     # 4. Настройки: активная категория, поиск и прокрутка
-    settings_view = getattr(getattr(win, "views", None), "settings", None)
+    from ui.pages.refs import get_settings_view_if_built
+
     win._settings_active_category = snap.settings_category
+    settings_view = get_settings_view_if_built(win)
+    if settings_view is None and (snap.settings_search or snap.settings_scroll > 0):
+        views = getattr(win, "views", None)
+        settings_view = getattr(views, "settings", None) if views is not None else None
     if settings_view is not None:
         settings_view.active_category = snap.settings_category
         if getattr(settings_view, "settings_search_edit", None) is not None:

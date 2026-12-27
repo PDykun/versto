@@ -23,8 +23,9 @@ class AiSettingsControllerMixin(ContextAwareController):
     """Управление настройками LLM/Image/TTS, Ollama-моделями, голосами, проверками соединений и AiCache."""
 
     def _setv(self, name: str) -> Any:
-        views = getattr(self, "views", None)
-        srefs = getattr(views, "settings", None) if views is not None else None
+        from ui.pages.refs import get_settings_view_if_built
+
+        srefs = get_settings_view_if_built(self)
         return getattr(srefs, name, None) if srefs is not None else None
 
     def _get_ai_cache_path(self) -> str:

@@ -14,6 +14,7 @@ from ui.app_runtime import ContextAwareController
 from ui.controllers.library_subcontrollers import UserStateBackupController
 from ui.dialogs import show_themed_message
 from ui.dialogs.library_dialogs import BackupImportModeDialog, ManageShelvesDialog
+from ui.pages.refs import get_settings_view_if_built
 
 logger = get_logger("app")
 
@@ -60,7 +61,7 @@ class LibraryBackupMixin(ContextAwareController):
                 self.app_settings["user_state_db_path"] = "" if save_empty else target
                 self.save_app_settings()
                 self._get_user_state_store()
-                settings_view = getattr(getattr(self, "views", None), "settings", None)
+                settings_view = get_settings_view_if_built(self)
                 lbl = getattr(settings_view, "lbl_user_state_db_path", None) if settings_view is not None else None
                 if lbl is not None:
                     lbl.setText(self._get_user_state_db_path())

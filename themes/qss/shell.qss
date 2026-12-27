@@ -825,3 +825,423 @@ QPushButton#NavPillActive[rail="true"]:hover {
 QWidget#ShellContentHost {
     background: transparent;
 }
+
+/* ============================================================================
+   Общие таблицы, списки, деревья, скроллбары, сплиттеры и статусные метки
+   ============================================================================ */
+QTableWidget, QTableView {
+    background-color: {{surface_card}};
+    alternate-background-color: {{surface_card}};
+    color: {{text_primary}};
+    gridline-color: transparent;
+    border: 1px solid {{border_subtle}};
+    border-radius: 9px;
+    selection-background-color: transparent;
+    selection-color: {{text_strong}};
+    outline: none;
+    padding: 0px;
+}
+
+QTableWidget::item, QTableView::item {
+    padding: 6px 10px;
+    border: none;
+}
+
+QTableWidget QLineEdit {
+    background-color: {{surface_card}};
+    color: {{text_primary}};
+    border: 1px solid {{accent}};
+    border-radius: 6px;
+    padding: 0px 6px;
+    margin: 0px;
+}
+
+QHeaderView {
+    background-color: transparent;
+    border: none;
+}
+
+QHeaderView::section {
+    background-color: {{surface_header}};
+    color: {{text_secondary}};
+    font-weight: 600;
+    font-size: 11px;
+    padding: 8px 10px;
+    border: none;
+    border-bottom: 1px solid {{border_subtle}};
+}
+
+QHeaderView::section:first {
+    border-top-left-radius: 8px;
+}
+
+QHeaderView::section:last {
+    border-top-right-radius: 8px;
+}
+
+QTextEdit, QPlainTextEdit, QListWidget {
+    background-color: {{surface_card}};
+    color: {{text_primary}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 9px;
+    padding: 4px;
+    outline: none;
+}
+
+QTreeWidget, QTreeView {
+    background-color: {{surface_card}};
+    color: {{text_primary}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 9px;
+    padding: 0px;
+    outline: none;
+    show-decoration-selected: 1;
+}
+
+QListWidget::item {
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    margin: 1px 2px;
+}
+
+QListWidget::item:hover {
+    background-color: {{hover_overlay}};
+}
+
+QListWidget::item:selected {
+    background-color: {{row_sel_start}};
+    border: 1px solid {{accent}};
+    color: {{row_sel_text}};
+}
+
+QTreeWidget::branch, QTreeView::branch {
+    background: transparent;
+    border: none;
+}
+
+QTreeWidget::branch:hover, QTreeView::branch:hover {
+    background-color: {{hover_overlay}};
+}
+
+QTreeWidget::branch:selected, QTreeView::branch:selected {
+    background-color: {{row_sel_start}};
+    border-top: 1px solid {{accent}};
+    border-bottom: 1px solid {{accent}};
+}
+
+QTreeWidget::item, QTreeView::item {
+    padding: 4px 8px;
+    border: none;
+    border-top: 1px solid transparent;
+    border-bottom: 1px solid transparent;
+    margin: 0px;
+}
+
+QTreeWidget::item:hover, QTreeView::item:hover {
+    background-color: {{hover_overlay}};
+}
+
+QTreeWidget::item:selected, QTreeView::item:selected {
+    background-color: {{row_sel_start}};
+    border-top: 1px solid {{accent}};
+    border-bottom: 1px solid {{accent}};
+    color: {{row_sel_text}};
+}
+
+QScrollArea {
+    border: none;
+    background: transparent;
+}
+
+QScrollBar:horizontal {
+    background: transparent;
+    height: 8px;
+    margin: 0 4px;
+}
+
+QScrollBar::handle:horizontal {
+    background: {{scrollbar_handle}};
+    border-radius: 4px;
+    min-width: 24px;
+}
+
+QScrollBar::handle:horizontal:hover {
+    background: {{scrollbar_hover}};
+}
+
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
+    background: none;
+    width: 0px;
+}
+
+QSplitter::handle {
+    background: transparent;
+    border: none;
+    margin: 0px;
+    padding: 0px;
+}
+
+/* Статусные токены */
+QLabel[status="ok"] { color: {{status_ok}}; }
+QLabel[status="warn"] { color: {{status_warn}}; }
+QLabel[status="err"] { color: {{status_err}}; }
+QLabel[status="info"] { color: {{accent}}; }
+
+/* Чекбоксы и радио-кнопки */
+QCheckBox, QRadioButton {
+    color: {{text_primary}};
+    spacing: 8px;
+    background: transparent;
+}
+
+QCheckBox:disabled, QRadioButton:disabled {
+    color: {{text_disabled}};
+}
+
+QCheckBox::indicator {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1.5px solid {{border_strong}};
+    background-color: {{surface_control}};
+}
+
+QCheckBox::indicator:hover {
+    border-color: {{accent}};
+    background-color: {{surface_control_hover}};
+}
+
+QCheckBox::indicator:checked {
+    background-color: {{accent}};
+    border: 1.5px solid {{accent}};
+    image: url("{{checkbox_check_icon}}");
+}
+
+QCheckBox::indicator:disabled {
+    background-color: {{surface_control_disabled}};
+    border-color: {{border_disabled}};
+}
+
+QCheckBox::indicator:checked:disabled {
+    background-color: rgba({{accent_rgb}}, 0.35);
+    border-color: rgba({{accent_rgb}}, 0.35);
+    image: url("{{checkbox_check_icon}}");
+}
+
+QRadioButton::indicator {
+    width: 16px;
+    height: 16px;
+    border-radius: 8px;
+    border: 1.5px solid {{border_strong}};
+    background-color: {{surface_control}};
+}
+
+QRadioButton::indicator:hover {
+    border-color: {{accent}};
+    background-color: {{surface_control_hover}};
+}
+
+QRadioButton::indicator:checked {
+    background-color: {{accent}};
+    border: 1.5px solid {{accent}};
+    image: url("{{radio_dot_icon}}");
+}
+
+QRadioButton::indicator:disabled {
+    background-color: {{surface_control_disabled}};
+    border-color: {{border_disabled}};
+}
+
+QRadioButton::indicator:checked:disabled {
+    background-color: rgba({{accent_rgb}}, 0.35);
+    border-color: rgba({{accent_rgb}}, 0.35);
+    image: url("{{radio_dot_icon}}");
+}
+
+/* Переключатели-пилюли и сегментированные контролы */
+QPushButton[pill="true"], QPushButton#OptionPill {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_subtle}};
+    color: {{text_secondary}};
+    border-radius: 6px;
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0px 11px;
+    font-weight: 500;
+    font-size: 12px;
+}
+
+QPushButton[pill="true"]:hover, QPushButton#OptionPill:hover {
+    background-color: {{surface_control_hover}};
+    color: {{text_primary}};
+}
+
+QPushButton[pill="true"]:checked, QPushButton#OptionPillActive {
+    background-color: rgba({{accent_rgb}}, 0.16);
+    border: 1px solid rgba({{accent_rgb}}, 0.45);
+    border-radius: 6px;
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0px 11px;
+    color: {{accent_text}};
+    font-weight: 600;
+    font-size: 12px;
+}
+
+QPushButton[wizardCard="true"],
+QPushButton[wizardCard="true"]:checked,
+QPushButton#OptionPill[wizardCard="true"],
+QPushButton#OptionPillActive[wizardCard="true"] {
+    min-height: 76px;
+    max-height: 112px;
+    padding: 0px;
+    text-align: left;
+}
+
+QFrame#SegmentedSwitch {
+    background-color: {{surface_alt}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 9px;
+}
+
+QFrame#SegmentedSwitch QPushButton#OptionPill {
+    background-color: transparent;
+    border: 1px solid transparent;
+    color: {{text_secondary}};
+    border-radius: 5px;
+    min-height: 22px;
+    max-height: 22px;
+    padding: 0px 10px;
+    font-weight: 500;
+    font-size: 12px;
+}
+
+QFrame#SegmentedSwitch QPushButton#OptionPill:hover {
+    background-color: {{hover_overlay}};
+    color: {{text_primary}};
+}
+
+QFrame#SegmentedSwitch QPushButton#OptionPillActive {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_control}};
+    border-radius: 5px;
+    min-height: 22px;
+    max-height: 22px;
+    padding: 0px 10px;
+    color: {{text_strong}};
+    font-weight: 600;
+    font-size: 12px;
+}
+
+/* Компактные иконочные и микро-кнопки, используемые в нескольких разделах и поповерах */
+QPushButton#MicroToggleBtn,
+QPushButton#MicroSecondaryBtn {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_control}};
+    border-radius: 6px;
+    color: {{text_primary}};
+    padding: 0px 9px;
+    min-height: 22px;
+    max-height: 24px;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+QPushButton#MicroToggleBtn:hover,
+QPushButton#MicroSecondaryBtn:hover {
+    background-color: {{surface_control_hover}};
+    border-color: {{border_strong}};
+    color: {{text_bright}};
+}
+
+QPushButton#MicroToggleBtn:checked {
+    background-color: rgba({{accent_rgb}}, 0.16);
+    border-color: {{accent}};
+    color: {{accent_text}};
+    font-weight: 600;
+}
+
+QPushButton#MicroIconButton {
+    background-color: {{surface_control}};
+    border: 1px solid {{border_control}};
+    border-radius: 6px;
+    color: {{text_secondary}};
+    padding: 0px;
+    min-width: 24px;
+    max-width: 28px;
+    min-height: 22px;
+    max-height: 24px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QPushButton#MicroIconButton:hover {
+    background-color: {{surface_control_hover}};
+    border-color: {{border_strong}};
+    color: {{text_primary}};
+}
+
+QPushButton#MicroIconButton:checked {
+    background-color: rgba({{accent_rgb}}, 0.16);
+    border-color: {{accent}};
+    color: {{accent_text}};
+}
+
+QPushButton#MicroIconButton:disabled {
+    background-color: {{surface_control_disabled}};
+    border-color: {{border_disabled}};
+    color: {{text_disabled}};
+}
+
+QPushButton[icon_only="true"],
+QPushButton#SecondaryButton[icon_only="true"],
+QPushButton#DangerBtn[icon_only="true"],
+QFrame#SelectionBar QPushButton#MicroIconButton,
+QFrame#SelectionBar QPushButton[icon_only="true"] {
+    padding: 0px;
+    min-width: 24px;
+    max-width: 26px;
+    min-height: 22px;
+    max-height: 24px;
+}
+
+QPushButton#SecondaryButton[icon_only="true"][active="true"],
+QPushButton#MicroIconButton[active="true"] {
+    background-color: rgba({{accent_rgb}}, 0.24);
+    border-color: {{accent}};
+    color: {{accent_text_hover}};
+}
+
+/* Баннер предупреждения о несоответствии подключённого ридера и активного профиля */
+QFrame#DeviceMismatchBar {
+    background-color: rgba({{status_warn_rgb}}, 0.12);
+    border: 1px solid rgba({{status_warn_rgb}}, 0.42);
+    border-radius: 10px;
+}
+
+QLabel#DeviceMismatchLabel {
+    color: {{text_primary}};
+    font-size: 12px;
+    font-weight: 500;
+    background: transparent;
+}
+
+QPushButton#DeviceMismatchBtn {
+    background-color: rgba({{status_warn_rgb}}, 0.18);
+    border: 1px solid rgba({{status_warn_rgb}}, 0.48);
+    color: {{status_warn}};
+    border-radius: 6px;
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QPushButton#DeviceMismatchBtn:hover {
+    background-color: rgba({{status_warn_rgb}}, 0.28);
+    border-color: {{status_warn}};
+    color: {{text_strong}};
+}

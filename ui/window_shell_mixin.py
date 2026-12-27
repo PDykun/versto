@@ -40,6 +40,7 @@ from ui.pages import (
     PAGE_FEEDS_INDEX,
     PAGE_LIBRARY_INDEX,
     PAGE_READER_INDEX,
+    PAGE_SETTINGS_INDEX,
     PAGE_STYLES_INDEX,
 )
 from ui.pages.about_page import build_about_page
@@ -48,6 +49,7 @@ from ui.pages.css_page import build_visual_css_page
 from ui.pages.feeds_page import build_feeds_page
 from ui.pages.library_page import LIB_SOURCE_VIEW_LOCAL, LIB_SOURCE_VIEW_ONLINE, build_library_page
 from ui.pages.reader_page import build_reader_page
+from ui.pages.refs import get_settings_view_if_built
 from ui.pages.settings import build_settings_page, post_bind_settings_page
 from ui.shell import (
     ActivityRail,
@@ -62,11 +64,10 @@ from ui.theme import (
     LEGACY_THEME_MAP,
     ToastNotification,
     build_qpalette_from_qss,
-    build_theme_qss,
+    build_theme_qss_bundle,
     parse_theme_tokens_from_qss,
     refresh_widget_halos,
     resolve_theme_family_and_mode,
-    start_window_crossfade,
 )
 
 logger = get_logger("app")
@@ -139,7 +140,7 @@ class MainWindowShellMixin:
                 if save:
                     self.save_app_settings()
 
-                settings_view = getattr(getattr(self, "views", None), "settings", None)
+                settings_view = get_settings_view_if_built(self)
                 theme_sel = getattr(settings_view, "theme_selector", None) if settings_view is not None else None
                 if theme_sel is not None and theme_sel.get() != mapped_choice:
                     theme_sel.set(mapped_choice)
@@ -153,7 +154,8 @@ class MainWindowShellMixin:
                 if hasattr(self, "theme_toggle"):
                     self.theme_toggle.set_mode(mode_setting)
 
-                qss = build_theme_qss(mapped_choice, eff_family, mode_setting)
+                bundle = build_theme_qss_bundle(mapped_choice, eff_family, mode_setting)
+                qss = bundle.full_qss
                 qss_unchanged = (
                     qss == getattr(self, "_current_qss", None)
                     and eff_mode == getattr(self, "_current_eff_mode", None)
@@ -161,38 +163,108 @@ class MainWindowShellMixin:
                 if not qss_unchanged:
                     pal = build_qpalette_from_qss(qss, eff_mode)
 
-                    if animate and self.isVisible():
-                        start_window_crossfade(self)
-
-                    app_inst = QApplication.instance()
-                    if app_inst:
-                        app_inst.setPalette(pal)
-                        app_inst.setStyleSheet(qss)
-                    self.setPalette(pal)
-                    self.setStyleSheet(qss)
-                    self._current_qss = qss
-                    self._current_eff_mode = eff_mode
-                    self._current_theme_tokens = parse_theme_tokens_from_qss(qss, eff_mode)
-                    refresh_widget_halos(self, qss, eff_mode)
-                    if sys.platform == "win32":
-                        apply_windows_immersive_dark_mode(self, eff_mode == "dark")
-                    if hasattr(self, "_refresh_reader_highlights_everywhere"):
-                        self._refresh_reader_highlights_everywhere()
-                    if hasattr(self, "_refresh_reader_folder_tree_icons"):
-                        self._refresh_reader_folder_tree_icons()
-                    if hasattr(self, "_sync_library_source_combos"):
-                        self._sync_library_source_combos()
-                    cur_lib_book = getattr(self, "_lib_current_book", None)
-                    if cur_lib_book is not None and hasattr(self, "_render_book_details_html"):
-                        self._render_book_details_html(
-                            cur_lib_book,
-                            details=getattr(self, "_lib_current_book_details", None),
-                        )
-                    if hasattr(self, "_rerender_feeds_reader"):
-                        self._rerender_feeds_reader()
+                    was_updates = self.updatesEnabled()
+                    if was_updates:
+                        self.setUpdatesEnabled(False)
+                    try:
+                        self._theme_revision = int(getattr(self, "_theme_revision", 0)) + 1
+                        self._current_theme_bundle = bundle
+                        pages = getattr(self, "pages", None)
+                        if pages is not None:
+                            for i in range(pages.count()):
+                                pw = pages.widget(i)
+                                if pw is not None and pw.styleSheet():
+                                    pw.setStyleSheet("")
+                                    pw._applied_theme_rev = -1
+                        app_inst = QApplication.instance()
+                        if app_inst:
+                            app_inst.setPalette(pal)
+                            # Сброс предыдущего QSS перед установкой нового исключает каскадный
+                            # реполиш QStyleSheetStyle->QStyleSheetStyle в Qt 6 (~3.5x быстрее).
+                            if app_inst.styleSheet():
+                                app_inst.setStyleSheet("")
+                            app_inst.setStyleSheet(bundle.global_qss)
+                            if self.styleSheet():
+                                self.setStyleSheet("")
+                        else:
+                            if self.styleSheet():
+                                self.setStyleSheet("")
+                            self.setStyleSheet(bundle.global_qss)
+                        self.setPalette(pal)
+                        self._current_qss = qss
+                        self._current_eff_mode = eff_mode
+                        self._current_theme_tokens = parse_theme_tokens_from_qss(qss, eff_mode)
+                        pages = getattr(self, "pages", None)
+                        if pages is not None:
+                            self._ensure_page_theme_synced(pages.currentWidget())
+                        pop = getattr(self, "_bg_tasks_popover", None)
+                        if pop is not None:
+                            try:
+                                pop_qss = bundle.dialogs_qss if bundle.is_modular else ""
+                                if pop.styleSheet() != pop_qss:
+                                    pop.setStyleSheet(pop_qss)
+                            except RuntimeError:
+                                self._bg_tasks_popover = None
+                        refresh_widget_halos(self, qss, eff_mode)
+                        if sys.platform == "win32":
+                            apply_windows_immersive_dark_mode(self, eff_mode == "dark")
+                        if hasattr(self, "_refresh_reader_highlights_everywhere"):
+                            self._refresh_reader_highlights_everywhere()
+                        if hasattr(self, "_refresh_reader_folder_tree_icons"):
+                            self._refresh_reader_folder_tree_icons()
+                        if hasattr(self, "_sync_library_source_combos"):
+                            self._sync_library_source_combos()
+                        cur_lib_book = getattr(self, "_lib_current_book", None)
+                        if cur_lib_book is not None and hasattr(self, "_render_book_details_html"):
+                            self._render_book_details_html(
+                                cur_lib_book,
+                                details=getattr(self, "_lib_current_book_details", None),
+                            )
+                        if hasattr(self, "_rerender_feeds_reader"):
+                            self._rerender_feeds_reader()
+                    finally:
+                        if was_updates:
+                            self.setUpdatesEnabled(True)
+                else:
+                    pages = getattr(self, "pages", None)
+                    if pages is not None:
+                        self._ensure_page_theme_synced(pages.currentWidget())
                 tr_act.set(family=eff_family, mode=eff_mode, changed=not qss_unchanged)
         finally:
             self._applying_theme = False
+
+    def _page_qss_key(self, page_widget) -> str | None:
+        if page_widget is None:
+            return None
+        if page_widget is getattr(self, "page_converter", None):
+            return "converter"
+        if page_widget is getattr(self, "page_css", None):
+            return "styles"
+        if page_widget is getattr(self, "page_library", None):
+            return "library"
+        if page_widget is getattr(self, "page_feeds", None):
+            return "feeds"
+        if page_widget is getattr(self, "page_settings", None):
+            return "settings"
+        return None
+
+    def _ensure_page_theme_synced(self, page_widget) -> None:
+        """Лениво применяет страничный QSS-модуль к виджету страницы при смене темы или вкладки."""
+        if page_widget is None:
+            return
+        bundle = getattr(self, "_current_theme_bundle", None)
+        if bundle is None:
+            return
+        rev = int(getattr(self, "_theme_revision", 0))
+        if getattr(page_widget, "_applied_theme_rev", -1) == rev:
+            return
+        key = self._page_qss_key(page_widget)
+        target_qss = bundle.pages.get(key, "") if (bundle.is_modular and key) else ""
+        if page_widget.styleSheet() != target_qss:
+            if page_widget.styleSheet():
+                page_widget.setStyleSheet("")
+            page_widget.setStyleSheet(target_qss)
+        page_widget._applied_theme_rev = rev
 
     def _refresh_halos(self):
         refresh_widget_halos(
@@ -345,7 +417,7 @@ class MainWindowShellMixin:
 
         basic = is_basic_ui_mode(self.app_settings)
 
-        settings_view = getattr(getattr(self, "views", None), "settings", None)
+        settings_view = get_settings_view_if_built(self)
         sel = getattr(settings_view, "ui_mode_selector", None) if settings_view is not None else None
         if sel is not None and sel.get() != target_mode:
             sel.set(target_mode)
@@ -457,7 +529,7 @@ class MainWindowShellMixin:
             self.app_settings["language"] = LOCALE.lang_code
             if should_save and hasattr(self, "save_app_settings"):
                 self.save_app_settings()
-        settings_view = getattr(getattr(self, "views", None), "settings", None)
+        settings_view = get_settings_view_if_built(self)
         lang_sel = getattr(settings_view, "lang_selector", None) if settings_view is not None else None
         if lang_sel is not None:
             try:
@@ -774,12 +846,17 @@ class MainWindowShellMixin:
         self.page_settings = QWidget()
         if not getattr(self, "_settings_active_category", None):
             self._settings_active_category = "general"
-        settings_refs = build_settings_page(self, self.page_settings)
-        if hasattr(self, "app_context") and self.app_context is not None:
-            self.app_context.views.settings = settings_refs
-        elif hasattr(self, "views") and self.views is not None:
-            self.views.settings = settings_refs
-        post_bind_settings_page(self)
+        self._settings_page_built = False
+        self._building_settings_page = False
+        views_holder = (
+            self.app_context.views
+            if (hasattr(self, "app_context") and self.app_context is not None)
+            else getattr(self, "views", None)
+        )
+        if views_holder is not None:
+            views_holder.settings = None
+            if hasattr(views_holder, "set_settings_factory"):
+                views_holder.set_settings_factory(self._ensure_settings_page_built)
         self.pages.addWidget(self.page_settings)
 
         self.page_about = QWidget()
@@ -845,6 +922,9 @@ class MainWindowShellMixin:
             return
         entries = collect_window_commands(self)
         dlg = CommandPaletteDialog(entries, parent=self)
+        bundle = getattr(self, "_current_theme_bundle", None)
+        if bundle is not None and bundle.is_modular and bundle.dialogs_qss:
+            dlg.setStyleSheet(bundle.dialogs_qss)
         self._active_command_palette = dlg
         try:
             if dlg.exec():
@@ -1155,6 +1235,11 @@ class MainWindowShellMixin:
                 parent=self,
             )
             self._bg_tasks_popover = pop
+        bundle = getattr(self, "_current_theme_bundle", None)
+        if bundle is not None:
+            pop_qss = bundle.dialogs_qss if bundle.is_modular else ""
+            if pop.styleSheet() != pop_qss:
+                pop.setStyleSheet(pop_qss)
         pop.show_anchored_to(btn)
 
     def update_bg_tasks_indicator(self, active_count: int, progress: float = 0.0, tooltip: str = ""):
@@ -1186,6 +1271,41 @@ class MainWindowShellMixin:
         if conv_view is not None:
             conv_view.converter_inspector.sync_batch_settings()
 
+    def _ensure_settings_page_built(self):
+        """Лениво строит страницу настроек при первом открытии или обращении к views.settings."""
+        existing = get_settings_view_if_built(self)
+        if getattr(self, "_settings_page_built", False) and existing is not None:
+            return existing
+        if getattr(self, "_building_settings_page", False):
+            return existing
+        page = getattr(self, "page_settings", None)
+        if page is None:
+            return None
+        self._building_settings_page = True
+        try:
+            if not getattr(self, "_settings_active_category", None):
+                self._settings_active_category = "general"
+            settings_refs = build_settings_page(self, page)
+            if hasattr(self, "app_context") and self.app_context is not None:
+                self.app_context.views.settings = settings_refs
+            elif hasattr(self, "views") and self.views is not None:
+                self.views.settings = settings_refs
+            self._settings_page_built = True
+            post_bind_settings_page(self)
+            tokens = getattr(self, "_current_theme_tokens", None)
+            watch_delegate = getattr(settings_refs, "watch_table_row_delegate", None)
+            if tokens and watch_delegate is not None:
+                watch_delegate.set_tokens(tokens)
+                watch_tbl = getattr(settings_refs, "watch_table", None)
+                if watch_tbl is not None:
+                    watch_tbl.viewport().update()
+            self._ensure_page_theme_synced(page)
+            if getattr(self, "_halos_active", False):
+                self._refresh_halos()
+            return settings_refs
+        finally:
+            self._building_settings_page = False
+
     def switch_page(self, idx):
         debug_event(logger, "ui.page_switch", page_idx=idx)
         rail = getattr(self, "activity_rail", None)
@@ -1200,6 +1320,9 @@ class MainWindowShellMixin:
                 btn.style().polish(btn)
                 btn.updateGeometry()
                 btn.update()
+        if idx == PAGE_SETTINGS_INDEX:
+            self._ensure_settings_page_built()
+        self._ensure_page_theme_synced(self.pages.widget(idx))
         self.pages.setCurrentIndex(idx)
         if idx == PAGE_STYLES_INDEX:
             if getattr(self, "_preview_dirty", False):

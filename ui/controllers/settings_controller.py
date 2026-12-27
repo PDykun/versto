@@ -68,23 +68,27 @@ class SettingsController(
     )
 
     def _setv(self, name: str):
-        views = getattr(self, "views", None)
-        srefs = getattr(views, "settings", None) if views is not None else None
+        from ui.pages.refs import get_settings_view_if_built
+
+        srefs = get_settings_view_if_built(self)
         return getattr(srefs, name, None) if srefs is not None else None
 
     def refresh_settings_visibility(self):
+        from ui.pages.refs import get_settings_view_if_built
         from ui.pages.settings import apply_settings_filter_and_visibility
 
+        srefs = get_settings_view_if_built(self)
+        if srefs is None:
+            return
         apply_settings_filter_and_visibility(self._host_or_self(), reset_scroll=False)
-        srefs = getattr(getattr(self, "views", None), "settings", None)
-        if srefs is not None:
-            self._settings_active_category = srefs.active_category
+        self._settings_active_category = srefs.active_category
 
     def select_settings_category(self, category_key):
+        from ui.pages.refs import get_settings_view_if_built
         from ui.pages.settings import apply_settings_filter_and_visibility
 
         self._settings_active_category = str(category_key or "general")
-        srefs = getattr(getattr(self, "views", None), "settings", None)
+        srefs = get_settings_view_if_built(self)
         if srefs is not None:
             srefs.active_category = self._settings_active_category
             search_edit = getattr(srefs, "settings_search_edit", None)
@@ -92,8 +96,7 @@ class SettingsController(
                 search_edit.blockSignals(True)
                 search_edit.clear()
                 search_edit.blockSignals(False)
-        apply_settings_filter_and_visibility(self._host_or_self(), reset_scroll=True)
-        if srefs is not None:
+            apply_settings_filter_and_visibility(self._host_or_self(), reset_scroll=True)
             self._settings_active_category = srefs.active_category
 
     def on_settings_search_changed(self, _text=None):

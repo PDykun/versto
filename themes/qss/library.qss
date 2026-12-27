@@ -1,33 +1,4 @@
-/* Горизонтальный скроллбар, сплиттеры и алфавитная линейка Библиотеки */
-QScrollBar:horizontal {
-    background: transparent;
-    height: 8px;
-    margin: 0 4px;
-}
-
-QScrollBar::handle:horizontal {
-    background: {{scrollbar_handle}};
-    border-radius: 4px;
-    min-width: 24px;
-}
-
-QScrollBar::handle:horizontal:hover {
-    background: {{scrollbar_hover}};
-}
-
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
-QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
-    background: none;
-    width: 0px;
-}
-
-QSplitter::handle {
-    background: transparent;
-    border: none;
-    margin: 0px;
-    padding: 0px;
-}
-
+/* Алфавитная линейка и рейтинг Библиотеки */
 QPushButton#AlphaBtn {
     background-color: {{surface_card}};
     color: {{text_secondary}};
@@ -53,12 +24,6 @@ QPushButton#AlphaBtn:checked {
     font-weight: 600;
 }
 
-/* Статусные токены, рейтинг и выбор обложек */
-QLabel[status="ok"] { color: {{status_ok}}; }
-QLabel[status="warn"] { color: {{status_warn}}; }
-QLabel[status="err"] { color: {{status_err}}; }
-QLabel[status="info"] { color: {{accent}}; }
-
 QPushButton#StarRatingBtn {
     border: none;
     background: transparent;
@@ -71,16 +36,6 @@ QPushButton#StarRatingBtn {
 
 QPushButton#StarRatingBtn[active="true"] {
     color: {{status_warn}};
-}
-
-QFrame#CoverChoiceCard {
-    border: 1px solid {{border_subtle}};
-    border-radius: 6px;
-}
-
-QFrame#CoverChoiceCard[selected="true"] {
-    border: 2px solid {{accent}};
-    border-radius: 6px;
 }
 
 /* Левая сворачиваемая панель источников вкладки «Библиотека» */
