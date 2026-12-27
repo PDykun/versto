@@ -37,21 +37,53 @@ class TestUiPhase1Polish(unittest.TestCase):
         init_themes(themes_dir, themes_dir)
 
     def test_compiled_qss_contains_phase1_rules_and_svg_icons(self):
-        for mode in ("dark", "light"):
-            qss = build_theme_qss(mode, theme_family="Modern", theme_mode=mode)
-            self.assertIn("QPushButton#AccentButton:disabled", qss)
-            self.assertIn("QCheckBox::indicator:checked", qss)
-            self.assertIn("QRadioButton::indicator:checked", qss)
-            self.assertIn('QPushButton[wizardCard="true"]', qss)
-            self.assertIn("QCheckBox#VignettesToggle::indicator", qss)
-            self.assertIn("image: none;", qss)
-            self.assertNotIn("{{checkbox_check_icon}}", qss)
-            self.assertNotIn("{{radio_dot_icon}}", qss)
+        from PyQt6.QtWidgets import QCheckBox, QStyle, QStyleOptionButton
 
-            matches = re.findall(r'image:\s*url\("([^"]+\.svg)"\)', qss)
-            self.assertGreaterEqual(len(matches), 2, f"Expected SVG indicator icons in {mode} QSS")
-            for svg_path in matches:
-                self.assertTrue(os.path.isfile(svg_path), f"Missing generated SVG icon: {svg_path}")
+        prev_qss = self._app.styleSheet()
+        try:
+            for mode in ("dark", "light"):
+                qss = build_theme_qss(mode, theme_family="Modern", theme_mode=mode)
+                self.assertIn("QPushButton#AccentButton:disabled", qss)
+                self.assertIn("QCheckBox::indicator:checked", qss)
+                self.assertIn("QRadioButton::indicator:checked", qss)
+                self.assertIn('QPushButton[wizardCard="true"]', qss)
+                self.assertIn("QCheckBox#VignettesToggle::indicator", qss)
+                self.assertIn("image: none;", qss)
+                for placeholder in (
+                    "{{checkbox_unchecked_icon}}",
+                    "{{checkbox_hover_icon}}",
+                    "{{checkbox_check_icon}}",
+                    "{{checkbox_checked_hover_icon}}",
+                    "{{checkbox_indeterminate_icon}}",
+                    "{{checkbox_disabled_icon}}",
+                    "{{checkbox_checked_disabled_icon}}",
+                    "{{radio_dot_icon}}",
+                ):
+                    self.assertNotIn(placeholder, qss)
+
+                matches = re.findall(r'image:\s*url\("([^"]+\.svg)"\)', qss)
+                self.assertGreaterEqual(len(matches), 8, f"Expected SVG indicator icons in {mode} QSS")
+                for svg_path in matches:
+                    self.assertTrue(os.path.isfile(svg_path), f"Missing generated SVG icon: {svg_path}")
+
+                self._app.setStyleSheet(qss)
+                cb = QCheckBox("Пропускать готовые")
+                try:
+                    cb.show()
+                    QApplication.processEvents()
+                    opt = QStyleOptionButton()
+                    cb.initStyleOption(opt)
+                    ind_rect = cb.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, opt, cb)
+                    self.assertEqual(
+                        (ind_rect.width(), ind_rect.height()),
+                        (16, 16),
+                        f"QCheckBox indicator must be exact 16x16 in {mode}, got {ind_rect}",
+                    )
+                finally:
+                    cb.close()
+                    cb.deleteLater()
+        finally:
+            self._app.setStyleSheet(prev_qss)
 
     def test_no_reversed_boolean_pill_selectors_in_settings(self):
         settings_dir = REPO_ROOT / "ui" / "pages" / "settings"

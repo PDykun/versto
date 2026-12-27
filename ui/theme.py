@@ -1,5 +1,6 @@
 """Реестр тем оформления, парсинг QSS-токенов/палитр и эффекты подсветки главного окна."""
 
+import hashlib
 import json
 import os
 import re
@@ -208,6 +209,103 @@ def parse_qcolor(val_str, fallback="#5E9BFF"):
 
 _TEMPLATE_VAR_RE = re.compile(r"\{\{([a-zA-Z0-9_]+)\}\}")
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+_INDICATOR_SVG_CACHE: dict[tuple[str, str], str] = {}
+
+
+def _svg_color_and_opacity(
+    val_str: str,
+    fallback: str,
+    *,
+    alpha_override: float | None = None,
+) -> tuple[str, float]:
+    """Преобразует CSS/Qt-цвет в (#rrggbb, opacity 0..1) для совместимости с QtSvg (SVG Tiny 1.2)."""
+    col = parse_qcolor(val_str, fallback)
+    hex_rgb = f"#{col.red():02x}{col.green():02x}{col.blue():02x}"
+    opacity = (col.alpha() / 255.0) if alpha_override is None else max(0.0, min(1.0, float(alpha_override)))
+    return hex_rgb, round(opacity, 3)
+
+
+def _write_cached_indicator_svg(prefix: str, svg_content: str) -> str:
+    """Записывает (при необходимости) и кэширует SVG-файл индикатора в temp-каталоге."""
+    cache_key = (prefix, svg_content)
+    cached = _INDICATOR_SVG_CACHE.get(cache_key)
+    if cached and os.path.isfile(cached):
+        return cached
+
+    digest = hashlib.sha1(svg_content.encode("utf-8")).hexdigest()[:12]
+    icon_dir = os.path.join(tempfile.gettempdir(), "versto_theme_icons")
+    os.makedirs(icon_dir, exist_ok=True)
+    path = os.path.join(icon_dir, f"{prefix}_{digest}.svg")
+    if not os.path.isfile(path):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(svg_content)
+    norm_path = path.replace("\\", "/")
+    _INDICATOR_SVG_CACHE[cache_key] = norm_path
+    return norm_path
+
+
+def _build_checkbox_indicator_svgs(tokens: dict) -> dict[str, str]:
+    """Генерирует набор 16×16 векторных SVG-индикаторов QCheckBox (идентичных draw_vector_checkbox)."""
+    base_hex, base_op = _svg_color_and_opacity(str(tokens.get("surface_card", "#FAF9F6")), "#FAF9F6")
+    text_hex, _ = _svg_color_and_opacity(str(tokens.get("text_primary", "#1C1F26")), "#1C1F26")
+    accent_hex, _ = _svg_color_and_opacity(str(tokens.get("accent", "#2B6BE6")), "#2B6BE6")
+    accent_hover_hex, _ = _svg_color_and_opacity(str(tokens.get("accent_hover", accent_hex)), accent_hex)
+    mark_hex, _ = _svg_color_and_opacity(str(tokens.get("accent_on_primary", "#FFFFFF")), "#FFFFFF")
+    mark_hover_hex, _ = _svg_color_and_opacity(str(tokens.get("accent_on_primary_hover", mark_hex)), mark_hex)
+    dis_fill_hex, dis_fill_op = _svg_color_and_opacity(
+        str(tokens.get("surface_control_disabled", tokens.get("surface_alt", "#ECEAE4"))),
+        "#ECEAE4",
+    )
+
+    # Точная геометрия draw_vector_checkbox: внешний квадрат 16×16, rect(0.75, 0.75, 14.5, 14.5), rx=3.5, stroke=1.5
+    rect_geom = 'x="0.75" y="0.75" width="14.5" height="14.5" rx="3.5" ry="3.5" stroke-width="1.5"'
+    check_path = (
+        'd="M3.94 8.29 L6.99 11.34 L12.06 4.96" fill="none" '
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"'
+    )
+
+    def _wrap(body: str) -> str:
+        return f'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">{body}</svg>'
+
+    unchecked_svg = _wrap(
+        f'<rect {rect_geom} fill="{base_hex}" fill-opacity="{base_op}" '
+        f'stroke="{text_hex}" stroke-opacity="0.471"/>'
+    )
+    hover_svg = _wrap(
+        f'<rect {rect_geom} fill="{base_hex}" fill-opacity="{base_op}" stroke="{accent_hex}"/>'
+    )
+    checked_svg = _wrap(
+        f'<rect {rect_geom} fill="{accent_hex}" stroke="{accent_hex}"/>'
+        f'<path {check_path} stroke="{mark_hex}"/>'
+    )
+    checked_hover_svg = _wrap(
+        f'<rect {rect_geom} fill="{accent_hover_hex}" stroke="{accent_hover_hex}"/>'
+        f'<path {check_path} stroke="{mark_hover_hex}"/>'
+    )
+    indeterminate_svg = _wrap(
+        f'<rect {rect_geom} fill="{accent_hex}" stroke="{accent_hex}"/>'
+        f'<line x1="4.23" y1="8" x2="11.77" y2="8" stroke="{mark_hex}" '
+        'stroke-width="2" stroke-linecap="round"/>'
+    )
+    disabled_svg = _wrap(
+        f'<rect {rect_geom} fill="{dis_fill_hex}" fill-opacity="{dis_fill_op}" '
+        f'stroke="{text_hex}" stroke-opacity="0.22"/>'
+    )
+    checked_disabled_svg = _wrap(
+        f'<rect {rect_geom} fill="{accent_hex}" fill-opacity="0.38" '
+        f'stroke="{accent_hex}" stroke-opacity="0.38"/>'
+        f'<path {check_path} stroke="{mark_hex}" stroke-opacity="0.78"/>'
+    )
+
+    return {
+        "checkbox_unchecked_icon": _write_cached_indicator_svg("cb_unchecked", unchecked_svg),
+        "checkbox_hover_icon": _write_cached_indicator_svg("cb_hover", hover_svg),
+        "checkbox_check_icon": _write_cached_indicator_svg("cb_checked", checked_svg),
+        "checkbox_checked_hover_icon": _write_cached_indicator_svg("cb_checked_hover", checked_hover_svg),
+        "checkbox_indeterminate_icon": _write_cached_indicator_svg("cb_indeterminate", indeterminate_svg),
+        "checkbox_disabled_icon": _write_cached_indicator_svg("cb_disabled", disabled_svg),
+        "checkbox_checked_disabled_icon": _write_cached_indicator_svg("cb_checked_disabled", checked_disabled_svg),
+    }
 
 
 def _ensure_indicator_svg_paths(color_hex: str) -> tuple[str, str]:
@@ -276,9 +374,11 @@ def render_qss_template(template_text: str, tokens: dict) -> str:
     if not template_text or not isinstance(tokens, dict):
         return template_text or ""
     merged = dict(tokens)
-    if "checkbox_check_icon" not in merged or "radio_dot_icon" not in merged:
-        check_icon, radio_icon = _ensure_indicator_svg_paths(str(merged.get("accent_on_primary", "#FFFFFF")))
-        merged.setdefault("checkbox_check_icon", check_icon)
+    cb_icons = _build_checkbox_indicator_svgs(merged)
+    for k, v in cb_icons.items():
+        merged.setdefault(k, v)
+    if "radio_dot_icon" not in merged:
+        _check_icon, radio_icon = _ensure_indicator_svg_paths(str(merged.get("accent_on_primary", "#FFFFFF")))
         merged.setdefault("radio_dot_icon", radio_icon)
     merged.setdefault("mono_font_family", _default_mono_font_family())
     return _TEMPLATE_VAR_RE.sub(lambda m: str(merged.get(m.group(1), m.group(0))), template_text)
