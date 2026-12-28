@@ -421,7 +421,7 @@ def execute_digest_recipe(
 
     run = store.record_digest_run(
         title=eff_title,
-        recipe_id=recipe.id,
+        recipe_id=recipe.id if recipe.id > 0 else None,
         articles_count=len(build_res.included_item_ids),
         reading_minutes=build_res.digest.total_reading_minutes,
         item_ids=build_res.included_item_ids,

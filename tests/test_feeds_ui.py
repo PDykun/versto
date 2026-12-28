@@ -748,6 +748,106 @@ class TestFeedsUiIntegration(unittest.TestCase):
         mock_exec.assert_called_once()
         self.assertEqual(len(delete_calls), 1)
 
+    def test_manual_digest_send_to_reader_uses_webdav_and_output_format(self):
+        self.win.switch_page(PAGE_FEEDS_INDEX)
+        self.app.processEvents()
+        store = self.win._get_user_state_store()
+        store.upsert_web_feed_item(
+            url=_u("example.com", "/manual-webdav"),
+            title="Статья для WebDAV",
+            domain="example.com",
+            source_kind="rss",
+            content_html="<p>Текст для отправки.</p>",
+            state="digest_queue",
+        )
+        self.win.app_settings["device_sync_mode"] = "webdav"
+        self.win.app_settings["output_format"] = "kepub"
+
+        captured = []
+
+        class _DummyWorker:
+            def __init__(self, _store, recipe, **kwargs):
+                captured.append((recipe, kwargs))
+                self.finished_digest = SimpleNamespace(connect=lambda *_a, **_kw: None)
+                self.finished = SimpleNamespace(connect=lambda *_a, **_kw: None)
+
+            def isRunning(self) -> bool:
+                return False
+
+            def start(self) -> None:
+                pass
+
+            def deleteLater(self) -> None:
+                pass
+
+        with patch("ui.controllers.feeds_controller.DigestBuildWorker", _DummyWorker):
+            self.win.feeds_build_manual_digest(send_to_reader=True)
+
+        self.assertEqual(len(captured), 1)
+        recipe, kwargs = captured[0]
+        self.assertEqual(recipe.delivery_channel, "webdav")
+        self.assertEqual(recipe.output_format, "kepub")
+        self.assertIsNotNone(kwargs.get("deliver_cb"))
+
+    def test_manual_digest_mtp_with_connected_reader_triggers_immediate_delivery(self):
+        import time
+
+        from core.reader_monitor import ReaderConnectionInfo
+
+        self.win.switch_page(PAGE_FEEDS_INDEX)
+        self.app.processEvents()
+        store = self.win._get_user_state_store()
+        store.upsert_web_feed_item(
+            url=_u("example.com", "/manual-mtp"),
+            title="Статья для MTP",
+            domain="example.com",
+            source_kind="rss",
+            content_html="<p>" + ("Подробный текст статьи для офлайн-сборки дайджеста на подключённый ридер. " * 8) + "</p>",
+            state="digest_queue",
+        )
+        self.win.app_settings["device_sync_mode"] = "mtp"
+        self.win.app_settings["output_format"] = "fb2"
+
+        fake_reader = ReaderConnectionInfo(
+            kind="mtp",
+            name="PocketBook MTP",
+            device_id="mtp-1",
+            path="",
+        )
+        self.win._connected_readers = [fake_reader]
+
+        with (
+            patch.object(self.win.feeds_controller, "_notify_message") as mock_notify,
+            patch.object(
+                self.win.feeds_controller,
+                "on_reader_connected_for_feeds",
+                wraps=self.win.feeds_controller.on_reader_connected_for_feeds,
+            ) as mock_flush,
+            patch.object(
+                self.win.feeds_controller,
+                "_deliver_pending_usb_file",
+                side_effect=lambda run, fp, *_a, **_kw: fp,
+            ) as mock_deliver,
+        ):
+            self.win.feeds_build_manual_digest(send_to_reader=True)
+            for _ in range(150):
+                self.app.processEvents()
+                if (
+                    self.win.feeds_controller._feed_digest_worker is None
+                    and self.win.feeds_controller._feed_usb_flush_worker is None
+                    and mock_flush.called
+                ):
+                    break
+                time.sleep(0.02)
+
+        mock_notify.assert_not_called()
+        mock_flush.assert_called_once()
+        mock_deliver.assert_called_once()
+        runs = store.list_digest_runs()
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0].delivery_status, "sent")
+        self.assertEqual(runs[0].output_format, "fb2")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,8 @@ from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QFileDialog, QListWidgetItem, QMenu
 
+from core.config import DEFAULT_OUTPUT_FORMAT
+from core.email_sender import is_email_auto_send_ready
 from core.feeds.delivery import convert_digest_fb2, deliver_digest_file, resolve_digest_output_format
 from core.feeds.migration import migrate_web_articles_index_to_feed_items
 from core.feeds.models import OpmlFeedEntry
@@ -1199,12 +1201,30 @@ class FeedsController(ContextAwareController):
             return
         date_str = datetime.now().strftime("%Y-%m-%d")
         title = tr("feeds.default_digest_title", date=date_str)
+        delivery_channel = "none"
+        output_format = ""
+        if send_to_reader:
+            sync_mode = str(self.app_settings.get("device_sync_mode") or "").strip().lower()
+            if sync_mode in ("webdav", "sftp", "koreader", "remarkable"):
+                delivery_channel = sync_mode
+            else:
+                get_reader = getattr(self, "_get_active_reader", None)
+                active_reader = get_reader() if callable(get_reader) else None
+                email_ready_fn = getattr(self, "is_email_auto_send_ready", None)
+                email_ready = (
+                    bool(email_ready_fn())
+                    if callable(email_ready_fn)
+                    else is_email_auto_send_ready(self.app_settings)
+                )
+                delivery_channel = "email" if (active_reader is None and email_ready) else "usb_pending"
+            output_format = str(self.app_settings.get("output_format") or DEFAULT_OUTPUT_FORMAT).strip().lower()
         recipe = DigestRecipe(
             id=0,
             name=title,
             enabled=True,
             schedule_kind="manual",
-            delivery_channel="usb_pending" if send_to_reader else "none",
+            output_format=output_format,
+            delivery_channel=delivery_channel,
             mark_delivered_state="delivered",
         )
         fv = self._feeds_view()
@@ -1231,6 +1251,7 @@ class FeedsController(ContextAwareController):
             self._notify_message(tr("common.error"), tr("feeds.err_digest_build", e=err or "empty"), "error")
             self.refresh_feeds_view()
             return
+        should_flush_usb = False
         if run.delivery_status == "failed":
             self._notify_message(
                 tr("common.error"),
@@ -1238,10 +1259,16 @@ class FeedsController(ContextAwareController):
                 "error",
             )
         elif run.delivery_status == "pending_usb":
-            self._show_toast(tr("feeds.toast_digest_pending_usb", title=run.title), kind="info")
+            get_reader = getattr(self, "_get_active_reader", None)
+            if callable(get_reader) and get_reader() is not None:
+                should_flush_usb = True
+            else:
+                self._show_toast(tr("feeds.toast_digest_pending_usb", title=run.title), kind="info")
         else:
             self._show_toast(tr("feeds.toast_digest_built", title=run.title, count=run.articles_count), kind="success")
         self.refresh_feeds_view()
+        if should_flush_usb:
+            self.on_reader_connected_for_feeds()
 
     def _resolve_recipe_id(self, recipe_id: int | None) -> int | None:
         if recipe_id is not None:
