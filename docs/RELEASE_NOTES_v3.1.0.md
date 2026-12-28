@@ -1,4 +1,4 @@
-# Versto v3.1.0 (build 579)
+# Versto v3.1.0 (build 580)
 
 ## Русская версия
 
@@ -24,6 +24,7 @@
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
 ### _Исправления ошибок и безопасность_
+- _Настройки → «Периодика»: исправлено обновление условной видимости строк — при отключении автообновления подписок зависимая строка выбора интервала обновления теперь сразу скрывается._
 - _Периодика (кнопка «Добавить URL»): исправлен обработчик кнопки добавления отдельной веб-статьи по ссылке на вкладке «Периодика» — теперь она корректно открывает диалог импорта веб-статей._
 - _Чекбоксы интерфейса («Пропускать готовые» и другие флажки): приведены к единому размеру 16×16 px и ровной векторной отрисовке без тёмных угловых артефактов во всех темах оформления — в точном соответствии с чекбоксами в Библиотеке._
 - _Индивидуальные переопределения книг в Конвертере и E-Ink превью: при открытии книги с собственным профилем устройства или пресетом в E-Ink превью теперь отображаются рамка, цветной/монохромный режим и стили именно этой книги (с пометкой «Свой стиль») без изменения глобальных настроек пакета; при пакетной конвертации книги с переопределённым устройством или пресетом целиком наследуют соответствующее цветовое и типографическое оформление (как обложки, так и заголовков, буквиц и текста); исправлено ошибочное выделение цветной буквицы «Винтаж» для чёрно-белых пресетов._
@@ -70,6 +71,7 @@
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 
 ### _Bug Fixes & Security_
+- _Settings → Periodicals: fixed conditional row visibility updates so disabling automatic feed refresh immediately hides the dependent refresh-interval row._
 - _Periodicals (“Add URL” button): fixed the button handler on the Periodicals tab so clicking it properly opens the web-article import dialog._
 - _Interface checkboxes (“Skip existing” and other checkboxes): unified to an exact 16×16 px size with crisp vector rendering and no corner artifacts across all themes, matching the Library checkboxes._
 - _Per-book overrides in Converter and E-Ink preview: opening a book with its own device profile or preset in E-Ink preview now displays that book's exact device frame, color/monochrome mode, and styling (with a “Custom style” indicator) without altering global batch settings; during batch conversion, books with an overridden device or preset now consistently inherit the target device's color and typography styling across covers, headings, drop caps, and body text; fixed monochrome presets erroneously highlighting the red “Vintage” drop cap card._

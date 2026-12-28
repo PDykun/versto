@@ -240,8 +240,8 @@ class FeedsController(ContextAwareController):
         if hasattr(self, "save_app_settings"):
             self.save_app_settings()
         self.apply_feeds_scheduler_settings()
-        if hasattr(self, "apply_settings_filter_and_visibility"):
-            self.apply_settings_filter_and_visibility()
+        if hasattr(self, "refresh_settings_visibility"):
+            self.refresh_settings_visibility()
 
     def _sync_feeds_left_toggle_button(self) -> None:
         fv = self._feeds_view()

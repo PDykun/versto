@@ -591,6 +591,42 @@ class TestFeedsUiIntegration(unittest.TestCase):
             for idx in range(1, sp.count()):
                 self.assertEqual(sp.handle(idx).width(), STANDARD_SPLITTER_HANDLE_WIDTH)
 
+    def test_feeds_auto_refresh_setting_toggles_interval_row_visibility(self):
+        from ui.pages import PAGE_SETTINGS_INDEX
+
+        self.win.app_settings["feeds_auto_refresh_enabled"] = "true"
+        self.win.switch_page(PAGE_SETTINGS_INDEX)
+        self.win.select_settings_category("clipper")
+        self.app.processEvents()
+        sv = self.win.views.settings
+        assert sv is not None and sv.feeds_refresh_interval_combo is not None
+
+        interval_rows = [
+            entry["widget"]
+            for entry in sv.settings_rows
+            if entry["widget"].isAncestorOf(sv.feeds_refresh_interval_combo)
+        ]
+        self.assertEqual(len(interval_rows), 1)
+        interval_row = interval_rows[0]
+        self.assertFalse(interval_row.isHidden())
+
+        with patch.object(
+            self.win.settings_controller,
+            "refresh_settings_visibility",
+            wraps=self.win.settings_controller.refresh_settings_visibility,
+        ) as mock_refresh:
+            self.win.on_feeds_setting_changed("feeds_auto_refresh_enabled", "false")
+            self.app.processEvents()
+
+            mock_refresh.assert_called_once_with()
+            self.assertTrue(interval_row.isHidden())
+
+            self.win.on_feeds_setting_changed("feeds_auto_refresh_enabled", "true")
+            self.app.processEvents()
+
+            self.assertEqual(mock_refresh.call_count, 2)
+            self.assertFalse(interval_row.isHidden())
+
 
 if __name__ == "__main__":
     unittest.main()
