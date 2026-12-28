@@ -564,6 +564,17 @@ class TestFeedsUiIntegration(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(len(store.list_web_feed_items(states=("archived",))), 3)
 
+    def test_feeds_add_url_button_opens_web_article_dialog(self):
+        self.win.switch_page(PAGE_FEEDS_INDEX)
+        self.app.processEvents()
+        fv = self.win.views.feeds
+        assert fv is not None
+
+        with patch.object(self.win.queue_controller, "open_web_article_dialog") as mock_open:
+            fv.btn_feeds_add_url.click()
+            self.app.processEvents()
+        mock_open.assert_called_once_with()
+
     def test_standard_splitter_handle_width_across_pages(self):
         from ui.theme import STANDARD_SPLITTER_HANDLE_WIDTH
 

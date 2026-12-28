@@ -61,7 +61,7 @@ def build_feeds_page(win: Any, parent: QWidget) -> FeedsPageRefs:
     btn_add_url.setProperty("variant", "secondary")
     btn_add_url.setToolTip(tr("feeds.tip_add_url"))
     btn_add_url.setCursor(Qt.CursorShape.PointingHandCursor)
-    btn_add_url.clicked.connect(lambda: win.open_add_url_dialog() if hasattr(win, "open_add_url_dialog") else None)
+    btn_add_url.clicked.connect(lambda: win.open_web_article_dialog())
     left_btns_row1.addWidget(btn_add_url)
     left_lay.addLayout(left_btns_row1)
 
