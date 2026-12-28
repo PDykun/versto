@@ -986,7 +986,10 @@ class FeedsController(ContextAwareController):
         menu = QMenu(fv.btn_feeds_opml)
         act_import = menu.addAction(tr("feeds.dlg_opml_import"))
         act_export = menu.addAction(tr("feeds.dlg_opml_export"))
-        chosen = menu.exec(fv.btn_feeds_opml.mapToGlobal(fv.btn_feeds_opml.rect().bottomLeft()))
+        try:
+            chosen = menu.exec(fv.btn_feeds_opml.mapToGlobal(fv.btn_feeds_opml.rect().bottomLeft()))
+        finally:
+            menu.deleteLater()
         if chosen == act_import:
             path, _ = QFileDialog.getOpenFileName(
                 self._qt_parent(),

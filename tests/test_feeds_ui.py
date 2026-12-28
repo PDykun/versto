@@ -627,6 +627,29 @@ class TestFeedsUiIntegration(unittest.TestCase):
             self.assertEqual(mock_refresh.call_count, 2)
             self.assertFalse(interval_row.isHidden())
 
+    def test_opml_menu_calls_delete_later_when_dismissed(self):
+        from PyQt6.QtWidgets import QMenu
+
+        self.win.switch_page(PAGE_FEEDS_INDEX)
+        self.app.processEvents()
+
+        delete_calls: list[QMenu] = []
+        orig_delete_later = QMenu.deleteLater
+
+        def _spy_delete_later(menu_self):
+            delete_calls.append(menu_self)
+            return orig_delete_later(menu_self)
+
+        with (
+            patch.object(QMenu, "exec", return_value=None) as mock_exec,
+            patch.object(QMenu, "deleteLater", _spy_delete_later),
+        ):
+            self.win.feeds_open_opml_menu()
+            self.app.processEvents()
+
+        mock_exec.assert_called_once()
+        self.assertEqual(len(delete_calls), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
