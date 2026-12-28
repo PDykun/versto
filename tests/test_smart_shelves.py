@@ -371,6 +371,46 @@ class TestSmartShelvesEngine(unittest.TestCase):
         with self.assertRaises(KeyError):
             create_smart_shelf_from_preset(self.store, "nonexistent_preset")
 
+    def test_smart_shelves_and_library_localization_keys(self):
+        from core.i18n import LOCALE, init_locale, tr
+
+        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        locales_dir = os.path.join(project_root, "locales")
+
+        prev_state = (
+            LOCALE.locales_dir,
+            LOCALE.bundled_dir,
+            LOCALE.lang_code,
+            LOCALE.strings,
+            LOCALE.fallback,
+        )
+        try:
+            init_locale(locales_dir, locales_dir)
+
+            LOCALE.set_language("ru")
+            ru_tab = tr("smart_shelves.tab_title")
+            ru_sel = tr("library.selected_count", count=3)
+            self.assertNotEqual(ru_tab, "smart_shelves.tab_title")
+            self.assertEqual(ru_tab, "Умная полка")
+            self.assertNotEqual(ru_sel, "library.selected_count")
+            self.assertEqual(ru_sel, "Выбрано: 3")
+
+            LOCALE.set_language("en")
+            en_tab = tr("smart_shelves.tab_title")
+            en_sel = tr("library.selected_count", count=3)
+            self.assertNotEqual(en_tab, "smart_shelves.tab_title")
+            self.assertEqual(en_tab, "Smart Shelf")
+            self.assertNotEqual(en_sel, "library.selected_count")
+            self.assertEqual(en_sel, "Selected: 3")
+        finally:
+            (
+                LOCALE.locales_dir,
+                LOCALE.bundled_dir,
+                LOCALE.lang_code,
+                LOCALE.strings,
+                LOCALE.fallback,
+            ) = prev_state
+
 
 if __name__ == "__main__":
     unittest.main()

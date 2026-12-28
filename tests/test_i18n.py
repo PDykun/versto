@@ -121,6 +121,65 @@ class TestLocaleManager(unittest.TestCase):
         self.assertTrue(is_safe_http_url(ru_url, allow_relative=False, require_https=True))
         self.assertTrue(is_safe_http_url(en_url, allow_relative=False, require_https=True))
 
+    def test_all_tr_string_literals_in_core_and_ui_exist_in_locales(self):
+        import ast
+
+        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        ru_path = os.path.join(project_root, "locales", "ru.json")
+        en_path = os.path.join(project_root, "locales", "en.json")
+
+        def _flatten(node, prefix=""):
+            out = {}
+            for k, v in node.items():
+                key = f"{prefix}.{k}" if prefix else k
+                if isinstance(v, dict):
+                    out.update(_flatten(v, key))
+                else:
+                    out[key] = v
+            return out
+
+        with open(ru_path, encoding="utf-8") as fh:
+            ru_flat = _flatten(json.load(fh))
+        with open(en_path, encoding="utf-8") as fh:
+            en_flat = _flatten(json.load(fh))
+
+        missing_ru: list[str] = []
+        missing_en: list[str] = []
+        checked_calls = 0
+
+        for rel_dir in ("core", "ui"):
+            scan_dir = os.path.join(project_root, rel_dir)
+            for dirpath, dirnames, filenames in os.walk(scan_dir):
+                dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
+                for fname in sorted(filenames):
+                    if not fname.endswith(".py"):
+                        continue
+                    fpath = os.path.join(dirpath, fname)
+                    rel_path = os.path.relpath(fpath, project_root)
+                    with open(fpath, encoding="utf-8") as fh:
+                        tree = ast.parse(fh.read(), filename=rel_path)
+                    for node in ast.walk(tree):
+                        if not isinstance(node, ast.Call):
+                            continue
+                        func = node.func
+                        is_tr = (isinstance(func, ast.Name) and func.id == "tr") or (
+                            isinstance(func, ast.Attribute) and func.attr == "tr"
+                        )
+                        if not is_tr or not node.args:
+                            continue
+                        first_arg = node.args[0]
+                        if isinstance(first_arg, ast.Constant) and isinstance(first_arg.value, str):
+                            checked_calls += 1
+                            key = first_arg.value
+                            if key not in ru_flat:
+                                missing_ru.append(f"{rel_path}:{node.lineno} -> {key}")
+                            if key not in en_flat:
+                                missing_en.append(f"{rel_path}:{node.lineno} -> {key}")
+
+        self.assertGreater(checked_calls, 0)
+        self.assertEqual(missing_ru, [], f"Missing keys in locales/ru.json: {missing_ru}")
+        self.assertEqual(missing_en, [], f"Missing keys in locales/en.json: {missing_en}")
+
 
 if __name__ == "__main__":
     unittest.main()

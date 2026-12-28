@@ -1,4 +1,4 @@
-# Versto v3.1.0 (build 586)
+# Versto v3.1.0 (build 587)
 
 ## Русская версия
 
@@ -24,6 +24,7 @@
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
 ### _Исправления ошибок и безопасность_
+- _Умные полки и Библиотека: добавлены недостающие русская и английская подписи для заголовка вкладки умной полки и счётчика выбранных книг._
 - _Палитра команд (`Cmd+K` / `Ctrl+K`): исправлено отображение имени подключённого ридера в команде перехода на вкладку «Ридер», восстановлена команда «Отправить на ридер» и загрузка пользовательских пресетов в списке команд._
 - _Периодика (кнопка «Собрать и отправить»): ручная сборка с отправкой теперь автоматически выбирает активный канал доставки (WebDAV, SFTP, KOReader, reMarkable, Email или USB), сразу конвертирует выпуск в выбранный формат ридера и при уже подключённом USB-ридере немедленно отправляет дайджест без ожидания повторного подключения; также устранена ошибка сохранения записи выпуска при ручной сборке без рецепта._
 - _Периодика (отложенная USB-доставка дайджестов): исправлена автоматическая отправка накопленных дайджестов при подключении ридера — доставка теперь выполняется асинхронно в фоне напрямую на устройство без добавления в очередь Конвертера и с автоматической конвертацией в нужный формат, а статус «Отправлено» проставляется только после фактического успешного копирования (при ошибке выпуск остаётся в очереди ожидания с текстом ошибки)._
@@ -77,6 +78,7 @@
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 
 ### _Bug Fixes & Security_
+- _Smart Shelves & Library: added missing localized labels for the Smart Shelf tab title and selected-books counter._
 - _Command Palette (`Cmd+K` / `Ctrl+K`): fixed displaying the connected e-reader name in the “Go to Reader” command, restored the “Send to Reader” action, and fixed loading user presets into the command list._
 - _Periodicals (“Build & Send” button): manual digest building with delivery now automatically selects the active delivery channel (WebDAV, SFTP, KOReader, reMarkable, Email, or USB), converts the issue to the configured reader format immediately, and sends it right away when a USB e-reader is already connected instead of waiting for a reconnect; also fixed a database constraint error when recording manually built digests without a saved recipe._
 - _Periodicals (deferred USB digest delivery): fixed automatic delivery of queued digests when an e-reader connects — delivery now runs asynchronously in the background directly to the connected device without cluttering the Converter queue, converting to the target format when needed, and marks issues as sent only after actual copy succeeds (keeping failed issues queued with the error message)._

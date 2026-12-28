@@ -2010,7 +2010,8 @@
     "dlg_rename_shelf_title": "Переименовать полку",
     "dlg_rename_shelf_prompt": "Новое название полки:",
     "confirm_delete_shelf": "Удалить полку «{name}»? Книги останутся в библиотеке, но будут убраны с этой полки.",
-    "shelves_empty": "Полки ещё не созданы. Нажмите «Создать...», чтобы добавить первую полку."
+    "shelves_empty": "Полки ещё не созданы. Нажмите «Создать...», чтобы добавить первую полку.",
+    "selected_count": "Выбрано: {count}"
   },
   "reader": {
     "title_empty": "Ридер не подключён",
@@ -3199,7 +3200,8 @@
     "msg_no_sendable_selected": "Среди выбранных книг нет доступных локальных или INPX-файлов. Скачайте онлайн-книги перед отправкой.",
     "source_badge_inpx": "INPX",
     "source_badge_local": "Папка",
-    "source_badge_online": "Онлайн"
+    "source_badge_online": "Онлайн",
+    "tab_title": "Умная полка"
   },
   "feeds": {
     "rail_title": "Источники",

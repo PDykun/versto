@@ -2010,7 +2010,8 @@
     "dlg_rename_shelf_title": "Rename Shelf",
     "dlg_rename_shelf_prompt": "New shelf name:",
     "confirm_delete_shelf": "Delete shelf '{name}'? Books stay in your library, but will be removed from this shelf.",
-    "shelves_empty": "No shelves created yet. Click «Create...» to add your first shelf."
+    "shelves_empty": "No shelves created yet. Click «Create...» to add your first shelf.",
+    "selected_count": "Selected: {count}"
   },
   "reader": {
     "title_empty": "No reader connected",
@@ -3199,7 +3200,8 @@
     "msg_no_sendable_selected": "No local or INPX files among the selected books. Download online books first before sending.",
     "source_badge_inpx": "INPX",
     "source_badge_local": "Folder",
-    "source_badge_online": "Online"
+    "source_badge_online": "Online",
+    "tab_title": "Smart Shelf"
   },
   "feeds": {
     "rail_title": "Sources",
