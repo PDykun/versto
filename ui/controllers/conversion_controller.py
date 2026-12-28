@@ -136,7 +136,7 @@ class ConversionController(ContextAwareController):
             grp_cfg,
             grp_css,
             eff_settings,
-            bundle_dir=getattr(self, "bundle_dir", ""),
+            bundle_dir=getattr(self, "base_dir", ""),
         )
         grp_title_style = (
             extract_title_style_params(eff_settings)
@@ -221,7 +221,7 @@ class ConversionController(ContextAwareController):
             params["save_mode"], params["custom_dir"], converted_files, items, debug, exclude_dir=exclude_dir
         )
         err_count = len(convert_errors)
-        fmt_upper = params["selected_format"].upper()
+        fmt_upper = params.get("formats_label") or params["selected_format"].upper()
         want_retry = False
 
         parent = self._qt_parent()
@@ -351,6 +351,9 @@ class ConversionController(ContextAwareController):
         use_grouped = len(groups) > 1 or any(g.get("has_overrides") for g in groups)
         if len(groups) == 1:
             params["selected_format"] = groups[0]["output_format"]
+        elif len(groups) > 1:
+            unique_formats = list(dict.fromkeys(g["output_format"].upper() for g in groups if g.get("output_format")))
+            params["formats_label"] = ", ".join(unique_formats)
 
         progress_dlg = ConversionProgressDialog(
             self._qt_parent(), len(items), show_email=params["email_enabled"], secondary_mode=params["secondary_mode"],

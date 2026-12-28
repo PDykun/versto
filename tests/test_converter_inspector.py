@@ -1265,6 +1265,155 @@ class TestConversionControllerOverrideGroups(unittest.TestCase):
 
             self.assertEqual(host.app_settings, orig_settings)
 
+    def test_grouped_conversion_summary_lists_unique_formats_and_passes_base_dir(self):
+        from core.i18n import LOCALE
+        from ui.controllers.conversion_controller import ConversionController
+
+        init_locale(os.path.join(_ROOT, "locales"), os.path.join(_ROOT, "locales"))
+        LOCALE.set_language("ru")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p1 = os.path.join(tmp, "b1.fb2")
+            p2 = os.path.join(tmp, "b2.fb2")
+            for p in (p1, p2):
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("<FictionBook/>")
+            cfg_path = os.path.join(tmp, "fbc.toml")
+            css_path = os.path.join(tmp, "default.css")
+            with open(css_path, "w", encoding="utf-8") as f:
+                f.write("p { margin: 0; }\n")
+
+            class DummySignal:
+                def __init__(self):
+                    self._cbs = []
+
+                def connect(self, cb):
+                    self._cbs.append(cb)
+
+                def disconnect(self):
+                    self._cbs.clear()
+
+                def emit(self, *args):
+                    for cb in list(self._cbs):
+                        cb(*args)
+
+            class FakeWorker:
+                def __init__(self, *, items, selected_format, fbc_config, **kwargs):
+                    self.fbc_config = fbc_config
+                    self.selected_format = selected_format
+                    self.items = items
+                    self.skipped_count = 0
+                    self.convert_progress = DummySignal()
+                    self.email_progress = DummySignal()
+                    self.item_status = DummySignal()
+                    self.item_outputs = DummySignal()
+                    self.finished_all = DummySignal()
+
+                def isRunning(self):
+                    return False
+
+                def cancel(self):
+                    pass
+
+                def deleteLater(self):
+                    pass
+
+                def start(self):
+                    self.finished_all.emit(len(self.items), [it["path"] for it in self.items], [], "", False, [])
+
+            class FakeDialog:
+                def __init__(self, *a, **kw):
+                    self.cancel_requested = DummySignal()
+                    self._cancelling = False
+
+                def exec(self):
+                    return 0
+
+                def update_conversion(self, *a, **kw):
+                    pass
+
+                def update_email(self, *a, **kw):
+                    pass
+
+                def update_secondary(self, *a, **kw):
+                    pass
+
+                def finish_and_close(self):
+                    pass
+
+                def deleteLater(self):
+                    pass
+
+            fake_fbc = os.path.join(tmp, "fbc")
+            with open(fake_fbc, "w", encoding="utf-8") as f:
+                f.write("")
+
+            class FakeHost(ConversionController):
+                def __init__(self):
+                    self.fbc_cmd = fake_fbc
+                    self.fbc_config_path = cfg_path
+                    self.css_path = css_path
+                    self.base_dir = tmp
+                    self.fonts_dir = tmp
+                    self.presets_dir = tmp
+                    self.app_name = "Versto"
+                    self.app_version = "3.1.0"
+                    self.app_settings = {
+                        "device_profile": "kindle",
+                        "output_format": "kfx",
+                        "active_user_preset": "",
+                        "save_mode": "source",
+                        "custom_output_dir": "",
+                        "skip_existing": "false",
+                        "workers": "1",
+                    }
+                    self.files_data = {
+                        "b1": _make_queue_entry("b1", p1, "Book 1", "Author"),
+                        "b2": _make_queue_entry("b2", p2, "Book 2", "Author"),
+                    }
+                    self.files_data["b2"]["overrides"]["output_format"] = "epub3"
+
+                def is_email_auto_send_ready(self):
+                    return False
+
+                def _get_title_style_params(self):
+                    return {}
+
+                def save_visual_css(self, show_alert=False):
+                    pass
+
+                def update_fbc_config_file(self):
+                    with open(self.fbc_config_path, "w", encoding="utf-8") as f:
+                        f.write("version: 1\ndocument: {}\n")
+
+                def _set_item_status(self, item_id, status_code, error_msg=""):
+                    self.files_data[item_id]["status"] = status_code
+
+                def _set_item_outputs(self, item_id, paths):
+                    pass
+
+                def _flush_table_filter_refresh(self):
+                    pass
+
+            host = FakeHost()
+            with (
+                patch("ui.controllers.conversion_controller.ConversionWorker", FakeWorker),
+                patch("ui.controllers.conversion_controller.ConversionProgressDialog", FakeDialog),
+                patch("ui.controllers.conversion_controller.update_fbc_config_file") as mock_update_cfg,
+                patch(
+                    "ui.controllers.conversion_controller.show_conversion_summary_dialog",
+                    return_value=False,
+                ) as mock_summary,
+            ):
+                res = host._run_conversion(list(host.files_data.values()), debug=False, show_summary_on_success=True)
+
+            self.assertTrue(res["ok"])
+            self.assertEqual(mock_update_cfg.call_count, 1)
+            self.assertEqual(mock_update_cfg.call_args.kwargs.get("bundle_dir"), tmp)
+            self.assertEqual(mock_summary.call_count, 1)
+            summary_text = mock_summary.call_args.args[2]
+            self.assertIn("KFX, EPUB3", summary_text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-# Versto v3.1.0 (build 589)
+# Versto v3.1.0 (build 590)
 
 ## Русская версия
 
@@ -24,6 +24,7 @@
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
 ### _Исправления ошибок и безопасность_
+- _Конвертер (пакетная конвертация с индивидуальными переопределениями): в итоговой сводке теперь перечисляются все форматы, использованные в пакете (например, «KFX, EPUB3»), а при сборке конфигурации для книг с переопределениями корректно передаётся базовый каталог приложения._
 - _Консольный режим (Периодика): явный запуск конкретного рецепта дайджеста (`feeds run-due --recipe-id <id>`) теперь собирает выпуск сразу, не пропуская рецепты с ручным расписанием или ещё не наступившим слотом, а при отсутствии подходящих статей выводит понятное сообщение о пропуске._
 - _Студия обложек: исправлена локализация названий жанров — вместо технического кода жанра на обложке и в метаданных теперь отображается человекочитаемое название на выбранном языке._
 - _Умные полки и Библиотека: добавлены недостающие русская и английская подписи для заголовка вкладки умной полки и счётчика выбранных книг._
@@ -80,6 +81,7 @@
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 
 ### _Bug Fixes & Security_
+- _Converter (batch conversion with per-book overrides): the completion summary now lists all unique output formats used across the batch (e.g., “KFX, EPUB3”) instead of only the global format, and override configuration generation now receives the application's base directory._
 - _Headless CLI (Periodicals): running a specific digest recipe explicitly (`feeds run-due --recipe-id <id>`) now builds the digest immediately without skipping manual-schedule recipes or upcoming schedule slots, and prints a clear skip notice when no matching articles are available._
 - _Cover Studio: fixed genre label localization so covers display the human-readable genre name in the selected language instead of the raw genre code._
 - _Smart Shelves & Library: added missing localized labels for the Smart Shelf tab title and selected-books counter._
