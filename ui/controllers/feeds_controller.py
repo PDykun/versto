@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import os
 import webbrowser
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -158,7 +159,7 @@ class FeedsController(ContextAwareController):
                 poll_interval_ms=interval_min * 60 * 1000,
                 auto_refresh_feeds=auto_enabled,
                 auto_build_due_recipes=auto_enabled,
-                deliver_cb=self._deliver_digest_path,
+                deliver_cb_factory=self._make_digest_deliver_cb,
                 parent=self._qt_parent(),
             )
             sched.feeds_refreshed.connect(self._on_scheduler_feeds_refreshed)
@@ -1136,6 +1137,35 @@ class FeedsController(ContextAwareController):
             "app_version": str(getattr(self, "app_version", "") or ""),
         }
 
+    def _make_digest_deliver_cb(self) -> Callable[..., str | None]:
+        """Снимает снимок настроек в UI-потоке и возвращает потокобезопасный колбэк доставки."""
+        snap = self._build_digest_delivery_snapshot()
+
+        def _deliver(
+            fb2_path: str,
+            recipe: Any = None,
+            build_res: Any = None,
+            *,
+            cancel_event: Any = None,
+        ) -> str | None:
+            _ = build_res
+            return deliver_digest_file(
+                fb2_path,
+                recipe,
+                fbc_cmd=snap["fbc_cmd"],
+                base_config_path=snap["base_config_path"],
+                base_css_path=snap["base_css_path"],
+                fonts_dir=snap["fonts_dir"],
+                presets_dir=snap["presets_dir"],
+                base_dir=snap["base_dir"],
+                app_settings=snap["app_settings"],
+                app_name=snap["app_name"],
+                app_version=snap["app_version"],
+                cancel_event=cancel_event,
+            )
+
+        return _deliver
+
     def _deliver_digest_path(
         self,
         fb2_path: str,
@@ -1145,19 +1175,10 @@ class FeedsController(ContextAwareController):
         cancel_event: Any = None,
     ) -> str | None:
         """Изолированно конвертирует дайджест в формат рецепта и доставляет по его каналу."""
-        snap = self._build_digest_delivery_snapshot()
-        return deliver_digest_file(
+        return self._make_digest_deliver_cb()(
             fb2_path,
             _recipe,
-            fbc_cmd=snap["fbc_cmd"],
-            base_config_path=snap["base_config_path"],
-            base_css_path=snap["base_css_path"],
-            fonts_dir=snap["fonts_dir"],
-            presets_dir=snap["presets_dir"],
-            base_dir=snap["base_dir"],
-            app_settings=snap["app_settings"],
-            app_name=snap["app_name"],
-            app_version=snap["app_version"],
+            _build_res,
             cancel_event=cancel_event,
         )
 
@@ -1197,7 +1218,7 @@ class FeedsController(ContextAwareController):
             output_dir=self._get_digests_output_dir(),
             items=queued,
             title=title,
-            deliver_cb=self._deliver_digest_path if send_to_reader else None,
+            deliver_cb=self._make_digest_deliver_cb() if send_to_reader else None,
             parent=self._qt_parent(),
         )
         self._feed_digest_worker = worker
@@ -1296,7 +1317,7 @@ class FeedsController(ContextAwareController):
             store,
             rec,
             output_dir=self._get_digests_output_dir(),
-            deliver_cb=self._deliver_digest_path,
+            deliver_cb=self._make_digest_deliver_cb(),
             parent=self._qt_parent(),
         )
         self._feed_digest_worker = worker

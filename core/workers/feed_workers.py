@@ -223,6 +223,7 @@ class FeedSchedulerManager(QObject):
         fetcher=None,
         article_fetcher=None,
         deliver_cb=None,
+        deliver_cb_factory: Callable[[], Callable] | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -233,6 +234,7 @@ class FeedSchedulerManager(QObject):
         self._fetcher = fetcher
         self._article_fetcher = article_fetcher
         self._deliver_cb = deliver_cb
+        self._deliver_cb_factory = deliver_cb_factory
 
         self._running = False
         self._stopping = False
@@ -316,13 +318,14 @@ class FeedSchedulerManager(QObject):
             matching = select_items_for_recipe(store, recipe, now=self._last_check_now)
             if not matching:
                 continue
+            cb = self._deliver_cb_factory() if callable(self._deliver_cb_factory) else self._deliver_cb
             dw = DigestBuildWorker(
                 store,
                 recipe,
                 output_dir=out_dir,
                 items=matching,
                 article_fetcher=self._article_fetcher,
-                deliver_cb=self._deliver_cb,
+                deliver_cb=cb,
                 parent=self,
             )
             self._digest_worker = dw

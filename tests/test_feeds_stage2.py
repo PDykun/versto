@@ -1,7 +1,9 @@
+import copy
 import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import UTC, datetime, timedelta, timezone
@@ -760,6 +762,120 @@ class TestFeedsStage2(unittest.TestCase):
 
                 self.assertEqual(built_recipe_ids, [rec1.id, rec2.id])
                 self.assertEqual(len(store.list_digest_runs()), 2)
+
+    def test_digest_delivery_snapshot_captured_on_main_thread_and_isolated_from_mutations(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+
+        from core.workers import FeedSchedulerManager
+        from ui.controllers.feeds_controller import FeedsController
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as td:
+            ctrl = FeedsController()
+            ctrl.base_dir = td
+            ctrl.fbc_cmd = os.path.join(td, "fbc")
+            ctrl.app_settings = {
+                "email_to": "before@example.com",
+                "nested": {"key": "initial"},
+            }
+
+            snapshot_threads: list[threading.Thread] = []
+            orig_build_snapshot = ctrl._build_digest_delivery_snapshot
+
+            def tracked_snapshot():
+                snapshot_threads.append(threading.current_thread())
+                return orig_build_snapshot()
+
+            ctrl._build_digest_delivery_snapshot = tracked_snapshot
+
+            # 1. Прямая проверка замыкания _make_digest_deliver_cb()
+            cb = ctrl._make_digest_deliver_cb()
+            self.assertEqual(len(snapshot_threads), 1)
+            self.assertIs(snapshot_threads[0], threading.main_thread())
+
+            ctrl.app_settings["email_to"] = "mutated_before_worker@example.com"
+            ctrl.app_settings["nested"]["key"] = "mutated_nested"
+            direct_seen: list[dict] = []
+            with patch(
+                "ui.controllers.feeds_controller.deliver_digest_file",
+                side_effect=lambda fb2_path, _rec, **kw: (direct_seen.append(copy.deepcopy(kw["app_settings"])) or fb2_path),
+            ):
+                cb(os.path.join(td, "direct.fb2"), None, None)
+            self.assertEqual(len(direct_seen), 1)
+            self.assertEqual(direct_seen[0]["email_to"], "before@example.com")
+            self.assertEqual(direct_seen[0]["nested"]["key"], "initial")
+
+            # 2. Сквозная проверка через FeedSchedulerManager(deliver_cb_factory=...) и фоновый QThread
+            snapshot_threads.clear()
+            ctrl.app_settings = {
+                "email_to": "worker_initial@example.com",
+                "nested": {"key": "worker_v1"},
+            }
+            mutated_event = threading.Event()
+            delivered_calls: list[tuple[threading.Thread, dict]] = []
+            built_runs: list[object] = []
+
+            def fake_article_fetcher(url: str, **_kw) -> WebArticle:
+                mutated_event.wait(timeout=5.0)
+                return WebArticle(
+                    url=url,
+                    title=f"Title {url}",
+                    author="Author",
+                    domain="example.org",
+                    lang="en",
+                    blocks=[WebArticleBlock(kind="paragraph", text="Body text for digest.")],
+                    word_count=80,
+                    reading_minutes=1,
+                    low_content_warning=False,
+                )
+
+            def fake_deliver_digest_file(fb2_path: str, _recipe, **kw):
+                delivered_calls.append((threading.current_thread(), copy.deepcopy(kw["app_settings"])))
+                return fb2_path
+
+            with UserStateStore(os.path.join(td, "user_state.db")) as store:
+                store.upsert_web_feed_item(url=_u("example.org", "/race-1"), title="Race Post", state="inbox")
+                store.create_digest_recipe(
+                    "Race Check",
+                    schedule_kind="on_count",
+                    schedule_config={"threshold": 1},
+                    include_images=False,
+                    delivery_channel="email",
+                    mark_delivered_state="delivered",
+                )
+                mgr = FeedSchedulerManager(
+                    store_provider=lambda: store,
+                    output_dir_provider=lambda: td,
+                    poll_interval_ms=60_000,
+                    auto_refresh_feeds=False,
+                    auto_build_due_recipes=True,
+                    article_fetcher=fake_article_fetcher,
+                    deliver_cb_factory=ctrl._make_digest_deliver_cb,
+                )
+                mgr.digest_built.connect(lambda run: built_runs.append(run))
+                with patch("ui.controllers.feeds_controller.deliver_digest_file", side_effect=fake_deliver_digest_file):
+                    mgr.check_now()
+                    # Мутируем app_settings в главном потоке уже после запуска фонового воркера
+                    ctrl.app_settings["email_to"] = "mutated_after_start@example.com"
+                    ctrl.app_settings["nested"]["key"] = "worker_v2"
+                    ctrl.app_settings["extra_key"] = "should_not_leak"
+                    mutated_event.set()
+
+                    deadline = time.monotonic() + 8.0
+                    while not built_runs and time.monotonic() < deadline:
+                        app.processEvents()
+                        time.sleep(0.02)
+                    mgr.stop()
+
+            self.assertEqual(len(snapshot_threads), 1)
+            self.assertIs(snapshot_threads[0], threading.main_thread())
+            self.assertEqual(len(delivered_calls), 1)
+            worker_thread, worker_settings = delivered_calls[0]
+            self.assertIsNot(worker_thread, threading.main_thread())
+            self.assertEqual(worker_settings["email_to"], "worker_initial@example.com")
+            self.assertEqual(worker_settings["nested"]["key"], "worker_v1")
+            self.assertNotIn("extra_key", worker_settings)
 
     def test_stage2_core_feeds_modules_are_headless(self):
         for mod_name in ("core.feeds.delivery", "core.feeds.migration", "core.feeds.scheduler", "core.feeds.usb_queue"):

@@ -1,4 +1,4 @@
-# Versto v3.1.0 (build 582)
+# Versto v3.1.0 (build 583)
 
 ## Русская версия
 
@@ -24,6 +24,7 @@
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
 ### _Исправления ошибок и безопасность_
+- _Периодика (фоновая доставка дайджестов): устранена гонка потоков при чтении настроек приложения во время фоновой сборки и отправки дайджестов — снимок параметров доставки теперь фиксируется в основном потоке интерфейса до запуска фоновой задачи._
 - _Периодика (расписание авто-дайджестов): ежедневные и еженедельные рецепты теперь срабатывают по локальному времени и дню недели системы вместо принудительного перевода в UTC — как в фоновом планировщике приложения, так и в консольном режиме._
 - _Периодика (меню OPML): устранена утечка памяти при открытии и закрытии выпадающего меню импорта/экспорта OPML._
 - _Настройки → «Периодика»: исправлено обновление условной видимости строк — при отключении автообновления подписок зависимая строка выбора интервала обновления теперь сразу скрывается._
@@ -73,6 +74,7 @@
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 
 ### _Bug Fixes & Security_
+- _Periodicals (background digest delivery): fixed a thread race condition when reading application settings during background digest builds and delivery by capturing an immutable delivery settings snapshot on the main UI thread before launching the worker._
 - _Periodicals (auto-digest scheduling): daily and weekly recipes now trigger according to the system's local time and weekday instead of converting to UTC, in both the app's background scheduler and the headless CLI._
 - _Periodicals (OPML menu): fixed a memory leak when opening and dismissing the OPML import/export dropdown menu._
 - _Settings → Periodicals: fixed conditional row visibility updates so disabling automatic feed refresh immediately hides the dependent refresh-interval row._
