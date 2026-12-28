@@ -227,11 +227,28 @@ class CoverMetadata:
         genre = genre_code
         if genre_code:
             try:
-                from core.fb2_genres import format_genre_label  # type: ignore
+                from core.fb2_genres import get_genre_label
+                from core.i18n import LOCALE, LocaleManager
 
-                label = format_genre_label(genre_code, lang=lang)
+                norm_lang = (lang or LOCALE.lang_code or "ru").strip().lower()
+                if LOCALE.strings and LOCALE.lang_code == norm_lang:
+                    tr_fn = LOCALE.get
+                else:
+                    locales_dir = LOCALE.locales_dir
+                    bundled_dir = LOCALE.bundled_dir
+                    if not locales_dir and not bundled_dir:
+                        from pathlib import Path
+
+                        default_locales = str(Path(__file__).resolve().parent.parent / "locales")
+                        locales_dir = default_locales
+                        bundled_dir = default_locales
+                    tmp_locale = LocaleManager(locales_dir=locales_dir, bundled_dir=bundled_dir)
+                    tmp_locale.set_language(norm_lang)
+                    tr_fn = tmp_locale.get
+
+                label = get_genre_label(genre_code, tr_fn)
                 if label:
-                    genre = label
+                    genre = str(label)
             except Exception as e:
                 logger.debug("Не удалось отформатировать жанр %r в Cover Studio: %s", genre_code, e)
 

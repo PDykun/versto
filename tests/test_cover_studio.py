@@ -102,6 +102,15 @@ class TestCoverSpecAndMetadata(unittest.TestCase):
         self.assertEqual(meta.series_number, "1")
         self.assertTrue(bool(meta.genre))
 
+    def test_from_book_data_localizes_genre_label(self) -> None:
+        meta_ru = cs.CoverMetadata.from_book_data({"title": "Test", "genre": "sf_fantasy"}, lang="ru")
+        self.assertNotEqual(meta_ru.genre, "sf_fantasy")
+        self.assertEqual(meta_ru.genre, "Фэнтези")
+
+        meta_en = cs.CoverMetadata.from_book_data({"title": "Test", "genre": "sf_fantasy"}, lang="en")
+        self.assertNotEqual(meta_en.genre, "sf_fantasy")
+        self.assertEqual(meta_en.genre, "Fantasy")
+
 
 class TestTextWrappingAndRendering(unittest.TestCase):
     def setUp(self) -> None:
