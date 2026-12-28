@@ -203,7 +203,14 @@ def is_recipe_due(
     if kind == "manual":
         return False
 
-    cur = (now or datetime.now(UTC)).astimezone(UTC)
+    if now is None:
+        local_now = datetime.now().astimezone()
+    elif now.tzinfo is None:
+        local_now = now.astimezone()
+    else:
+        local_now = now
+
+    tz = local_now.tzinfo
     cfg = _load_json_dict(recipe.schedule_config_json)
     last_dt = _parse_iso_utc(recipe.last_run_at)
 
@@ -221,16 +228,17 @@ def is_recipe_due(
             hours = 12
         if last_dt is None:
             return True
-        return (cur - last_dt) >= timedelta(hours=hours)
+        return (local_now.astimezone(UTC) - last_dt) >= timedelta(hours=hours)
 
     if kind == "daily":
         hh, mm = _parse_hhmm(cfg.get("time"), 7, 30)
-        today_slot = cur.replace(hour=hh, minute=mm, second=0, microsecond=0)
-        if cur < today_slot:
+        today_slot = local_now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if local_now < today_slot:
             return False
         if last_dt is None:
             return True
-        return last_dt < today_slot
+        last_local = last_dt.astimezone(tz)
+        return last_local < today_slot
 
     if kind == "weekly":
         try:
@@ -238,13 +246,14 @@ def is_recipe_due(
         except (TypeError, ValueError):
             weekday = 6
         hh, mm = _parse_hhmm(cfg.get("time"), 9, 0)
-        days_since = (cur.weekday() - weekday) % 7
-        slot = (cur - timedelta(days=days_since)).replace(hour=hh, minute=mm, second=0, microsecond=0)
-        if cur < slot:
+        days_since = (local_now.weekday() - weekday) % 7
+        slot = (local_now - timedelta(days=days_since)).replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if local_now < slot:
             slot -= timedelta(days=7)
         if last_dt is None:
             return True
-        return last_dt < slot
+        last_local = last_dt.astimezone(tz)
+        return last_local < slot
 
     return False
 

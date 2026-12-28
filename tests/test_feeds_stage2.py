@@ -4,7 +4,7 @@ import sys
 import tempfile
 import time
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import patch
 
 from core.feeds import (
@@ -240,6 +240,96 @@ class TestFeedsStage2(unittest.TestCase):
         )
         self.assertFalse(is_recipe_due(r_count, now=now, pending_items_count=2))
         self.assertTrue(is_recipe_due(r_count, now=now, pending_items_count=3))
+
+    def test_is_recipe_due_respects_local_timezone_for_daily_and_weekly(self):
+        # UTC+3: 07:31 local == 04:31 UTC (до 07:30 UTC, но после 07:30 локального времени)
+        tz_plus3 = timezone(timedelta(hours=3))
+        r_daily = DigestRecipe(
+            id=11,
+            name="Morning Local",
+            schedule_kind="daily",
+            schedule_config_json='{"time": "07:30"}',
+            last_run_at="2026-08-08T05:00:00Z",
+        )
+        self.assertFalse(is_recipe_due(r_daily, now=datetime(2026, 8, 9, 7, 29, tzinfo=tz_plus3)))
+        self.assertTrue(is_recipe_due(r_daily, now=datetime(2026, 8, 9, 7, 31, tzinfo=tz_plus3)))
+
+        r_daily_already_ran = DigestRecipe(
+            id=12,
+            name="Morning Done Local",
+            schedule_kind="daily",
+            schedule_config_json='{"time": "07:30"}',
+            last_run_at="2026-08-09T04:30:30Z",
+        )
+        self.assertFalse(is_recipe_due(r_daily_already_ran, now=datetime(2026, 8, 9, 7, 31, tzinfo=tz_plus3)))
+
+        # UTC-5: воскресенье 22:00 local == понедельник 03:00 UTC
+        tz_minus5 = timezone(timedelta(hours=-5))
+        sunday_night_local = datetime(2026, 8, 9, 22, 0, tzinfo=tz_minus5)
+        r_weekly_sun_due = DigestRecipe(
+            id=13,
+            name="Sunday Evening",
+            schedule_kind="weekly",
+            schedule_config_json='{"weekday": 6, "time": "21:00"}',
+            last_run_at="2026-08-03T02:05:00Z",
+        )
+        self.assertTrue(is_recipe_due(r_weekly_sun_due, now=sunday_night_local))
+
+        r_weekly_sun_done = DigestRecipe(
+            id=14,
+            name="Sunday Evening Done",
+            schedule_kind="weekly",
+            schedule_config_json='{"weekday": 6, "time": "21:00"}',
+            last_run_at="2026-08-10T02:05:00Z",
+        )
+        self.assertFalse(is_recipe_due(r_weekly_sun_done, now=sunday_night_local))
+
+        # UTC+3: суббота 22:00 UTC == воскресенье 01:00 UTC+3 (ещё до 09:00 локального времени)
+        r_weekly_sun_p3 = DigestRecipe(
+            id=16,
+            name="Sunday Morning +3",
+            schedule_kind="weekly",
+            schedule_config_json='{"weekday": 6, "time": "09:00"}',
+            last_run_at="2026-08-02T06:05:00Z",
+        )
+        self.assertFalse(is_recipe_due(r_weekly_sun_p3, now=datetime(2026, 8, 9, 1, 0, tzinfo=tz_plus3)))
+        self.assertTrue(is_recipe_due(r_weekly_sun_p3, now=datetime(2026, 8, 9, 9, 5, tzinfo=tz_plus3)))
+
+        # Рецепт на понедельник 02:00 не должен срабатывать в воскресенье 22:00 локального времени
+        r_weekly_mon = DigestRecipe(
+            id=15,
+            name="Monday Early",
+            schedule_kind="weekly",
+            schedule_config_json='{"weekday": 0, "time": "02:00"}',
+            last_run_at="2026-08-03T07:05:00Z",
+        )
+        self.assertFalse(is_recipe_due(r_weekly_mon, now=sunday_night_local))
+
+    def test_scheduler_manager_check_now_preserves_local_timezone(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+
+        from core.workers import FeedSchedulerManager
+
+        _ = QApplication.instance() or QApplication([])
+        tz_plus3 = timezone(timedelta(hours=3))
+        with tempfile.TemporaryDirectory() as td:
+            with UserStateStore(os.path.join(td, "user_state.db")) as store:
+                store.upsert_web_feed_item(url=_u("example.org", "/tz1"), title="TZ Post", state="inbox")
+                rec = store.create_digest_recipe(
+                    "Morning Local",
+                    schedule_kind="daily",
+                    schedule_config={"time": "07:30"},
+                )
+                mgr = FeedSchedulerManager(
+                    store_provider=lambda: store,
+                    output_dir_provider=lambda: td,
+                    auto_refresh_feeds=False,
+                    auto_build_due_recipes=False,
+                )
+                self.assertEqual(mgr.check_now(now=datetime(2026, 8, 9, 7, 29, tzinfo=tz_plus3)), [])
+                self.assertEqual(mgr.check_now(now=datetime(2026, 8, 9, 7, 31, tzinfo=tz_plus3)), [rec.id])
+                mgr.stop()
 
     def test_select_execute_recipe_and_usb_pending_queue(self):
         with tempfile.TemporaryDirectory() as td:

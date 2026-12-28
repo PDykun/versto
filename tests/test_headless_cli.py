@@ -436,6 +436,43 @@ class TestFbcCliCommands(unittest.TestCase):
             mock_e.assert_not_called()
             _ = rec_skip
 
+    def test_feeds_run_due_passes_local_timezone_now(self):
+        from datetime import datetime
+
+        from core.user_state import UserStateStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "user_state.db")
+            store = UserStateStore(db_path)
+            store.create_digest_recipe(
+                name="Local Daily",
+                enabled=True,
+                schedule_kind="daily",
+                schedule_config={"time": "07:30"},
+                delivery_channel="none",
+            )
+            store.upsert_web_feed_item(
+                url="urn:test:post-tz",
+                title="Post TZ",
+                source_kind="manual",
+                state="inbox",
+            )
+            store.close()
+
+            seen_now = []
+
+            def _capture_due(_rec, *, now=None, pending_items_count=0):
+                seen_now.append(now)
+                return False
+
+            with patch("core.feeds.scheduler.is_recipe_due", side_effect=_capture_due):
+                with redirect_stdout(io.StringIO()):
+                    rc = versto_cli.main(["--data-dir", tmp, "feeds", "run-due"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(seen_now), 1)
+            self.assertIsNotNone(seen_now[0].tzinfo)
+            self.assertEqual(seen_now[0].utcoffset(), datetime.now().astimezone().utcoffset())
+
 
 if __name__ == "__main__":
     unittest.main()

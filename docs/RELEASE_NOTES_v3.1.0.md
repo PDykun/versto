@@ -1,4 +1,4 @@
-# Versto v3.1.0 (build 581)
+# Versto v3.1.0 (build 582)
 
 ## Русская версия
 
@@ -24,6 +24,7 @@
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
 ### _Исправления ошибок и безопасность_
+- _Периодика (расписание авто-дайджестов): ежедневные и еженедельные рецепты теперь срабатывают по локальному времени и дню недели системы вместо принудительного перевода в UTC — как в фоновом планировщике приложения, так и в консольном режиме._
 - _Периодика (меню OPML): устранена утечка памяти при открытии и закрытии выпадающего меню импорта/экспорта OPML._
 - _Настройки → «Периодика»: исправлено обновление условной видимости строк — при отключении автообновления подписок зависимая строка выбора интервала обновления теперь сразу скрывается._
 - _Периодика (кнопка «Добавить URL»): исправлен обработчик кнопки добавления отдельной веб-статьи по ссылке на вкладке «Периодика» — теперь она корректно открывает диалог импорта веб-статей._
@@ -72,6 +73,7 @@
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 
 ### _Bug Fixes & Security_
+- _Periodicals (auto-digest scheduling): daily and weekly recipes now trigger according to the system's local time and weekday instead of converting to UTC, in both the app's background scheduler and the headless CLI._
 - _Periodicals (OPML menu): fixed a memory leak when opening and dismissing the OPML import/export dropdown menu._
 - _Settings → Periodicals: fixed conditional row visibility updates so disabling automatic feed refresh immediately hides the dependent refresh-interval row._
 - _Periodicals (“Add URL” button): fixed the button handler on the Periodicals tab so clicking it properly opens the web-article import dialog._

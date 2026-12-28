@@ -1001,12 +1001,12 @@ def _run_feeds_due_pass(
     cancel_event: threading.Event | None = None,
 ) -> tuple[int, int, int]:
     """Собирает и доставляет созревшие рецепты автодайджестов без PyQt6."""
-    from datetime import UTC, datetime
+    from datetime import datetime
 
     from core.feeds.delivery import deliver_digest_file
     from core.feeds.scheduler import execute_digest_recipe, is_recipe_due, select_items_for_recipe
 
-    cur_now = datetime.now(UTC)
+    cur_now = datetime.now().astimezone()
     if recipe_id is not None:
         rec = store.get_digest_recipe(int(recipe_id))
         if rec is None:

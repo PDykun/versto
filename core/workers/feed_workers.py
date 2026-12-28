@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from collections import deque
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from PyQt6.QtCore import QObject, QThread, QTimer, pyqtSignal
@@ -344,7 +344,7 @@ class FeedSchedulerManager(QObject):
             rw.finished_refresh.connect(self._on_refresh_finished)
             rw.start()
 
-        cur_now = (now or datetime.now(UTC)).astimezone(UTC)
+        cur_now = datetime.now().astimezone() if now is None else (now.astimezone() if now.tzinfo is None else now)
         self._last_check_now = cur_now if now is not None else None
         due_ids: list[int] = []
         for recipe in store.list_digest_recipes(enabled_only=True):

@@ -1,5 +1,6 @@
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 
 from lxml import etree
 
@@ -10,13 +11,14 @@ from core.feeds import (
     discover_feeds_for_url,
     export_opml_bytes,
     extract_feed_links_from_html,
+    is_recipe_due,
     is_substack_url,
     normalize_substack_feed_url,
     parse_feed_bytes,
     parse_opml_bytes,
 )
 from core.feeds.parser import _ATOM_NS, _CONTENT_NS, _DC_NS
-from core.user_state_feeds import WebFeedItem
+from core.user_state_feeds import DigestRecipe, WebFeedItem
 from core.web_articles.models import WebArticle, WebArticleBlock
 
 
@@ -269,6 +271,61 @@ class TestFeedsCore(unittest.TestCase):
         self.assertIn("Утренний дайджест", fb2_text)
         self.assertIn("Paywalled Essay", fb2_text)
         self.assertIn("Live Fetched Post", fb2_text)
+
+    def test_is_recipe_due_local_timezone_offsets_and_utc_day_boundary(self):
+        tz_plus3 = timezone(timedelta(hours=3))
+        tz_minus5 = timezone(timedelta(hours=-5))
+
+        # Daily 07:30 в UTC+3: 07:29+03:00 (04:29Z) рано, 07:30+03:00 (04:30Z) пора, повторно в тот же день — нет
+        r_daily_p3 = DigestRecipe(
+            id=101,
+            name="Daily +3",
+            schedule_kind="daily",
+            schedule_config_json='{"time": "07:30"}',
+            last_run_at="2026-08-08T04:35:00Z",
+        )
+        self.assertFalse(is_recipe_due(r_daily_p3, now=datetime(2026, 8, 9, 7, 29, tzinfo=tz_plus3)))
+        self.assertTrue(is_recipe_due(r_daily_p3, now=datetime(2026, 8, 9, 7, 30, tzinfo=tz_plus3)))
+        r_daily_p3_done = DigestRecipe(
+            id=102,
+            name="Daily +3 Done",
+            schedule_kind="daily",
+            schedule_config_json='{"time": "07:30"}',
+            last_run_at="2026-08-09T04:30:05Z",
+        )
+        self.assertFalse(is_recipe_due(r_daily_p3_done, now=datetime(2026, 8, 9, 12, 0, tzinfo=tz_plus3)))
+
+        # Daily 07:30 в UTC-5: 07:29-05:00 == 12:29Z (уже после 07:30 UTC, но рано локально)
+        r_daily_m5 = DigestRecipe(
+            id=103,
+            name="Daily -5",
+            schedule_kind="daily",
+            schedule_config_json='{"time": "07:30"}',
+            last_run_at="2026-08-08T12:35:00Z",
+        )
+        self.assertFalse(is_recipe_due(r_daily_m5, now=datetime(2026, 8, 9, 7, 29, tzinfo=tz_minus5)))
+        self.assertTrue(is_recipe_due(r_daily_m5, now=datetime(2026, 8, 9, 7, 30, tzinfo=tz_minus5)))
+
+        # Weekly воскресенье 09:00 на границе суток UTC: суббота 22:00 UTC == воскресенье 01:00 UTC+3
+        r_weekly_sun = DigestRecipe(
+            id=104,
+            name="Weekly Sun +3",
+            schedule_kind="weekly",
+            schedule_config_json='{"weekday": 6, "time": "09:00"}',
+            last_run_at="2026-08-02T06:05:00Z",
+        )
+        sat_22_utc_as_sun_01_p3 = datetime(2026, 8, 9, 1, 0, tzinfo=tz_plus3)
+        self.assertFalse(is_recipe_due(r_weekly_sun, now=sat_22_utc_as_sun_01_p3))
+        # Воскресенье 09:00 UTC+3 == 06:00 UTC (раньше 09:00 UTC, но пора по локальному времени)
+        self.assertTrue(is_recipe_due(r_weekly_sun, now=datetime(2026, 8, 9, 9, 0, tzinfo=tz_plus3)))
+        r_weekly_sun_done = DigestRecipe(
+            id=105,
+            name="Weekly Sun +3 Done",
+            schedule_kind="weekly",
+            schedule_config_json='{"weekday": 6, "time": "09:00"}',
+            last_run_at="2026-08-09T06:01:00Z",
+        )
+        self.assertFalse(is_recipe_due(r_weekly_sun_done, now=datetime(2026, 8, 9, 12, 0, tzinfo=tz_plus3)))
 
     def test_core_feeds_is_headless_no_pyqt6(self):
         for mod_name in (
