@@ -1042,7 +1042,12 @@ def _run_feeds_due_pass(
             break
         try:
             matching = select_items_for_recipe(store, recipe, now=cur_now)
-            if not matching or not is_recipe_due(recipe, now=cur_now, pending_items_count=len(matching)):
+            if recipe_id is not None:
+                if not matching:
+                    skipped_count += 1
+                    _safe_print(f"[SKIP] {recipe.name}: no matching articles")
+                    continue
+            elif not matching or not is_recipe_due(recipe, now=cur_now, pending_items_count=len(matching)):
                 skipped_count += 1
                 continue
             run = execute_digest_recipe(

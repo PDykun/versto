@@ -531,7 +531,7 @@ For **Linux / Docker / NAS** servers and headless automation without a desktop e
 | `xray <book>` | Generate X-Ray glossary & Word Wise: `--lang`, `--wordwise`, `--difficulty`, `--out-fb2`, `--kindle-asc`, `--asin`, `--no-llm`. |
 | `tts <book>` | Narrate a book into an `.m4b` audiobook: `--out`, `--engine`, `--voice`, `--model`, `--speed`, `--bitrate`, `--chapters`, `--pro`, `--no-cover-studio`. |
 | `update-fbc` | Download or upgrade the managed `fb2cng` engine to the pinned release (`v2.3.0`): `--force` (re-download even if up to date). |
-| `feeds [refresh\|run-due]` | Headless RSS/Substack refresh and due digest builder (NAS/Docker): `--daemon`, `--interval <sec>`, `--feed-id <id>`, `--recipe-id <id>`, `--out <dir>`. |
+| `feeds [refresh\|run-due]` | Headless RSS/Substack refresh and due digest builder (NAS/Docker): `--daemon`, `--interval <sec>`, `--feed-id <id>`, `--recipe-id <id>` (runs that recipe immediately regardless of schedule), `--out <dir>`. |
 
 Example batch conversion with explicit PDF mode:
 ```bash

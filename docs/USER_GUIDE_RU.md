@@ -531,7 +531,7 @@ Versto умеет не только отправлять книги на рид�
 | `xray <book>` | Построение глоссария X-Ray и Word Wise: `--lang`, `--wordwise`, `--difficulty`, `--out-fb2`, `--kindle-asc`, `--asin`, `--no-llm`. |
 | `tts <book>` | Озвучка книги в аудиокнигу `.m4b`: `--out`, `--engine`, `--voice`, `--model`, `--speed`, `--bitrate`, `--chapters`, `--pro`, `--no-cover-studio`. |
 | `update-fbc` | Загрузка или обновление управляемого движка `fb2cng` до закреплённой версии (`v2.3.0`): `--force` (принудительная переустановка). |
-| `feeds [refresh\|run-due]` | Автономное обновление подписок RSS/Substack и сборка созревших дайджестов (NAS/Docker): `--daemon`, `--interval <сек>`, `--feed-id <id>`, `--recipe-id <id>`, `--out <dir>`. |
+| `feeds [refresh\|run-due]` | Автономное обновление подписок RSS/Substack и сборка созревших дайджестов (NAS/Docker): `--daemon`, `--interval <сек>`, `--feed-id <id>`, `--recipe-id <id>` (запускает указанный рецепт сразу, минуя расписание), `--out <dir>`. |
 
 Пример пакетной конвертации с явным режимом PDF:
 ```bash

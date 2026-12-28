@@ -914,6 +914,76 @@ class TestFeedsStage2(unittest.TestCase):
                 self.assertTrue(by_id[run_missing.id].error_text)
                 self.assertEqual(by_id[run_ok.id].delivery_status, "pending_usb")
 
+    def test_cli_run_feeds_due_pass_explicit_recipe_id_runs_manual_recipe(self):
+        import io
+        from contextlib import redirect_stdout
+
+        from versto_cli import _run_feeds_due_pass
+
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = os.path.join(td, "digests")
+            rt = {
+                "base_dir": td,
+                "fbc_cmd": "",
+                "fbc_config": "",
+                "css_path": "",
+                "fonts_dir": "",
+                "presets_dir": "",
+                "app_settings": {},
+            }
+            long_html = f"<p>{' '.join(f'Sentence{i}' for i in range(60))}</p>"
+            with UserStateStore(os.path.join(td, "user_state.db")) as store:
+                store.upsert_web_feed_item(
+                    url=_u("example.org", "/manual-1"),
+                    title="Manual Inbox Article",
+                    content_html=long_html,
+                    word_count=60,
+                    reading_minutes=1,
+                    state="inbox",
+                )
+                store.upsert_web_feed_item(
+                    url=_u("example.org", "/manual-2"),
+                    title="Manual Queued Article",
+                    content_html=long_html,
+                    word_count=60,
+                    reading_minutes=1,
+                    state="digest_queue",
+                )
+                rec = store.create_digest_recipe(
+                    "Manual Only",
+                    schedule_kind="manual",
+                    output_format="fb2",
+                    include_images=False,
+                    delivery_channel="none",
+                    mark_delivered_state="delivered",
+                )
+
+                # Общий прогон (recipe_id=None) по-прежнему пропускает manual-рецепт
+                built_all, skipped_all, err_all = _run_feeds_due_pass(rt, store, output_dir=out_dir)
+                self.assertEqual((built_all, skipped_all, err_all), (0, 1, 0))
+                self.assertEqual(store.list_digest_runs(), [])
+
+                # Явный recipe_id пропускает is_recipe_due() и собирает дайджест
+                buf_ok = io.StringIO()
+                with redirect_stdout(buf_ok):
+                    built_one, skipped_one, err_one = _run_feeds_due_pass(
+                        rt, store, output_dir=out_dir, recipe_id=rec.id
+                    )
+                self.assertEqual((built_one, skipped_one, err_one), (1, 0, 0))
+                runs = store.list_digest_runs()
+                self.assertEqual(len(runs), 1)
+                self.assertTrue(os.path.isfile(runs[0].fb2_path))
+                self.assertEqual(runs[0].articles_count, 2)
+
+                # Повторный явный запуск без подходящих статей возвращает skip с информативным выводом
+                buf_skip = io.StringIO()
+                with redirect_stdout(buf_skip):
+                    built_empty, skipped_empty, err_empty = _run_feeds_due_pass(
+                        rt, store, output_dir=out_dir, recipe_id=rec.id
+                    )
+                self.assertEqual((built_empty, skipped_empty, err_empty), (0, 1, 0))
+                self.assertIn("[SKIP] Manual Only: no matching articles", buf_skip.getvalue())
+
     def test_stage2_core_feeds_modules_are_headless(self):
         for mod_name in ("core.feeds.delivery", "core.feeds.migration", "core.feeds.scheduler", "core.feeds.usb_queue"):
             mod = sys.modules.get(mod_name)
