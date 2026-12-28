@@ -12,12 +12,16 @@ from core.user_state_feeds import DigestRun
 logger = get_logger("feeds.usb_queue")
 
 
-def _resolve_run_file(run: DigestRun) -> str:
+def resolve_pending_usb_file(run: DigestRun) -> str:
+    """Возвращает существующий путь файла дайджеста (``converted_path`` приоритетнее ``fb2_path``) или пустую строку."""
     if run.converted_path and os.path.isfile(run.converted_path):
         return run.converted_path
     if run.fb2_path and os.path.isfile(run.fb2_path):
         return run.fb2_path
     return ""
+
+
+_resolve_run_file = resolve_pending_usb_file
 
 
 def list_pending_usb_runs(store: UserStateStore, *, existing_only: bool = True) -> list[DigestRun]:
@@ -26,7 +30,31 @@ def list_pending_usb_runs(store: UserStateStore, *, existing_only: bool = True) 
     ordered = list(reversed(runs))
     if not existing_only:
         return ordered
-    return [r for r in ordered if _resolve_run_file(r)]
+    return [r for r in ordered if resolve_pending_usb_file(r)]
+
+
+def prepare_pending_usb_runs(
+    store: UserStateStore,
+    *,
+    now_iso: str | None = None,
+) -> tuple[list[tuple[DigestRun, str]], int]:
+    """Готовит очередь ``pending_usb`` к отправке: помечает пропавшие файлы ``failed`` и возвращает готовые пары ``(run, filepath)``."""
+    ts = now_iso or utc_now_iso()
+    ready: list[tuple[DigestRun, str]] = []
+    missing = 0
+    for run in list_pending_usb_runs(store, existing_only=False):
+        filepath = resolve_pending_usb_file(run)
+        if not filepath:
+            store.update_digest_run_status(
+                run.id,
+                "failed",
+                error_text="Файл дайджеста не найден на диске",
+                now_iso=ts,
+            )
+            missing += 1
+            continue
+        ready.append((run, filepath))
+    return ready, missing
 
 
 def flush_pending_usb_runs(
@@ -41,21 +69,10 @@ def flush_pending_usb_runs(
     При временной ошибке доставки выпуск остаётся в ``pending_usb`` с записанным ``error_text``.
     """
     ts = now_iso or utc_now_iso()
-    stats = {"sent": 0, "failed": 0, "missing": 0}
-    runs = list_pending_usb_runs(store, existing_only=False)
+    ready, missing = prepare_pending_usb_runs(store, now_iso=ts)
+    stats = {"sent": 0, "failed": 0, "missing": missing}
 
-    for run in runs:
-        filepath = _resolve_run_file(run)
-        if not filepath:
-            store.update_digest_run_status(
-                run.id,
-                "failed",
-                error_text="Файл дайджеста не найден на диске",
-                now_iso=ts,
-            )
-            stats["missing"] += 1
-            continue
-
+    for run, filepath in ready:
         try:
             converted = deliver_fn(run, filepath)
             store.update_digest_run_status(

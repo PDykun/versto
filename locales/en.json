@@ -3270,6 +3270,7 @@
     "toast_digest_built": "Digest '{title}' ({count} items) built and added to Converter queue.",
     "toast_digest_pending_usb": "Digest '{title}' built. Reader offline — queued for USB delivery.",
     "toast_pending_usb_flushed": "Delivered {count} pending digest(s) to reader.",
+    "toast_pending_usb_failed": "Failed to deliver {count} pending digest(s): {e}",
     "toast_recipe_added": "Auto-digest '{name}' created.",
     "err_feed_discover": "Failed to discover RSS/Atom feed: {e}",
     "err_feed_refresh": "Failed to refresh feeds: {e}",

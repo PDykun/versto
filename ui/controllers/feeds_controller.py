@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import os
+import shutil
+import threading
 import webbrowser
 from collections.abc import Callable
 from datetime import datetime
@@ -13,7 +15,7 @@ from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QFileDialog, QListWidgetItem, QMenu
 
-from core.feeds.delivery import deliver_digest_file
+from core.feeds.delivery import convert_digest_fb2, deliver_digest_file, resolve_digest_output_format
 from core.feeds.migration import migrate_web_articles_index_to_feed_items
 from core.feeds.models import OpmlFeedEntry
 from core.feeds.opml import export_opml_bytes, parse_opml_bytes
@@ -28,13 +30,13 @@ from core.feeds.reader_html import (
     clamp_reader_font_scale,
     is_excerpt_only_item,
 )
-from core.feeds.usb_queue import flush_pending_usb_runs
+from core.feeds.usb_queue import prepare_pending_usb_runs
 from core.i18n import tr
 from core.logger import get_logger
 from core.updater_assets import is_safe_http_url
-from core.user_state_feeds import DigestRecipe, WebFeedItem
+from core.user_state_feeds import DigestRecipe, DigestRun, WebFeedItem
 from core.web_articles.library_store import get_web_articles_dir
-from core.workers import stop_qthread_safely
+from core.workers import BackgroundTaskWorker, stop_qthread_safely
 from core.workers.feed_workers import (
     DigestBuildWorker,
     FeedArticleFetchWorker,
@@ -63,6 +65,7 @@ class FeedsController(ContextAwareController):
             "_feed_refresh_worker",
             "_feed_digest_worker",
             "_feed_article_fetch_worker",
+            "_feed_usb_flush_worker",
             "_feeds_fetch_req_id",
             "_feeds_fetching_item_id",
             "_feeds_fetched_item_ids",
@@ -84,6 +87,7 @@ class FeedsController(ContextAwareController):
         self._feed_refresh_worker: FeedRefreshWorker | None = None
         self._feed_digest_worker: DigestBuildWorker | None = None
         self._feed_article_fetch_worker: FeedArticleFetchWorker | None = None
+        self._feed_usb_flush_worker: BackgroundTaskWorker | None = None
         self._feeds_fetch_req_id: int = 0
         self._feeds_fetching_item_id: int | None = None
         self._feeds_fetched_item_ids: set[int] = set()
@@ -192,6 +196,7 @@ class FeedsController(ContextAwareController):
             ("_feed_refresh_worker", "FeedRefreshWorker"),
             ("_feed_digest_worker", "DigestBuildWorker"),
             ("_feed_article_fetch_worker", "FeedArticleFetchWorker"),
+            ("_feed_usb_flush_worker", "PendingUsbFlushWorker"),
         ):
             worker = getattr(self, attr, None)
             setattr(self, attr, None)
@@ -1182,12 +1187,6 @@ class FeedsController(ContextAwareController):
             cancel_event=cancel_event,
         )
 
-    def _deliver_pending_usb_run(self, _run: Any, filepath: str) -> str | None:
-        if hasattr(self, "enqueue_import_paths"):
-            self.enqueue_import_paths([filepath])
-        if hasattr(self, "sync_to_device"):
-            self.sync_to_device()
-        return filepath
 
     def feeds_build_manual_digest(self, *, send_to_reader: bool = False) -> None:
         store = self._get_store()
@@ -1351,13 +1350,245 @@ class FeedsController(ContextAwareController):
 
     # ── Отложенная доставка pending_usb при подключении ридера ──────────
 
+    def _is_pending_usb_flush_blocked(self) -> bool:
+        for attr in ("_device_sync_worker", "_convert_worker", "_feed_usb_flush_worker"):
+            worker = getattr(self, attr, None)
+            if worker is not None:
+                try:
+                    if worker.isRunning():
+                        return True
+                except RuntimeError:
+                    continue
+        return False
+
+    @staticmethod
+    def _resolve_pending_usb_sync_params(reader: Any, app_settings: dict[str, Any]) -> dict[str, str]:
+        kind = str(getattr(reader, "kind", "") or "").strip().lower()
+        device_id = str(getattr(reader, "device_id", "") or "").strip()
+        path = str(getattr(reader, "path", "") or "").strip()
+        family = str(getattr(reader, "device_family", "") or "").strip().lower()
+
+        if kind == "mtp":
+            mode = "mtp"
+            target_dir = str(app_settings.get("device_sync_target", "documents/books") or "").strip() or "documents/books"
+        elif kind == "remarkable":
+            mode = "remarkable"
+            target_dir = ""
+        else:
+            mode = "folder"
+            target_dir = path or str(app_settings.get("device_sync_usb_path", "") or "").strip()
+
+        default_fmt = resolve_digest_output_format("", app_settings)
+        if mode == "remarkable":
+            output_format = default_fmt if default_fmt in ("pdf", "epub", "epub2", "epub3") else "epub3"
+        elif family == "kobo" and default_fmt == "fb2":
+            output_format = "kepub"
+        elif family == "kindle" and default_fmt == "fb2":
+            output_format = "epub3"
+        else:
+            output_format = default_fmt
+
+        return {
+            "mode": mode,
+            "target_dir": target_dir,
+            "device_id": device_id,
+            "output_format": output_format,
+        }
+
+    @staticmethod
+    def _deliver_pending_usb_file(
+        run: DigestRun,
+        filepath: str,
+        snap: dict[str, Any],
+        sync_params: dict[str, str],
+        cancel_event: threading.Event,
+    ) -> str:
+        from core.device_sync import sync_books_to_mtp_device, sync_folder_to_mounted_device
+        from core.remarkable_driver import sync_books_to_remarkable
+
+        app_settings = snap["app_settings"]
+        target_path = filepath
+        if not (run.converted_path and os.path.isfile(run.converted_path)):
+            desired_fmt = (
+                resolve_digest_output_format(run.output_format, app_settings)
+                if str(run.output_format or "").strip()
+                else sync_params["output_format"]
+            )
+            if desired_fmt != "fb2" and filepath.lower().endswith(".fb2"):
+                target_path = convert_digest_fb2(
+                    filepath,
+                    desired_fmt,
+                    fbc_cmd=snap["fbc_cmd"],
+                    base_config_path=snap["base_config_path"],
+                    base_css_path=snap["base_css_path"],
+                    fonts_dir=snap["fonts_dir"],
+                    presets_dir=snap["presets_dir"],
+                    base_dir=snap["base_dir"],
+                    app_settings=app_settings,
+                    cancel_event=cancel_event,
+                )
+
+        source_dir = os.path.dirname(os.path.abspath(target_path))
+        mode = sync_params["mode"]
+        if mode == "mtp":
+            res = sync_books_to_mtp_device(
+                source_dir,
+                target_dir=sync_params["target_dir"] or "documents/books",
+                dry_run=False,
+                explicit_files=[target_path],
+                device_id=sync_params["device_id"] or None,
+                cancel_event=cancel_event,
+            )
+            if res.get("no_books"):
+                raise RuntimeError(f"Файл дайджеста не подходит для MTP-доставки: {os.path.basename(target_path)}")
+            return target_path
+
+        if mode == "remarkable":
+            res = sync_books_to_remarkable(
+                source_dir,
+                app_settings,
+                dry_run=False,
+                explicit_files=[target_path],
+                cancel_event=cancel_event,
+            )
+            if res.get("no_books"):
+                raise RuntimeError(f"Файл дайджеста не подходит для reMarkable: {os.path.basename(target_path)}")
+            return target_path
+
+        target_dir = sync_params["target_dir"]
+        if not target_dir or not os.path.isdir(target_dir):
+            raise FileNotFoundError(f"Папка подключённого ридера недоступна: {target_dir!r}")
+
+        if target_path.lower().endswith(".fb2"):
+            shutil.copy2(target_path, os.path.join(target_dir, os.path.basename(target_path)))
+            return target_path
+
+        kobo_enabled = str(app_settings.get("kobo_db_sync_enabled", "true")).strip().lower() != "false"
+        kobo_shelf_mode = str(app_settings.get("kobo_shelf_mode", "series") or "series").strip().lower()
+        kobo_first_plug = str(app_settings.get("kobo_write_series_first_plug", "true")).strip().lower() != "false"
+        res = sync_folder_to_mounted_device(
+            source_dir,
+            target_dir,
+            dry_run=False,
+            explicit_files=[target_path],
+            cancel_event=cancel_event,
+            kobo_db_enabled=kobo_enabled,
+            kobo_shelf_mode=kobo_shelf_mode,
+            kobo_write_series_first_plug=kobo_first_plug,
+        )
+        if res.get("no_books") or not (res.get("copied") or res.get("skipped")):
+            raise RuntimeError(f"Не удалось скопировать файл дайджеста на ридер: {os.path.basename(target_path)}")
+        return target_path
+
     def on_reader_connected_for_feeds(self, *_args) -> None:
-        """Отправляет накопленные дайджесты со статусом pending_usb при подключении ридера."""
+        """Асинхронно отправляет накопленные дайджесты со статусом pending_usb на подключённый ридер."""
+        if getattr(self, "_closing", False):
+            return
         store = self._get_store()
         if store is None:
             return
-        res = flush_pending_usb_runs(store, self._deliver_pending_usb_run)
-        sent = int(res.get("sent", 0) or 0)
-        if sent > 0:
-            self._show_toast(tr("feeds.toast_pending_usb_flushed", count=sent), kind="success")
+        if self._is_pending_usb_flush_blocked():
+            return
+        get_reader = getattr(self, "_get_active_reader", None)
+        reader = get_reader() if callable(get_reader) else None
+        if reader is None:
+            return
+
+        ready_runs, missing_count = prepare_pending_usb_runs(store)
+        if not ready_runs:
+            if missing_count > 0:
+                self.refresh_feeds_view()
+            return
+
+        snap = self._build_digest_delivery_snapshot()
+        sync_params = self._resolve_pending_usb_sync_params(reader, snap["app_settings"])
+        cancel_event = threading.Event()
+        deliver_fn = self._deliver_pending_usb_file
+
+        def _run_flush() -> list[dict[str, Any]]:
+            outcomes: list[dict[str, Any]] = []
+            for run, filepath in ready_runs:
+                if cancel_event.is_set():
+                    break
+                try:
+                    delivered_path = deliver_fn(run, filepath, snap, sync_params, cancel_event)
+                    outcomes.append(
+                        {
+                            "run_id": run.id,
+                            "ok": True,
+                            "converted_path": delivered_path,
+                            "error": "",
+                        }
+                    )
+                except Exception as exc:
+                    err_text = str(exc)
+                    logger.warning(
+                        "Не удалось доставить pending_usb выпуск #%d («%s»): %s",
+                        run.id,
+                        run.title,
+                        err_text,
+                    )
+                    outcomes.append(
+                        {
+                            "run_id": run.id,
+                            "ok": False,
+                            "converted_path": run.converted_path or "",
+                            "error": err_text,
+                        }
+                    )
+            return outcomes
+
+        worker = BackgroundTaskWorker(_run_flush, parent=self._qt_parent(), cancel_event=cancel_event)
+        self._feed_usb_flush_worker = worker
+        worker.finished_task.connect(self._on_pending_usb_flush_finished)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _on_pending_usb_flush_finished(self, outcomes: Any, err: Any) -> None:
+        self._feed_usb_flush_worker = None
+        if getattr(self, "_closing", False):
+            return
+        store = self._get_store()
+        if store is None:
+            return
+        if err is not None or not isinstance(outcomes, list):
+            self._show_toast(
+                tr("feeds.toast_pending_usb_failed", count=1, e=str(err or "unknown")),
+                kind="warning",
+            )
+            self.refresh_feeds_view()
+            return
+
+        sent_count = 0
+        failed_count = 0
+        first_error = ""
+        for item in outcomes:
+            run_id = int(item["run_id"])
+            if item.get("ok") is True:
+                store.update_digest_run_status(
+                    run_id,
+                    "sent",
+                    converted_path=str(item.get("converted_path") or ""),
+                    error_text="",
+                )
+                sent_count += 1
+            else:
+                err_msg = str(item.get("error") or "delivery failed")
+                store.update_digest_run_status(
+                    run_id,
+                    "pending_usb",
+                    error_text=err_msg,
+                )
+                failed_count += 1
+                if not first_error:
+                    first_error = err_msg
+
+        if sent_count > 0:
+            self._show_toast(tr("feeds.toast_pending_usb_flushed", count=sent_count), kind="success")
+        if failed_count > 0:
+            self._show_toast(
+                tr("feeds.toast_pending_usb_failed", count=failed_count, e=first_error),
+                kind="warning",
+            )
+        if sent_count > 0 or failed_count > 0:
             self.refresh_feeds_view()

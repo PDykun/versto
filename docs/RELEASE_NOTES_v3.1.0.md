@@ -1,4 +1,4 @@
-# Versto v3.1.0 (build 583)
+# Versto v3.1.0 (build 584)
 
 ## Русская версия
 
@@ -24,6 +24,7 @@
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
 ### _Исправления ошибок и безопасность_
+- _Периодика (отложенная USB-доставка дайджестов): исправлена автоматическая отправка накопленных дайджестов при подключении ридера — доставка теперь выполняется асинхронно в фоне напрямую на устройство без добавления в очередь Конвертера и с автоматической конвертацией в нужный формат, а статус «Отправлено» проставляется только после фактического успешного копирования (при ошибке выпуск остаётся в очереди ожидания с текстом ошибки)._
 - _Периодика (фоновая доставка дайджестов): устранена гонка потоков при чтении настроек приложения во время фоновой сборки и отправки дайджестов — снимок параметров доставки теперь фиксируется в основном потоке интерфейса до запуска фоновой задачи._
 - _Периодика (расписание авто-дайджестов): ежедневные и еженедельные рецепты теперь срабатывают по локальному времени и дню недели системы вместо принудительного перевода в UTC — как в фоновом планировщике приложения, так и в консольном режиме._
 - _Периодика (меню OPML): устранена утечка памяти при открытии и закрытии выпадающего меню импорта/экспорта OPML._
@@ -74,6 +75,7 @@
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 
 ### _Bug Fixes & Security_
+- _Periodicals (deferred USB digest delivery): fixed automatic delivery of queued digests when an e-reader connects — delivery now runs asynchronously in the background directly to the connected device without cluttering the Converter queue, converting to the target format when needed, and marks issues as sent only after actual copy succeeds (keeping failed issues queued with the error message)._
 - _Periodicals (background digest delivery): fixed a thread race condition when reading application settings during background digest builds and delivery by capturing an immutable delivery settings snapshot on the main UI thread before launching the worker._
 - _Periodicals (auto-digest scheduling): daily and weekly recipes now trigger according to the system's local time and weekday instead of converting to UTC, in both the app's background scheduler and the headless CLI._
 - _Periodicals (OPML menu): fixed a memory leak when opening and dismissing the OPML import/export dropdown menu._

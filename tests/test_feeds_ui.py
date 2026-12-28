@@ -261,7 +261,11 @@ class TestFeedsUiIntegration(unittest.TestCase):
         self.assertIn("Example Feed", exported)
         self.assertIn(feed_url, exported)
 
-        # Проверка отложенной доставки USB-дайджеста при подключении ридера
+        # Проверка отложенной доставки USB-дайджеста при подключении ридера (асинхронно, без очереди Конвертера)
+        import time
+
+        from core.reader_monitor import ReaderConnectionInfo
+
         usb_dir = os.path.join(self._tmp.name, "usb_reader")
         os.makedirs(usb_dir, exist_ok=True)
         digest_fp = os.path.join(self._tmp.name, "morning_digest.fb2")
@@ -275,16 +279,110 @@ class TestFeedsUiIntegration(unittest.TestCase):
             articles_count=2,
             delivery_status="pending_usb",
         )
-        fake_reader = SimpleNamespace(
-            device_id="usb:test",
+        fake_reader = ReaderConnectionInfo(
+            kind="folder",
             name="Test Reader",
-            transport="usb",
-            mount_path=usb_dir,
+            device_id=usb_dir,
+            path=usb_dir,
         )
-        with patch.object(self.win, "enqueue_import_paths", lambda paths: None):
+        self.win._connected_readers = [fake_reader]
+        with patch.object(self.win, "enqueue_import_paths") as mock_enqueue:
             self.win.on_reader_connected_for_feeds([fake_reader])
+            for _ in range(100):
+                self.app.processEvents()
+                if self.win.feeds_controller._feed_usb_flush_worker is None:
+                    break
+                time.sleep(0.02)
+            mock_enqueue.assert_not_called()
         runs = store.list_digest_runs()
         self.assertEqual(runs[0].delivery_status, "sent")
+        self.assertEqual(runs[0].error_text, "")
+        self.assertTrue(os.path.isfile(os.path.join(usb_dir, "morning_digest.fb2")))
+
+    def test_pending_usb_delivery_error_keeps_pending_and_no_sync_to_device(self):
+        import time
+
+        from core.reader_monitor import ReaderConnectionInfo
+
+        feeds_ctrl_path = os.path.join(_ROOT, "ui", "controllers", "feeds_controller.py")
+        with open(feeds_ctrl_path, encoding="utf-8") as fh:
+            self.assertNotIn("sync_to_device", fh.read())
+
+        self.win.switch_page(PAGE_FEEDS_INDEX)
+        self.app.processEvents()
+        store = self.win._get_user_state_store()
+
+        usb_dir = os.path.join(self._tmp.name, "usb_reader_err")
+        os.makedirs(usb_dir, exist_ok=True)
+        digest_fp = os.path.join(self._tmp.name, "evening_digest.fb2")
+        with open(digest_fp, "wb") as fh:
+            fh.write(b"<FictionBook/>")
+        run = store.record_digest_run(
+            recipe_id=None,
+            title="Вечерний дайджест",
+            fb2_path=digest_fp,
+            output_format="fb2",
+            articles_count=1,
+            delivery_status="pending_usb",
+        )
+
+        # 1. Без подключённого ридера статус остаётся pending_usb
+        self.win._connected_readers = []
+        self.win.on_reader_connected_for_feeds([])
+        self.assertIsNone(self.win.feeds_controller._feed_usb_flush_worker)
+        self.assertEqual(store.list_digest_runs()[0].delivery_status, "pending_usb")
+
+        # 2. При занятом блокирующем воркере статус остаётся pending_usb
+        reader = ReaderConnectionInfo(kind="folder", name="Test Reader", device_id=usb_dir, path=usb_dir)
+        self.win._connected_readers = [reader]
+        busy_worker = SimpleNamespace(isRunning=lambda: True)
+        self.win._convert_worker = busy_worker
+        try:
+            self.win.on_reader_connected_for_feeds([reader])
+            self.assertIsNone(self.win.feeds_controller._feed_usb_flush_worker)
+            self.assertEqual(store.list_digest_runs()[0].delivery_status, "pending_usb")
+        finally:
+            self.win._convert_worker = None
+
+        # 3. При ошибке доставки выпуск остаётся pending_usb с error_text и не переходит в sent
+        toasts: list[tuple[str, str]] = []
+        with (
+            patch.object(
+                self.win.feeds_controller,
+                "_deliver_pending_usb_file",
+                side_effect=RuntimeError("USB write failed"),
+            ),
+            patch.object(self.win, "enqueue_import_paths") as mock_enqueue,
+            patch.object(self.win, "show_toast", side_effect=lambda text, kind="info": toasts.append((text, kind))),
+        ):
+            self.win.on_reader_connected_for_feeds([reader])
+            for _ in range(100):
+                self.app.processEvents()
+                if self.win.feeds_controller._feed_usb_flush_worker is None:
+                    break
+                time.sleep(0.02)
+            mock_enqueue.assert_not_called()
+
+        after_err = [r for r in store.list_digest_runs() if r.id == run.id][0]
+        self.assertEqual(after_err.delivery_status, "pending_usb")
+        self.assertIn("USB write failed", after_err.error_text)
+        self.assertTrue(any(kind == "warning" for _, kind in toasts))
+
+        # 4. При повторной успешной доставке выпуск переходит в sent и error_text очищается
+        toasts.clear()
+        with patch.object(self.win, "show_toast", side_effect=lambda text, kind="info": toasts.append((text, kind))):
+            self.win.on_reader_connected_for_feeds([reader])
+            for _ in range(100):
+                self.app.processEvents()
+                if self.win.feeds_controller._feed_usb_flush_worker is None:
+                    break
+                time.sleep(0.02)
+
+        after_ok = [r for r in store.list_digest_runs() if r.id == run.id][0]
+        self.assertEqual(after_ok.delivery_status, "sent")
+        self.assertEqual(after_ok.error_text, "")
+        self.assertTrue(os.path.isfile(os.path.join(usb_dir, "evening_digest.fb2")))
+        self.assertTrue(any(kind == "success" for _, kind in toasts))
 
     def test_feeds_refresh_counts_new_items_for_toast_and_scheduler(self):
         from core.feeds.scheduler import FeedRefreshResult

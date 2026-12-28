@@ -39,7 +39,12 @@ from core.feeds.scheduler import (
     refresh_feed,
     select_items_for_recipe,
 )
-from core.feeds.usb_queue import flush_pending_usb_runs, list_pending_usb_runs
+from core.feeds.usb_queue import (
+    flush_pending_usb_runs,
+    list_pending_usb_runs,
+    prepare_pending_usb_runs,
+    resolve_pending_usb_file,
+)
 
 __all__ = [
     "MAX_FEED_BYTES",
@@ -68,9 +73,11 @@ __all__ = [
     "normalize_substack_feed_url",
     "parse_feed_bytes",
     "parse_opml_bytes",
+    "prepare_pending_usb_runs",
     "record_clipper_event_in_feed_store",
     "refresh_all_enabled_feeds",
     "refresh_feed",
     "resolve_digest_output_format",
+    "resolve_pending_usb_file",
     "select_items_for_recipe",
 ]

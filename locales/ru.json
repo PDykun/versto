@@ -3270,6 +3270,7 @@
     "toast_digest_built": "Дайджест «{title}» ({count} ст.) собран и добавлен в очередь конвертера.",
     "toast_digest_pending_usb": "Дайджест «{title}» собран. Ридер не подключён — выпуск поставлен в отложенную доставку.",
     "toast_pending_usb_flushed": "Отложенных дайджестов отправлено на ридер: {count}.",
+    "toast_pending_usb_failed": "Не удалось отправить отложенные дайджесты ({count}): {e}",
     "toast_recipe_added": "Авто-дайджест «{name}» создан.",
     "err_feed_discover": "Не удалось найти RSS/Atom-ленту: {e}",
     "err_feed_refresh": "Ошибка обновления подписок: {e}",

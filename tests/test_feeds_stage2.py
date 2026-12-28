@@ -16,10 +16,12 @@ from core.feeds import (
     is_recipe_due,
     list_pending_usb_runs,
     migrate_web_articles_index_to_feed_items,
+    prepare_pending_usb_runs,
     record_clipper_event_in_feed_store,
     refresh_all_enabled_feeds,
     refresh_feed,
     resolve_digest_output_format,
+    resolve_pending_usb_file,
     select_items_for_recipe,
 )
 from core.feeds.parser import _CONTENT_NS, _DC_NS
@@ -876,6 +878,41 @@ class TestFeedsStage2(unittest.TestCase):
             self.assertEqual(worker_settings["email_to"], "worker_initial@example.com")
             self.assertEqual(worker_settings["nested"]["key"], "worker_v1")
             self.assertNotIn("extra_key", worker_settings)
+
+    def test_prepare_pending_usb_runs_marks_missing_failed_and_resolves_priority(self):
+        with tempfile.TemporaryDirectory() as td:
+            fb2_fp = os.path.join(td, "issue.fb2")
+            epub_fp = os.path.join(td, "issue.epub")
+            with open(fb2_fp, "wb") as fh:
+                fh.write(b"<FictionBook/>")
+            with open(epub_fp, "wb") as fh:
+                fh.write(b"epub")
+
+            with UserStateStore(os.path.join(td, "user_state.db")) as store:
+                run_missing = store.record_digest_run(
+                    recipe_id=None,
+                    title="Missing Digest",
+                    fb2_path=os.path.join(td, "gone.fb2"),
+                    delivery_status="pending_usb",
+                )
+                run_ok = store.record_digest_run(
+                    recipe_id=None,
+                    title="Ready Digest",
+                    fb2_path=fb2_fp,
+                    converted_path=epub_fp,
+                    delivery_status="pending_usb",
+                )
+                self.assertEqual(resolve_pending_usb_file(run_ok), epub_fp)
+                self.assertEqual(resolve_pending_usb_file(run_missing), "")
+
+                ready, missing = prepare_pending_usb_runs(store, now_iso="2026-08-10T10:00:00Z")
+                self.assertEqual(missing, 1)
+                self.assertEqual([(r.id, fp) for r, fp in ready], [(run_ok.id, epub_fp)])
+
+                by_id = {r.id: r for r in store.list_digest_runs()}
+                self.assertEqual(by_id[run_missing.id].delivery_status, "failed")
+                self.assertTrue(by_id[run_missing.id].error_text)
+                self.assertEqual(by_id[run_ok.id].delivery_status, "pending_usb")
 
     def test_stage2_core_feeds_modules_are_headless(self):
         for mod_name in ("core.feeds.delivery", "core.feeds.migration", "core.feeds.scheduler", "core.feeds.usb_queue"):
