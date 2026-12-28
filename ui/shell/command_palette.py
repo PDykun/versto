@@ -114,8 +114,14 @@ def collect_window_commands(win: Any) -> list[CommandEntry]:
         )
     btn_reader = nav_buttons.get(PAGE_READER_INDEX)
     if btn_reader is not None and not btn_reader.isHidden():
-        dev = getattr(win, "_connected_reader", None)
-        dev_name = getattr(dev, "name", None) or tr("nav.reader").strip()
+        dev = win._get_active_reader() if hasattr(win, "_get_active_reader") else None
+        if dev is None:
+            readers = getattr(win, "_connected_readers", None) or []
+            dev = readers[0] if readers else None
+        dev_name = (
+            str(getattr(dev, "name", None) or getattr(dev, "device_name", None) or "").strip()
+            or tr("nav.reader").strip()
+        )
         entries.append(
             CommandEntry(
                 id="nav:reader",
@@ -189,7 +195,7 @@ def collect_window_commands(win: Any) -> list[CommandEntry]:
                 action=win.convert_all,
             )
         )
-    if hasattr(win, "sync_to_device"):
+    if hasattr(win, "send_to_reader_clicked"):
         entries.append(
             CommandEntry(
                 id="act:send_reader",
@@ -198,7 +204,7 @@ def collect_window_commands(win: Any) -> list[CommandEntry]:
                 keywords=("send", "sync", "отправить", "ридер", "reader", "kindle", "kobo"),
                 icon="upload",
                 priority=75,
-                action=win.sync_to_device,
+                action=win.send_to_reader_clicked,
             )
         )
     if hasattr(win, "open_lan_server_dialog"):
@@ -373,9 +379,9 @@ def collect_window_commands(win: Any) -> list[CommandEntry]:
     presets_dir = getattr(win, "presets_dir", "")
     if presets_dir and hasattr(win, "on_quick_preset_selected"):
         try:
-            from core.user_presets import list_user_presets
+            from core.presets import list_presets
 
-            for p in list_user_presets(presets_dir):
+            for p in list_presets(presets_dir):
                 name = str(p.get("name", "")).strip()
                 if not name:
                     continue

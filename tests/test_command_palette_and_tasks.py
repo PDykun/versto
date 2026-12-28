@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -11,6 +12,9 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtWidgets import QApplication, QPushButton, QTableWidget, QTableWidgetItem
 
+from core.i18n import LOCALE, init_locale
+from core.presets import save_preset
+from core.reader_monitor import ReaderConnectionInfo
 from core.shell_services import (
     TASK_STATUS_CANCELLED,
     TASK_STATUS_DONE,
@@ -109,12 +113,14 @@ class TestShellServicesHeadless(unittest.TestCase):
 class _DummyWindow:
     """Minimal stand-in for MainWindow to test collect_window_commands."""
 
-    def __init__(self, *, reader_connected: bool = False):
+    def __init__(self, *, reader_connected: bool = False, presets_dir: str = ""):
         self.switched_pages: list[int] = []
         self.view_modes: list[str] = []
         self.themes: list[str] = []
         self.ui_modes: list[str] = []
         self.invoked: list[str] = []
+        self.selected_presets: list[str] = []
+        self.presets_dir = presets_dir
         self._btn_lib = QPushButton()
         self._btn_lib.show()
         self._btn_reader = QPushButton()
@@ -126,7 +132,11 @@ class _DummyWindow:
             PAGE_LIBRARY_INDEX: self._btn_lib,
             PAGE_READER_INDEX: self._btn_reader,
         }
-        self._connected_reader = type("Dev", (), {"name": "Kindle Paperwhite"})() if reader_connected else None
+        self._connected_readers = (
+            [ReaderConnectionInfo(kind="mtp", name="Kindle Paperwhite", device_id="kindle-1")]
+            if reader_connected
+            else []
+        )
         self.files_data = {
             "id_1": {
                 "orig_name": "dune.fb2",
@@ -142,6 +152,9 @@ class _DummyWindow:
         self.converter_cover_panel = None
         self.views = SimpleNamespace(converter=self)
 
+    def _get_active_reader(self) -> ReaderConnectionInfo | None:
+        return self._connected_readers[0] if self._connected_readers else None
+
     def switch_page(self, idx: int) -> None:
         self.switched_pages.append(idx)
 
@@ -154,8 +167,11 @@ class _DummyWindow:
     def convert_all(self) -> None:
         self.invoked.append("convert_all")
 
-    def sync_to_device(self) -> None:
-        self.invoked.append("sync_to_device")
+    def send_to_reader_clicked(self) -> None:
+        self.invoked.append("send_to_reader_clicked")
+
+    def on_quick_preset_selected(self, name: str) -> None:
+        self.selected_presets.append(name)
 
     def clear_list(self) -> None:
         self.invoked.append("clear_list")
@@ -182,6 +198,25 @@ class TestCommandPaletteAndTasksUI(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         _get_app()
+        cls._orig_locale_state = (
+            LOCALE.locales_dir,
+            LOCALE.bundled_dir,
+            LOCALE.lang_code,
+            dict(LOCALE.strings),
+            dict(LOCALE.fallback),
+        )
+        locales_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "locales"))
+        init_locale(locales_dir, locales_dir)
+        LOCALE.set_language("en")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        locales_dir, bundled_dir, lang_code, strings, fallback = cls._orig_locale_state
+        LOCALE.locales_dir = locales_dir
+        LOCALE.bundled_dir = bundled_dir
+        LOCALE.lang_code = lang_code
+        LOCALE.strings = strings
+        LOCALE.fallback = fallback
 
     def test_collect_commands_respects_reader_visibility_and_executes_book_jump(self):
         win_no_reader = _DummyWindow(reader_connected=False)
@@ -200,6 +235,44 @@ class TestCommandPaletteAndTasksUI(unittest.TestCase):
         book_cmd.action()
         self.assertEqual(win_reader.switched_pages, [PAGE_CONVERTER_INDEX])
         self.assertEqual(win_reader.table.currentRow(), 0)
+
+    def test_nav_reader_command_uses_active_reader_name(self):
+        win = _DummyWindow(reader_connected=True)
+        cmds = collect_window_commands(win)
+        nav_reader = next(c for c in cmds if c.id == "nav:reader")
+        self.assertIn("Kindle Paperwhite", nav_reader.title)
+        self.assertIn("Kindle Paperwhite", nav_reader.keywords)
+
+        # Fallback to _connected_readers when _get_active_reader returns None
+        win._get_active_reader = lambda: None  # type: ignore[method-assign]
+        win._connected_readers = [ReaderConnectionInfo(kind="folder", name="Kobo Libra", device_id="kobo-1")]
+        cmds_fallback = collect_window_commands(win)
+        nav_reader_fallback = next(c for c in cmds_fallback if c.id == "nav:reader")
+        self.assertIn("Kobo Libra", nav_reader_fallback.title)
+
+    def test_act_send_reader_invokes_send_to_reader_clicked(self):
+        win = _DummyWindow(reader_connected=True)
+        cmds = collect_window_commands(win)
+        send_cmd = next((c for c in cmds if c.id == "act:send_reader"), None)
+        self.assertIsNotNone(send_cmd)
+        assert send_cmd is not None and send_cmd.action is not None
+        send_cmd.action()
+        self.assertEqual(win.invoked, ["send_to_reader_clicked"])
+
+    def test_user_presets_loaded_from_presets_dir_and_applied(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            save_preset(
+                tmpdir,
+                "My E-Ink Preset",
+                {"output_format": "epub", "device_profile": "kobo"},
+            )
+            win = _DummyWindow(presets_dir=tmpdir)
+            cmds = collect_window_commands(win)
+            preset_cmd = next((c for c in cmds if c.id == "preset:My E-Ink Preset"), None)
+            self.assertIsNotNone(preset_cmd)
+            assert preset_cmd is not None and preset_cmd.action is not None
+            preset_cmd.action()
+            self.assertEqual(win.selected_presets, ["My E-Ink Preset"])
 
     def test_command_palette_dialog_filter_keyboard_and_execute(self):
         ran: list[str] = []
