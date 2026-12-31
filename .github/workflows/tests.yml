@@ -81,7 +81,5 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install pip-audit
-      - name: Audit macOS lockfile
-        run: pip-audit --no-deps --disable-pip -r requirements-lock-macos.txt
-      - name: Audit Windows lockfile
-        run: pip-audit --no-deps --disable-pip -r requirements-lock-win.txt
+      - name: Audit lockfiles and headless requirements
+        run: python scripts/audit_deps.py --strict-tool
