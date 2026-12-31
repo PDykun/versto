@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import tempfile
 import threading
-import time
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -80,6 +79,7 @@ class TestLibraryResolveAndPresetNone(unittest.TestCase):
 
         host = _FakeHost()
         wait_calls: list[int] = []
+        now = [0.0]
 
         def _make_hung_worker():
             w = MagicMock()
@@ -87,7 +87,7 @@ class TestLibraryResolveAndPresetNone(unittest.TestCase):
 
             def _wait(ms):
                 wait_calls.append(int(ms))
-                time.sleep(min(0.08, max(0.0, ms / 1000.0)))
+                now[0] += min(0.08, max(0.0, ms / 1000.0))
                 return False
 
             w.wait.side_effect = _wait
@@ -95,14 +95,15 @@ class TestLibraryResolveAndPresetNone(unittest.TestCase):
 
         host._lib_query_workers = [_make_hung_worker() for _ in range(5)]
 
-        started = time.monotonic()
-        host._stop_background_workers(timeout_ms=120)
-        elapsed = time.monotonic() - started
+        with patch("ui.window_lifecycle_mixin.time.monotonic", side_effect=lambda: now[0]):
+            host._stop_background_workers(timeout_ms=120)
 
         host._lib_task_runner.cancel_all_channels.assert_called_once()
-        self.assertLess(elapsed, 0.35)
-        self.assertGreaterEqual(len(wait_calls), 1)
-        self.assertEqual(wait_calls[0], 120)
+        # Общий дедлайн 120 мс: 1-й воркер ждёт 80 мс, 2-й получает остаток 40 мс, остальные 3 отцепляются без wait()
+        self.assertEqual(wait_calls, [120, 40])
+        self.assertAlmostEqual(now[0], 0.12, places=6)
+        for worker in host._lib_query_workers:
+            worker.setParent.assert_called_once_with(None)
 
     def test_resolve_book_sources_supports_cancel_and_progress(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
