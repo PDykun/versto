@@ -636,6 +636,7 @@ class TestLanServerControllerClipper(unittest.TestCase):
                         self.assertEqual(host.enqueued_paths, [])
             finally:
                 host.stop_lan_server(force_shutdown=True)
+                user_state.close()
 
 
 class TestClipperSettingsUiAndTray(unittest.TestCase):

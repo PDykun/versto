@@ -149,8 +149,11 @@ def _repack_nested_epub_prefix(
     file_infos: list[zipfile.ZipInfo],
     prefix: str,
     tmp_path: str,
-) -> bool:
-    """Перепаковывает EPUB, завёрнутый в одиночную подпапку (например, ios.epub с <dir>/META-INF/container.xml)."""
+) -> str | None:
+    """Перепаковывает EPUB, завёрнутый в одиночную подпапку (например, ios.epub с <dir>/META-INF/container.xml).
+
+    Возвращает путь к готовому временному файлу для последующей атомарной замены после закрытия ``zf``.
+    """
     budget = ZipReadBudget()
     parent_dir = os.path.dirname(os.path.abspath(tmp_path)) or "."
     repacked_path = ""
@@ -162,10 +165,10 @@ def _repack_nested_epub_prefix(
         for info in file_infos:
             norm_name = info.filename.replace("\\", "/")
             if not norm_name.startswith(prefix):
-                return False
+                return None
             rel = norm_name[len(prefix) :].lstrip("/")
             if not rel or rel.startswith("..") or "/../" in f"/{rel}":
-                return False
+                return None
             data = read_zip_entry_streaming(zf, info, budget=budget)
             if rel.lower() == "mimetype":
                 mimetype_bytes = data
@@ -176,14 +179,11 @@ def _repack_nested_epub_prefix(
                 out_zf.writestr("mimetype", mimetype_bytes, compress_type=zipfile.ZIP_STORED)
             for rel, data in entries:
                 out_zf.writestr(rel, data, compress_type=zipfile.ZIP_DEFLATED)
-        atomic_replace(
-            prepare_windows_io_path(repacked_path),
-            prepare_windows_io_path(tmp_path),
-        )
+        result_path = repacked_path
         repacked_path = ""
-        return True
+        return result_path
     except (zipfile.BadZipFile, ZipSecurityError, OSError):
-        return False
+        return None
     finally:
         if repacked_path:
             try:
@@ -198,6 +198,7 @@ def _unwrap_zipped_book_if_needed(tmp_path: str, actual_fmt: str) -> str:
     norm_fmt = str(actual_fmt or "").strip().lower().lstrip(".")
     if norm_fmt in _NATIVE_ZIP_BOOK_FORMATS or not _has_zip_magic(tmp_path):
         return norm_fmt
+    repacked_epub_path: str | None = None
     try:
         with zipfile.ZipFile(tmp_path, "r") as zf:
             file_infos = [info for info in zf.infolist() if not info.is_dir()]
@@ -228,48 +229,73 @@ def _unwrap_zipped_book_if_needed(tmp_path: str, actual_fmt: str) -> str:
                 )
                 if nested_container:
                     prefix = nested_container[: -len("meta-inf/container.xml")]
-                    if prefix and _repack_nested_epub_prefix(zf, file_infos, prefix, tmp_path):
-                        return "epub"
+                    if prefix:
+                        repacked_epub_path = _repack_nested_epub_prefix(zf, file_infos, prefix, tmp_path)
 
-            def _ext_of(info: zipfile.ZipInfo) -> str:
-                low = info.filename.replace("\\", "/").lower()
-                if low.endswith(".mobi.prc"):
-                    return ".prc"
-                return os.path.splitext(low)[1]
+            if repacked_epub_path is None:
+                def _ext_of(info: zipfile.ZipInfo) -> str:
+                    low = info.filename.replace("\\", "/").lower()
+                    if low.endswith(".mobi.prc"):
+                        return ".prc"
+                    return os.path.splitext(low)[1]
 
-            target_info: zipfile.ZipInfo | None = None
-            if norm_fmt and norm_fmt != "zip":
-                want_ext = f".{norm_fmt}"
-                for info in file_infos:
-                    if _ext_of(info) == want_ext:
-                        target_info = info
-                        break
-            if target_info is None:
-                for ext in _UNWRAPPABLE_BOOK_EXTS:
+                target_info: zipfile.ZipInfo | None = None
+                if norm_fmt and norm_fmt != "zip":
+                    want_ext = f".{norm_fmt}"
                     for info in file_infos:
-                        if _ext_of(info) == ext:
+                        if _ext_of(info) == want_ext:
                             target_info = info
                             break
-                    if target_info is not None:
-                        break
-            if target_info is None:
-                # Если сервер отдал FB3 или FB2.ZIP под видом EPUB/ZIP — определяем реальный контейнер,
-                # чтобы не сохранить невалидный .epub без META-INF/container.xml.
-                if "meta-inf/container.xml" in names_low:
-                    return "epub"
-                if (
-                    "[content_types].xml" in names_low
-                    and any(n.endswith("/description.xml") or n == "description.xml" for n in names_low)
-                ):
-                    return "fb3"
-                if any(_ext_of(info) == ".fb2" for info in file_infos):
-                    return "fb2.zip"
-                return norm_fmt
+                if target_info is None:
+                    for ext in _UNWRAPPABLE_BOOK_EXTS:
+                        for info in file_infos:
+                            if _ext_of(info) == ext:
+                                target_info = info
+                                break
+                        if target_info is not None:
+                            break
+                if target_info is None:
+                    # Если сервер отдал FB3 или FB2.ZIP под видом EPUB/ZIP — определяем реальный контейнер,
+                    # чтобы не сохранить невалидный .epub без META-INF/container.xml.
+                    if "meta-inf/container.xml" in names_low:
+                        return "epub"
+                    if (
+                        "[content_types].xml" in names_low
+                        and any(n.endswith("/description.xml") or n == "description.xml" for n in names_low)
+                    ):
+                        return "fb3"
+                    if any(_ext_of(info) == ".fb2" for info in file_infos):
+                        return "fb2.zip"
+                    return norm_fmt
 
-            inner_ext = _ext_of(target_info).lstrip(".")
-            data = read_zip_entry_streaming(zf, target_info, budget=ZipReadBudget())
+                inner_ext = _ext_of(target_info).lstrip(".")
+                data = read_zip_entry_streaming(zf, target_info, budget=ZipReadBudget())
     except (zipfile.BadZipFile, ZipSecurityError, OSError):
+        if repacked_epub_path:
+            try:
+                if os.path.exists(repacked_epub_path):
+                    os.unlink(repacked_epub_path)
+            except OSError:
+                pass
         return norm_fmt
+
+    if repacked_epub_path is not None:
+        try:
+            atomic_replace(
+                prepare_windows_io_path(repacked_epub_path),
+                prepare_windows_io_path(tmp_path),
+            )
+            repacked_epub_path = None
+            return "epub"
+        except OSError:
+            return norm_fmt
+        finally:
+            if repacked_epub_path:
+                try:
+                    if os.path.exists(repacked_epub_path):
+                        os.unlink(repacked_epub_path)
+                except OSError:
+                    pass
 
     parent_dir = os.path.dirname(os.path.abspath(tmp_path)) or "."
     unpacked_path = ""

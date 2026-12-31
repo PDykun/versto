@@ -1122,7 +1122,7 @@ class TestLibraryPerfPipeline(unittest.TestCase):
                 self.applied: list[tuple[int, dict, dict]] = []
 
             def _get_active_inpx_path(self):
-                return "/Volumes/NAS/lib.inpx"
+                return "//nas/books/lib.inpx"
 
             def _get_active_inpx_books_dir(self):
                 return ""
@@ -1149,7 +1149,6 @@ class TestLibraryPerfPipeline(unittest.TestCase):
         ]
 
         with (
-            patch("sys.platform", "darwin"),
             patch("ui.controllers.library_controller.os.path.isfile", return_value=True),
             patch(
                 "ui.controllers.library_controller.load_book_preview_details",
@@ -1167,7 +1166,7 @@ class TestLibraryPerfPipeline(unittest.TestCase):
             for bk in books:
                 host._load_book_details_async(bk)
 
-            self.assertEqual(len(started_workers), 1, "На сетевом томе (/Volumes/...) должен работать максимум 1 воркер превью")
+            self.assertEqual(len(started_workers), 1, "На сетевом томе (//nas/...) должен работать максимум 1 воркер превью")
             self.assertIsNotNone(host._runner._pending_preview)
             self.assertIn("pause", hydration_events)
             self.assertNotIn("resume", hydration_events)

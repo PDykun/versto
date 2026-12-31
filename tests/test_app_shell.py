@@ -328,7 +328,8 @@ class TestAppShellWidgets(unittest.TestCase):
         host = QWidget()
         lay = QVBoxLayout(host)
         lay.setContentsMargins(0, 0, 0, 0)
-        tb = UnifiedTitlebar(app_name="Versto", show_window_controls=False, parent=host)
+        with patch("ui.shell.unified_titlebar.sys.platform", "darwin"):
+            tb = UnifiedTitlebar(app_name="Versto", show_window_controls=False, parent=host)
         host.unified_titlebar = tb
         lay.addWidget(tb)
         lay.addStretch(1)

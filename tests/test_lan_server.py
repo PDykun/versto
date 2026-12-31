@@ -2078,14 +2078,44 @@ class TestLanOnDemandCloudDownload(unittest.TestCase):
         from core.lan_http_utils import is_valid_epub_archive
         from core.online_libraries.downloader import _unwrap_zipped_book_if_needed
 
-        # 1. Вложенный ios.epub (<dir>/META-INF/container.xml) -> перепаковка в валидный стандартный EPUB
+        # 1. Вложенный ios.epub (<dir>/META-INF/container.xml) -> перепаковка в валидный стандартный EPUB.
+        # Также проверяем, что atomic_replace вызывается только ПОСЛЕ закрытия исходного ZipFile (иначе WinError 32 на Windows).
         ios_epub = os.path.join(self.tmp_dir, "nested_ios.epub")
         with zipfile.ZipFile(ios_epub, "w") as zf:
             zf.writestr("12345.epub/mimetype", b"application/epub+zip")
             zf.writestr("12345.epub/META-INF/container.xml", b"<container/>")
             zf.writestr("12345.epub/OEBPS/ch1.xhtml", b"<html/>")
         self.assertFalse(is_valid_epub_archive(ios_epub))
-        self.assertEqual(_unwrap_zipped_book_if_needed(ios_epub, "epub"), "epub")
+
+        import core.online_libraries.downloader as dl_mod
+
+        real_zip = zipfile.ZipFile
+        real_replace = dl_mod.atomic_replace
+        open_targets: set[str] = set()
+
+        class _TrackedZip(real_zip):
+            def __init__(self, file, *args, **kwargs):
+                super().__init__(file, *args, **kwargs)
+                self._tracked_path = os.path.normcase(os.path.abspath(str(file)))
+                open_targets.add(self._tracked_path)
+
+            def close(self):
+                try:
+                    super().close()
+                finally:
+                    open_targets.discard(getattr(self, "_tracked_path", ""))
+
+        def _guarded_replace(src, dst):
+            norm_dst = os.path.normcase(os.path.abspath(str(dst)))
+            if norm_dst in open_targets:
+                raise PermissionError(f"[WinError 32] File is still open: {dst}")
+            return real_replace(src, dst)
+
+        with (
+            patch.object(dl_mod.zipfile, "ZipFile", _TrackedZip),
+            patch.object(dl_mod, "atomic_replace", side_effect=_guarded_replace),
+        ):
+            self.assertEqual(_unwrap_zipped_book_if_needed(ios_epub, "epub"), "epub")
         self.assertTrue(is_valid_epub_archive(ios_epub))
 
         # 2. FB3, отданный под видом epub -> определяется как fb3, не сохраняется как .epub

@@ -1,4 +1,4 @@
-# Versto v3.1.0 (build 595)
+# Versto v3.1.0 (build 596)
 
 ## Русская версия
 
@@ -24,6 +24,7 @@
 - _Встроенный Wi-Fi / OPDS-сервер: в OPDS-каталоге, едином поиске и пользовательских полках теперь отображаются скачанные книги из всех подключённых библиотек (локальных папок, Литрес, Author.Today, внешних OPDS-каталогов и плагинов), включая несколько скачанных форматов одной книги, обложки и конвертацию на лету._
 
 ### _Исправления ошибок и безопасность_
+- _Онлайн-библиотеки на Windows: исправлена автоматическая перепаковка вложенных EPUB-архивов при скачивании (исходный архив теперь закрывается до атомарной замены файла, что устраняет ошибку блокировки файла в Windows)._
 - _Безопасность зависимостей: библиотека обработки изображений обновлена до актуальной версии с закрытием известных уязвимостей в декодерах изображений._
 - _Конвертер (пакетная конвертация с индивидуальными переопределениями): в итоговой сводке теперь перечисляются все форматы, использованные в пакете (например, «KFX, EPUB3»), а при сборке конфигурации для книг с переопределениями корректно передаётся базовый каталог приложения._
 - _Консольный режим (Периодика): явный запуск конкретного рецепта дайджеста (`feeds run-due --recipe-id <id>`) теперь собирает выпуск сразу, не пропуская рецепты с ручным расписанием или ещё не наступившим слотом, а при отсутствии подходящих статей выводит понятное сообщение о пропуске._
@@ -82,6 +83,7 @@
 - _Built-in Wi-Fi / OPDS server: the OPDS catalog, unified search, and reading shelves now include downloaded books from all connected libraries (local folders, LitRes, Author.Today, external OPDS catalogs, and plugins), with multi-format download links, covers, and on-the-fly conversion._
 
 ### _Bug Fixes & Security_
+- _Online libraries on Windows: fixed automatic repacking of nested EPUB archives during download by closing the source archive before atomically replacing the file, avoiding Windows file-locking errors._
 - _Dependency security: upgraded the image-processing library to the latest release, resolving known vulnerabilities in image decoders._
 - _Converter (batch conversion with per-book overrides): the completion summary now lists all unique output formats used across the batch (e.g., “KFX, EPUB3”) instead of only the global format, and override configuration generation now receives the application's base directory._
 - _Headless CLI (Periodicals): running a specific digest recipe explicitly (`feeds run-due --recipe-id <id>`) now builds the digest immediately without skipping manual-schedule recipes or upcoming schedule slots, and prints a clear skip notice when no matching articles are available._
