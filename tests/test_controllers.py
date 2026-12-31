@@ -2067,9 +2067,10 @@ class TestControllers(unittest.TestCase):
             ):
                 from core.i18n import LOCALE
 
+                saved_lang = LOCALE.lang_code
+                win = versto.MainWindow()
                 orig_lang = LOCALE.lang_code
                 alt_lang = "en" if orig_lang != "en" else "ru"
-                win = versto.MainWindow()
                 try:
                     win._reader_scan_worker = _RunningStub()
                     self.assertTrue(win._has_blocking_workers())
@@ -2091,8 +2092,8 @@ class TestControllers(unittest.TestCase):
 
                     win._reader_scan_worker = None
                     win._reader_op_worker = None
-                    if LOCALE.lang_code != orig_lang:
-                        LOCALE.set_language(orig_lang)
+                    if LOCALE.lang_code != saved_lang:
+                        LOCALE.set_language(saved_lang)
                     win._force_quit = True
                     win.close()
                     win.deleteLater()
@@ -2111,8 +2112,7 @@ class TestControllers(unittest.TestCase):
         from core.i18n import LOCALE, tr
 
         app = QApplication.instance() or QApplication([])
-        orig_lang = LOCALE.lang_code
-        alt_lang = "en" if orig_lang != "en" else "ru"
+        saved_lang = LOCALE.lang_code
 
         class _RunningStub:
             def isRunning(self):
@@ -2124,6 +2124,8 @@ class TestControllers(unittest.TestCase):
             patch.object(versto.UpdatesController, "_schedule_startup_update_check", lambda self, *a, **kw: None),
         ):
             win = versto.MainWindow()
+            orig_lang = LOCALE.lang_code
+            alt_lang = "en" if orig_lang != "en" else "ru"
             try:
                 saved_calls = []
                 toasts = []
@@ -2181,8 +2183,8 @@ class TestControllers(unittest.TestCase):
                 self.assertTrue(any(kw.get("kind") == "success" for _, kw in toasts))
             finally:
                 win._reader_scan_worker = None
-                if LOCALE.lang_code != orig_lang:
-                    LOCALE.set_language(orig_lang)
+                if LOCALE.lang_code != saved_lang:
+                    LOCALE.set_language(saved_lang)
                 win._force_quit = True
                 win.close()
                 win.deleteLater()
