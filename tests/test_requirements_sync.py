@@ -110,6 +110,7 @@ class TestRequirementsSync(unittest.TestCase):
 
         shared = sorted(set(main_reqs) & set(headless_reqs))
         self.assertGreater(len(shared), 0, "Expected shared packages between requirements.txt and requirements-headless.txt")
+        self.assertIn("lxml", headless_reqs, "requirements-headless.txt must include lxml for core.feeds / headless CLI")
         for pkg in shared:
             self.assertEqual(
                 headless_reqs[pkg],

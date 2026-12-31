@@ -1,4 +1,4 @@
-# Versto v3.1.0 (build 592)
+# Versto v3.1.0 (build 593)
 
 ## Русская версия
 
